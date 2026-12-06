@@ -453,6 +453,11 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		if l.rt == nil {
 			return 0, errf("conflict", "this session has no running process")
 		}
+		// A listed task says whether its harness can stop it alone. Sub-agents with a card
+		// are stopped by id too, and need not be listed.
+		if i := slices.IndexFunc(sess.BackgroundTasks, func(t BackgroundTask) bool { return t.ID == a.TaskID }); i >= 0 && !sess.BackgroundTasks[i].CanStop {
+			return 0, errf("conflict", "this task can't be stopped on its own")
+		}
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "task.stop", func() error { return rt.StopTask(a.TaskID) }))
 	case ReloadCapability:
@@ -1865,15 +1870,37 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			}
 		}
 		// A task starting or ending is news; its progress only updates the list.
-		same := len(tasks) == len(sess.BackgroundTasks)
-		for i := 0; same && i < len(tasks); i++ {
-			same = tasks[i].ID == sess.BackgroundTasks[i].ID
-		}
-		sess.BackgroundTasks = tasks
-		if same {
+		before := taskStates(sess)
+		sess.setRunning(tasks)
+		if taskStates(sess) == before {
 			w.Changes = append(w.Changes, sess)
 		} else {
 			w.Changes = append(w.Changes, touch(sess))
+		}
+
+	case EventTaskEnded:
+		if ev.TaskEnd == nil {
+			break
+		}
+		itemID := ""
+		if ev.TaskEnd.Key != "" {
+			if item, err := s.itemByKey(ctx, l, sess.ID, ev.TaskEnd.Key); err != nil {
+				return err
+			} else if item != nil {
+				itemID = item.ID
+			}
+		}
+		if s.noteTaskEnd(sess, *ev.TaskEnd, itemID, now) {
+			w.Changes = append(w.Changes, touch(sess))
+		}
+
+	case EventTaskOutput:
+		// Kept beside the session, not in it: output is read when asked for (session.taskOutput),
+		// and is not sent to everyone watching the session as it arrives.
+		if ev.TaskOutput != nil && sess.hasTask(ev.TaskOutput.ID) {
+			if err := s.store.AppendTaskOutput(ctx, sess.ID, *ev.TaskOutput); err != nil {
+				return err
+			}
 		}
 
 	case EventTurnEnded, EventExit:
@@ -1883,7 +1910,11 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		if exited {
 			l.rt = nil
-			sess.BackgroundTasks = []BackgroundTask{}
+			// What it left running went with it, and said nothing of how it ended.
+			if len(sess.BackgroundTasks) > 0 {
+				sess.retireAll()
+				w.Changes = append(w.Changes, touch(sess))
+			}
 		}
 		if sess.ActiveTurnID == nil {
 			if exited {

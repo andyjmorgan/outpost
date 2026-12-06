@@ -50,6 +50,9 @@ type Translator struct {
 	// while the task goes on, so its card follows the task and not the call.
 	taskOpen map[string]bool  // tool_use ids whose task has started and not ended
 	detached map[string]*tool // calls that returned while their task ran on
+	// endedFiles are the output files of commands that ended, until the runtime has read the
+	// last of what they printed.
+	endedFiles map[string]string
 	// The CLI works through prompts one at a time, ending each with a result; it echoes each
 	// prompt (by the uuid it was sent with) before that prompt's result. prompts are the ones
 	// sent and not yet ended, oldest first. A turn ended here, because the CLI said nothing
@@ -262,8 +265,13 @@ type line struct {
 	Summary         string          `json:"summary"`
 	ToolUseID       string          `json:"tool_use_id"`
 	Status          string          `json:"status"`
-	CompactResult   string          `json:"compact_result"`
-	Trigger         string          `json:"trigger"`
+	OutputFile      string          `json:"output_file"`
+	Patch           *struct {
+		Status  string  `json:"status"`
+		EndTime float64 `json:"end_time"`
+	} `json:"patch"`
+	CompactResult   string `json:"compact_result"`
+	Trigger         string `json:"trigger"`
 	CompactMetadata *struct {
 		PreTokens  int64 `json:"pre_tokens"`
 		PostTokens int64 `json:"post_tokens"`
@@ -454,7 +462,8 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				if task.Type == "local_agent" {
 					kind = "subagent"
 				}
-				t.tasks = append(t.tasks, session.BackgroundTask{ID: task.ID, Kind: kind, Title: task.Description})
+				// stop_task stops any one of them, sub-agents included.
+				t.tasks = append(t.tasks, session.BackgroundTask{ID: task.ID, Kind: kind, Title: task.Description, CanStop: true})
 			}
 			emit(t.TasksEvent())
 		case l.Subtype == "task_started":
@@ -475,6 +484,9 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				if l.ToolUseID != "" {
 					in.Key = "tool:" + l.ToolUseID
 					t.taskOf[l.ToolUseID] = l.TaskID
+					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "command" {
+						in.Command = str(tl.body["command"])
+					}
 					if tl := t.tools[l.ToolUseID]; tl != nil && tl.kind == "subagent" {
 						if t.agentTasks == nil {
 							t.agentTasks = map[string]*tool{}
@@ -524,6 +536,18 @@ func (t *Translator) Line(raw []byte) (res Result) {
 			if changed && t.listed(l.TaskID) {
 				emit(t.TasksEvent())
 			}
+		case l.Subtype == "task_updated":
+			// The CLI's record of a task changed. Only an end is passed on: its status, and when.
+			if l.TaskID != "" && l.Patch != nil {
+				if status := taskStatus(l.Patch.Status); status != "" {
+					end := &session.TaskEnd{ID: l.TaskID, Status: status}
+					if l.Patch.EndTime > 0 {
+						at := time.UnixMilli(int64(l.Patch.EndTime)).UTC()
+						end.EndedAt = &at
+					}
+					emit(session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: end})
+				}
+			}
 		case l.Subtype == "task_notification":
 			// A task ended. If its tool call had already returned (it was running in the
 			// background), this is when its card stops saying it is working.
@@ -549,9 +573,30 @@ func (t *Translator) Line(raw []byte) (res Result) {
 					break
 				}
 			}
+			file := l.OutputFile
 			if in := t.taskInfo[l.TaskID]; in != nil {
+				file = cmp.Or(in.OutputFile, file)
 				delete(t.taskOf, strings.TrimPrefix(in.Key, "tool:"))
 				delete(t.taskInfo, l.TaskID)
+			}
+			if status := taskStatus(l.Status); status != "" && l.TaskID != "" {
+				end := &session.TaskEnd{ID: l.TaskID, Status: status}
+				if l.ToolUseID != "" {
+					end.Key = "tool:" + l.ToolUseID
+				}
+				// "Background command "x" completed (exit code 1)": the only place the code is.
+				if m := exitCodeRE.FindStringSubmatch(l.Summary); m != nil && agent == nil {
+					if code, err := strconv.Atoi(m[1]); err == nil {
+						end.ExitCode = &code
+					}
+				}
+				if file != "" && agent == nil {
+					if t.endedFiles == nil {
+						t.endedFiles = map[string]string{}
+					}
+					t.endedFiles[l.TaskID] = file
+				}
+				emit(session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: end})
 			}
 		case l.Subtype == "status" && l.Status == "compacting":
 			// Claude repeats this status with fresh UUIDs while the same compaction runs.
@@ -1531,7 +1576,7 @@ func (t *Translator) Tasks() []session.BackgroundTask {
 	for _, task := range t.tasks {
 		if in := t.taskInfo[task.ID]; in != nil {
 			task.Key, task.StartedAt, task.AgentType, task.Tools, task.LastTool = in.Key, in.StartedAt, in.AgentType, in.Tools, in.LastTool
-			task.Output, task.OutputFile = in.Output, in.OutputFile
+			task.Output, task.OutputFile, task.Command = in.Output, in.OutputFile, in.Command
 		}
 		out = append(out, task)
 	}
@@ -1551,6 +1596,28 @@ func (t *Translator) OutputFiles() map[string]string {
 		}
 	}
 	return files
+}
+
+// EndedFile is the output file of a command that has ended, once: the runtime reads the last
+// of its output before passing the end on.
+func (t *Translator) EndedFile(id string) string {
+	file := t.endedFiles[id]
+	delete(t.endedFiles, id)
+	return file
+}
+
+// taskStatus is a task's status in the CLI's words as an ended task's, or "" while it is not
+// over (or the word is not known).
+func taskStatus(status string) string {
+	switch status {
+	case "completed":
+		return session.TaskCompleted
+	case "failed":
+		return session.TaskFailed
+	case "stopped", "killed", "cancelled":
+		return session.TaskStopped
+	}
+	return ""
 }
 
 // SetOutput records a command's latest line of output, saying whether it changed.

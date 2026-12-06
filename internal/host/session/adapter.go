@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // Adapter drives one harness. It speaks the CLI's native protocol and reports what happens as
@@ -115,6 +116,8 @@ const (
 	EventRequestClosed = "request.closed" // the harness withdrew a request, or someone else answered it
 	EventRepository    = "repository"     // a checkout push or an identified GitHub publication
 	EventTasks         = "tasks"          // the set of background tasks changed
+	EventTaskEnded     = "task.ended"     // the harness said how a background task ended
+	EventTaskOutput    = "task.output"    // more of what a background command printed
 	EventTurnEnded     = "turn.ended"
 	EventExit          = "exit" // the process is gone; the runtime is finished
 )
@@ -151,6 +154,12 @@ type AdapterEvent struct {
 	// EventTasks
 	Tasks []BackgroundTask
 
+	// EventTaskEnded
+	TaskEnd *TaskEnd
+
+	// EventTaskOutput
+	TaskOutput *TaskOutput
+
 	// EventTurnEnded, EventExit
 	Status  string // completed | interrupted | failed
 	Failure *Failure
@@ -158,6 +167,25 @@ type AdapterEvent struct {
 	// Steered (EventTurnEnded) names messages steered into the turn that it ended without
 	// taking in. The harness answers them next, in a turn of their own that it starts itself.
 	Steered []string
+}
+
+// TaskEnd is the harness's own word that a background task ended. It is the only thing that
+// gives a task an outcome: one that leaves the list without it stays unknown.
+type TaskEnd struct {
+	ID  string
+	Key string // the started item's key, when the id alone may be reused
+	// Status is TaskCompleted, TaskFailed or TaskStopped.
+	Status   string
+	ExitCode *int       // only when the harness reported one
+	EndedAt  *time.Time // the harness's time, when it gave one
+}
+
+// TaskOutput is what a background command printed since the last one, as it printed it.
+type TaskOutput struct {
+	ID   string
+	Text string
+	// Skipped: output was left out before Text (the source kept only its end).
+	Skipped bool
 }
 
 // ItemUpdate is an item as the harness now has it. Key is the harness's own id for it: the same

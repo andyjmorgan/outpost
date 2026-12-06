@@ -1397,7 +1397,7 @@ export interface Session {
     agent?:       SessionAgent;
     archivedAt:   null | string;
     /**
-     * null or empty when there are none.
+     * What is running in the background now. null or empty when there are none.
      */
     backgroundTasks: SessionBackgroundTask[] | null;
     contextUsage:    null | ContextUsage;
@@ -1427,6 +1427,11 @@ export interface Session {
      * Linked PRs in attachment order, newest last. Status updates preserve this order.
      */
     pullRequests?: SessionPullRequest[];
+    /**
+     * Background commands that have ended, newest first, at most 12, with their status. Their
+     * output stays readable with session.taskOutput while they are listed here.
+     */
+    recentTasks?: SessionBackgroundTask[];
     /**
      * When an explicit harness reload last succeeded.
      */
@@ -1467,18 +1472,47 @@ export interface SessionAgent {
 
 export interface SessionBackgroundTask {
     agentType?: string;
-    id:         string;
-    itemId?:    string;
-    kind:       string;
-    lastTool?:  string;
+    /**
+     * task.stop can stop this task alone. Absent from older hosts, which offered task.stop for
+     * every task.
+     */
+    canStop?: boolean;
+    /**
+     * The command line a background command runs, when the harness says (at most 4 KiB).
+     */
+    command?: string;
+    /**
+     * Where it runs, when the harness says. Absent is not the session's folder: it is not known.
+     */
+    cwd?: string;
+    /**
+     * When it ended, only when the harness said it ended.
+     */
+    endedAt?: string;
+    /**
+     * Only when the harness reported one.
+     */
+    exitCode?: number;
+    id:        string;
+    itemId?:   string;
+    kind:      string;
+    lastTool?: string;
     /**
      * A command's latest line of output.
      */
     output?:    string;
     startedAt?: string;
+    status?:    BackgroundTaskStatus;
     title:      string;
     tools?:     number;
 }
+
+/**
+ * running while the harness lists it. completed, failed or stopped only on the harness's
+ * own word; unknown when it stopped listing the task without one (or its process went
+ * away), which is never taken as success.
+ */
+export type BackgroundTaskStatus = "running" | "completed" | "failed" | "stopped" | "unknown";
 
 export interface ContextUsage {
     used:   number;
@@ -1910,6 +1944,24 @@ export interface AgentsSetFavoriteParams {
      */
     action:    string;
     sessionId: string;
+}
+
+export interface SessionTaskOutputParams {
+    sessionId: string;
+    taskId:    string;
+}
+
+export interface SessionTaskOutput {
+    status: BackgroundTaskStatus;
+    /**
+     * What is kept of what the command printed, as printed (terminal escapes included): its
+     * last 128 KiB, from a line start.
+     */
+    text: string;
+    /**
+     * Earlier output is not kept, or was not seen: text is not all the command printed.
+     */
+    truncated: boolean;
 }
 
 export interface SessionPage {
@@ -2544,6 +2596,7 @@ export interface HostMethods {
     "session.read": { params: SessionRecentParams; result: SessionRecent };
     "session.commands": { params: SessionIdParams; result: SessionCommandsResult };
     "session.inspect": { params: SessionInspectParams; result: SessionDetails };
+    "session.taskOutput": { params: SessionTaskOutputParams; result: SessionTaskOutput };
     "session.debug": { params: SessionDebugParams; result: SessionDebugPage | EmptyResult };
     "session.mcpSignIn": { params: SessionMcpServerParams; result: SessionMcpSignInResult };
     "session.mcpReconnect": { params: SessionMcpServerParams; result: EmptyResult };

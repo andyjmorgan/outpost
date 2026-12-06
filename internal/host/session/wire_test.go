@@ -27,7 +27,11 @@ func fullSession() *Session {
 		PendingRequest: &PendingRef{ID: "req_1", Kind: "command", CreatedAt: local},
 		BackgroundTasks: []BackgroundTask{
 			{ID: "t1", Kind: "agent", Title: "Explore", ItemID: "itm_1", StartedAt: &at, AgentType: "general", Tools: 3, LastTool: "Read", Output: "x", Key: "hidden", OutputFile: "/tmp/hidden"},
-			{ID: "t2", Kind: "command", Title: "sleep"},
+			{ID: "t2", Kind: "command", Title: "sleep", Command: "sleep 60", Cwd: "/w", Status: TaskRunning, CanStop: true},
+		},
+		RecentTasks: []BackgroundTask{
+			{ID: "t3", Kind: "command", Title: "make", Command: "make", Status: TaskFailed, StartedAt: &at, EndedAt: &local, ExitCode: ptr(2)},
+			{ID: "t4", Kind: "command", Title: "tail", Status: TaskUnknown, ExitCode: ptr(0)},
 		},
 		LastError:    &Failure{Class: "usage_limit", Message: "m", ResetAt: &local},
 		ContextUsage: &ContextUsage{Used: 1, Window: 2}, External: true, CreatedAt: at, UpdatedAt: local, ArchivedAt: &at, ReloadedAt: &at,

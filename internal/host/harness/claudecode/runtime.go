@@ -341,8 +341,13 @@ type runtime struct {
 	out       *feed.Feed // the only way events leave, and the only closer of the channel
 	done      chan struct{}
 
-	wmu   sync.Mutex // one line at a time on stdin
-	stdin io.WriteCloser
+	wmu sync.Mutex // one line at a time on stdin
+	// outMu is held while a command's output file is read, and guards read: how far into each
+	// file (by task id) its output has been passed on.
+	outMu      sync.Mutex
+	outputAt   map[string]int64
+	outputDone map[string]bool // ended, and read to the end
+	stdin      io.WriteCloser
 
 	mu      sync.Mutex // the translator and the waiters
 	tr      *Translator
@@ -441,6 +446,15 @@ func (rt *runtime) read(stdout io.Reader) {
 				}
 			}
 			for _, e := range res.Events {
+				if e.Kind == session.EventTaskEnded {
+					// The last of what it printed goes before the word that it ended.
+					rt.mu.Lock()
+					file := rt.tr.EndedFile(e.TaskEnd.ID)
+					rt.mu.Unlock()
+					if out := rt.readOutput(e.TaskEnd.ID, file, true); out != nil {
+						rt.out.Send(*out)
+					}
+				}
 				rt.out.Send(e)
 			}
 			// Claude Code does not say how full its context is as it goes, so it is asked once
@@ -649,10 +663,19 @@ func (rt *runtime) followOutput() {
 			continue
 		}
 		lines := map[string]string{}
+		var outs []session.AdapterEvent
 		for id, path := range files {
 			lines[id] = lastLine(path)
+			if out := rt.readOutput(id, path, false); out != nil {
+				outs = append(outs, *out)
+			}
 		}
 		rt.mu.Lock()
+		if !rt.exited {
+			for _, out := range outs {
+				rt.out.Send(out)
+			}
+		}
 		changed := false
 		for id, line := range lines {
 			if rt.tr.SetOutput(id, line) {
@@ -664,6 +687,57 @@ func (rt *runtime) followOutput() {
 		}
 		rt.mu.Unlock()
 	}
+}
+
+// readOutput is what a command has printed to its file since the last read, at most
+// TaskOutputKeep of it, or nil when there is nothing new. final is the read after it ended,
+// after which the file is not followed.
+func (rt *runtime) readOutput(id, path string, final bool) *session.AdapterEvent {
+	rt.outMu.Lock()
+	defer rt.outMu.Unlock()
+	if rt.outputAt == nil {
+		rt.outputAt, rt.outputDone = map[string]int64{}, map[string]bool{}
+	}
+	if path == "" || rt.outputDone[id] {
+		return nil
+	}
+	text, next, skipped := readFrom(path, rt.outputAt[id], session.TaskOutputKeep)
+	rt.outputAt[id] = next
+	if final {
+		delete(rt.outputAt, id)
+		rt.outputDone[id] = true
+	}
+	if text == "" && !skipped {
+		return nil
+	}
+	return &session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: &session.TaskOutput{ID: id, Text: text, Skipped: skipped}}
+}
+
+// readFrom reads a file from offset to its end, keeping at most limit bytes of the end, and
+// says where it ended and whether anything was left out (or the file started again).
+func readFrom(path string, offset, limit int64) (string, int64, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", offset, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", offset, false
+	}
+	size, skipped := st.Size(), false
+	if size < offset {
+		offset, skipped = 0, true // replaced or cut short: what was passed on no longer leads here
+	}
+	if size-offset > limit {
+		offset, skipped = size-limit, true
+	}
+	if size == offset {
+		return "", offset, skipped
+	}
+	buf := make([]byte, size-offset)
+	n, _ := f.ReadAt(buf, offset)
+	return string(buf[:n]), offset + int64(n), skipped
 }
 
 var ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07`)
