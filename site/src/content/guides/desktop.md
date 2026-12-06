@@ -66,7 +66,7 @@ Your host agents keep running when you close or quit the app. While Outpost stay
 
 Allow Outpost notifications in your operating system. **Preferences → Notifications → Notify me on this computer** controls them for this computer and is on by default.
 
-Select an alert to open its session, then review and answer the request. You may also receive a phone alert: a desktop system notification does not yet keep the phone quiet. See [when desktop and phone alerts appear](/docs/notifications/) for activity rules and Linux support.
+Select an alert to open its session, then review and answer the request. With desktop v0.1.384 or later, your phone is alerted only if you do not open the session within 20 seconds. See [when desktop and phone alerts appear](/docs/notifications/) for activity rules and Linux support.
 
 ## Update the app
 
