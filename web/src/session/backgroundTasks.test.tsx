@@ -94,11 +94,14 @@ describe('when output is asked for', () => {
     for (const status of ['running', 'completed', 'unknown'] as const) expect(outputPollDelay(status, false)).toBeUndefined()
   })
 
-  it('bounds a long command so the output and its controls stay in reach', () => {
+  it('bounds a long title, command and folder so the output and its controls stay in reach', () => {
     const script = Array.from({ length: 30 }, (_, i) => `echo step ${i}`).join('\n')
-    const html = renderToStaticMarkup(<TaskDetails task={view({ command: script })} />)
-    const box = html.match(/<div class="([^"]*)"[^>]*aria-label="Command"/)
-    expect(box?.[1]).toContain('max-h-32')
-    expect(box?.[1]).toContain('overflow-y-auto')
+    const html = renderToStaticMarkup(<TaskDetails task={view({ title: script.slice(0, 512), command: script, cwd: '/deep'.repeat(60) })} />)
+    expect(html.match(/<h3 class="([^"]*)"/)?.[1]).toContain('line-clamp-3')
+    const meta = html.match(/<div class="([^"]*)" data-testid="task-meta"/)?.[1]
+    expect(meta).toContain('max-h-[25dvh]')
+    expect(meta).toContain('overflow-y-auto')
+    expect(html.indexOf('data-testid="task-meta"')).toBeLessThan(html.indexOf('aria-label="Command"'))
+    expect(html.indexOf('aria-label="Command"')).toBeLessThan(html.indexOf('/deep/deep'))
   })
 })

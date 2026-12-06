@@ -2041,6 +2041,37 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
+    // A Codex task named by a long script (its title is its command, 512 bytes of it) from a
+    // deep folder, on the smallest phone: the details still leave the output and its controls
+    // on screen, and nothing runs off the side.
+    {
+      const before = page.viewportSize()
+      await page.setViewportSize({ width: 320, height: 568 })
+      await page.goto(base + '/gallery/background-tasks')
+      await page.getByRole('button', { name: /^Inspect set -euo pipefail/ }).click()
+      const detail = page.getByRole('dialog').getByTestId('task-detail')
+      await detail.getByTestId('task-log').getByText('shard 2/6').waitFor()
+      const fits = await page.evaluate(() => {
+        const inView = (prefix) => {
+          const b = [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.getAttribute('aria-label')?.startsWith(prefix))
+          const r = b?.getBoundingClientRect()
+          return !!r && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.height > 0
+        }
+        const log = document.querySelector('[role="dialog"] [data-testid="task-log"]').getBoundingClientRect()
+        const meta = document.querySelector('[role="dialog"] [data-testid="task-meta"]')
+        return {
+          copy: inView('Copy output'), download: inView('Download output'), stop: inView('Stop '),
+          log: log.height >= 90 && log.bottom <= innerHeight,
+          metaScrolls: meta.scrollHeight > meta.clientHeight,
+          noSideways: document.documentElement.scrollWidth <= innerWidth && document.querySelector('[role="dialog"]').scrollWidth <= innerWidth,
+        }
+      })
+      ok('a long script title and deep folder leave the output and its controls on a 320×568 phone',
+        fits.copy && fits.download && fits.stop && fits.log && fits.metaScrolls && fits.noSideways, JSON.stringify(fits))
+      await shot('background-task-long-command-320', { animations: 'disabled' })
+      await page.keyboard.press('Escape')
+      await page.setViewportSize(before)
+    }
     // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     {

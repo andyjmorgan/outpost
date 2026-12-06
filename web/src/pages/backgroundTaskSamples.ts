@@ -12,6 +12,17 @@ export type TaskSample = Omit<TaskView, 'startedAt' | 'endedAt'> & {
   nextOutput?: string[]
 }
 
+// Codex names a terminal by its command, and the host keeps 512 bytes of a title: a long script
+// is its own title, from a deep folder.
+const SOAK = [
+  'set -euo pipefail',
+  'for shard in 1 2 3 4 5 6; do',
+  '  OUTPOST_E2E_SHARD="$shard/6" OUTPOST_E2E_MUX=1 node web/tests/e2e.mjs chromium --grep "background tasks|reconnect|stop" --retries 2 --reporter line 2>&1 | tee "/tmp/outpost-soak/shard-$shard.log"',
+  '  grep -E "^(  FAIL|  ok )" "/tmp/outpost-soak/shard-$shard.log" | sort | uniq -c | sort -rn | head -20',
+  'done',
+  'go test -race -count=3 ./internal/host/session ./internal/host/harness/codex ./internal/host/harness/claudecode 2>&1 | tee /tmp/outpost-soak/race.log',
+].join('\n')
+
 export const backgroundTaskSamples: TaskSample[] = [
   {
     id: 'b7f2c91', harness: 'claude', title: 'Run browser checks', status: 'running', canStop: true, ago: 134,
@@ -48,6 +59,12 @@ export const backgroundTaskSamples: TaskSample[] = [
       '14:34:12 [vite] hmr update /src/session/BackgroundTasks.tsx',
     ],
     nextOutput: ['14:34:23 [vite] hmr update /src/session/BackgroundTasks.tsx', '14:34:24 [vite] updated in 38 ms'],
+  },
+  {
+    id: '58', harness: 'codex', title: new TextDecoder().decode(new TextEncoder().encode(SOAK).slice(0, 512)).replace(/\uFFFD$/, ''), status: 'running', canStop: true, ago: 95,
+    cwd: '/home/build/src/github.com/example-org/outpost-monorepo/.claude/worktrees/background-task-details-with-a-very-long-branch-name/internal/host/harness/codex/testdata',
+    command: SOAK,
+    output: ['shard 1/6', '  ok   chromium  a background task opens its details', '  ok   chromium  stop targets only the selected task', 'shard 2/6'],
   },
   {
     id: 'gemini-build', harness: 'gemini', title: 'Build web client', status: 'running', canStop: false, ago: 38,
