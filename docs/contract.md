@@ -773,7 +773,7 @@ Content-Type: application/json
 | --- | --- |
 | `client` | A UUID the window or app installation makes up once and keeps. |
 | `kind` | `web`, `desktop` or `ios`. |
-| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes. `nearby`: not active, but the person is at this computer (desktop app only; nothing reports it yet). `away`: anything else. |
+| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes. `nearby`: not active, but the person is at this computer, where the app would show them a system notification: the screen is unlocked, the keyboard or mouse was used in the last 60 seconds in any app, and notifications are allowed and switched on (desktop app only). `away`: anything else. |
 | `seen` | Optional. `true`: this client tells the relay which requests it showed the person ([below](#alerts-seen-in-an-app)). |
 | `notices` | Optional. `true`: this client shows the notes an agent sends the person itself ([below](#notes-from-an-agent)). |
 
@@ -799,6 +799,11 @@ A lifecycle alert goes to the phone unless one of these holds:
   have `OUTPOST_FEATURE_PRESENCE_ONLY=true`;
 - a client of the account holds an `active` lease. A request that needs a decision then
   waits to be seen, as described next.
+
+With no `active` lease, a desktop app's `nearby` lease does not keep an alert from the phone.
+It delays one: a request that needs a decision waits 20 seconds for the person to open the
+system notification the app shows ([below](#alerts-seen-in-an-app)). A session that
+finished or failed shows no notification, and goes to the phone at once.
 
 The second one is how the relay decided before leases, and it stays until the clients that
 report leases are out. With `presence_only` on, a client from before leases holds nothing
@@ -834,6 +839,13 @@ the word covers whatever the session is asking.
 - A client sends it only when it is `active` and has put the request on screen: its toast,
   or the session itself when that is the one open. The relay ignores it unless a client of
   the account holds an `active` lease, so an app nobody is using can't quiet the phone.
+- **At the computer, not in Outpost** (no `active` lease, a `nearby` one from a client that
+  sends `seen`): the wait is 20 seconds, for the desktop app's system notification. Clicking
+  it brings the window forward at that session. The app first reports `active`, then that
+  the request was seen, and the phone is left alone. Coming to the app without opening that
+  session is not seeing it: the phone is alerted when the 20 seconds are up.
+- A client whose window is not in use but has the session open keeps the word for up to 20
+  seconds, and sends it if the person comes to the window while the request still stands.
 - It may arrive before the machine's own word of the request. The relay remembers it for
   30 seconds.
 - `completed` and `failed` alerts are never held. While a client is `active` they stay off
@@ -883,7 +895,7 @@ the phone whoever is in an app, as it always did.
 | The person is | `steer` | `info` |
 | --- | --- | --- |
 | in an app (`active`, with `notices`) | A toast. The phone is alerted only if no app says it was seen within 10 seconds. | A toast. Nothing else. |
-| at the computer, not in Outpost (`nearby`, desktop app) | A system notification, and the phone. | The phone. |
+| at the computer, not in Outpost (`nearby`, desktop app) | A system notification. The phone is alerted only if it is not opened within 20 seconds. | The phone. |
 | away | The phone. | The phone. |
 
 - A client that shows a note says so with `POST /api/v1/alerts/seen`, as for a request. A
