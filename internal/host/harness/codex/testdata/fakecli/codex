@@ -19,8 +19,11 @@ if sys.argv[1:2] != ['app-server']:
     sys.exit(2)
 
 log = open(os.environ['FAKE_CODEX_LOG'], 'a')
+import threading
+out_lock = threading.Lock()
 def out(o):
-    print(json.dumps(o), flush=True)
+    with out_lock:  # a timer may write too
+        print(json.dumps(o), flush=True)
 def note(method, params=None, **more):
     out({'method': method, 'params': params or more})
 
@@ -106,6 +109,13 @@ for line in sys.stdin:
     elif method == 'thread/backgroundTerminals/terminate':
         terminals = [t for t in terminals if t['processId'] != m['params']['processId']]
         out({'id':m['id'], 'result':{}})
+        if m['params']['processId'] == 'test-terminal':
+            # The command's last word comes a while after the stop was acknowledged, with the
+            # last of its output and no exit code: the task stays stopped, its output grows.
+            last = threading.Timer(3, note, args=('item/completed',), kwargs={'threadId':thread, 'item':{'type':'commandExecution','id':'test-process','command':'go test ./...','status':'completed',
+                'aggregatedOutput':'--- PASS: TestBackgroundTasks (0.41s)\nsignal: terminated\n','exitCode':None}})
+            last.daemon = True
+            last.start()
         if serving and serving['stop'] and m['params']['processId'] == serving['process']:
             # Acknowledged first; the command's own last word comes after.
             srv, st = serving['item'], serving['turn']

@@ -1478,6 +1478,11 @@ for (const engine of engines) {
     ok('a stopped background terminal says it was stopped, with no exit code it never had',
       await terminalDetail.getByText(/^Exit /).count() === 0 && await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).count() === 0)
     await terminalDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    // The last of its output arrives after it is already Stopped, with nothing else changing:
+    // the open details still show it.
+    await terminalDetail.getByTestId('task-log').getByText('signal: terminated').waitFor({ timeout: 15000 })
+    ok('output kept after a task already ended still shows in its open details',
+      await terminalDetail.getByText('Stopped', { exact: true }).isVisible() && await terminalDetail.getByText(/^Exit /).count() === 0)
     await terminalDetail.getByRole('button', { name: 'All tasks' }).click()
     const tasksNav = page.getByRole('navigation', { name: 'Background tasks' })
     await tasksNav.getByText('Recent', { exact: false }).waitFor()
@@ -1490,7 +1495,7 @@ for (const engine of engines) {
     await page.getByRole('tab', { name: /Background tasks/ }).click()
     await page.getByRole('navigation', { name: 'Background tasks' }).getByRole('button', { name: 'Inspect go test ./...' }).click()
     const reloaded = page.getByTestId('task-detail')
-    await reloaded.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    await reloaded.getByTestId('task-log').getByText('signal: terminated').waitFor()
     ok('after a reload a stopped task still says so, with the output that was kept',
       await reloaded.getByText('Stopped', { exact: true }).isVisible() && await reloaded.getByText(/^Exit /).count() === 0)
     await reloaded.getByRole('button', { name: 'All tasks' }).click()

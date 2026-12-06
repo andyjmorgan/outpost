@@ -207,6 +207,11 @@ func TestStoppingABackgroundTerminalThroughTheAppServer(t *testing.T) {
 	if stops := r.sent("thread/backgroundTerminals/terminate"); len(stops) != 1 || stops[0]["processId"] != "test-terminal" {
 		t.Fatalf("terminate calls: %v", stops)
 	}
+	// Its last output comes after the stop was acknowledged: kept, and the task stays stopped.
+	r.output(id, "test-terminal", func(p session.TaskOutputPage) bool { return strings.HasSuffix(p.Text, "signal: terminated\n") })
+	if s, _ := r.store.Session(r.ctx, id); s.RecentTasks[0].Status != session.TaskStopped || s.RecentTasks[0].ExitCode != nil {
+		t.Fatalf("after its last output: %+v", s.RecentTasks[0])
+	}
 }
 
 // output is what the session kept of a task's output, once it is not empty.
