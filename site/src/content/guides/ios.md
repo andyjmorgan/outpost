@@ -12,7 +12,9 @@ Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari a
 
 ## Use the native app
 
-If you already have the Outpost iOS app, sign in with the same account to connect to your hosts. If a new machine asks you to sign in again, refresh your sign-in before retrying the connection.
+If you already have the Outpost iOS app, sign in with the same account to connect to your hosts.
+
+When you add a host, the machine page may ask you to **Sign in again**, even though the app is already signed in. This protects the end-to-end encrypted connection: the new host needs fresh proof linking this iPhone or iPad’s encryption key to your account. Choose **Sign in again**, use the same account on the server’s sign-in page, then return to the machine. You do not need to reinstall the host. See [how this pairing check works](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
 
 The app is your view into the work. Your [Outpost hosts](/docs/) run the coding tools and keep the session history. Switching apps or putting your phone away leaves the agents working there.
 
@@ -82,6 +84,8 @@ The wider view keeps your session list beside the conversation. Read a diff with
 Allow notifications when the native app prompts you. Notifications need a server with push notifications enabled. Signing out unregisters that installation.
 
 Tap an alert to open its conversation or pending request. Opening an approval alert does not approve the action; review and answer it in the conversation.
+
+The phone can stay quiet while you use Outpost elsewhere. Updated web and desktop apps report whether they displayed a question or approval; otherwise, the phone gets an alert after a short wait. An open iOS connection still suppresses automatic session alerts. See [how Outpost routes notifications](/docs/notifications/) for the timing and older-client limits.
 
 A named agent can use `notify_operator` to send you a status alert. An explicit alert reaches registered installations even while a browser is open. It may include a short message of up to 200 characters, which the relay and Apple receive for the lock screen. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
 

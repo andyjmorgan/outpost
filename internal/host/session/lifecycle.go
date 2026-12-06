@@ -7,6 +7,10 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
+// LifecycleClearedCapability is advertised by hosts that report when a pending request is
+// answered or goes away (attention "cleared"), so the relay can take its alert back.
+const LifecycleClearedCapability = "host.lifecycle.cleared"
+
 type lifecycleState struct {
 	Status         string
 	ActiveTurnID   *string
@@ -52,7 +56,15 @@ func (s *Service) followLifecycle(ctx context.Context, sub *Subscriber, head int
 			if e.Seq <= head {
 				continue
 			}
+			// cleared says the request the session was waiting on needs nobody any more.
+			cleared := func(was *PendingRef) {
+				if was != nil && wire.IsOpaqueSessionID(e.SessionID) && wire.IsOpaqueRequestID(was.ID) {
+					send(wire.HostLifecycleParams{V: 1, Seq: e.Seq, At: wire.Time(e.At), Attention: wire.AttentionCleared,
+						SessionID: &e.SessionID, RequestID: &was.ID})
+				}
+			}
 			if e.Type == EventSessionRemoved {
+				cleared(states[e.SessionID].PendingRequest)
 				delete(states, e.SessionID)
 				continue
 			}
@@ -62,6 +74,10 @@ func (s *Service) followLifecycle(ctx context.Context, sub *Subscriber, head int
 			}
 			previous := states[e.SessionID]
 			states[e.SessionID] = next
+			// Before word of what the session needs now: a new request may follow the old at once.
+			if was := previous.PendingRequest; was != nil && (next.PendingRequest == nil || next.PendingRequest.ID != was.ID) {
+				cleared(was)
+			}
 			kind := s.attention(ctx, previous, next)
 			if kind == "" {
 				continue

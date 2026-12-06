@@ -16,11 +16,24 @@ contents:
     dst: /usr/share/applications/outpost-desktop.desktop
   - src: ./build/linux/outpost-desktop.png
     dst: /usr/share/icons/hicolor/512x512/apps/outpost-desktop.png
+  # Lets WebKitGTK's sandbox start where AppArmor restricts user namespaces (Ubuntu 23.10 and
+  # later). postinstall.sh copies it into /etc/apparmor.d where AppArmor 4 is present.
+  - src: ./build/linux/apparmor-profile
+    dst: /usr/share/outpost-desktop/apparmor-profile
+scripts:
+  postinstall: ./build/linux/postinstall.sh
+  postremove: ./build/linux/postremove.sh
 depends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4
+# Tells the app when the computer was last used in an X11 session outside GNOME (idle_linux.go).
+# Without it the app runs, and shows no notifications there.
+recommends:
+  - libxss1
 overrides:
   rpm:
     depends:
       - gtk4
       - webkitgtk6.0
+    recommends:
+      - libXScrnSaver

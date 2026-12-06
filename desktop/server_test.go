@@ -19,6 +19,49 @@ type fakeShell struct {
 	navs     []string
 	opened   []string
 	openFail error
+
+	window     windowState
+	allowed    bool
+	asked      int
+	waiting    []int
+	notices    []notice
+	withdrawn  []string
+	notifyFail error
+}
+
+func (f *fakeShell) Window() windowState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.window
+}
+
+func (f *fakeShell) AllowNotifications() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked++
+	return f.allowed
+}
+
+func (f *fakeShell) Notify(n notice) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.notifyFail != nil {
+		return f.notifyFail
+	}
+	f.notices = append(f.notices, n)
+	return nil
+}
+
+func (f *fakeShell) Withdraw(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.withdrawn = append(f.withdrawn, id)
+}
+
+func (f *fakeShell) Attention(waiting int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waiting = append(f.waiting, waiting)
 }
 
 func (f *fakeShell) Navigate(p string) {

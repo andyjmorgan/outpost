@@ -20,6 +20,12 @@ At desktop width, Activity lists every open session. On a phone, it shows the la
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
 
+## When a machine cannot reconnect
+
+A red count on **Machines** means some hosts could not reconnect after repeated attempts. It remains visible when the sidebar is collapsed. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
+
+An offline host stays quiet until it appears online again. Check its network connection and whether the computer is awake. If a new host asks for **Sign in again**, that is a [device-pairing security check](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again); finish the sign-in before retrying.
+
 <span id="move-between-desktop-and-android"></span>
 
 ## Continue on another device
@@ -27,6 +33,8 @@ You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up
 Open Outpost on the other device and sign in with the same account. Select the session under **Activity** to read its replies, review **Changes** or answer a pending approval. Closing the app or browser leaves the agent running on its host.
 
 At desktop width, you can also [open a terminal](/docs/terminal/). See [iPhone and iPad access](/docs/ios/) for Safari and native app notifications.
+
+A background browser tab does not keep your phone quiet. While you use the console, it reports when it displays an approval or question so Outpost can avoid a duplicate phone alert. See [when notifications reach each device](/docs/notifications/).
 
 ## Work in the session canvas
 

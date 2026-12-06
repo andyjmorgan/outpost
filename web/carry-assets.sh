@@ -34,6 +34,8 @@ elif [ -d "$prev/web/assets" ] && [ -n "$(ls "$prev/web/assets")" ]; then
 fi
 
 last=$(ls "$lists" | sort | tail -n 1 | cut -d- -f1)
+# Strip the zero padding before doing arithmetic: the shell reads 000008 as an invalid octal number.
+last=$(printf '%s' "$last" | sed 's/^0*//')
 next=$(printf '%06d' $(( ${last:-0} + 1 )))
 safe=$(printf '%s' "$version" | tr -c 'A-Za-z0-9._' '_')
 ls "$dist/assets" 2>/dev/null | sort > "$lists/$next-$safe.list"

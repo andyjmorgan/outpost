@@ -136,6 +136,21 @@ into completion alerts. Repeat the PUT to replace this installation's token or c
 Before sign-out, or when notifications are disabled, send an authenticated
 `DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
 
+The relay holds an alert back while someone is using an app on the account, which each client
+reports as a [presence lease](docs/contract.md#presence-leases). Set
+`OUTPOST_FEATURE_PRESENCE_ONLY=true` once the web and desktop clients that report leases are
+out: until then an open browser tab or desktop app holds alerts back as well, whether or not
+anyone is looking at it.
+
+While someone is using an app, an approval or question waits 10 seconds for the app to say it
+showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,
+the phone is alerted. With nobody in an app but someone at a computer where the desktop app
+shows a system notification, the wait is 20 seconds, for them to open it. A request that was seen alerts the phone once if it is still not
+answered when the person stops using Outpost, or 15 minutes after it was seen. An answer in
+between takes the alert back. A note an agent sends itself (`notify_operator`) follows the
+[same rules](docs/contract.md#notes-from-an-agent), and a relay without Apple push accepts
+one while an app is in use.
+
 A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
 `sessionId`. Open the session or Activity and read the pending question over the encrypted channel.
 The future `ask_operator` tool can use the existing session request of kind `question` to trigger

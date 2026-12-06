@@ -12,6 +12,7 @@ import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
+import { checkActivityFilters } from './activity-filters.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -202,6 +203,7 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
   try {
+    if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -216,6 +218,7 @@ for (const engine of engines) {
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+      ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
       await page.getByLabel('New branch').fill('feature/slow')
       await page.getByLabel('First prompt').fill('survive the disconnect')
       await page.getByLabel('Permissions').selectOption('ask')
@@ -287,9 +290,40 @@ for (const engine of engines) {
       await lab.context().close()
     }
 
+    // What the page tells the server of its presence (src/outpost/presence.ts).
+    const presence = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'PUT' || new URL(req.url()).pathname !== '/api/v1/presence') return
+      const res = await req.response().catch(() => null)
+      presence.push({ ...req.postDataJSON(), status: res?.status() })
+    })
+    const presenceSaid = async (state, from = 0) => {
+      const deadline = Date.now() + 5000
+      while (Date.now() < deadline && !presence.slice(from).some((p) => p.state === state)) await page.waitForTimeout(50)
+      return presence.slice(from).find((p) => p.state === state)
+    }
+
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
+    {
+      // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
+      const first = await presenceSaid('active')
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && first.notices === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      const hide = (hidden) => page.evaluate((h) => {
+        if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+        else delete document.visibilityState
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden)
+      let from = presence.length
+      await hide(true)
+      const away = await presenceSaid('away', from)
+      ok('a hidden window gives its lease up', away?.status === 204 && away.client === first?.client, JSON.stringify(presence))
+      from = presence.length
+      await hide(false)
+      const back = await presenceSaid('active', from)
+      ok('a window shown again takes its lease back', back?.status === 204 && back.client === first?.client, JSON.stringify(presence))
+    }
     // Every step is shown for most of this run; quiet mode, the default, has its own check.
     const quiet = (on) => page.evaluate((q) => fetch('/api/v1/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quiet: q }) }).then((r) => r.status), on)
     ok('preferences can be saved', (await quiet(false)) === 200)
@@ -884,6 +918,14 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     await page.waitForTimeout(500)
     ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    ok('and the tab is titled plainly', (await page.title()) === 'Outpost', await page.title())
+    // What the page tells the server it showed the person (src/outpost/alerts.ts).
+    const seenSaid = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'POST' || new URL(req.url()).pathname !== '/api/v1/alerts/seen') return
+      const res = await req.response().catch(() => null)
+      seenSaid.push({ ...req.postDataJSON(), status: res?.status() })
+    })
     const afar = await (await browser.newContext()).newPage()
     await afar.goto(waitingUrl)
     await afar.getByPlaceholder('Message Claude…').fill('from afar')
@@ -891,6 +933,10 @@ for (const engine of engines) {
     const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
     await waitToast.waitFor({ timeout: 15000 })
     ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && !seenSaid.length; ) await page.waitForTimeout(50)
+    ok('and the server is told the person was shown it, so the phone stays quiet',
+      seenSaid.length === 1 && seenSaid[0].status === 204 && waitingUrl.endsWith('/' + seenSaid[0].session) && !!seenSaid[0].host && /^req_[0-9a-f]{32}$/.test(seenSaid[0].request ?? ''),
+      JSON.stringify(seenSaid))
     const strip = page.locator('[data-needs-you]')
     await strip.waitFor()
     await page.waitForTimeout(600)
@@ -898,14 +944,144 @@ for (const engine of engines) {
     const stripBox = await strip.boundingBox()
     const toastBox = await waitToast.boundingBox()
     ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
+    ok('and the tab says how many are waiting, for when it is behind another', (await page.title()) === '(1) Outpost', await page.title())
     await strip.click()
     await page.waitForURL(waitingUrl)
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
     ok('and opens the session, its request pinned', (await strip.count()) === 0)
     await waitToast.waitFor({ state: 'detached' })
+    ok('the session on screen still counts in the tab', (await page.title()) === '(1) Outpost', await page.title())
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
+    await page.waitForFunction(() => document.title === 'Outpost', null, { timeout: 5000 }).catch(() => {})
+    ok('answered, the tab is titled plainly again', (await page.title()) === 'Outpost', await page.title())
+
+    // The agent tells the person something itself (the notify_operator tool, called here as a
+    // session's own command would): it shows in the app they are using, and the server is told.
+    const tell = (kind, message) => `$ python3 ${join(root, 'web/tests/notify-operator.py')} ${join(home, 'cli.log')} ${kind} "${message}"`
+    for (const [kind, message] of [['info', 'Backup finished'], ['steer', 'Come and look']]) {
+      const before = seenSaid.length
+      await page.getByPlaceholder('Message Claude…').fill(tell(kind, message))
+      await page.keyboard.press('Enter')
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+      const notice = page.locator('[data-sonner-toast]', { hasText: message })
+      await notice.waitFor({ timeout: 15000 })
+      await page.locator('[data-session-status="idle"]').waitFor()
+      // The session is on screen, so its request to run the command is said to be seen too.
+      const said = () => seenSaid.slice(before).filter((x) => !x.request)
+      for (const deadline = Date.now() + 5000; Date.now() < deadline && !said().length; ) await page.waitForTimeout(50)
+      ok(`a note the agent sends (${kind}) shows in the app in use, and the server is told it was seen`,
+        said().length === 1 && said()[0].status === 204 && waitingUrl.endsWith('/' + said()[0].session), JSON.stringify(seenSaid.slice(before)))
+      if (kind === 'steer' && shots) {
+        await page.waitForTimeout(600)
+        await shot('5i-operator-notice')
+      }
+    }
     await afar.context().close()
+
+    // The desktop app, stood in for: the page is told it is one (the meta tag the app adds),
+    // and what it asks of the app's shell (/desktop/) is answered here. In the tray with
+    // someone at the computer it tells the server so, shows a system notification for a
+    // request, and says the request was seen only once a click has brought its window forward.
+    {
+      const shell = { window: { visible: true, focused: true, idleSeconds: 5, locked: false, notifications: true }, events: [], notified: [], attention: [] }
+      const desk = await (await browser.newContext()).newPage()
+      // Added as the page is parsed, before its scripts run. (Answering the page itself from
+      // here would make Chromium refuse its sockets to this computer.)
+      await desk.addInitScript(() => {
+        const mark = () => {
+          if (!document.head) return false
+          const meta = document.createElement('meta')
+          meta.name = 'outpost-desktop'
+          meta.content = '1'
+          document.head.appendChild(meta)
+          return true
+        }
+        if (!mark()) new MutationObserver((_, o) => mark() && o.disconnect()).observe(document, { childList: true, subtree: true })
+      })
+      await desk.route(
+        (url) => url.origin === base && url.pathname.startsWith('/desktop/'),
+        async (route) => {
+          const req = route.request()
+          const path = new URL(req.url()).pathname
+          const json = (v) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
+          if (path === '/desktop/window') return json(shell.window)
+          if (path === '/desktop/notifications') return json({ allowed: true })
+          if (path === '/desktop/events') {
+            // The app holds this open; here each answer carries what happened since the last.
+            await new Promise((r) => setTimeout(r, 150))
+            return route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: shell.events.splice(0).map((e) => JSON.stringify(e) + '\n').join('') })
+          }
+          if (path === '/desktop/notify') {
+            if (req.method() === 'POST') shell.notified.push(req.postDataJSON())
+            return route.fulfill({ status: 204 })
+          }
+          if (path === '/desktop/attention') {
+            shell.attention.push(req.postDataJSON().waiting)
+            return route.fulfill({ status: 204 })
+          }
+          return route.fulfill({ status: 404 })
+        },
+      )
+      // What this window tells the server, in the order the server answered.
+      const told = []
+      desk.on('requestfinished', async (req) => {
+        const path = new URL(req.url()).pathname
+        if (path !== '/api/v1/presence' && path !== '/api/v1/alerts/seen') return
+        const res = await req.response().catch(() => null)
+        told.push({ path, ...req.postDataJSON(), status: res?.status() })
+      })
+      const toldOf = async (what, from = 0) => {
+        for (const deadline = Date.now() + 10000; Date.now() < deadline && !told.slice(from).some(what); ) await desk.waitForTimeout(50)
+        return told.slice(from).find(what)
+      }
+      const windowIs = (w) => {
+        Object.assign(shell.window, w)
+        shell.events.push({ window: { ...shell.window } })
+      }
+      await desk.goto(base + '/activity')
+      await desk.locator('[data-current-sessions] a').first().waitFor()
+      const inUse = await toldOf((t) => t.state === 'active')
+      ok('the desktop app in use says so, as a desktop', inUse?.status === 204 && inUse.kind === 'desktop' && inUse.seen === true && inUse.notices === true, JSON.stringify(told))
+
+      let from = told.length
+      windowIs({ visible: false, focused: false })
+      const near = await toldOf((t) => t.state === 'nearby', from)
+      ok('closed to the tray with someone at the computer, it says nearby', near?.status === 204 && near.client === inUse?.client && !told.slice(from).some((t) => t.state === 'away'), JSON.stringify(told.slice(from)))
+
+      from = told.length
+      await page.getByPlaceholder('Message Claude…').fill('from the tray')
+      await page.keyboard.press('Enter')
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+      for (const deadline = Date.now() + 10000; Date.now() < deadline && !shell.notified.length; ) await desk.waitForTimeout(50)
+      const sessionPath = new URL(waitingUrl).pathname
+      ok('a request raises a system notification that opens its session', shell.notified.length === 1 && shell.notified[0].path === sessionPath && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
+      for (const deadline = Date.now() + 5000; Date.now() < deadline && shell.attention.at(-1) !== 1; ) await desk.waitForTimeout(50)
+      ok('and marks the tray icon', shell.attention.at(-1) === 1, JSON.stringify(shell.attention))
+      await desk.waitForTimeout(500)
+      ok('nothing says it was seen while the window is in the tray', !told.slice(from).some((t) => t.path === '/api/v1/alerts/seen'), JSON.stringify(told.slice(from)))
+
+      // The click: the app brings the window forward and says which session to open.
+      from = told.length
+      windowIs({ visible: true, focused: true })
+      shell.events.push({ open: shell.notified[0].path })
+      const seenIt = await toldOf((t) => t.path === '/api/v1/alerts/seen', from)
+      const since = told.slice(from)
+      const active = since.findIndex((t) => t.state === 'active' && t.status === 204)
+      ok('the click opens the session', new URL(desk.url()).pathname === sessionPath, desk.url())
+      ok('and the server is told it was seen, after it was told the window is in use',
+        seenIt?.status === 204 && /^req_[0-9a-f]{32}$/.test(seenIt.request ?? '') && sessionPath.endsWith('/' + seenIt.session) && active >= 0 && active < since.indexOf(seenIt),
+        JSON.stringify(since))
+
+      // Nobody has touched the computer for a while: the window in the tray is away.
+      from = told.length
+      windowIs({ visible: false, focused: false, idleSeconds: 600 })
+      const gone = await toldOf((t) => t.state === 'away', from)
+      ok('in the tray with nobody at the computer, it says away', gone?.status === 204 && !told.slice(from).some((t) => t.state === 'nearby'), JSON.stringify(told.slice(from)))
+      await desk.context().close()
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+      await page.locator('[data-session-status="idle"]').waitFor()
+    }
 
     // A question survives the machine restarting: the session still needs you, listed as such,
     // and the answer goes in as a message to the resumed conversation.
@@ -957,7 +1133,8 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
-    await page.getByLabel('New branch').fill('claude/e2e-' + engine)
+    ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
+    await page.getByLabel('New branch').fill('outpost/e2e-' + engine)
     const source = page.getByLabel('Start from', { exact: true })
     ok('main defaults to its published tip', await source.inputValue() === 'published origin/main')
     const firstPrompt = page.getByRole('textbox', { name: 'First prompt' })
@@ -965,7 +1142,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByText('Couldn’t fetch origin/main').waitFor()
     await page.getByRole('button', { name: 'Use local main' }).click()
-    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'claude/e2e-' + engine)
+    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'outpost/e2e-' + engine)
     await firstPrompt.fill('')
     await source.selectOption('published origin/main')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -977,7 +1154,7 @@ for (const engine of engines) {
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
-    await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    await page.getByTestId('branch-chip').getByText('outpost/e2e-' + engine).waitFor()
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
@@ -991,7 +1168,7 @@ for (const engine of engines) {
     await detailsTab.click()
     await detailsHint.waitFor({ state: 'hidden' })
     const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
-    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    await workspace.getByText('outpost/e2e-' + engine, { exact: true }).waitFor()
     ok('details start with the machine, working path, branch and main checkout',
       await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
       && await workspace.getByText(hostname(), { exact: true }).isVisible()
@@ -1549,7 +1726,7 @@ for (const engine of engines) {
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/claude/e2e-' + engine).length > 0)
+    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')

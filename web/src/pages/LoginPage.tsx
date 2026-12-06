@@ -5,6 +5,15 @@ import { login } from '../auth'
 import { isDesktop } from '../desktop'
 
 // Each provider button sends its Keycloak identity-provider hint.
+//
+// Every mark is the provider's own artwork, unaltered, from its brand kit, and the providers' rules
+// set the button: Apple's logo must be black on white or white on black, Google's "G" must be on
+// white inside a button edge, and GitHub's mark may only be black or white. So the buttons are
+// white with Google's grey edge in every theme, whatever the page around them.
+//   Apple      developer.apple.com/design/resources ("Sign in with Apple" logo-only file)
+//   Google     developers.google.com/identity/branding-guidelines (icon-only button)
+//   GitHub     brand.github.com/foundations/logo (Invertocat)
+//   Microsoft  learn.microsoft.com/entra/identity-platform/howto-add-branding-in-apps
 
 function MicrosoftIcon({ className }: { className?: string }) {
   return (
@@ -17,38 +26,37 @@ function MicrosoftIcon({ className }: { className?: string }) {
   )
 }
 
+// Apple's file is the whole button face: the padding around the logo is part of the artwork, so it
+// is drawn at the button's full size. The square the file draws is the button, hence the view box.
 function AppleIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+    <svg className={className} viewBox="6 6 44 44" aria-hidden="true">
+      <path fill="#000" d="M28.2226562,20.3846154 C29.0546875,20.3846154 30.0976562,19.8048315 30.71875,19.0317864 C31.28125,18.3312142 31.6914062,17.352829 31.6914062,16.3744437 C31.6914062,16.2415766 31.6796875,16.1087095 31.65625,16 C30.7304687,16.0362365 29.6171875,16.640178 28.9492187,17.4494596 C28.421875,18.06548 27.9414062,19.0317864 27.9414062,20.0222505 C27.9414062,20.1671964 27.9648438,20.3121424 27.9765625,20.3604577 C28.0351562,20.3725366 28.1289062,20.3846154 28.2226562,20.3846154 Z M25.2929688,35 C26.4296875,35 26.9335938,34.214876 28.3515625,34.214876 C29.7929688,34.214876 30.109375,34.9758423 31.375,34.9758423 C32.6171875,34.9758423 33.4492188,33.792117 34.234375,32.6325493 C35.1132812,31.3038779 35.4765625,29.9993643 35.5,29.9389701 C35.4179688,29.9148125 33.0390625,28.9122695 33.0390625,26.0979021 C33.0390625,23.6579784 34.9140625,22.5588048 35.0195312,22.474253 C33.7773438,20.6382708 31.890625,20.5899555 31.375,20.5899555 C29.9804688,20.5899555 28.84375,21.4596313 28.1289062,21.4596313 C27.3554688,21.4596313 26.3359375,20.6382708 25.1289062,20.6382708 C22.8320312,20.6382708 20.5,22.5950413 20.5,26.2911634 C20.5,28.5861411 21.3671875,31.013986 22.4335938,32.5842339 C23.3476562,33.9129053 24.1445312,35 25.2929688,35 Z" />
     </svg>
   )
 }
 
+// Google's current "G" is a gradient its SVG draws with HTML, so this is the centre of its
+// pre-approved icon-only button image, cut inside the button's edge.
 function GoogleIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4" />
-      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-    </svg>
-  )
+  return <img src="/brand/google-g.png" alt="" className={className} />
 }
 
 function GitHubIcon({ className }: { className?: string }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 .7a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.28-5.27-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.71 5.38-5.29 5.67.42.36.79 1.06.79 2.14v3.18c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z" />
+    <svg className={className} viewBox="0 0 98 96" aria-hidden="true">
+      <path fill="#000" d="M41.4395 69.3848C28.8066 67.8535 19.9062 58.7617 19.9062 46.9902C19.9062 42.2051 21.6289 37.0371 24.5 33.5918C23.2559 30.4336 23.4473 23.7344 24.8828 20.959C28.7109 20.4805 33.8789 22.4902 36.9414 25.2656C40.5781 24.1172 44.4062 23.543 49.0957 23.543C53.7852 23.543 57.6133 24.1172 61.0586 25.1699C64.0254 22.4902 69.2891 20.4805 73.1172 20.959C74.457 23.543 74.6484 30.2422 73.4043 33.4961C76.4668 37.1328 78.0937 42.0137 78.0937 46.9902C78.0937 58.7617 69.1934 67.6621 56.3691 69.2891C59.623 71.3945 61.8242 75.9883 61.8242 81.252L61.8242 91.2051C61.8242 94.0762 64.2168 95.7031 67.0879 94.5547C84.4102 87.9512 98 70.6289 98 49.1914C98 22.1074 75.9883 6.69539e-07 48.9043 4.309e-07C21.8203 1.92261e-07 -1.9479e-07 22.1074 -4.3343e-07 49.1914C-6.20631e-07 70.4375 13.4941 88.0469 31.6777 94.6504C34.2617 95.6074 36.75 93.8848 36.75 91.3008L36.75 83.6445C35.4102 84.2188 33.6875 84.6016 32.1562 84.6016C25.8398 84.6016 22.1074 81.1563 19.4277 74.7441C18.375 72.1602 17.2266 70.6289 15.0254 70.3418C13.877 70.2461 13.4941 69.7676 13.4941 69.1934C13.4941 68.0449 15.4082 67.1836 17.3223 67.1836C20.0977 67.1836 22.4902 68.9063 24.9785 72.4473C26.8926 75.2227 28.9023 76.4668 31.2949 76.4668C33.6875 76.4668 35.2187 75.6055 37.4199 73.4043C39.0469 71.7773 40.291 70.3418 41.4395 69.3848Z" />
     </svg>
   )
 }
 
+// Icon sizes are each kit's proportions in a 48px button: Google's 40px button scaled up, Apple's
+// file edge to edge, and GitHub's and Microsoft's marks at half the button.
 const providers = [
-  { id: 'google', name: 'Google', icon: GoogleIcon },
-  { id: 'github', name: 'GitHub', icon: GitHubIcon },
-  { id: 'microsoft', name: 'Microsoft', icon: MicrosoftIcon },
-  { id: 'apple', name: 'Apple', icon: AppleIcon },
+  { id: 'google', name: 'Google', icon: GoogleIcon, iconClassName: 'size-9' },
+  { id: 'github', name: 'GitHub', icon: GitHubIcon, iconClassName: '!size-6' },
+  { id: 'microsoft', name: 'Microsoft', icon: MicrosoftIcon, iconClassName: '!size-6' },
+  { id: 'apple', name: 'Apple', icon: AppleIcon, iconClassName: '!size-12' },
 ]
 
 export function LoginPage() {
@@ -76,12 +84,12 @@ export function LoginPage() {
               <Button
                 key={provider.id}
                 variant="outline"
-                className="size-12 px-0"
+                className="size-12 overflow-hidden border-[#747775] bg-white px-0 hover:bg-white hover:opacity-85"
                 title={`Sign in with ${provider.name}`}
                 aria-label={`Sign in with ${provider.name}`}
                 onClick={() => start(provider.id)}
               >
-                <provider.icon className="!size-6" />
+                <provider.icon className={provider.iconClassName} />
               </Button>
             ))}
           </div>

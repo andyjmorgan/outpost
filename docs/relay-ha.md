@@ -13,8 +13,18 @@ the iOS app and the agent, and what a deployment needs.
 - A client that arrives at a process which does not hold its machine is carried to the one that
   does over a gRPC connection between the two. Machine-to-machine channels cross the same way.
   The frames are not read or changed on the way.
-- Tickets, the directory, preferences, and "has this account an app open" are all in PostgreSQL,
-  so every process gives the same answer.
+- Tickets, the directory, preferences, "has this account an app open" and each client's
+  presence lease ([contract.md](contract.md#presence-leases)) are all in PostgreSQL, so every
+  process gives the same answer.
+- An alert waiting to be seen in an app ([contract.md](contract.md#alerts-seen-in-an-app)) is
+  held in memory by the process that holds the machine's socket. Word that it was seen may
+  arrive at any process, which passes it on through `NOTIFY`. If that is lost, the phone is
+  alerted after the 10 seconds. A process told to stop sends what it holds before it goes;
+  one that crashes loses it.
+- An alert that was seen and waits for its answer is in PostgreSQL (`relay_kept_alerts`,
+  unlogged). Every process checks it every 5 seconds, and whichever takes a due alert deletes
+  it in the same statement, so the phone is alerted once. Word that the request was answered
+  (`cleared`) is applied by the process holding the machine's socket.
 - A machine that says nothing for 75 seconds is taken for dead (the agent pings every 15).
 
 ## What clients see

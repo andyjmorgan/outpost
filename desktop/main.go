@@ -11,12 +11,14 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"image/color"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -26,9 +28,12 @@ import (
 // version is stamped at build time: -ldflags "-X main.version=v0.1.N".
 var version = "dev"
 
+// controlPlane is the Outpost server the app works with. A test build can be pointed at a
+// local one: -ldflags "-X main.controlPlane=http://127.0.0.1:8080". Only at build time, so
+// nothing on the computer can redirect an installed app.
+var controlPlane = "https://dash.agentoutpost.app"
+
 const (
-	// controlPlane is the Outpost server the app works with.
-	controlPlane = "https://dash.agentoutpost.app"
 	// loopbackPort is fixed: the window's storage, which holds this app's browser key and its
 	// sign-in, belongs to the origin, port included. The identity provider also has to know the
 	// address it may send the browser back to.
@@ -60,6 +65,7 @@ func run() error {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", loopbackPort)
 
 	var window *application.WebviewWindow
+	var sh *wailsShell
 	show := func() {
 		if window == nil {
 			return
@@ -67,6 +73,9 @@ func run() error {
 		window.Show()
 		window.UnMinimise()
 		window.Focus()
+		if sh != nil {
+			sh.announce()
+		}
 	}
 
 	app := application.New(application.Options{
@@ -87,11 +96,14 @@ func run() error {
 		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true, ProgramName: "outpost-desktop"},
 	})
 
-	sh := &wailsShell{app: app, origin: origin, show: show}
+	sh = &wailsShell{app: app, origin: origin, show: show}
+	sh.notes = newNotifier(sh.open)
+	app.RegisterService(application.NewService(sh.notes))
 	srv, err := newServer(origin, upstream, web, sh, readSelf)
 	if err != nil {
 		return err
 	}
+	sh.emit = srv.hub.publish
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", loopbackPort))
 	if err != nil {
 		return fmt.Errorf("port %d on this computer is in use, and Outpost needs it: %w", loopbackPort, err)
@@ -118,15 +130,55 @@ func run() error {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
 		e.Cancel()
+		sh.announce()
 	})
+	// The page is told whenever its window shows, hides, or gains or loses the keyboard: only
+	// the app knows that for certain (window.go).
+	for _, e := range []events.WindowEventType{
+		events.Common.WindowShow, events.Common.WindowHide, events.Common.WindowFocus, events.Common.WindowLostFocus,
+		events.Common.WindowMinimise, events.Common.WindowUnMinimise, events.Common.WindowRestore,
+	} {
+		window.OnWindowEvent(e, func(*application.WindowEvent) { sh.announce() })
+	}
 
 	tray := app.SystemTray.New()
+	// The same icon with a dot, for while a session is waiting (tray.go). Without one the
+	// plain icon stays.
+	plain, template := trayIcon, false
 	if runtime.GOOS == "darwin" {
-		tray.SetTemplateIcon(trayTemplateIcon)
-	} else {
-		tray.SetIcon(trayIcon)
+		plain, template = trayTemplateIcon, true
 	}
-	tray.SetTooltip("Outpost")
+	fill := dotColor
+	if template {
+		fill = color.NRGBA{A: 0xff}
+	}
+	dotted, err := withDot(plain, fill)
+	if err != nil {
+		log.Printf("the tray icon gets no dot: %v", err)
+		dotted = plain
+	}
+	setTray := func(icon []byte) {
+		if template {
+			tray.SetTemplateIcon(icon)
+		} else {
+			tray.SetIcon(icon)
+		}
+	}
+	setTray(plain)
+	if runtime.GOOS == "linux" {
+		// The name a Linux desktop shows above the tooltip; on macOS a label is text in the
+		// menu bar, which the icon doesn't want.
+		tray.SetLabel("Outpost")
+	}
+	tray.SetTooltip(trayTip(0))
+	sh.attend = func(waiting int) {
+		if waiting > 0 {
+			setTray(dotted)
+		} else {
+			setTray(plain)
+		}
+		tray.SetTooltip(trayTip(waiting))
+	}
 	menu := application.NewMenu()
 	menu.Add("Open Outpost").OnClick(func(*application.Context) { show() })
 	menu.AddSeparator()
@@ -145,7 +197,72 @@ type wailsShell struct {
 	window *application.WebviewWindow
 	origin string
 	show   func()
+	notes  *notifier
+	// emit sends an event to the page (events.go).
+	emit func(event)
+	// attend shows on the tray icon how many sessions are waiting (tray.go).
+	attend    func(waiting int)
+	attending sync.Mutex
+	waiting   int
+
+	mu        sync.Mutex
+	announcer *time.Timer
 }
+
+// Attention marks the tray icon while sessions are waiting on the person. The page says so
+// on every change, and again when it loads, so only a change touches the icon.
+func (s *wailsShell) Attention(waiting int) {
+	s.attending.Lock()
+	defer s.attending.Unlock()
+	if s.waiting == waiting {
+		return
+	}
+	s.waiting = waiting
+	if s.attend != nil {
+		s.attend(waiting)
+	}
+}
+
+// Window asks the window and the system. It must not be called on the main thread: the
+// window's answers come from there.
+func (s *wailsShell) Window() windowState {
+	in := readInput()
+	if s.window == nil {
+		return in.state(false, false, s.notes.allowed(false))
+	}
+	visible := s.window.IsVisible() && !s.window.IsMinimised()
+	return in.state(visible, s.window.IsFocused(), s.notes.allowed(false))
+}
+
+// announce tells the page the window's state, shortly: off the caller's goroutine, which may
+// be the main thread's, and once the change has settled (a show is followed by a focus).
+func (s *wailsShell) announce() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.announcer != nil {
+		s.announcer.Stop()
+	}
+	s.announcer = time.AfterFunc(50*time.Millisecond, func() {
+		if s.window != nil && s.emit != nil {
+			now := s.Window()
+			s.emit(event{Window: &now})
+		}
+	})
+}
+
+// open brings the window forward and has the page go to a path of its own, without loading
+// the page again: a notification was clicked.
+func (s *wailsShell) open(path string) {
+	if s.window == nil || s.emit == nil {
+		return
+	}
+	s.show()
+	s.emit(event{Open: path})
+}
+
+func (s *wailsShell) AllowNotifications() bool { return s.notes.allowed(true) }
+func (s *wailsShell) Notify(n notice) error    { return s.notes.send(n) }
+func (s *wailsShell) Withdraw(id string)       { s.notes.withdraw(id) }
 
 func (s *wailsShell) Navigate(path string) {
 	if s.window == nil {

@@ -399,6 +399,16 @@
   to { transform: translateY(0); }
 }
 
+/* Activity filters use the same panel as a bottom sheet on phones and a drawer on desktop. */
+.activity-filter-panel { animation: sheet-in 180ms ease-out; }
+@media (min-width: 48rem) {
+  .activity-filter-panel { animation-name: activity-filter-in; }
+}
+@keyframes activity-filter-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
 /* The three dots on an agent that is working. */
 @keyframes dot-bounce {
   0%,

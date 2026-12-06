@@ -38,6 +38,8 @@ func (s *Server) Handler() http.Handler {
 	// when the operator has paused registration and delivery.
 	mux.HandleFunc("DELETE /api/v1/push/installations/{id}", s.pushInstallation)
 	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
+	mux.HandleFunc("PUT /api/v1/presence", s.putPresence)
+	mux.HandleFunc("POST /api/v1/alerts/seen", s.alertSeen)
 	mux.HandleFunc("DELETE /api/v1/account", s.deleteAccount)
 	mux.HandleFunc("GET /api/v1/preferences", s.getPreferences)
 	mux.HandleFunc("PUT /api/v1/preferences", s.putPreferences)
