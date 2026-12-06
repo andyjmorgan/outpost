@@ -1,6 +1,5 @@
 import OutpostModel
 import OutpostTransport
-import OutpostWire
 import SwiftUI
 
 /// The bar under the conversation: staged images, the session's status line, then the box with Attach,
@@ -510,7 +509,7 @@ private struct SettingsRows: View {
                     Task { await model.configure(new.args) }
                 })) {
                     let allowed = PermissionMode.allCases.filter {
-                        $0 == mode || PermissionMode.offered($0, harness: session.harness.rawValue, permissionModes: model.permissionModes(for: session.harness))
+                        $0 == mode || PermissionMode.offered($0, harness: session.harness.rawValue, permissionModes: model.permissionModes(for: session.harness.rawValue))
                     }
                     ForEach(allowed, id: \.self) {
                         Text($0.label).tag($0)

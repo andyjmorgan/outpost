@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import OutpostModel
 import OutpostTransport
-import OutpostWire
 
 struct AgentMachine: Identifiable, Hashable, Sendable {
     let id: String

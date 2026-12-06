@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import OutpostTransport
-import OutpostWire
 
 /// What the Activity store needs from the transport. `ConnectionManager` in the app.
 public protocol ActivityBackend: Sendable {

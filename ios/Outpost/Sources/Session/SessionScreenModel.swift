@@ -4,7 +4,6 @@ import UIKit
 import UniformTypeIdentifiers
 import OutpostModel
 import OutpostTransport
-import OutpostWire
 
 /// One open session: its connection, its SessionView, and the composer's state.
 @MainActor @Observable
@@ -103,8 +102,8 @@ final class SessionScreenModel {
 
     var session: Session? { view.state.session }
 
-    func permissionModes(for harness: OutpostWire.Harness) -> [SessionMode]? {
-        harness == .antigravity ? antigravityModes : nil
+    func permissionModes(for harness: String) -> [SessionMode]? {
+        harness == "antigravity" ? antigravityModes : nil
     }
 
     var opensCommits: Bool {
