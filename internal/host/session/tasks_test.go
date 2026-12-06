@@ -315,3 +315,30 @@ func TestTheStrongestEndStands(t *testing.T) {
 		}
 	}
 }
+
+// From an independent review: a failure that comes after a completion, with no exit code.
+func TestReviewLateFailureOverridesGenericCompletion(t *testing.T) {
+	s := &Session{BackgroundTasks: []BackgroundTask{{ID: "p", Kind: "command", Status: TaskRunning}}}
+	s.endTask(TaskEnd{ID: "p", Status: TaskCompleted}, "")
+	s.endTask(TaskEnd{ID: "p", Status: TaskFailed}, "")
+	if len(s.RecentTasks) != 1 || s.RecentTasks[0].Status != TaskFailed {
+		t.Fatalf("late explicit failure hidden: %+v", s.RecentTasks)
+	}
+}
+
+// From an independent review: a native id used again does not show the last one's output.
+func TestReviewReusedNativeIDDoesNotInheritOutput(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("background jobs")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "p", ItemID: "old", Kind: "command"}}}
+	rt.events <- AdapterEvent{Kind: EventTaskOutput, TaskOutput: &TaskOutput{ID: "p", Text: "old command output\n"}}
+	rt.events <- AdapterEvent{Kind: EventTaskEnded, TaskEnd: &TaskEnd{ID: "p", Status: TaskCompleted}}
+	r.until(id, "first job ended", func(s *Session) bool { return len(s.RecentTasks) == 1 })
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "p", ItemID: "new", Kind: "command"}}}
+	r.until(id, "second job running", func(s *Session) bool { return len(s.BackgroundTasks) == 1 && s.BackgroundTasks[0].ItemID == "new" })
+	got, err := r.svc.TaskOutput(r.ctx, id, "p")
+	if err != nil || got.Text != "" {
+		t.Fatalf("new task inherited old task output: %+v, %v", got, err)
+	}
+}

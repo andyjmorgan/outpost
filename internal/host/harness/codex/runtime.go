@@ -369,7 +369,7 @@ type runtime struct {
 	// process and item) has been.
 	terminalOf     map[string]string
 	stopping       map[string]bool
-	ended          map[string]bool
+	ended          map[string]endedTerminal
 	outputAt       map[string]int
 	outputDone     map[string]bool
 	checkTerminals chan struct{}

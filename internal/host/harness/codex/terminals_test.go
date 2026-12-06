@@ -269,3 +269,93 @@ func TestAStoppedServerGetsItsLastWord(t *testing.T) {
 		return p.Text == "booting\nready\nrequest 1\nterminated\n" && !p.Truncated
 	})
 }
+
+// From an independent review: the native completion translator, not a synthetic item, with
+// the poller having passed on part of the output first.
+func TestReviewNativeCompletionKeepsFinalOutput(t *testing.T) {
+	for _, watched := range []bool{false, true} { // as the review wrote it, and as a poll leaves it
+		rt := rig(t)
+		rt.terminalOf = map[string]string{"i": "p"}
+		if watched {
+			rt.tr.WatchOutput("i")
+		}
+		reviewNativeCompletion(t, rt)
+	}
+}
+
+func reviewNativeCompletion(t *testing.T, rt *runtime) {
+	t.Helper()
+	rt.tr.builder("i").WriteString("first\n")
+	rt.terminalOutput("p", "i", false)
+	rt.tr.Frame([]byte(`{"method":"item/commandExecution/outputDelta","params":{"itemId":"i","delta":"last\n"}}`))
+	res := rt.tr.Frame([]byte(`{"method":"item/completed","params":{"item":{"id":"i","type":"commandExecution","command":"make","status":"completed","aggregatedOutput":"first\nlast\n","exitCode":0}}}`))
+	var output string
+	var end *session.TaskEnd
+	for _, e := range res.Events {
+		o, n := ends(rt.terminalEnded(e))
+		output += o
+		if n != nil {
+			end = n
+		}
+	}
+	if !strings.Contains(output, "last\n") || end == nil || end.Status != session.TaskCompleted {
+		t.Fatalf("final retained bytes = %q, want last newline; end=%+v", output, end)
+	}
+}
+
+// The same without Codex's aggregate: the streamed rest still arrives.
+func TestReviewNativeCompletionWithoutAggregateKeepsFinalOutput(t *testing.T) {
+	rt := rig(t)
+	rt.terminalOf = map[string]string{"i": "p"}
+	rt.tr.WatchOutput("i")
+	rt.tr.builder("i").WriteString("first\n")
+	rt.terminalOutput("p", "i", false)
+	rt.tr.Frame([]byte(`{"method":"item/commandExecution/outputDelta","params":{"itemId":"i","delta":"last\n"}}`))
+	res := rt.tr.Frame([]byte(`{"method":"item/completed","params":{"item":{"id":"i","type":"commandExecution","command":"make","status":"completed","exitCode":0}}}`))
+	var output string
+	for _, e := range res.Events {
+		o, _ := ends(rt.terminalEnded(e))
+		output += o
+	}
+	if output != "last\n" {
+		t.Fatalf("final retained bytes = %q, want only the rest", output)
+	}
+}
+
+// A stop Codex refuses is not a stop: the command's own end is how it ended.
+func TestARefusedStopLeavesTheTaskItsOwnEnd(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_codex_serve_refuse"
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "codex", "cwd": r.cwd, "mode": session.ModeAuto, "prompt": "Serve and refuse a stop", "messageId": "msg-1"})
+	s := r.until(id, "the server to be listed", func(s *session.Session) bool { return len(s.BackgroundTasks) == 1 })
+	task := s.BackgroundTasks[0].ID
+	r.cmd(id, "task.stop", map[string]any{"taskId": task})
+	s = r.until(id, "the server to end", func(s *session.Session) bool {
+		return len(s.RecentTasks) == 1 && s.RecentTasks[0].Status != session.TaskRunning
+	})
+	if got := s.RecentTasks[0]; got.Status != session.TaskFailed || got.ExitCode == nil || *got.ExitCode != 1 {
+		t.Fatalf("ended: %+v", got)
+	}
+}
+
+// After an acknowledged stop, what comes later is passed on for what it adds: output once,
+// then an exit code once, and nothing for a repeat.
+func TestAStoppedTerminalTakesEachLaterFactOnce(t *testing.T) {
+	rt := rig(t)
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if _, end := ends(rt.terminalEnd("p1", "i", session.TaskStopped, nil, nil)); end == nil {
+		t.Fatal("the stop")
+	}
+	out, end := ends(rt.terminalEnd("p1", "i", session.TaskStopped, nil, &session.TaskOutput{ID: "p1", Text: "bye\n", Replace: true}))
+	if out != "bye\n" || end == nil || end.ExitCode != nil {
+		t.Fatalf("the output: %q %+v", out, end)
+	}
+	out, end = ends(rt.terminalEnd("p1", "i", session.TaskStopped, ptr(143), &session.TaskOutput{ID: "p1", Text: "bye\n", Replace: true}))
+	if out != "" || end == nil || end.ExitCode == nil || *end.ExitCode != 143 {
+		t.Fatalf("the exit code, without the output again: %q %+v", out, end)
+	}
+	if again := rt.terminalEnd("p1", "i", session.TaskStopped, ptr(143), nil); len(again) != 0 {
+		t.Fatalf("a repeat: %+v", again)
+	}
+}

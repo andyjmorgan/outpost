@@ -101,6 +101,8 @@ for line in sys.stdin:
                 note('item/completed', threadId=thread, turnId=st, item={**command, 'status':'failed', 'aggregatedOutput':'booting\nready\nrequest 1\nrequest 2\n', 'exitCode':1})
                 note('turn/completed', threadId=thread, turn={'id':st, 'status':'completed', 'error':None})
                 serving, turn = None, None
+    elif method == 'thread/backgroundTerminals/terminate' and serving and serving['refuse'] and m['params']['processId'] == serving['process']:
+        out({'id':m['id'], 'result':{'terminated':False}})
     elif method == 'thread/backgroundTerminals/terminate':
         terminals = [t for t in terminals if t['processId'] != m['params']['processId']]
         out({'id':m['id'], 'result':{}})
@@ -211,9 +213,9 @@ for line in sys.stdin:
             note('turn/completed', threadId=thread, turn={'id': turn, 'status': 'completed'})
             turn = None
             continue
-        if text in ('Serve in the background', 'Serve and stop'):
+        if text in ('Serve in the background', 'Serve and stop', 'Serve and refuse a stop'):
             srv = 'srv-' + key
-            serving = {'item':srv, 'process':'proc-' + key, 'turn':turn, 'polls':0, 'stop':text == 'Serve and stop'}
+            serving = {'item':srv, 'process':'proc-' + key, 'turn':turn, 'polls':0, 'stop':text == 'Serve and stop', 'refuse':text == 'Serve and refuse a stop'}
             terminals = [{'command':'npm run serve', 'itemId':srv, 'processId':serving['process'], 'cwd':os.getcwd()}]
             note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':srv,'command':'npm run serve','status':'inProgress'})
             # Printed before the first poll lists the terminal.

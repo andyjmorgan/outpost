@@ -153,13 +153,20 @@ func (rt *runtime) StopTask(id string) error {
 		Terminated *bool `json:"terminated"`
 	}
 	_ = json.Unmarshal(res.Result, &done)
-	if done.Terminated == nil || *done.Terminated {
+	rt.mu.Lock()
+	stopped := done.Terminated == nil || *done.Terminated
+	if stopped {
 		// Stopped on request: that is how it ended, whatever its exit code says.
-		rt.mu.Lock()
 		rt.terminalEnd(id, item, session.TaskStopped, nil, nil)
-		rt.mu.Unlock()
+	} else {
+		// Not stopped (it had already ended, or Codex refused): how it ends is its own.
+		delete(rt.stopping, id)
 	}
+	rt.mu.Unlock()
 	rt.refreshTerminals()
+	if !stopped {
+		return errors.New("Codex did not stop this terminal")
+	}
 	return nil
 }
 
@@ -172,7 +179,9 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 		return nil
 	}
 	var body struct {
-		ExitCode *int `json:"exitCode"`
+		ExitCode  *int    `json:"exitCode"`
+		Output    *string `json:"output"`
+		Truncated bool    `json:"outputTruncated"`
 	}
 	_ = json.Unmarshal(ev.Item.Body, &body)
 	rt.mu.Lock()
@@ -208,6 +217,10 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 			latest = &session.TaskOutput{ID: id, Text: text, Skipped: skipped, Replace: whole}
 		}
 		delete(rt.outputAt, key)
+	} else if status != "" && body.Output != nil && rt.tr.text[ev.Item.Key] == nil {
+		// Not watched (its item was never listed as a terminal's before it ended): its card's
+		// output, which the item completing has made the only copy left.
+		latest = &session.TaskOutput{ID: id, Text: *body.Output, Skipped: body.Truncated, Replace: true}
 	}
 	if status == "" {
 		// Only handed back: the terminal runs on, and the item may complete again.
@@ -221,32 +234,42 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 	return rt.terminalEnd(id, ev.Item.Key, status, body.ExitCode, latest)
 }
 
-// terminalEnd passes on the last of a terminal's output and the word that it ended, once, and
-// returns what it sent. An end with nothing to show for it (a stop Codex acknowledged before
-// the command's own last word) may be followed by one that has its exit code or output; the
-// session keeps the stop. It is sent with rt.mu held, as a poll's output is, so nothing a poll
+// terminalEnd passes on the last of a terminal's output and the word that it ended, and returns
+// what it sent. A later end is passed on only for what it adds: a stop Codex acknowledged
+// before the command's own last word is followed by that word's output and exit code, each
+// once; the session keeps the stop. It is sent with rt.mu held, as a poll's output is, so nothing a poll
 // read goes out after the end. Called with rt.mu held.
 func (rt *runtime) terminalEnd(id, item, status string, code *int, final *session.TaskOutput) []session.AdapterEvent {
-	key, evidence := id+"\x00"+item, code != nil || final != nil
-	if seen, ok := rt.ended[key]; ok && (seen || !evidence) {
+	key := id + "\x00" + item
+	seen, again := rt.ended[key]
+	var out []session.AdapterEvent
+	switch {
+	case !again:
+		if o := rt.terminalOutput(id, item, true); final != nil {
+			out = append(out, session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: final})
+		} else if o != nil {
+			out = append(out, *o)
+		}
+	case final != nil && !seen.output:
+		out = append(out, session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: final})
+	case code != nil && !seen.code:
+		// Only what is new: the exit code, with the end already passed on.
+	default:
 		return nil
 	}
 	if rt.ended == nil {
-		rt.ended = map[string]bool{}
+		rt.ended = map[string]endedTerminal{}
 	}
-	rt.ended[key] = evidence
-	var out []session.AdapterEvent
-	if o := rt.terminalOutput(id, item, true); final != nil {
-		out = append(out, session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: final})
-	} else if o != nil {
-		out = append(out, *o)
-	}
+	rt.ended[key] = endedTerminal{code: seen.code || code != nil, output: seen.output || final != nil}
 	out = append(out, session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: &session.TaskEnd{ID: id, Key: item, Status: status, ExitCode: code}})
 	for _, e := range out {
 		rt.out.Send(e)
 	}
 	return out
 }
+
+// endedTerminal is what a terminal's end has passed on: its exit code, and its whole output.
+type endedTerminal struct{ code, output bool }
 
 // terminalOutput is what a terminal's command printed since it was last passed on, at most
 // TaskOutputKeep of it, from the output Codex streamed for its item. Called with rt.mu held.

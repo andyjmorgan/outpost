@@ -125,6 +125,12 @@ export function TaskDetails({
     return () => clearTimeout(timer)
   }, [copied])
   useEffect(() => setStopping(false), [task.status])
+  // A stop the harness turns down is only logged on the machine: after a while, offer it again.
+  useEffect(() => {
+    if (!stopping) return
+    const timer = setTimeout(() => setStopping(false), 15_000)
+    return () => clearTimeout(timer)
+  }, [stopping])
   const plain = lines.join('\n')
   const copy = async () => {
     try {
