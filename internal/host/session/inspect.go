@@ -76,18 +76,21 @@ func (s *Service) Inspect(ctx context.Context, sessionID string) (*Details, erro
 // InspectIf is Inspect, but with ifRunning it starts nothing: a session whose harness is not
 // running is answered from the store and marked Dormant. A page that shows details by itself,
 // unasked, uses it, so that looking through old sessions does not leave their harnesses running.
+// Completed sessions always return stored details without starting a process.
 func (s *Service) InspectIf(ctx context.Context, sessionID string, ifRunning bool) (*Details, error) {
+	l := s.session(sessionID)
+	l.mu.Lock()
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil {
+		l.mu.Unlock()
 		return nil, err
 	}
 	if sess == nil {
+		l.mu.Unlock()
 		return nil, errf("not_found", "no such session")
 	}
-	l := s.session(sessionID)
-	l.mu.Lock()
 	var rt Runtime
-	dormant := ifRunning && l.rt == nil
+	dormant := sess.ArchivedAt != nil || ifRunning && l.rt == nil
 	if !dormant {
 		rt, err = s.runtime(ctx, l, sessionID, "")
 	}

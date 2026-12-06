@@ -101,6 +101,7 @@ type live struct {
 	mu            sync.Mutex      // one decision at a time per session
 	retiring      <-chan struct{} // an old process must exit before its conversation can be opened again
 	rt            Runtime
+	generation    atomic.Uint64 // completion invalidates instructions queued for the old runtime
 	loaded        bool
 	turnOrd       int
 	itemOrd       int
@@ -499,6 +500,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			sess.ArchivedAt = nil
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
+			err = s.planComplete(ctx, sess, &w)
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
@@ -519,13 +521,21 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		return 0, err
 	}
-	if cmd.Op == "session.delete" {
-		// Only once the session is gone is its process let go of. Were it let go of before, a
-		// delete that failed to commit would leave the session with a process nobody listens to.
+	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
+		// Release the runtime only after the record commits. A failed completion or delete
+		// leaves the process attached and its queued instructions intact.
+		l.generation.Add(1)
 		if rt := l.rt; rt != nil {
-			l.rt = nil
-			after = append(after, func() { _ = rt.Close() })
+			l.retiring, l.rt = rt.Done(), nil
+			// Closing must not wait behind an instruction blocked on this very process.
+			go func() {
+				if err := rt.Close(); err != nil {
+					s.Logf("session %s: closing: %v", sess.ID, err)
+				}
+			}()
 		}
+	}
+	if cmd.Op == "session.delete" {
 		l.loaded, l.keys = false, map[string]string{}
 	}
 	for _, f := range after {
@@ -712,8 +722,14 @@ func (s *Service) effect(w *Write, sessionID, kind string, run func() error) fun
 // that is given the effect's id.
 func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run func(id string) error) func() {
 	id := newID("eff")
+	l := s.session(sessionID)
+	generation := l.generation.Load()
 	w.Effects = append(w.Effects, Effect{ID: id, SessionID: sessionID, Kind: kind, ProcessBound: true, Payload: body(payload)})
 	return func() {
+		if l.generation.Load() != generation {
+			_ = s.store.FinishEffect(context.Background(), id, EffectCancelled)
+			return
+		}
 		status := "done"
 		if err := run(id); err != nil {
 			status = "failed"
@@ -869,11 +885,12 @@ func (s *Service) canSteer(l *live, sess *Session) bool {
 // steerEffect hands a message to the running turn once the write is committed.
 func (s *Service) steerEffect(w *Write, l *live, sess *Session, in TurnInput) func() {
 	rt := l.rt
+	generation := l.generation.Load()
 	in.TurnsEnded = l.ended
 	return s.effect(w, sess.ID, "turn.steer", func() error {
 		err := rt.Steer(in)
 		if err != nil {
-			err = s.steerFailed(sess.ID, in, err)
+			err = s.steerFailed(sess.ID, generation, in, err)
 		}
 		return err
 	})
@@ -984,11 +1001,14 @@ func withIntent(raw json.RawMessage, intent string) json.RawMessage {
 // message becomes a queued turn of its own, started now if nothing else is running or else
 // when the running turn ends, and it is delivered once. Any other failure is shown on the
 // message. It returns the error left to report, nil once the message is queued.
-func (s *Service) steerFailed(sessionID string, in TurnInput, cause error) error {
+func (s *Service) steerFailed(sessionID string, generation uint64, in TurnInput, cause error) error {
 	ctx := context.Background()
 	l := s.session(sessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.generation.Load() != generation {
+		return nil // completion cancelled this message, even if the session has since reopened
+	}
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil || sess == nil {
 		return cause
@@ -1116,6 +1136,12 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 }
 
 func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, forTurn string) (Runtime, error) {
+	if sess.ArchivedAt != nil {
+		return nil, errf("conflict", "this session is complete; reopen it or send a message to continue")
+	}
+	if forTurn != "" && (sess.ActiveTurnID == nil || *sess.ActiveTurnID != forTurn) {
+		return nil, errf("conflict", "this turn is no longer active")
+	}
 	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
 		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
