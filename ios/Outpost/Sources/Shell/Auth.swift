@@ -129,7 +129,8 @@ final class Auth {
         case google, github, microsoft, apple
         var id: String { rawValue }
 
-        static let offered: [Provider] = [.google, .github, .microsoft, .apple]
+        /// In alphabetical order, the same as the web and Keycloak's own sign-in page.
+        static let offered: [Provider] = [.apple, .github, .google, .microsoft]
     }
 
     func signIn(with provider: Provider? = nil) async {
