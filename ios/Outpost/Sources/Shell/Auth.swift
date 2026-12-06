@@ -22,6 +22,8 @@ final class Auth {
     private(set) var state: State = .checking
     private(set) var signingIn = false
     private(set) var signInError: String?
+    /// The server's password_signin switch: a link to the identity provider's own page.
+    private(set) var passwordSignIn = false
     let server: URL
 
     @ObservationIgnored private let identity: Identity
@@ -54,6 +56,7 @@ final class Auth {
             let config = try await RelayAPI.config(server: server)
             self.config = config
             if config.dev { state = .dev; return }
+            passwordSignIn = (try? await RelayAPI.features(server: server))?["password_signin"] == true
             tokens = (try? store.read(StoreAccount.tokens)).flatMap { try? JSONDecoder().decode(Tokens.self, from: $0) }
             guard tokens != nil else { state = .signedOut; return }
             _ = try? await fresh()
