@@ -802,7 +802,7 @@ Content-Type: application/json
 | --- | --- |
 | `client` | A UUID the window or app installation makes up once and keeps. |
 | `kind` | `web`, `desktop` or `ios`. |
-| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes. `nearby`: not active, but the person is at this computer, where the app would show them a system notification: the screen is unlocked, the keyboard or mouse was used in the last 60 seconds in any app, and notifications are allowed and switched on (desktop app only). `away`: anything else. |
+| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes (the iOS app: it is in front). `nearby`: not active, but the person is at this computer, where the app would show them a system notification: the screen is unlocked, the keyboard or mouse was used in the last 60 seconds in any app, and notifications are allowed and switched on (desktop app only). `away`: anything else. |
 | `seen` | Optional. `true`: this client tells the relay which requests it showed the person ([below](#alerts-seen-in-an-app)). |
 | `notices` | Optional. `true`: this client shows the notes an agent sends the person itself ([below](#notes-from-an-agent)). |
 
@@ -823,11 +823,11 @@ away, so a client that crashes, sleeps or goes offline stops counting within 45 
 
 A lifecycle alert goes to the phone unless one of these holds:
 
-- the iOS app has a channel open through the relay;
-- a browser or the desktop app has a channel open through the relay, and the relay doesn't
-  have `OUTPOST_FEATURE_PRESENCE_ONLY=true`;
 - a client of the account holds an `active` lease. A request that needs a decision then
-  waits to be seen, as described next.
+  waits to be seen, as described next. A client that doesn't say what it shows (no `seen`,
+  as the iOS app) is taken at its word that the person sees everything there;
+- an app (the iOS app, a browser or the desktop app) has a channel open through the relay,
+  and the relay doesn't have `OUTPOST_FEATURE_PRESENCE_ONLY=true`.
 
 With no `active` lease, a desktop app's `nearby` lease does not keep an alert from the phone.
 It delays one: a request that needs a decision waits 20 seconds for the person to open the
@@ -836,7 +836,9 @@ finished or failed shows no notification, and goes to the phone at once.
 
 The second one is how the relay decided before leases, and it stays until the clients that
 report leases are out. With `presence_only` on, a client from before leases holds nothing
-back, so the phone gets every alert until that tab reloads or that app updates. When the
+back, so the phone gets every alert until that tab reloads or that app updates. An iOS app
+from before leases shows no banner over itself while it is in front, so there the alert is
+sent and not seen twice. When the
 relay can't read the leases, it sends the alert. A note an agent sends itself
 (`notify_operator`) has rules of its own, [below](#notes-from-an-agent).
 

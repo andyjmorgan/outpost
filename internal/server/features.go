@@ -26,10 +26,11 @@ const FeatureClientMux = "client_mux"
 // is not a switch. A client reports its presence only where it is listed.
 const FeaturePresence = "presence"
 
-// FeaturePresenceOnly stops an open browser socket from holding a phone alert back: only a
-// client's active lease does (and, for now, the iOS app's socket). Turn it on once the web
-// and desktop clients that report leases are out. A client from before then holds nothing
-// back, so the phone gets every alert until it reloads or updates.
+// FeaturePresenceOnly stops an app's open socket from holding a phone alert back: only a
+// client's active lease does. Turn it on once the web and desktop clients that report leases
+// are out. A client from before then holds nothing back, so the phone gets every alert until
+// it reloads or updates. That goes for the iOS app too: one from before leases is sent every
+// alert, and shows none over itself while it is on screen.
 const FeaturePresenceOnly = "presence_only"
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

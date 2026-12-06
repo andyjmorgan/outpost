@@ -259,19 +259,32 @@ func TestPresenceDecidesThePush(t *testing.T) {
 				t.Fatal("nobody there, and no push")
 			}
 			// A client from before leases, with only its socket: the tab in the background, the
-			// desktop app in the tray. It holds the push back until the flag, and never after.
-			sockets("browser")
-			if got := pushing(s, h); got != only {
-				t.Fatalf("an open browser socket: push %v", got)
+			// desktop app in the tray, the iOS app the system has not closed yet. It holds the
+			// push back until the flag, and never after.
+			for _, app := range []string{"browser", "ios"} {
+				sockets(app)
+				if got := pushing(s, h); got != only {
+					t.Fatalf("an open %s socket: push %v", app, got)
+				}
 			}
-			// The MCP service's socket never counted. The iOS app's still does.
+			// The MCP service's socket never counted.
 			sockets("other")
 			if !pushing(s, h) {
 				t.Fatal("a socket that is no app held the push back")
 			}
+			// The iOS app in use says so itself, as any client does. It does not say what it
+			// shows, so it is taken at its word that the person sees everything there.
 			sockets("ios")
-			if s.routePush(h, pushAlert{attention: wire.AttentionQuestion}) != pushNo {
-				t.Fatal("the iOS app on screen was pushed to")
+			if err := store.SetLease(ctx, Lease{Owner: "alice", Client: otherClient, Kind: "ios", State: PresenceActive}, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionCompleted} {
+				if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
+					t.Fatalf("the iOS app on screen: %s routed %d", kind, route)
+				}
+			}
+			if err := store.DropLease(ctx, "alice", otherClient); err != nil {
+				t.Fatal(err)
 			}
 			// Someone using an app, whatever sockets it has (the desktop app reaching only the
 			// agent beside it has none here): a question waits to be seen, and a session that

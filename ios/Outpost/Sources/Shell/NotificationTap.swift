@@ -30,9 +30,12 @@ final class NotificationTapDelegate: NSObject, UIApplicationDelegate, UNUserNoti
         PushNotifications.shared.didFail(error)
     }
 
-    /// The open app shows "Needs you" in place, so no system banner on top of it.
+    /// The open app shows "Needs you" in place, so no system banner on top of it. A note an agent
+    /// sent itself is shown nowhere in the app, so that one gets its banner.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
-        async -> UNNotificationPresentationOptions { [] }
+        async -> UNNotificationPresentationOptions {
+        NotificationTap.showsOverApp(notification.request.content.userInfo) ? [.banner, .list, .sound] : []
+    }
 
     private func receive(_ tap: NotificationTap, id: String) {
         guard lastNotificationId != id else { return }

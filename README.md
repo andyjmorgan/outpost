@@ -136,10 +136,9 @@ Before sign-out, or when notifications are disabled, send an authenticated
 `DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
 
 The relay holds an alert back while someone is using an app on the account, which each client
-reports as a [presence lease](docs/contract.md#presence-leases). Set
-`OUTPOST_FEATURE_PRESENCE_ONLY=true` once the web and desktop clients that report leases are
-out: until then an open browser tab or desktop app holds alerts back as well, whether or not
-anyone is looking at it.
+(web, desktop and iOS) reports as a [presence lease](docs/contract.md#presence-leases). Set
+`OUTPOST_FEATURE_PRESENCE_ONLY=true` once the clients that report leases are out: until then
+an app's open connection holds alerts back as well, whether or not anyone is looking at it.
 
 While someone is using an app, an approval or question waits 10 seconds for the app to say it
 showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,

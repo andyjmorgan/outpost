@@ -59,6 +59,7 @@ struct RootShell: View {
             if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            AppPresence.shared.set(active: phase == .active, relay: app.transport.relay)
             if phase == .active {
                 app.resume()
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }
