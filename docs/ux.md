@@ -34,8 +34,9 @@ finished** for a minute. Background commands are listed under **Running** and **
 with its status and time. One opens to its command, folder when known, exit code when reported,
 and the output the machine kept: followed while it runs, with copy, download and a link to the
 originating item. A wide pane shows list and details side by side, a narrow one one at a time,
-and a phone opens the details full screen with **All tasks** to go back. Stop is in the details
-of a running task, disabled with a note when the harness can't stop that task alone. A command
+and a phone opens the details full screen with **All tasks** to go back. Stop is on each running
+row and in its details, and stops only that task. It is left off the row, and disabled with a
+note in the details, when the harness can't stop that task alone. A command
 that ended without the harness saying how is **Outcome unknown**, never done. Recent commands
 are the host's (`recentTasks`), so they survive a reload. Codex background terminals come from
 the app-server's terminal list when available.
