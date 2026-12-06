@@ -1152,4 +1152,68 @@ func TestOrdinaryScheduledWakesRespectParkedQuestionsAndQueueOrdering(t *testing
 			}
 		})
 	}
+
+	// 5. Regression: Stop (turn.interrupt) on a waiting named session or an ordinary session
+	// with a user-only queued turn does not auto-start queued work, while EventRequestClosed on
+	// an ordinary session with a queued wake unblocks that wake.
+	for _, tc := range []struct {
+		name    string
+		named   bool
+		trigger string
+	}{
+		{"stop on named waiting session keeps queued wake paused", true, "scheduled"},
+		{"stop on ordinary waiting session keeps queued user turn paused", false, "user"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, false)
+			id, _ := waitOn(r, "question")
+			r.restart()
+			s, err := r.store.Session(r.ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.named {
+				s.Agent = &AgentProfile{Job: "watch", Revision: "rev"}
+				s.Title = ptr("Navi")
+				if _, err := r.store.Commit(r.ctx, Write{AgentDocument: &AgentDocument{ID: id, Document: "instructions"}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			now := time.Now().UTC()
+			qTurn := &Turn{ID: "trn-stop-queued", SessionID: id, Ordinal: 2, Status: TurnQueued, Trigger: tc.trigger, StartedAt: now}
+			qItem := &Item{ID: "itm-stop-queued", SessionID: id, TurnID: qTurn.ID, Ordinal: 10, Type: "user_message", Status: ItemCompleted,
+				StartedAt: now, EndedAt: &now, Body: body(map[string]any{"text": "queued-behind-stop", "images": []string{}, "intent": "queued"})}
+			r.seed([]any{s, qTurn, qItem})
+
+			r.must(r.cmd(id, "turn.interrupt", map[string]any{}))
+			r.quiet()
+			s, _ = r.store.Session(r.ctx, id)
+			queued, _ := r.store.TurnsWithStatus(r.ctx, id, TurnQueued)
+			if s.Status != StatusIdle || s.PendingRequest != nil || len(queued) != 1 {
+				t.Fatalf("%s: status=%s pending=%+v queued=%+v", tc.name, s.Status, s.PendingRequest, queued)
+			}
+		})
+	}
+
+	t.Run("harness closing parked question unblocks ordinary queued wake", func(t *testing.T) {
+		r := newRig(t, false)
+		id := r.start("work")
+		rt := r.untilCalls(1)
+		rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-close")}
+		rt.events <- AdapterEvent{Kind: EventTurnStarted}
+		rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{
+			Key: "q-close", Kind: "question", Title: "Clarify", Answer: AnswerMessage,
+			Questions: []Question{{ID: "q1", Text: "Continue?"}},
+		}}
+		r.until(id, "pending request", func(s *Session) bool { return s.PendingRequest != nil })
+		deliverSelfWake(t, r, id, "wake-after-close")
+		rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+		r.until(id, "waiting", func(s *Session) bool { return s.Status == StatusWaiting && s.ActiveTurnID == nil })
+
+		rt.events <- AdapterEvent{Kind: EventRequestClosed, RequestKey: "q-close"}
+		r.untilCalls(2)
+		if got := rt.Calls()[1]; got != "start:"+notice+"wake-after-close" {
+			t.Fatalf("expected queued wake after harness closed parked question, got %q", got)
+		}
+	})
 }
