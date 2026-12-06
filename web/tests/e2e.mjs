@@ -446,8 +446,8 @@ for (const engine of engines) {
       await page.locator('#new-session-agent-usage').getByText('70% remaining', { exact: true }).waitFor()
       ok('Most headroom selects a native Gemini model over the saved partner model',
         await page.getByLabel('Model', { exact: true }).inputValue() === 'gemini-fixture')
-      ok('automatic Gemini selection still asks for Full access',
-        await page.getByLabel('Permissions', { exact: true }).inputValue() === '' && await page.getByRole('button', { name: 'Create', exact: true }).isDisabled())
+      ok('automatic Gemini selection inherits the saved default permission mode',
+        await page.getByLabel('Permissions', { exact: true }).inputValue() === 'full-access' && await page.getByRole('button', { name: 'Create', exact: true }).isEnabled())
       await page.getByRole('button', { name: 'Cancel' }).click()
       await headroomPrefs('claude')
     }
@@ -480,12 +480,15 @@ for (const engine of engines) {
     const createSession = page.getByRole('button', { name: 'Create', exact: true })
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Gemini Fixture' }).waitFor({ state: 'attached' })
     await agentQuota.getByText('Claude and GPT models', { exact: false }).first().waitFor()
-    ok('Gemini requires an explicit permission even with Full access saved', await permission.inputValue() === '' && await createSession.isDisabled())
-    await permission.selectOption('full-access')
-    ok('choosing Full access enables Gemini', await createSession.isEnabled())
+    ok('Gemini inherits the saved default permission mode', await permission.inputValue() === 'full-access' && await createSession.isEnabled())
+    const geminiOptions = await permission.locator('option').evaluateAll((els) => els.map((el) => el.value))
+    ok('Gemini offers every permission mode', JSON.stringify(geminiOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']))
+    await permission.selectOption('ask')
+    ok('Gemini accepts restricted permission modes', await permission.inputValue() === 'ask' && await createSession.isEnabled())
     await mobileAgent.selectOption('codex')
     await mobileAgent.selectOption('antigravity')
-    ok('switching back to Gemini asks for permissions again', await permission.inputValue() === '' && await createSession.isDisabled())
+    ok('switching back to Gemini preserves the chosen permission mode', await permission.inputValue() === 'ask' && await createSession.isEnabled())
+    await permission.selectOption('full-access')
     await mobileAgent.selectOption('claude')
     await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
@@ -2848,8 +2851,12 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Name', { exact: true }).fill('Gemini MCP check')
     await agentDialog.getByLabel('Job', { exact: true }).fill('Check Outpost tools')
     await agentDialog.getByLabel('Standing prompt').fill('Use the local tools when asked.')
-    ok('a named Gemini agent requires an explicit full-access choice', await agentDialog.getByRole('button', { name: 'Add', exact: true }).isDisabled())
-    await agentDialog.getByLabel('Permissions').selectOption('full-access')
+    const agentPerm = agentDialog.getByLabel('Permissions')
+    const agentPermOptions = await agentPerm.locator('option').evaluateAll((els) => els.map((el) => el.value))
+    ok('a named Gemini agent inherits the default permission mode and offers every mode',
+      await agentPerm.inputValue() === 'full-access' &&
+      JSON.stringify(agentPermOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']) &&
+      await agentDialog.getByRole('button', { name: 'Add', exact: true }).isEnabled())
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message Gemini MCP check…').fill('Check the local tools')
     await page.getByRole('button', { name: 'Send', exact: true }).click()

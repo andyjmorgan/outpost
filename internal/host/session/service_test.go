@@ -26,8 +26,9 @@ type fake struct {
 	gates map[string]chan struct{}
 	// effortAtStart is Capabilities.EffortAtStart.
 	effortAtStart bool
-	// approvalsAtStart is Capabilities.ApprovalsAtStart.
-	approvalsAtStart bool
+	// approvalsAtStart is Capabilities.ApprovalsAtStart; fullAccessAtStart is Capabilities.FullAccessAtStart.
+	approvalsAtStart  bool
+	fullAccessAtStart bool
 	// steerErr is what Steer returns.
 	steerErr error
 	// queueFirst is Capabilities.QueueFirst.
@@ -62,7 +63,7 @@ func (f *fake) wait(kind string) {
 
 func (f *fake) Harness() string { return "fake" }
 func (f *fake) Capabilities() Capabilities {
-	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart, ApprovalsAtStart: f.approvalsAtStart}
+	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart, ApprovalsAtStart: f.approvalsAtStart, FullAccessAtStart: f.fullAccessAtStart}
 }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
 	rt := &fakeRuntime{done: make(chan struct{}), events: make(chan AdapterEvent, 64), session: s, owner: f}

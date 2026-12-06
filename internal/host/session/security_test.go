@@ -145,6 +145,29 @@ func TestCrossingFullAccessReplacesAProcessWhoseApprovalsAreFixed(t *testing.T) 
 			t.Fatalf("%s was restarted for a mode change", name)
 		}
 	}
+
+	// A harness whose full-access flag is a launch argument (FullAccessAtStart) restarts across
+	// full-access even without Outpost's MCP servers, and keeps the process between restricted modes.
+	fa := newRig(t, false)
+	fa.fake.fullAccessAtStart = true
+	id = fa.start("first")
+	rt1 := fa.untilCalls(1)
+	end(fa, id, rt1)
+	fa.must(fa.cmd(id, "session.configure", map[string]any{"mode": ModeAsk}))
+	rt2 := turn(fa, id, "second", rt1)
+	if rt2.session.Mode != ModeAsk || !slices.Contains(rt1.Calls(), "close") {
+		t.Fatalf("FullAccessAtStart did not restart leaving full-access: mode=%q calls=%v", rt2.session.Mode, rt1.Calls())
+	}
+	end(fa, id, rt2)
+	fa.must(fa.cmd(id, "session.configure", map[string]any{"mode": ModeAcceptEdits}))
+	if same := turn(fa, id, "third", nil); same != rt2 {
+		t.Fatal("FullAccessAtStart restarted between two restricted modes")
+	}
+	end(fa, id, rt2)
+	fa.must(fa.cmd(id, "session.configure", map[string]any{"mode": ModeFullAccess}))
+	if rt3 := turn(fa, id, "fourth", rt2); rt3.session.Mode != ModeFullAccess {
+		t.Fatalf("FullAccessAtStart did not restart entering full-access: mode=%q", rt3.session.Mode)
+	}
 }
 
 // A message cannot name a file the fence keeps every client out of as an image, however the

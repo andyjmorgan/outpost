@@ -375,12 +375,15 @@ enum EffortLabel {
 enum PermissionMode: CaseIterable {
     case fullAccess, auto, acceptEdits, ask, plan
 
-    /// Codex has no Plan; Gemini runs in Full access only for now.
-    static func offered(_ mode: PermissionMode, harness: String) -> Bool {
+    /// Codex has no Plan; Gemini follows the host's advertised permission modes (Plan requires Ask).
+    static func offered(_ mode: PermissionMode, harness: String, permissionModes: [SessionMode]? = nil) -> Bool {
         switch Harness(harness) {
-        case .claude: true
-        case .codex: mode != .plan
-        case .gemini: mode == .fullAccess
+        case .claude: return true
+        case .codex: return mode != .plan
+        case .gemini:
+            guard let listed = permissionModes, !listed.isEmpty else { return true }
+            if mode == .plan { return listed.contains(.ask) }
+            return listed.contains { $0.rawValue == mode.id }
         }
     }
 
@@ -505,7 +508,10 @@ private struct SettingsRows: View {
                     guard new != mode else { return }
                     Task { await model.configure(new.args) }
                 })) {
-                    ForEach(PermissionMode.allCases.filter { PermissionMode.offered($0, harness: session.harness.rawValue) }, id: \.self) {
+                    let allowed = PermissionMode.allCases.filter {
+                        $0 == mode || PermissionMode.offered($0, harness: session.harness.rawValue, permissionModes: model.permissionModes(for: session.harness.rawValue))
+                    }
+                    ForEach(allowed, id: \.self) {
                         Text($0.label).tag($0)
                     }
                 }
