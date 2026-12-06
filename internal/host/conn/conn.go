@@ -241,6 +241,12 @@ func (c *Client) NotifyOperator(ctx context.Context, p wire.HostNotifyOperatorPa
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	resp, err := s.call(ctx, wire.MethodHostNotifyOperator, p)
+	// A relay from before kinds refuses the field. It alerts the phone every time, which is
+	// the most a kind could ask for.
+	if p.Kind != nil && resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeBadParams {
+		p.Kind = nil
+		resp, err = s.call(ctx, wire.MethodHostNotifyOperator, p)
+	}
 	// A pre-link relay rejects fields before queueing. It can still deliver a generic ping.
 	if p.Message == nil && p.SessionID != nil && resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeBadParams {
 		_, err = s.call(ctx, wire.MethodHostNotifyOperator, nil)

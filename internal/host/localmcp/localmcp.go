@@ -215,8 +215,8 @@ func (s *Server) tools(who string) *mcptools.Tools {
 	t := mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
 	if s.NotifyOperator != nil {
 		id, attributed := strings.CutPrefix(who, SessionHint)
-		t.NotifyOperator = func(ctx context.Context, message *string) error {
-			p := wire.HostNotifyOperatorParams{Message: message}
+		t.NotifyOperator = func(ctx context.Context, message *string, kind string) error {
+			p := wire.HostNotifyOperatorParams{Message: message, Kind: wire.Ptr(wire.NoticeKind(kind))}
 			if attributed && wire.IsOpaqueSessionID(id) {
 				p.SessionID = &id
 			} else if message != nil {

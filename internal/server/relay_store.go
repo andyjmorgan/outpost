@@ -136,11 +136,11 @@ type relayStore interface {
 
 	// SetLease records what one of owner's clients says of the person at it, for ttl from now
 	// by the store's clock; DropLease forgets it. LeaseHeld reports whether any of owner's
-	// clients holds an unexpired lease in state (presence.go), and whether every client that
-	// does says which requests it shows (Lease.Seen).
+	// clients holds an unexpired lease in state (presence.go), and what every client that
+	// does has in common.
 	SetLease(ctx context.Context, l Lease, ttl time.Duration) error
 	DropLease(ctx context.Context, owner, client string) error
-	LeaseHeld(ctx context.Context, owner, state string) (held, allSeen bool, err error)
+	LeaseHeld(ctx context.Context, owner, state string) (Leased, error)
 
 	// KeepAlert remembers a request the person was shown and has not answered (alerts.go);
 	// ClearAlert forgets it, and reports whether it was kept. DueAlerts takes out and returns
@@ -441,9 +441,9 @@ func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
 }
 
 type memLease struct {
-	kind, state string
-	seen        bool
-	expires     time.Time
+	kind, state   string
+	seen, notices bool
+	expires       time.Time
 }
 
 func (m *MemoryStore) SetLease(_ context.Context, l Lease, ttl time.Duration) error {
@@ -465,7 +465,7 @@ func (m *MemoryStore) SetLease(_ context.Context, l Lease, ttl time.Duration) er
 	if m.leases[l.Owner] == nil {
 		m.leases[l.Owner] = map[string]memLease{}
 	}
-	m.leases[l.Owner][l.Client] = memLease{l.Kind, l.State, l.Seen, now.Add(ttl)}
+	m.leases[l.Owner][l.Client] = memLease{l.Kind, l.State, l.Seen, l.Notices, now.Add(ttl)}
 	return nil
 }
 
@@ -476,18 +476,21 @@ func (m *MemoryStore) DropLease(_ context.Context, owner, client string) error {
 	return nil
 }
 
-func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (held, allSeen bool, _ error) {
+func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (Leased, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
-	allSeen = true
+	out := Leased{Seen: true, Notices: true}
 	for _, l := range m.leases[owner] {
 		if l.state == state && l.expires.After(now) {
-			held = true
-			allSeen = allSeen && l.seen
+			out.Held = true
+			out.Seen, out.Notices = out.Seen && l.seen, out.Notices && l.notices
 		}
 	}
-	return held, held && allSeen, nil
+	if !out.Held {
+		return Leased{}, nil
+	}
+	return out, nil
 }
 
 func (m *MemoryStore) KeepAlert(_ context.Context, a KeptAlert) error {

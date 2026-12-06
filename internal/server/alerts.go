@@ -101,6 +101,9 @@ type alertHolds struct {
 	held map[alertKey]*heldAlert
 	// seen are the alerts said to be seen before they arrived, and until when that is believed.
 	seen map[alertKey]time.Time
+	// sent are the requests whose alert went to the phone a moment ago, and until when a
+	// second alert about the same request is one too many.
+	sent map[alertKey]time.Time
 	// answered are the requests the machine took back a moment ago, and until when that is
 	// remembered: a seen alert still on its way into the store must not outlive its answer.
 	answered map[alertKey]time.Time
@@ -161,6 +164,36 @@ func (s *Server) hold(owner string, a pushAlert, keep bool) bool {
 	held.timer = time.AfterFunc(holdFor, func() { s.unseen(key, held) })
 	h.held[key] = held
 	return true
+}
+
+// repeated reports whether the phone was alerted about this same request a moment ago, and
+// notes that it is being alerted now. An agent that calls notify_operator while its question
+// is pending would otherwise buzz the phone twice. Only an alert that names a request can
+// repeat: two messages from one session are two things to say.
+func (s *Server) repeated(owner string, a pushAlert) bool {
+	if a.hostID == "" || a.sessionID == nil || a.requestID == nil {
+		return false
+	}
+	key := alertKey{owner, a.hostID, *a.sessionID, *a.requestID}
+	h := &s.holds
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	for k, until := range h.sent {
+		if !until.After(now) {
+			delete(h.sent, k)
+		}
+	}
+	if _, ok := h.sent[key]; ok {
+		return true
+	}
+	if len(h.sent) < maxHeld {
+		if h.sent == nil {
+			h.sent = map[alertKey]time.Time{}
+		}
+		h.sent[key] = now.Add(holdFor)
+	}
+	return false
 }
 
 // unseen sends a held alert nobody said they saw.
@@ -342,7 +375,7 @@ func (s *Server) alertSeen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid alert", http.StatusBadRequest)
 		return
 	}
-	if active, _, err := s.Devices.LeaseHeld(r.Context(), owner, PresenceActive); err != nil || !active {
+	if active, err := s.Devices.LeaseHeld(r.Context(), owner, PresenceActive); err != nil || !active.Held {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

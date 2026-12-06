@@ -697,3 +697,149 @@ func checkKeptAlerts(t *testing.T, store DeviceStore) {
 		t.Fatalf("a deleted account's alert is still kept: %+v", got)
 	}
 }
+
+// ---- alerts an agent raises itself (notify_operator) ----
+
+// leaseNotices is what a client sends that also shows operator notices.
+func leaseNotices(client, kind, state string) string {
+	return `{"client":"` + client + `","kind":"` + kind + `","state":"` + state + `","seen":true,"notices":true}`
+}
+
+// inApp puts alice in an app that shows operator notices (state active), or takes her out.
+func (r *alertRig) inApp(state string) {
+	r.t.Helper()
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "web", state)); code != 204 {
+		r.t.Fatal(code)
+	}
+}
+
+// operator has the machine pass on a notify_operator call, and returns the relay's answer.
+func (r *alertRig) operator(params string) string {
+	r.t.Helper()
+	r.seq++
+	r.write(fmt.Sprintf(`{"jsonrpc":"2.0","id":"op%d","method":"host.notifyOperator","params":%s}`, r.seq, params))
+	ctx, cancel := context.WithTimeout(r.t.Context(), 5*time.Second)
+	defer cancel()
+	_, b, err := readHost(ctx, r.ws)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func accepted(answer string) bool { return strings.Contains(answer, `"result":{}`) }
+
+func TestAnOperatorAlertWaitsToBeSeen(t *testing.T) {
+	tune(t, &holdFor, 400*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.s.LocalMCP = true
+	r.inApp("active")
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?","kind":"steer"}`, alertSession)
+	// Seen in the app: the phone is left alone.
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 1 {
+		t.Fatal("a steer alert did not wait for the app")
+	}
+	r.seen("web:alice", alertSession, "")
+	r.quiet(2*holdFor, "seen in the app")
+	// Not seen: the phone gets the agent's own words. Left out, the kind is steer.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.quiet(200*time.Millisecond, "while it waits to be seen")
+	if got := r.pushed("nobody saw it"); !strings.Contains(got, "Blocked: which branch?") || !strings.Contains(got, alertSession) {
+		t.Fatalf("pushed %s", got)
+	}
+	// For information only: the app has it, and nothing waits or is sent.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("an info alert was held")
+	}
+	r.quiet(2*holdFor, "an info alert with someone in the app")
+	// Nobody in an app: both kinds go to the phone at once.
+	r.inApp("away")
+	for _, kind := range []string{"steer", "info"} {
+		if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":%q}`, alertSession, kind)); !accepted(got) {
+			t.Fatal(got)
+		}
+		r.pushed(kind + " with nobody in an app")
+	}
+	if got := r.operator(`{"kind":"loud"}`); !strings.Contains(got, "invalid operator notification") {
+		t.Fatalf("an unknown kind: %s", got)
+	}
+}
+
+// A client from before operator notices shows none, so it holds nothing back: the phone is
+// alerted whoever is using it, as it always was.
+func TestAnOperatorAlertAndAnOlderClient(t *testing.T) {
+	tune(t, &holdFor, 200*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.s.LocalMCP = true
+	r.lease("active") // says what it shows, but shows no notices
+	for _, kind := range []string{"steer", "info"} {
+		if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Deploy done.","kind":%q}`, alertSession, kind)); !accepted(got) {
+			t.Fatal(got)
+		}
+		if r.holding() != 0 {
+			t.Fatal("an alert waited for a client that cannot show it")
+		}
+		r.pushed(kind + " with an older client in use")
+	}
+	// One newer client beside it is not enough to be sure it was the one in front of them.
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(otherClient, "desktop", "active")); code != 204 {
+		t.Fatal(code)
+	}
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Deploy done.","kind":"info"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.pushed("an older and a newer client both in use")
+}
+
+// With no phone registered, or no Apple push at all, an alert still reaches someone in an app.
+// It fails only when there is nobody to show it to.
+func TestAnOperatorAlertWithoutAPhone(t *testing.T) {
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, LocalMCP: true}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); s.Close() })
+	r := &alertRig{t: t, s: s, h: &harness{t, srv}, sent: make(chan string)}
+	if code, _ := r.h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"machine"}`); code != 200 {
+		t.Fatal(code)
+	}
+	r.ws, _ = r.h.host("host:alice", "machine")
+	t.Cleanup(func() { r.ws.CloseNow() })
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?"}`, alertSession)
+	info := fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)
+	for _, p := range []string{steer, info} {
+		if got := r.operator(p); !strings.Contains(got, `"code":404`) || !strings.Contains(got, "nobody to notify") {
+			t.Fatalf("nobody there: %s", got)
+		}
+	}
+	// A client that shows no notices is nobody, for this.
+	r.lease("active")
+	if got := r.operator(steer); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("only an older client there: %s", got)
+	}
+	r.inApp("active")
+	for _, p := range []string{steer, info} {
+		if got := r.operator(p); !accepted(got) {
+			t.Fatalf("someone in an app: %s", got)
+		}
+	}
+	if r.holding() != 0 {
+		t.Fatal("held an alert with no phone to fall back to")
+	}
+	// At the computer but not in Outpost: the desktop app shows a steer notice, and only that.
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "desktop", "nearby")); code != 204 {
+		t.Fatal(code)
+	}
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatalf("someone at the computer: %s", got)
+	}
+	if got := r.operator(info); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("an info alert with nobody in an app: %s", got)
+	}
+}

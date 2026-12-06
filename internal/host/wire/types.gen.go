@@ -13,11 +13,25 @@ type HostPingParams struct {
 }
 
 type HostNotifyOperatorParams struct {
+	Kind *NoticeKind `json:"kind,omitempty"`
 	// Explicit lock-screen text.
 	Message *string `json:"message,omitempty"`
 	// For a generic ping, the current host-minted pending request ID, when present.
 	RequestID *string `json:"requestId,omitempty"`
 	// Opaque session ID attributed by the host.
+	SessionID *string `json:"sessionId,omitempty"`
+}
+
+type OperatorNoticeParams struct {
+	At string `json:"at"`
+	// uuid the agent minted for this notice
+	ID   string     `json:"id"`
+	Kind NoticeKind `json:"kind"`
+	// The agent's own words. Absent for the generic alert.
+	Message *string `json:"message,omitempty"`
+	// The session's pending request, when the notice is about one.
+	RequestID *string `json:"requestId,omitempty"`
+	// The session whose agent sent it, when the caller is one.
 	SessionID *string `json:"sessionId,omitempty"`
 }
 
@@ -1774,6 +1788,16 @@ type RPCError struct {
 	Data    interface{} `json:"data"`
 	Message string      `json:"message"`
 }
+
+// How much an operator notice should interrupt. steer: the agent needs the owner to decide
+// or act. info: for information only. Left out of host.notifyOperator it is steer; a relay
+// from before kinds refuses the field, and the agent then sends again without it.
+type NoticeKind string
+
+const (
+	NoticeKindInfo  NoticeKind = "info"
+	NoticeKindSteer NoticeKind = "steer"
+)
 
 // What the session needs, or cleared: the pending request named by requestId was answered
 // or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared

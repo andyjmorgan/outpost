@@ -50,6 +50,7 @@ CREATE UNLOGGED TABLE IF NOT EXISTS relay_leases (
 	PRIMARY KEY (owner, client)
 );
 ALTER TABLE relay_leases ADD COLUMN IF NOT EXISTS seen boolean NOT NULL DEFAULT false;
+ALTER TABLE relay_leases ADD COLUMN IF NOT EXISTS notices boolean NOT NULL DEFAULT false;
 -- Requests the person was shown and has not answered (alerts.go). Unlogged for the reason
 -- leases are: a row lasts 15 minutes at most.
 CREATE UNLOGGED TABLE IF NOT EXISTS relay_kept_alerts (
@@ -328,9 +329,9 @@ func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error)
 
 func (p *PostgresStore) SetLease(ctx context.Context, l Lease, ttl time.Duration) error {
 	return p.withActiveAccount(ctx, l.Owner, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, seen, expires) VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))
-			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, seen = EXCLUDED.seen, expires = EXCLUDED.expires`,
-			l.Owner, l.Client, l.Kind, l.State, l.Seen, seconds(ttl))
+		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, seen, notices, expires) VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))
+			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, seen = EXCLUDED.seen, notices = EXCLUDED.notices, expires = EXCLUDED.expires`,
+			l.Owner, l.Client, l.Kind, l.State, l.Seen, l.Notices, seconds(ttl))
 		return err
 	})
 }
@@ -340,10 +341,10 @@ func (p *PostgresStore) DropLease(ctx context.Context, owner, client string) err
 	return err
 }
 
-func (p *PostgresStore) LeaseHeld(ctx context.Context, owner, state string) (held, allSeen bool, err error) {
-	err = p.pool.QueryRow(ctx, `SELECT count(*) > 0, coalesce(bool_and(seen), false) FROM relay_leases
-		WHERE owner = $1 AND state = $2 AND expires > now()`, owner, state).Scan(&held, &allSeen)
-	return held, allSeen, err
+func (p *PostgresStore) LeaseHeld(ctx context.Context, owner, state string) (l Leased, err error) {
+	err = p.pool.QueryRow(ctx, `SELECT count(*) > 0, coalesce(bool_and(seen), false), coalesce(bool_and(notices), false) FROM relay_leases
+		WHERE owner = $1 AND state = $2 AND expires > now()`, owner, state).Scan(&l.Held, &l.Seen, &l.Notices)
+	return l, err
 }
 
 func (p *PostgresStore) KeepAlert(ctx context.Context, a KeptAlert) error {
