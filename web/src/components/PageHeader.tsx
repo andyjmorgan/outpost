@@ -33,7 +33,7 @@ export function PageHeader({
         {description && <p className="mt-0.5 max-w-2xl text-xs leading-5 text-muted-foreground md:mt-2 md:text-sm md:leading-6">{description}</p>}
       </div>
       {actions && (
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 max-md:[&_button]:size-8 max-md:[&_button]:rounded-lg max-md:[&_button]:px-0 max-md:[&_button>span]:sr-only">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 max-md:[&_button]:size-8 max-md:[&_button]:rounded-lg max-md:[&_button]:px-0 max-md:[&_button>span:not([aria-hidden])]:sr-only">
           {actions}
         </div>
       )}
