@@ -210,6 +210,7 @@ for (const engine of engines) {
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+      ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
       await page.getByLabel('New branch').fill('feature/slow')
       await page.getByLabel('First prompt').fill('survive the disconnect')
       await page.getByLabel('Permissions').selectOption('ask')
@@ -993,7 +994,8 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
-    await page.getByLabel('New branch').fill('claude/e2e-' + engine)
+    ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
+    await page.getByLabel('New branch').fill('outpost/e2e-' + engine)
     const source = page.getByLabel('Start from', { exact: true })
     ok('main defaults to its published tip', await source.inputValue() === 'published origin/main')
     const firstPrompt = page.getByRole('textbox', { name: 'First prompt' })
@@ -1001,7 +1003,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByText('Couldn’t fetch origin/main').waitFor()
     await page.getByRole('button', { name: 'Use local main' }).click()
-    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'claude/e2e-' + engine)
+    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'outpost/e2e-' + engine)
     await firstPrompt.fill('')
     await source.selectOption('published origin/main')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -1013,7 +1015,7 @@ for (const engine of engines) {
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
-    await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    await page.getByTestId('branch-chip').getByText('outpost/e2e-' + engine).waitFor()
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
@@ -1027,7 +1029,7 @@ for (const engine of engines) {
     await detailsTab.click()
     await detailsHint.waitFor({ state: 'hidden' })
     const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
-    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    await workspace.getByText('outpost/e2e-' + engine, { exact: true }).waitFor()
     ok('details start with the machine, working path, branch and main checkout',
       await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
       && await workspace.getByText(hostname(), { exact: true }).isVisible()
@@ -1585,7 +1587,7 @@ for (const engine of engines) {
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/claude/e2e-' + engine).length > 0)
+    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')
