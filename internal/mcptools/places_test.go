@@ -2,6 +2,7 @@ package mcptools
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -67,5 +68,60 @@ func TestTheInstructionsPutOutpostLocalFirst(t *testing.T) {
 	}
 	if !strings.Contains(DeviceInstructions, "Always use these first") || !strings.Contains(DeviceInstructions, "public server only for") {
 		t.Errorf("device: %s", DeviceInstructions)
+	}
+}
+
+// Public MCP keeps machine and session required on agent_wake and agent_schedule; only the
+// on-device server allows omitting both for self-targeting.
+func TestSelfWakeSchemaStaysDeviceOnly(t *testing.T) {
+	requiredOf := func(place Place, name string) []string {
+		t.Helper()
+		ctx := context.Background()
+		st, ct := mcp.NewInMemoryTransports()
+		ss, err := (&Tools{}).Server(place, nil).Connect(ctx, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ss.Close()
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cs.Close()
+		res, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tl := range res.Tools {
+			if tl.Name != name {
+				continue
+			}
+			raw, err := json.Marshal(tl.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var schema struct {
+				Required []string `json:"required"`
+			}
+			if err := json.Unmarshal(raw, &schema); err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(schema.Required)
+			return schema.Required
+		}
+		t.Fatalf("%s missing from place %v", name, place)
+		return nil
+	}
+	if got := requiredOf(Public, "agent_wake"); !slices.Equal(got, []string{"machine", "session"}) {
+		t.Fatalf("public agent_wake required = %v, want [machine session]", got)
+	}
+	if got := requiredOf(Public, "agent_schedule"); !slices.Equal(got, []string{"action", "machine", "session"}) {
+		t.Fatalf("public agent_schedule required = %v, want [action machine session]", got)
+	}
+	if got := requiredOf(Device, "agent_wake"); len(got) != 0 {
+		t.Fatalf("device agent_wake required = %v, want none", got)
+	}
+	if got := requiredOf(Device, "agent_schedule"); !slices.Equal(got, []string{"action"}) {
+		t.Fatalf("device agent_schedule required = %v, want [action]", got)
 	}
 }

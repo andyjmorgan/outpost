@@ -165,6 +165,8 @@ const (
 	MethodSessionCommands = "session.commands"
 	// MethodSessionInspect: What a session's agent is running with: its context window and tool servers. Starts the agent's process if it is not running (sending the model nothing), unless ifRunning, which answers from the store with dormant: true (hosts advertising the session.inspect.ifRunning capability).
 	MethodSessionInspect = "session.inspect"
+	// MethodSessionTaskOutput: What is kept of a background command's output, running or among the session's recentTasks. Not sent as it arrives: a client that shows it asks again while the task runs.
+	MethodSessionTaskOutput = "session.taskOutput"
 	// MethodSessionDebug: The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
 	MethodSessionDebug = "session.debug"
 	// MethodSessionMcpSignIn: Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is returned for the details pane and is not added to the conversation. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
@@ -193,9 +195,9 @@ const (
 	MethodAgentsDelete = "agents.delete"
 	// MethodAgentsSetFavorite: Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
 	MethodAgentsSetFavorite = "agents.setFavorite"
-	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session, or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key.
+	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsSetWake = "agents.setWake"
-	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes. Reachable by the Outpost MCP key.
+	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsGetSchedule = "agents.getSchedule"
 	// MethodAgentsSetSchedule: Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
 	MethodAgentsSetSchedule = "agents.setSchedule"
@@ -306,6 +308,7 @@ var Methods = []MethodInfo{
 	{Name: MethodSessionRead, Direction: "plane", Notification: false},
 	{Name: MethodSessionCommands, Direction: "plane", Notification: false},
 	{Name: MethodSessionInspect, Direction: "plane", Notification: false},
+	{Name: MethodSessionTaskOutput, Direction: "plane", Notification: false},
 	{Name: MethodSessionDebug, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpSignIn, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpReconnect, Direction: "plane", Notification: false},

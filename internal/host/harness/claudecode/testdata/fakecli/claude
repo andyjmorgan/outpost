@@ -7,7 +7,9 @@ an interrupt is answered and then ignored, as the real CLI has been seen to do. 
 with an error result as soon as it is interrupted; "slowstop" does too, but only after a while,
 and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" exits mid-turn. A prompt
 with priority "next" during a turn is a steer: echoed, and taken into that turn. "ask" asks a question
-(AskUserQuestion) in place of the command, and ends the turn with the answer."""
+(AskUserQuestion) in place of the command, and ends the turn with the answer. "delegate" starts a
+background agent (agent ID agentfake1) and ends the turn; a request to pass a message on to one
+is answered and ends the turn, as a parent that used SendMessage would."""
 import hashlib, json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
@@ -100,6 +102,17 @@ for line in sys.stdin:
         if text == 'die':
             sys.stderr.write('claude: lost its footing\n'); sys.exit(3)
         tool = 'toolu_' + uuid.uuid4().hex[:8]
+        if text == 'delegate':
+            out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'Agent', 'input': {'description': 'Survey the tests', 'subagent_type': 'Explore', 'prompt': 'Survey the tests.', 'run_in_background': True}}]}})
+            out({'type': 'system', 'subtype': 'task_started', 'task_id': 'agentfake1', 'tool_use_id': tool, 'description': 'Survey the tests', 'task_type': 'local_agent'})
+            out({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': tool, 'content': 'Async agent launched successfully. agentId: agentfake1'}]}})
+            out({'type': 'result', 'subtype': 'success', 'is_error': False, 'usage': {'input_tokens': 7, 'output_tokens': 3}})
+            current = None
+            continue
+        if text.startswith('Please pass my message below to'):
+            out({'type': 'result', 'subtype': 'success', 'is_error': False, 'usage': {'input_tokens': 7, 'output_tokens': 3}})
+            current = None
+            continue
         if text == 'ask':
             ask = {'questions': [{'question': 'Which database?', 'header': 'Database', 'multiSelect': False,
                                   'options': [{'label': 'Postgres', 'description': 'A server'}, {'label': 'SQLite', 'description': 'A file'}]}]}

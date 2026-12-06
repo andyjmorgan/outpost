@@ -27,12 +27,47 @@ type AgentWakeInput struct {
 	ID      string `json:"id,omitempty" jsonschema:"with cancel: the wake to remove, as returned when it was added or listed by agent_schedule get"`
 }
 
+// deviceAgentWakeInput is agent_wake on outpost-local, where omitting both machine and session
+// targets the socket-attributed calling session on this machine.
+type deviceAgentWakeInput struct {
+	Machine string `json:"machine,omitempty" jsonschema:"home machine ID or name; omit both machine and session to target this session"`
+	Session string `json:"session,omitempty" jsonschema:"permanent named-agent session ID; omit both machine and session to target this session"`
+	At      string `json:"at,omitempty" jsonschema:"when to resume, in RFC3339 with time zone; adds a wake"`
+	Message string `json:"message,omitempty" jsonschema:"with at: plain text (at most 4 KiB) to deliver after the wake notice; omit for the standard reminder"`
+	Cancel  bool   `json:"cancel,omitempty" jsonschema:"remove wakes instead of adding one: the wake named by id, or every pending wake without an id"`
+	ID      string `json:"id,omitempty" jsonschema:"with cancel: the wake to remove, as returned when it was added or listed by agent_schedule get"`
+}
+
 type AgentWakeResult struct {
 	ID        string     `json:"id,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
 	Cancelled *int64     `json:"cancelled,omitempty"`
 	Access    string     `json:"access,omitempty"`
 	Error     string     `json:"error,omitempty"`
+}
+
+func (s *Tools) deviceAgentWake(ctx context.Context, req *mcp.CallToolRequest, in deviceAgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
+	if (in.Machine == "") != (in.Session == "") {
+		return nil, AgentWakeResult{}, errors.New("pass both machine and session, or omit both to target this session")
+	}
+	if in.Machine == "" && in.Session == "" {
+		if s.LocalTarget == nil {
+			return nil, AgentWakeResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+		}
+		machine, session, ok := s.LocalTarget()
+		if !ok || machine == "" || session == "" {
+			return nil, AgentWakeResult{}, errors.New("cannot identify the calling session; pass machine and session for a named agent")
+		}
+		in.Machine, in.Session = machine, session
+	}
+	return s.agentWake(ctx, req, AgentWakeInput{
+		Machine: in.Machine,
+		Session: in.Session,
+		At:      in.At,
+		Message: in.Message,
+		Cancel:  in.Cancel,
+		ID:      in.ID,
+	})
 }
 
 func (s *Tools) agentWake(ctx context.Context, req *mcp.CallToolRequest, in AgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {

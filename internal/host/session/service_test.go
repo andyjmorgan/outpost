@@ -32,6 +32,11 @@ type fake struct {
 	steerErr error
 	// queueFirst is Capabilities.QueueFirst.
 	queueFirst bool
+	// route is what ChildRoute answers (ChildDirect by default); childErr is what ChildCommand
+	// returns.
+	route     string
+	childErr  error
+	childHook func() // called inside ChildCommand
 }
 
 func (f *fake) gate(kind string) chan struct{} {

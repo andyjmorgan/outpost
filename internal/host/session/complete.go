@@ -8,7 +8,7 @@ import (
 // planComplete settles work in the same write as the archive. Closing the runtime afterwards
 // ignores its remaining events, so the record must already say that nothing is running or
 // waiting to be sent. History, including unsent messages, stays available when reopened.
-func (s *Service) planComplete(ctx context.Context, sess *Session, w *Write) error {
+func (s *Service) planComplete(ctx context.Context, l *live, sess *Session, w *Write) error {
 	if sess.ActiveTurnID != nil {
 		if err := s.settle(ctx, sess, w, TurnInterrupted, nil, nil, true); err != nil {
 			return err
@@ -31,11 +31,18 @@ func (s *Service) planComplete(ctx context.Context, sess *Session, w *Write) err
 	}
 	for _, effect := range effects {
 		if effect.SessionID == sess.ID {
+			if effect.Kind == "subagent.send" {
+				if err := s.recoverChildSend(ctx, l, sess, effect, w); err != nil {
+					return err
+				}
+				continue
+			}
 			w.Finish = append(w.Finish, Finished{ID: effect.ID, Status: EffectCancelled})
 		}
 	}
 	sess.Status, sess.ActiveTurnID, sess.PendingRequest = StatusIdle, nil, nil
-	sess.BackgroundTasks = []BackgroundTask{}
+	sess.retireAll()
+	w.ClearWakes = sess.ID
 	w.Changes = append(w.Changes, touch(sess))
 	return nil
 }

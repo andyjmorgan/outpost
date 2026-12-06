@@ -161,18 +161,47 @@ type scheduleEdit struct {
 }
 
 func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, caller string) (ScheduleState, error) {
+	return s.scheduleFor(ctx, id, edit, caller, rpc.Caller{})
+}
+
+func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit, callerStr string, caller rpc.Caller) (ScheduleState, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	var state ScheduleState
+	l := s.session(id)
+	l.mu.Lock()
+	if edit == nil {
+		sess, err := s.wakeTarget(ctx, id, caller)
+		if err != nil {
+			l.mu.Unlock()
+			return state, err
+		}
+		if sess.Agent != nil {
+			old, err := s.store.loadSchedule(ctx, scheduleBySession, id)
+			if err != nil {
+				l.mu.Unlock()
+				return state, err
+			}
+			if old != nil {
+				state = old.ScheduleState
+			}
+		}
+		state.Wakes, err = s.store.wakes(ctx, id)
+		l.mu.Unlock()
+		return state, err
+	}
 	sess, err := s.store.Session(ctx, id)
 	if err != nil {
+		l.mu.Unlock()
 		return state, err
 	}
 	if sess == nil || sess.Agent == nil {
+		l.mu.Unlock()
 		return state, errf("not_found", "choose a named agent's permanent session")
 	}
 	old, err := s.store.loadSchedule(ctx, scheduleBySession, id)
 	if err != nil {
+		l.mu.Unlock()
 		return state, err
 	}
 	prev := ""
@@ -181,13 +210,12 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 		prev = old.token
 	}
 	if state.Wakes, err = s.store.wakes(ctx, id); err != nil {
+		l.mu.Unlock()
 		return state, err
 	}
-	if edit == nil {
-		return state, nil
-	}
+	l.mu.Unlock()
 	definition := edit.Schedule
-	if (definition == nil && old == nil) || (definition != nil && old != nil && *definition == *old.Schedule && caller == old.caller) {
+	if (definition == nil && old == nil) || (definition != nil && old != nil && *definition == *old.Schedule && callerStr == old.caller) {
 		return state, nil
 	}
 	if edit.Revision != nil && *edit.Revision != state.Revision {
@@ -210,7 +238,7 @@ func (s *Service) schedule(ctx context.Context, id string, edit *scheduleEdit, c
 			return state, err
 		}
 		next := &scheduleRow{
-			session: id, caller: caller, token: wire.NewUUID(),
+			session: id, caller: callerStr, token: wire.NewUUID(),
 			ScheduleState: ScheduleState{Schedule: definition, NextAt: &at, Revision: wire.NewUUID()},
 		}
 		if err = s.ChangeWake(ctx, next.token, &at); err != nil {
@@ -276,13 +304,19 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 
 func (s *Service) registerSchedules(r *rpc.Router) {
 	r.Handle(wire.MethodAgentsGetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
-		state, err := s.schedule(c.Ctx, p.SessionID, nil, "")
+		if !c.Caller.Has(ScopeSteer) {
+			return nil, wire.Errorf(403, `agents.getSchedule needs the "steer" scope`)
+		}
+		state, err := s.scheduleFor(c.Ctx, p.SessionID, nil, "", c.Caller)
 		if err != nil {
 			return nil, WireError(err)
 		}
 		return scheduleWire(state), nil
 	}), false)
 	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetScheduleParams) (any, error) {
+		if !c.Caller.Has(ScopeSteer) {
+			return nil, wire.Errorf(403, `agents.setSchedule needs the "steer" scope`)
+		}
 		edit := scheduleEdit{Schedule: scheduleFromWire(p.Schedule), Cancel: wire.Val(p.Cancel, false), Revision: p.Revision}
 		if (edit.Schedule == nil) != edit.Cancel {
 			return nil, wire.Errorf(wire.CodeBadParams, "pass a schedule or cancel")
@@ -291,7 +325,7 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 		if !ok {
 			return nil, wire.Errorf(403, "a schedule needs the Outpost MCP key")
 		}
-		state, err := s.schedule(c.Ctx, p.SessionID, &edit, caller)
+		state, err := s.scheduleFor(c.Ctx, p.SessionID, &edit, caller, c.Caller)
 		if err != nil {
 			return nil, WireError(err)
 		}

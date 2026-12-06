@@ -266,6 +266,25 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	if ends := r.kinds(session.EventTurnEnded); len(ends) < 2 {
 		t.Fatalf("background task: the wake-up turn is missing (%d turns)", len(ends))
 	}
+	// In the recording the list empties first, then task_updated says it completed and when,
+	// then the notification gives its exit code: each end comes after the list let it go, and
+	// only the notification carries the code.
+	emptied, ends := -1, []session.TaskEnd{}
+	for i, e := range r.events {
+		switch {
+		case e.Kind == session.EventTasks && len(e.Tasks) == 0 && emptied < 0 && i > 0:
+			emptied = i
+		case e.Kind == session.EventTaskEnded:
+			if emptied < 0 {
+				t.Fatal("background task: an end before the list let the task go, unlike the recording")
+			}
+			ends = append(ends, *e.TaskEnd)
+		}
+	}
+	if len(ends) != 2 || ends[0].Status != session.TaskCompleted || ends[0].EndedAt == nil || ends[0].ExitCode != nil ||
+		ends[1].ExitCode == nil || *ends[1].ExitCode != 0 || ends[1].Key == "" || ends[0].ID != ends[1].ID {
+		t.Fatalf("background task ends: %+v", ends)
+	}
 
 	// The three ways a turn goes wrong.
 	failed := func(name, class string) bool {
@@ -971,5 +990,39 @@ func TestComposerCommandUpdatesAndOutput(t *testing.T) {
 	res := rt.tr.Line([]byte(`{"type":"result","subtype":"success","result":"Command result"}`))
 	if len(res.Events) != 1 || res.Events[0].Kind != session.EventTurnEnded {
 		t.Fatalf("assistant output repeated: %v", res.Events)
+	}
+}
+
+// Recorded from Claude Code 2.1.335 (a backgrounded command that printed and exited 3): its
+// notification says "failed with exit code 3", not "(exit code 3)". The card and the task
+// both take the code, and the task ends once, failed.
+func TestARecordedBackgroundFailureKeepsItsExitCode(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/background_failure_2.1.335.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranslator()
+	var card *session.ItemUpdate
+	var ends []session.TaskEnd
+	for _, line := range strings.Split(strings.TrimSpace(string(fixture)), "\n") {
+		for _, e := range tr.Line([]byte(line)).Events {
+			switch {
+			case e.Kind == session.EventItem && e.Item.Type == "command":
+				card = e.Item
+			case e.Kind == session.EventTaskEnded:
+				ends = append(ends, *e.TaskEnd)
+			}
+		}
+	}
+	if card == nil || card.Status != session.ItemFailed || field(card, "exitCode") != float64(3) {
+		t.Fatalf("the card: %+v", card)
+	}
+	last := ends[len(ends)-1]
+	if len(ends) != 2 || ends[0].Status != session.TaskFailed || ends[0].EndedAt == nil ||
+		last.Status != session.TaskFailed || last.ExitCode == nil || *last.ExitCode != 3 || last.Key != "tool:toolu_019KKbwozKB1AxQgQ2Y5CQCv" {
+		t.Fatalf("the ends: %+v", ends)
+	}
+	if file, ok := tr.EndedFile("bd3llc3qd"); !ok || !strings.HasSuffix(file, "/tasks/bd3llc3qd.output") {
+		t.Fatalf("the output file: %q %v", file, ok)
 	}
 }

@@ -544,6 +544,8 @@ func TestOnlyTheAccountsAppHoldsAlertsBack(t *testing.T) {
 	if _, code := h.host("host:alice", "machine"); code != 101 {
 		t.Fatal(code)
 	}
+	// The upgrade can reach the client before the handler registers the host connection.
+	eventually(t, "the machine registered", func() bool { return r.conn("machine") != nil })
 	machine := r.conn("machine")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

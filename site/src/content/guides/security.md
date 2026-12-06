@@ -46,9 +46,9 @@ Agents inside Outpost use `outpost-local` without signing in to the external ser
 
 To route alerts, the relay receives temporary app activity and confirmation that a request was displayed, including machine, session and request identifiers. These reports contain no conversation text or keyboard and mouse events. The relay forwards encrypted session traffic but cannot decrypt it. See [notification routing](/docs/notifications/).
 
-Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text.
+Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text, except for the message in a note an agent sends with `notify_operator`.
 
-Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay and Apple receive that text. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
+Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay receives that text, and Apple does too when the note is sent to a phone. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
 
 ## Delete your account
 

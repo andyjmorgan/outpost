@@ -1407,11 +1407,41 @@ for (const engine of engines) {
     await shot('subagents-web-list', { animations: 'disabled' })
     await jobsTab.click()
     const jobsPane = side.getByRole('tabpanel', { name: 'Background jobs', exact: true })
-    await jobsPane.getByText('go test ./...', { exact: true }).waitFor()
+    await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).waitFor()
     ok('the selected jobs tab stays icon-only and titles its own panel',
       (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
       && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
     if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
+    // Details ask for output only while they can be seen. data-fetches counts the answers.
+    const errorsBefore = errors.length
+    await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).click()
+    // By CSS, not role: the tab's panel is still found while it is hidden.
+    const sideDetail = side.locator('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    const fetches = async () => Number(await sideDetail.getAttribute('data-fetches'))
+    const shownFrom = await fetches()
+    await page.waitForTimeout(2600)
+    ok('shown details of a running task ask for its output', (await fetches()) > shownFrom)
+    await side.getByRole('tab', { name: 'Details' }).click()
+    await page.waitForTimeout(300)
+    const hiddenFrom = await fetches()
+    await page.waitForTimeout(5500)
+    ok('details on a hidden tab ask for nothing', (await fetches()) === hiddenFrom && !(await sideDetail.isVisible()))
+    await jobsTab.click()
+    await page.waitForFunction((n) => Number(document.querySelector('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')?.getAttribute('data-fetches')) > n, hiddenFrom, { timeout: 3000 })
+    await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    ok('details shown again ask at once and still show their output', true)
+    const sideBack = sideDetail.getByRole('button', { name: 'All tasks' })
+    if (await sideBack.isVisible()) {
+      // Too narrow for both: back on the list, the first task's details stay drawn but hidden.
+      await sideBack.click()
+      await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).waitFor()
+      const drawnFrom = await fetches()
+      await page.waitForTimeout(5500)
+      ok('details drawn but hidden behind the list ask for nothing', (await fetches()) === drawnFrom && !(await sideDetail.isVisible()))
+    }
+    const newErrors = errors.slice(errorsBefore).filter((e) => !/Failed to load resource/.test(e))
+    ok('hiding and showing task details raises no page errors', newErrors.length === 0, newErrors.join(' | '))
     // The overlapping animated icons are part of the card's navigation target.
     const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
     await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)
@@ -1469,12 +1499,132 @@ for (const engine of engines) {
       .getByTestId('agents-pill')
       .getByRole('button', { name: /background task running/ })
       .click()
-    await page.getByRole('button', { name: 'Stop go test ./...' }).click()
-    await page.getByRole('dialog').getByTestId('task-ended').getByText('go test ./...').waitFor()
+    // On a phone a task's details open full screen over the list; stopping one says so there,
+    // and going back keeps it under Recent.
+    await page.getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const terminalDetail = page.getByTestId('task-detail')
+    await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).click()
+    await terminalDetail.getByText('Stopped', { exact: true }).waitFor()
+    ok('a stopped background terminal says it was stopped, with no exit code it never had',
+      await terminalDetail.getByText(/^Exit /).count() === 0 && await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).count() === 0)
+    await terminalDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    // The last of its output arrives after it is already Stopped, with nothing else changing:
+    // the open details still show it.
+    await terminalDetail.getByTestId('task-log').getByText('signal: terminated').waitFor({ timeout: 15000 })
+    ok('output kept after a task already ended still shows in its open details',
+      await terminalDetail.getByText('Stopped', { exact: true }).isVisible() && await terminalDetail.getByText(/^Exit /).count() === 0)
+    await terminalDetail.getByRole('button', { name: 'All tasks' }).click()
+    const tasksNav = page.getByRole('navigation', { name: 'Background tasks' })
+    await tasksNav.getByText('Recent', { exact: false }).waitFor()
+    ok('a stopped task stays under Recent', await tasksNav.getByRole('button', { name: 'Inspect go test ./...' }).isVisible())
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    // A finished task and the output the machine kept outlast a reload: they are the session's,
+    // not the page's.
+    await page.reload()
+    await page.getByTestId('agents-pill').getByRole('button', { name: /background tasks? running/ }).click()
+    await page.getByRole('tab', { name: /Background tasks/ }).click()
+    await page.getByRole('navigation', { name: 'Background tasks' }).getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const reloaded = page.getByTestId('task-detail')
+    await reloaded.getByTestId('task-log').getByText('signal: terminated').waitFor()
+    ok('after a reload a stopped task still says so, with the output that was kept',
+      await reloaded.getByText('Stopped', { exact: true }).isVisible() && await reloaded.getByText(/^Exit /).count() === 0)
+    await reloaded.getByRole('button', { name: 'All tasks' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await quiet(false)
     await page.setViewportSize({ width: 1280, height: 800 })
-    await page.goto(debugSession)
+
+    {
+      // Agents no client can message directly: a working native Codex child gets mail, a finished
+      // one and Claude's agents are reached through their parent, and only as text.
+      const png = { mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }
+      const routed = page.getByTestId('subagent-canvas')
+      const openAgent = async (title) => {
+        const button = page.getByRole('main').getByRole('button', { name: 'Open ' + title })
+        await button.first().waitFor()
+        await button.first().click()
+        await routed.getByRole('heading', { name: title }).waitFor()
+      }
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Codex/, disabled: false }).click()
+      await pick('work')
+      await page.getByLabel('First prompt').fill('Native agent cards')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await openAgent('Native helper')
+      const nativeUrl = page.url()
+      ok('a working native child takes text only', (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0 && (await routed.getByPlaceholder('Message Native helper…').isEnabled()))
+      await routed.getByRole('textbox').fill('Also check the flaky test.')
+      await routed.getByRole('button', { name: 'Send to Native helper' }).click()
+      const mailed = routed.locator('[data-shape="user_message"][data-intent="mail"]')
+      await mailed.waitFor()
+      ok('mail shows as queued for the agent, not as read', (await mailed.innerText()).includes('Queued for agent') && (await routed.getByRole('textbox').inputValue()) === '')
+      const subagentCodexCalls = () => readFileSync(join(home, 'codex.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+      const inject = subagentCodexCalls().find((m) => m.method === 'thread/inject_items')?.params
+      ok('mail goes to the child by its path, from its parent, saying the user wrote it',
+        inject?.threadId === 'child-native' && inject.items[0].recipient === '/root/native_helper' && inject.items[0].author === '/root' &&
+        /^Message from the user, sent from Outpost[\s\S]*Also check the flaky test\.$/.test(inject.items[0].content[0].text), JSON.stringify(inject))
+
+      // A machine that predates routes offers none of them: only what it always took.
+      const older = await browser.newContext()
+      await older.addInitScript(() => {
+        const has = Array.prototype.includes
+        Array.prototype.includes = function (value, ...rest) {
+          return value === 'session.subagent.route' ? false : has.call(this, value, ...rest)
+        }
+      })
+      const olderPage = await older.newPage()
+      await olderPage.goto(nativeUrl)
+      const olderCanvas = olderPage.getByTestId('subagent-canvas')
+      await olderPage.getByRole('main').getByRole('button', { name: 'Open Native helper' }).first().click()
+      await olderCanvas.getByRole('heading', { name: 'Native helper' }).waitFor()
+      const olderBox = olderCanvas.getByRole('textbox')
+      await olderBox.and(olderPage.getByPlaceholder('Update this machine to message this agent')).waitFor()
+      ok('an older machine offers no mail or parent route', await olderBox.isDisabled() && (await olderCanvas.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      await older.close()
+
+      // An agent that never said it refuses direct input is offered it; Codex refusing turns the
+      // composer to the parent, with the draft and its image kept for the person to change.
+      await routed.getByRole('button', { name: 'Close' }).click()
+      await openAgent('Legacy helper')
+      await routed.locator('input[type=file]').setInputFiles({ name: 'legacy.png', ...png })
+      await routed.getByRole('img', { name: 'legacy.png' }).waitFor()
+      await routed.getByRole('textbox').fill('Use the cached fixtures.')
+      await routed.getByRole('button', { name: 'Send to Legacy helper' }).click()
+      await routed.getByRole('alert').waitFor()
+      await routed.getByPlaceholder('Send via parent…').waitFor()
+      ok('a route found changed keeps the draft and its image, and offers the parent as text only',
+        (await routed.getByRole('textbox').inputValue()) === 'Use the cached fixtures.' && await routed.getByRole('img', { name: 'legacy.png' }).isVisible() &&
+        await routed.getByText('Text only', { exact: true }).isVisible() && await routed.getByRole('button', { name: 'Send via parent' }).isDisabled() &&
+        (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      ok('nothing reached Codex but the refused direct send', !subagentCodexCalls().some((m) => m.params?.threadId === 'child-legacy' && m.method !== 'turn/start' && m.method !== 'thread/resume'))
+      await routed.getByRole('button', { name: 'Remove legacy.png' }).click()
+      await routed.getByRole('button', { name: 'Send via parent' }).click()
+      await routed.getByRole('status').filter({ hasText: 'Parent replied — check it passed this on' }).waitFor()
+      const asked = await page.getByRole('main').locator('[data-shape="user_message"]').filter({ hasText: 'Please pass my message below to' }).innerText()
+      ok('the parent is asked to follow up with the agent by its path, word for word',
+        asked.includes('“Legacy helper” (/root/legacy_helper) with followup_task') && asked.includes('Use the cached fixtures.'), asked)
+      await routed.getByRole('button', { name: 'Close' }).click()
+
+      // Claude takes no message for its agents from a client: the parent passes it on.
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await pick('work')
+      await page.getByLabel('First prompt').fill('delegate')
+      await page.getByRole('button', { name: 'Create' }).click()
+      await openAgent('Survey the tests')
+      await routed.getByPlaceholder('Send via parent…').waitFor()
+      ok('a Claude agent is offered the parent, text only', (await routed.getByRole('button', { name: 'Attach an image' }).count()) === 0)
+      await routed.getByRole('textbox').fill('Include the e2e suite.')
+      await routed.getByRole('button', { name: 'Send via parent' }).click()
+      await routed.getByRole('status').filter({ hasText: 'Parent replied — check it passed this on' }).waitFor()
+      const claudeAsk = await page.getByRole('main').locator('[data-shape="user_message"]').filter({ hasText: 'Please pass my message below to' }).innerText()
+      ok('the Claude parent is asked to use SendMessage with the agent ID, and the text comes last',
+        claudeAsk.includes('“Survey the tests” (agent ID agentfake1) with SendMessage') && claudeAsk.includes('Include the e2e suite.') && (await routed.getByRole('textbox').inputValue()) === '', claudeAsk)
+      await routed.getByRole('button', { name: 'Close' }).click()
+      await page.goto(debugSession)
+
+    }
 
     // The session's sheet: what fills its context and which tool servers it has, asked of the
     // machine when the sheet opens. The context wheel opens it.
@@ -1984,6 +2134,37 @@ for (const engine of engines) {
     await shot('5f-rail')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
 
+    // A Codex task named by a long script (its title is its command, 512 bytes of it) from a
+    // deep folder, on the smallest phone: the details still leave the output and its controls
+    // on screen, and nothing runs off the side.
+    {
+      const before = page.viewportSize()
+      await page.setViewportSize({ width: 320, height: 568 })
+      await page.goto(base + '/gallery/background-tasks')
+      await page.getByRole('button', { name: /^Inspect set -euo pipefail/ }).click()
+      const detail = page.getByRole('dialog').getByTestId('task-detail')
+      await detail.getByTestId('task-log').getByText('shard 2/6').waitFor()
+      const fits = await page.evaluate(() => {
+        const inView = (prefix) => {
+          const b = [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.getAttribute('aria-label')?.startsWith(prefix))
+          const r = b?.getBoundingClientRect()
+          return !!r && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.height > 0
+        }
+        const log = document.querySelector('[role="dialog"] [data-testid="task-log"]').getBoundingClientRect()
+        const meta = document.querySelector('[role="dialog"] [data-testid="task-meta"]')
+        return {
+          copy: inView('Copy output'), download: inView('Download output'), stop: inView('Stop '),
+          log: log.height >= 90 && log.bottom <= innerHeight,
+          metaScrolls: meta.scrollHeight > meta.clientHeight,
+          noSideways: document.documentElement.scrollWidth <= innerWidth && document.querySelector('[role="dialog"]').scrollWidth <= innerWidth,
+        }
+      })
+      ok('a long script title and deep folder leave the output and its controls on a 320×568 phone',
+        fits.copy && fits.download && fits.stop && fits.log && fits.metaScrolls && fits.noSideways, JSON.stringify(fits))
+      await shot('background-task-long-command-320', { animations: 'disabled' })
+      await page.keyboard.press('Escape')
+      await page.setViewportSize(before)
+    }
     // The gallery: a control for every shape, and none of them the fallback.
     await page.goto(base + '/gallery')
     {
@@ -2168,19 +2349,53 @@ for (const engine of engines) {
     await page.getByTestId('subagent-canvas').getByRole('button', { name: 'Close' }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
     ok('only commands appear under background tasks', await page.getByRole('tab', { name: /Background tasks 2/ }).isVisible() && await agentsPanel.getByRole('listitem').count() === 2 && await agentsPanel.getByText('Trace agent updates').count() === 0)
-    await page.getByRole('button', { name: 'Stop npm run dev' }).click()
-    ok('a background task is stopped from its tab', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
+    // The gallery has a background tasks section of its own; these are the floating control's.
+    const tasksPane = page.getByRole('dialog').getByTestId('background-tasks')
+    await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
+    const devDetail = tasksPane.getByTestId('task-detail')
+    ok('a running command shows its latest output and how long it has run', /\d+m \d+s[\s\S]*VITE ready/.test(await devDetail.innerText()))
+    const stopDev = devDetail.getByRole('button', { name: 'Stop npm run dev' })
+    await stopDev.click()
+    ok('a background task is stopped from its details', (await page.getByTestId('gallery-answer').innerText()).includes('stop: bg1'))
+    // The request was taken but the task still runs (here it never stops): Stop is offered
+    // again, and the task is not called stopped until the machine says so.
+    await page.waitForFunction(() => {
+      const b = document.querySelector('[data-testid="background-tasks"] [data-testid="task-detail"] [aria-label="Stop npm run dev"]')
+      return b && !b.disabled && b.textContent.trim() === 'Stop'
+    })
+    ok('a stop that was taken but left the task running can be tried again', await devDetail.getByText('Running', { exact: true }).isVisible()
+      && await devDetail.getByText('Stopped', { exact: true }).count() === 0)
+    const asked = await page.getByTestId('gallery-answer').innerText()
+    await stopDev.click()
+    const again = await page.getByTestId('gallery-answer').innerText()
+    ok('trying again asks again', again.includes('stop: bg1') && again !== asked, `${asked} → ${again}`)
+    // Each running row has its own Stop, for that task only, without opening its details.
+    const backToList = tasksPane.getByRole('button', { name: 'All tasks' })
+    if (await backToList.isVisible()) await backToList.click()
+    const tasksList = tasksPane.getByRole('navigation', { name: 'Background tasks' })
+    const rowStop = tasksList.getByRole('button', { name: 'Stop docker build -t outpost .' })
+    await rowStop.click()
+    const rowAnswer = await page.getByTestId('gallery-answer').innerText()
+    ok('a running row stops only its own task', rowAnswer.includes('stop: bg2') && !rowAnswer.includes('bg1'), rowAnswer)
+    await page.waitForFunction(() => {
+      const b = [...document.querySelectorAll('[data-testid="background-tasks"] nav button')].find((el) => el.getAttribute('aria-label') === 'Stop docker build -t outpost .')
+      return b && !b.disabled
+    })
+    ok('a row’s Stop is offered again while its task still runs', await tasksList.getByRole('button', { name: 'Inspect docker build -t outpost .' }).isVisible())
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-    // Each task says what it is doing; one that ends stays a minute saying how, and a row takes you to its card.
+    // A task that ends stays under Recent, saying how; a task takes you to its card.
     await page.getByRole('button', { name: 'Fail the build' }).click()
     await pill.getByRole('button', { name: /failed$/ }).waitFor()
     ok('a failed background task shows on the floating control', (await pill.innerText()).includes('failed'))
     await pill.getByRole('button', { name: /failed$/ }).click()
     await page.getByRole('tab', { name: /Background tasks/ }).click()
-    const ended = page.getByTestId('task-ended')
-    ok('a task that ended stays, saying how', (await ended.count()) === 1 && /Failed[\s\S]*no space left on device/.test(await ended.innerText()))
-    ok('a running command shows its latest output and how long it has run', /VITE ready[\s\S]*\d+m \d+s/.test(await page.getByRole('tabpanel').innerText()))
-    await page.getByRole('button', { name: 'Show npm run dev in the conversation' }).click()
+    await tasksPane.getByRole('button', { name: 'Inspect docker build -t outpost .' }).click()
+    ok('a task that ended stays, saying how', /Failed[\s\S]*no space left on device/.test(await tasksPane.getByTestId('task-detail').innerText()))
+    // On a pane too narrow for both, the details replace the list until you go back.
+    const allTasks = tasksPane.getByRole('button', { name: 'All tasks' })
+    if (await allTasks.isVisible()) await allTasks.click()
+    await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
+    await tasksPane.getByTestId('task-detail').getByRole('button', { name: 'Show in conversation' }).click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.waitForFunction(() => {
       const el = [...document.querySelectorAll('[data-item-id]')].find((e) => e.textContent?.includes('Start the dev server'))

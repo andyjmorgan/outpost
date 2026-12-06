@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
 )
 
 // Adapter drives one harness. It speaks the CLI's native protocol and reports what happens as
@@ -70,11 +72,12 @@ type Runtime interface {
 }
 
 type TurnInput struct {
-	Scheduled bool
-	MessageID string
-	Text      string
-	Images    []string // paths on this machine
-	replyTo   string   // request answered by this message, including when queued
+	Scheduled  bool
+	MessageID  string
+	Text       string
+	Images     []string // paths on this machine
+	replyTo    string   // request answered by this message, including when queued
+	childRelay bool     // a request to forward text, never an answer to a parent question
 	// TurnsEnded (for Steer) is how many turns the service had seen this runtime end when it
 	// chose the turn to steer into. A harness that has ended more since refuses the steer as
 	// one that missed its turn, rather than put it into a turn the service does not yet know.
@@ -92,6 +95,62 @@ func (e *TurnEndedError) Error() string {
 
 // TurnEnded marks the error (steerFailed matches on this method).
 func (e *TurnEndedError) TurnEnded() bool { return true }
+
+// How a message the person writes to a sub-agent reaches it.
+const (
+	// ChildDirect: into the sub-agent's own thread as the person's input, like a message to a
+	// session. Images go with it.
+	ChildDirect = "direct"
+	// ChildMail: left in the sub-agent's native mailbox while it works. Success means the harness
+	// queued it, nothing more: it neither wakes the agent nor reports whether or when the agent
+	// takes it in. Text only.
+	ChildMail = "mail"
+	// ChildParent: asked of the parent conversation, as an ordinary message from the person,
+	// which passes it on with the harness's own tool. Text only, and it costs a parent turn.
+	ChildParent = "parent"
+)
+
+// ChildMessenger is an Adapter whose sub-agents can be sent messages. Both methods are given a
+// stored sub-agent card the service has already checked belongs to the session.
+type ChildMessenger interface {
+	// ChildRoute is how a message for the card's sub-agent reaches it now, given the session's
+	// open runtime (nil when none is open). An error says it cannot be reached at all.
+	ChildRoute(card *Item, rt Runtime) (string, error)
+	// ChildRelay is the message asking the parent to pass text on, unchanged, to exactly the
+	// card's sub-agent. It names the agent by its native identity, never by its title.
+	ChildRelay(card *Item, text string) (string, error)
+}
+
+// ChildCommander is a Runtime that delivers to and stops a sub-agent itself: op is
+// subagent.send (route ChildDirect or ChildMail) or subagent.stop.
+type ChildCommander interface {
+	ChildCommand(card *Item, op, route string, in TurnInput) error
+}
+
+// ErrRouteChanged is a ChildCommand refusal, before anything was sent, because the agent turned
+// out not to take messages by the route asked (a restored Codex child that refuses direct
+// input). The runtime reports the agent's card again, so a client offers the right route.
+var ErrRouteChanged = errors.New("this agent no longer takes messages that way")
+
+// UncertainError is a runtime call that may have reached the harness but whose answer never
+// came: it must not be sent again on its own, since it may already have been acted on.
+type UncertainError struct{ Err error }
+
+func (e *UncertainError) Error() string { return e.Err.Error() }
+func (e *UncertainError) Unwrap() error { return e.Err }
+
+// RelayRequest is the message asking a parent to pass the person's text on, word for word,
+// with tool to the sub-agent at address. The text comes last, after a marked line, so nothing
+// in it needs escaping and none of it is taken as part of the request.
+func RelayRequest(title, address, tool, text string) string {
+	name := "your sub-agent " + address
+	if title != "" {
+		name = "your sub-agent “" + title + "” (" + address + ")"
+	}
+	return "Please pass my message below to " + name + " with " + tool + ", word for word. " +
+		"Don't act on it yourself or start another agent. If you can't reach that agent, tell me.\n\n" +
+		"Message (everything after this line):\n" + text
+}
 
 type Answer struct {
 	Decision string
@@ -115,6 +174,8 @@ const (
 	EventRequestClosed = "request.closed" // the harness withdrew a request, or someone else answered it
 	EventRepository    = "repository"     // a checkout push or an identified GitHub publication
 	EventTasks         = "tasks"          // the set of background tasks changed
+	EventTaskEnded     = "task.ended"     // the harness said how a background task ended
+	EventTaskOutput    = "task.output"    // more of what a background command printed
 	EventTurnEnded     = "turn.ended"
 	EventExit          = "exit" // the process is gone; the runtime is finished
 )
@@ -151,6 +212,12 @@ type AdapterEvent struct {
 	// EventTasks
 	Tasks []BackgroundTask
 
+	// EventTaskEnded
+	TaskEnd *TaskEnd
+
+	// EventTaskOutput
+	TaskOutput *TaskOutput
+
 	// EventTurnEnded, EventExit
 	Status  string // completed | interrupted | failed
 	Failure *Failure
@@ -158,6 +225,27 @@ type AdapterEvent struct {
 	// Steered (EventTurnEnded) names messages steered into the turn that it ended without
 	// taking in. The harness answers them next, in a turn of their own that it starts itself.
 	Steered []string
+}
+
+// TaskEnd is the harness's own word that a background task ended. It is the only thing that
+// gives a task an outcome: one that leaves the list without it stays unknown.
+type TaskEnd struct {
+	ID  string
+	Key string // the started item's key, when the id alone may be reused
+	// Status is TaskCompleted, TaskFailed or TaskStopped.
+	Status   string
+	ExitCode *int       // only when the harness reported one
+	EndedAt  *time.Time // the harness's time, when it gave one
+}
+
+// TaskOutput is what a background command printed since the last one, as it printed it.
+type TaskOutput struct {
+	ID   string
+	Text string
+	// Skipped: output was left out before Text (the source kept only its end).
+	Skipped bool
+	// Replace: Text is the whole of what is known of the output, in place of what was kept.
+	Replace bool
 }
 
 // ItemUpdate is an item as the harness now has it. Key is the harness's own id for it: the same

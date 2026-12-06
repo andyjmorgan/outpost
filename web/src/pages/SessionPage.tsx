@@ -38,6 +38,7 @@ import { PinnedRequest } from '../session/PinnedRequest'
 import { cn, DESKTOP, tilde, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
+import { childRoute, offeredRoute, relayStatus } from '../session/subagentRoute'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
@@ -257,9 +258,14 @@ function SessionPage() {
   }
 
   const run = useCallback(
-    (op: string, args: CommandArgs) => {
-      command(hostId, op, sessionId, args).catch((e) => toast.error(refusal(e)))
-    },
+    (op: string, args: CommandArgs): Promise<boolean> =>
+      command(hostId, op, sessionId, args).then(
+        () => true,
+        (e) => {
+          toast.error(refusal(e))
+          return false
+        },
+      ),
     [hostId, sessionId],
   )
   const reload = async () => {
@@ -434,7 +440,11 @@ function SessionPage() {
   const ctxWindow = session?.contextUsage?.window
   const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
-  const work = useSessionWork(items, session?.backgroundTasks ?? undefined)
+  const work = useSessionWork(items, session?.backgroundTasks ?? undefined, session?.recentTasks)
+  // A background command's kept output, from a machine that keeps it.
+  const keepsOutput = !!conn && host.status === 'ready' && !!host.info.host.capabilities?.includes('session.taskOutput')
+  const loadOutput = useCallback((taskId: string) => conn!.call('session.taskOutput', { sessionId, taskId }), [conn, sessionId])
+  const taskProps = { harness: session?.harness ?? 'claude', loadOutput: keepsOutput ? loadOutput : undefined } as const
   const setup = useLingeringSetup(session?.preparation)
 
   // Until the worktree exists there is nothing to message, browse or diff: the setup card holds the canvas.
@@ -454,6 +464,7 @@ function SessionPage() {
     selected?.back?.()
   }
   const childControls = !!machine?.capabilities?.includes('session.subagent.control')
+  const childRoutes = !!machine?.capabilities?.includes('session.subagent.route')
   let child: React.ReactNode = null
   if (selected) {
     const currentTask = work.background.find((t) => t.id === selected.task?.id) ?? work.linked.get(selected.item.id)
@@ -471,6 +482,12 @@ function SessionPage() {
     const steps = items.filter((i) => i.parentItemId === item.id)
     const waiting = steps.some((s) => s.type === 'request' && snap.requests.get(s.body?.requestId)?.status === 'pending')
     const selection = { item: waiting ? { ...item, status: 'waiting' as const } : item, steps, task: currentTask }
+    // Only a card the host stored can be sent to; a machine without routes takes direct sends only.
+    const { route: offered, update } = offeredRoute(items.some((i) => i.id === item.id) ? childRoute(item, session?.harness) : undefined, {
+      control: childControls,
+      routes: childRoutes,
+      steer: canSteer && !session?.archivedAt,
+    })
     child = (
       <SubagentCanvas
         key={item.id}
@@ -484,9 +501,14 @@ function SessionPage() {
         nativeId={machine?.capabilities?.includes('claude.sessions.agentHistory') ? session?.nativeId : undefined}
         requests={snap.requests}
         older={snap.hasMore ? () => void view.older() : undefined}
+        route={offered}
+        unavailable={session?.archivedAt ? 'Reopen this session to message its agents' : undefined}
+        update={update}
+        relay={relayStatus(items, snap.turns, item)}
         send={
-          item.body?.childSessionId && item.body?.canAcceptDirectInput !== false && childControls && canSteer
-            ? (text, id, images) => command(hostId, 'subagent.send', sessionId, { itemId: item.id, text, images }, id)
+          offered
+            ? (text, id, images) =>
+                command(hostId, 'subagent.send', sessionId, offered === 'direct' ? { itemId: item.id, text, images } : { itemId: item.id, text, route: offered }, id)
             : undefined
         }
       />
@@ -647,6 +669,7 @@ function SessionPage() {
         </div>
       </div>
         {!desktop && <Agents
+          {...taskProps}
           work={work}
           canSteer={canSteer}
           onStop={(taskId) => run('task.stop', { taskId })}
@@ -784,7 +807,7 @@ function SessionPage() {
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
-            : tab === 'agents' && desktop && child ? child : <Agents panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
+            : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}

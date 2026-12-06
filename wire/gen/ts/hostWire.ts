@@ -1397,7 +1397,7 @@ export interface Session {
     agent?:       SessionAgent;
     archivedAt:   null | string;
     /**
-     * null or empty when there are none.
+     * What is running in the background now. null or empty when there are none.
      */
     backgroundTasks: SessionBackgroundTask[] | null;
     contextUsage:    null | ContextUsage;
@@ -1427,6 +1427,12 @@ export interface Session {
      * Linked PRs in attachment order, newest last. Status updates preserve this order.
      */
     pullRequests?: SessionPullRequest[];
+    /**
+     * Background commands that have ended, newest first, at most 12 and about 16 KiB of text
+     * together, with their status. Their output stays readable with session.taskOutput while
+     * they are listed here.
+     */
+    recentTasks?: SessionBackgroundTask[];
     /**
      * When an explicit harness reload last succeeded.
      */
@@ -1467,18 +1473,48 @@ export interface SessionAgent {
 
 export interface SessionBackgroundTask {
     agentType?: string;
-    id:         string;
-    itemId?:    string;
-    kind:       string;
-    lastTool?:  string;
+    /**
+     * task.stop can stop this task alone. Absent from older hosts, which offered task.stop for
+     * every task.
+     */
+    canStop?: boolean;
+    /**
+     * The command line a background command runs, when the harness says (at most 2 KiB).
+     */
+    command?: string;
+    /**
+     * Where it runs, when the harness says. Absent is not the session's folder: it is not known.
+     */
+    cwd?: string;
+    /**
+     * Only with the harness's word that it ended: the harness's time when it gives one,
+     * otherwise when the host received the word. Never set for unknown.
+     */
+    endedAt?: string;
+    /**
+     * Only when the harness reported one.
+     */
+    exitCode?: number;
+    id:        string;
+    itemId?:   string;
+    kind:      string;
+    lastTool?: string;
     /**
      * A command's latest line of output.
      */
     output?:    string;
     startedAt?: string;
+    status?:    BackgroundTaskStatus;
     title:      string;
     tools?:     number;
 }
+
+/**
+ * running while the harness lists it. completed, failed or stopped only on the harness's
+ * own word; unknown when it stopped listing the task without one (or its process went
+ * away), which is never taken as success.
+ */
+export type BackgroundTaskStatus = "running" | "completed" | "failed" | "stopped" | "unknown";
 
 export interface ContextUsage {
     used:   number;
@@ -1880,11 +1916,21 @@ export interface Command {
      * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
      * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
      * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
-     * images? } and subagent.stop { itemId } target a Codex child card belonging to this
-     * session. A send steers its active turn or starts another in the same child. task.stop {
-     * taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
-     * one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
-     * archive or delete once setup has stopped.
+     * images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent
+     * card belonging to this session. Only hosts advertising session.subagent.route take route;
+     * older ones take direct sends to Codex children that accept direct input. route (default
+     * direct) is how the client offered to send; a send by another route than the agent's now
+     * is 409 with data.reason route_changed, and images on mail or parent are 422 with
+     * data.reason text_only. direct steers the Codex child's active turn or starts another in
+     * it; mail leaves text in a working native Codex child's mailbox (success means queued: it
+     * neither wakes the agent nor confirms it was read); parent sends an ordinary message to
+     * this session asking it to pass the text on (its user_message carries childItemId). A
+     * direct or mail send is recorded before it is handed over; one whose answer never came (or
+     * that a restart caught being handed over) is 503 with data.reason uncertain, and so is
+     * every retry of that id: it is never sent again or reported as sent. task.stop { taskId }
+     * stops a Claude task. A named agent's session refuses rename, archive and delete; one
+     * preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or
+     * delete once setup has stopped.
      */
     args?: { [key: string]: unknown };
     /**
@@ -1910,6 +1956,25 @@ export interface AgentsSetFavoriteParams {
      */
     action:    string;
     sessionId: string;
+}
+
+export interface SessionTaskOutputParams {
+    sessionId: string;
+    taskId:    string;
+}
+
+export interface SessionTaskOutput {
+    status: BackgroundTaskStatus;
+    /**
+     * What is kept of what the command printed, as printed (terminal escapes included): its
+     * last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let
+     * go of answers empty and truncated).
+     */
+    text: string;
+    /**
+     * Earlier output is not kept, or was not seen: text is not all the command printed.
+     */
+    truncated: boolean;
 }
 
 export interface SessionPage {
@@ -2544,6 +2609,7 @@ export interface HostMethods {
     "session.read": { params: SessionRecentParams; result: SessionRecent };
     "session.commands": { params: SessionIdParams; result: SessionCommandsResult };
     "session.inspect": { params: SessionInspectParams; result: SessionDetails };
+    "session.taskOutput": { params: SessionTaskOutputParams; result: SessionTaskOutput };
     "session.debug": { params: SessionDebugParams; result: SessionDebugPage | EmptyResult };
     "session.mcpSignIn": { params: SessionMcpServerParams; result: SessionMcpSignInResult };
     "session.mcpReconnect": { params: SessionMcpServerParams; result: EmptyResult };

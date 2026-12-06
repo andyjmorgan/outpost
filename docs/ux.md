@@ -23,16 +23,39 @@ A dash means unavailable. A count with a plus is the observed lower bound for ol
 Opening the card selects the child's own canvas. On desktop it occupies the Agents pane while
 the parent remains usable. A phone presents it full-screen. Back returns to the originating
 mobile sheet or conversation. The child's history follows Quiet mode, including expandable
-runs and actionable requests. Its composer names the recipient. Codex can accept a new turn
-or a steer to the current child turn. A harness or connection without direct delivery shows
-a disabled input with the reason. Stop targets only the selected child.
+runs and actionable requests. Its composer names the recipient and how a message goes. A Codex
+child that takes direct input gets a new turn or a steer, with images. A working native Codex
+child gets text queued in its mailbox, shown as **Queued for agent**: queued, not read, and
+nothing later claims it was. A Claude agent, or a Codex child
+that is idle or done, is reached through the parent: the composer says **Send via parent…**,
+offers no images, and a status line follows the turn carrying the parent's message: queued,
+requested (its turn is starting or running), the parent replied (check it passed it on), the
+parent stopped (it may not have), or not given to the parent. The message's intent is not read:
+it stays queued after its turn starts. None of them says the agent got it. A
+send that could not be confirmed says so, keeps the draft, and says so again however often it is
+sent unchanged; changing it sends a new message. A machine that
+predates these routes offers only direct sends and asks to be updated for the rest. A harness or
+connection without any route shows a disabled input with the reason. Stop targets only the
+selected child.
+
+A completed session asks to be reopened before its agents can be messaged. Sending via the
+parent waits until the parent's own parked question is answered or dismissed. If an answer to
+a child's question needs a parent turn, the question stays open and the error points to
+**Send via parent** in that child's conversation.
 
 The floating control counts working agents and independent background tasks. Its halves open
 the corresponding tabs. Join Claude agent tasks to conversation cards by item or native agent
-identity. A task-only agent opens its own transcript. Background commands have their own rows
-with elapsed time, latest available output, Stop and a link to the originating item. Ended
-tasks stay under **Just finished** for a minute. Codex background terminals come from the
-app-server's terminal list when available.
+identity. A task-only agent opens its own transcript; ended task-only agents stay under **Just
+finished** for a minute. Background commands are listed under **Running** and **Recent**, each
+with its status and time. One opens to its command, folder when known, exit code when reported,
+and the output the machine kept: followed while it runs, with copy, download and a link to the
+originating item. A wide pane shows list and details side by side, a narrow one one at a time,
+and a phone opens the details full screen with **All tasks** to go back. Stop is on each running
+row and in its details, and stops only that task. It is left off the row, and disabled with a
+note in the details, when the harness can't stop that task alone. A command
+that ended without the harness saying how is **Outcome unknown**, never done. Recent commands
+are the host's (`recentTasks`), so they survive a reload. Codex background terminals come from
+the app-server's terminal list when available.
 
 ## Quiet mode
 

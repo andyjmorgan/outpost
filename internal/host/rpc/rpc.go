@@ -45,6 +45,10 @@ type Caller struct {
 	Kind string
 	// Device is the machine a local or sibling caller acts from.
 	Device string
+	// SessionID is the kernel-attributed session ID when Kind == CallerLocal and the
+	// caller connected over outpost-local under a tracked session process. It is never
+	// populated from request parameters or remote channels.
+	SessionID string
 }
 
 // Caller kinds.
@@ -54,11 +58,16 @@ const (
 	CallerSibling = "sibling"
 )
 
-// LocalCaller is a named agent on this machine (device), through the on-device MCP server: it
+// LocalCaller is a session on this machine (device), through the on-device MCP server: it
 // may do anything on the machine an owner's browser may, bar the account's own settings
 // (admin), and it is always allowed, whatever the outside-app MCP setting says.
 func LocalCaller(device string, scopes []string) Caller {
-	return Caller{ClientID: CallerLocal + ":" + device, Scopes: scopes, Kind: CallerLocal, Device: device}
+	return LocalSessionCaller(device, "", scopes)
+}
+
+// LocalSessionCaller is LocalCaller attributed to one local session on this machine.
+func LocalSessionCaller(device, sessionID string, scopes []string) Caller {
+	return Caller{ClientID: CallerLocal + ":" + device, Scopes: scopes, Kind: CallerLocal, Device: device, SessionID: sessionID}
 }
 
 // Stored is how a wake or schedule records who set it, to check it still may when it falls

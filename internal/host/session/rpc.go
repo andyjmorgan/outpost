@@ -17,9 +17,12 @@ const InspectIfRunningCapability = "session.inspect.ifRunning"
 // SubagentControlCapability advertises commands addressed to a stored child card.
 const SubagentControlCapability = "session.subagent.control"
 
-// The scopes (peer.ScopeTerminal and peer.ScopeFiles) a command's arguments can need beyond
-// the steer scope that reaches it, and that scope (peer.ScopeSteer), which a view call needs
-// before it may start a session's process.
+// SubagentRouteCapability advertises subagent.send's route: mail for a working native Codex
+// child, and a request to the parent for an agent no client can message itself.
+const SubagentRouteCapability = "session.subagent.route"
+
+// The scopes (peer.ScopeSteer, peer.ScopeTerminal and peer.ScopeFiles) handlers check on
+// callers beyond method routing, including ScopeSteer before a view call may start a process.
 const (
 	ScopeSteer    = "steer"
 	ScopeTerminal = "terminal"
@@ -182,6 +185,14 @@ func (s *Service) Register(r *rpc.Router) {
 			return nil, WireError(err)
 		}
 		return d.wire(), nil
+	}), false)
+
+	r.Handle(wire.MethodSessionTaskOutput, rpc.Typed(func(c *rpc.Call, p *wire.SessionTaskOutputParams) (any, error) {
+		out, err := s.TaskOutput(c.Ctx, p.SessionID, p.TaskID)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return wire.SessionTaskOutput{Text: out.Text, Truncated: out.Truncated, Status: wire.BackgroundTaskStatus(out.Status)}, nil
 	}), false)
 
 	r.Handle(wire.MethodSessionMcpSignIn, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPServerParams) (any, error) {

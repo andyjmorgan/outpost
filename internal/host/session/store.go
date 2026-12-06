@@ -40,6 +40,7 @@ CREATE INDEX IF NOT EXISTS outbox_status ON outbox (status);
 CREATE INDEX IF NOT EXISTS items_open ON items (session_id, ordinal) WHERE status IN ('running','waiting');
 CREATE INDEX IF NOT EXISTS outbox_session_kind ON outbox (session_id, kind, created_at);
 CREATE INDEX IF NOT EXISTS receipts_accepted ON receipts (accepted_at);
+CREATE TABLE IF NOT EXISTS task_output (session_id TEXT NOT NULL, task_id TEXT NOT NULL, text TEXT NOT NULL, truncated INTEGER NOT NULL, updated INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, task_id));
 `
 
 // Open opens (and creates) the database at path.
@@ -98,6 +99,11 @@ const (
 	EffectPending   = "pending"
 	EffectSending   = "sending"
 	EffectCancelled = "cancelled"
+	EffectDone      = "done"
+	EffectFailed    = "failed"
+	// EffectUncertain: handed to a harness that never answered. Kept as long as receipts, so
+	// the command it was for is never sent again while a client may still retry it.
+	EffectUncertain = "uncertain"
 )
 
 // Finished sets an outbox row's status as part of a write.
@@ -113,6 +119,7 @@ type Finished struct {
 type Write struct {
 	schedule      *scheduleChange
 	ConsumeWake   string
+	ClearWakes    string
 	Draft         *worktreeDraft
 	ClearDraft    string
 	Receipt       *Receipt
@@ -192,6 +199,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			return nil, err
 		}
 	}
+	if w.ClearWakes != "" {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE session_id=?", w.ClearWakes); err != nil {
+			return nil, err
+		}
+	}
 	if doc := w.AgentDocument; doc != nil {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_documents (session_id, document) VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET document=excluded.document`, doc.ID, doc.Document); err != nil {
 			return nil, err
@@ -262,8 +274,13 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 	case *Session:
 		typ, sessionID = EventSessionUpdated, v.ID
 		payload, _ = json.Marshal(v)
-		_, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload)
+		if _, err = tx.ExecContext(ctx, `INSERT INTO sessions (id, harness, status, payload) VALUES (?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.Harness, v.Status, payload); err != nil {
+			return
+		}
+		// Output is kept only for the tasks the session still lists, running or recent.
+		kept, _ := json.Marshal(v.keptTasks())
+		_, err = tx.ExecContext(ctx, `DELETE FROM task_output WHERE session_id = ? AND task_id NOT IN (SELECT value FROM json_each(?))`, v.ID, string(kept))
 	case repositoryTags:
 		typ, sessionID, payload = EventSessionTagsChanged, v.sessionID, body(v)
 	case *Turn:
@@ -287,7 +304,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 	case Removed:
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
-		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts"} {
+		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}
@@ -555,6 +572,7 @@ func (s *Store) Prune(ctx context.Context, r Retention, now time.Time) error {
 			AND seq < (SELECT MAX(seq) FROM events)`, []any{r.PerSession}},
 		{`DELETE FROM receipts WHERE accepted_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 		{`DELETE FROM outbox WHERE status IN ('done','failed','cancelled') AND created_at < ?`, []any{ts(now.Add(-r.Outbox))}},
+		{`DELETE FROM outbox WHERE status = 'uncertain' AND created_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 	}
 	for _, st := range steps {
 		if _, err := s.db.ExecContext(ctx, st.query, st.args...); err != nil {
@@ -582,6 +600,16 @@ func (s *Store) PendingEffects(ctx context.Context) ([]Effect, error) {
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// EffectStatus is an outbox row's status, or "" when there is none.
+func (s *Store) EffectStatus(ctx context.Context, id string) (string, error) {
+	var status string
+	err := s.db.QueryRowContext(ctx, `SELECT status FROM outbox WHERE id = ?`, id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return status, err
 }
 
 // FinishEffect marks an outbox row done, failed or cancelled.

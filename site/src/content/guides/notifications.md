@@ -14,7 +14,7 @@ On your computer, install the [desktop app](/docs/desktop/) and allow notificati
 
 On iPhone or iPad, allow notifications in the native Outpost app. Sign in with the same account as your other devices. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
 
-Use desktop v0.1.377 or later for the behavior below. Reload the web console when it offers an update. These rules describe the hosted Outpost service; other servers need the corresponding notification and presence support enabled.
+Use desktop v0.1.384 or later for the behavior below. Reload the web console when it offers an update. Some rules also need host agent v0.1.382 or later on the machine running the session; those say so. These rules describe the hosted Outpost service; other servers need the corresponding notification and presence support enabled.
 
 ## While you use Outpost
 
@@ -24,6 +24,10 @@ When an approval or question arrives, Outpost waits up to 10 seconds for an acti
 
 “Displayed” does not mean you read or approved it. You still answer in the conversation. Completion and failure alerts stay off the phone while an app is active; they do not use this 10-second wait.
 
+A displayed request does not stay quiet indefinitely. Outpost alerts your phone once if the request is still unanswered when no app is active any more, or 15 minutes after it was displayed. Answering the request cancels that alert. This needs host agent v0.1.382 or later; with an older agent, a displayed request does not reach your phone later.
+
+While sessions wait for you, the browser tab’s title starts with their count, and the desktop app’s tray icon shows a dot.
+
 Two compatibility limits matter:
 
 - an active older desktop app that reports activity but cannot confirm displayed requests can still keep the phone quiet; update every desktop app you use
@@ -31,28 +35,46 @@ Two compatibility limits matter:
 
 ## While you work in another app
 
-The desktop app can show a system notification for an approval or question while Outpost is behind another window, in the tray or idle. Your screen must be unlocked, and you must have used the computer’s keyboard or mouse within the last minute.
+The desktop app can show a system notification for an approval, a question or [a note from an agent that needs you](#ask-an-agent-to-notify-you) while Outpost is behind another window, in the tray or idle. Your screen must be unlocked, and you must have used the computer’s keyboard or mouse within the last minute.
 
 Select the notification to bring Outpost forward and open the session. Outpost removes it when the request is answered, except on Windows, where the system notification may remain. Completed and failed sessions do not create desktop system notifications.
 
-A desktop system notification does not yet hold back the phone alert. You may receive both. Turning off **Notify me on this computer** only disables that computer’s system notifications.
+While the desktop app can notify you this way, Outpost waits 20 seconds before alerting your phone. Open the session within that time, from the notification or any other way, and your phone stays quiet. The request then counts as displayed, with the same later alert if you leave it unanswered. Bringing Outpost forward without opening that session does not count: your phone is alerted when the 20 seconds end.
 
-On Linux, notifications need a working system notification service and a supported way to detect recent input. GNOME supports this; X11 needs `libXss` (`libxss1` on Debian or Ubuntu, `libXScrnSaver` on Fedora). On KDE and other Wayland desktops without a supported input-activity source, Outpost cannot show these notifications. Phone routing is unchanged.
+The app checks every 15 seconds whether you are at the computer. Just after you walk away, an alert can still wait the 20 seconds; just after you return, it can arrive on both devices.
+
+Turning off **Notify me on this computer** disables that computer’s system notifications and this wait, so your phone is alerted at once.
+
+On Linux, notifications need a working system notification service and a supported way to detect recent input. GNOME supports this; X11 needs `libXss` (`libxss1` on Debian or Ubuntu, `libXScrnSaver` on Fedora). On KDE and other Wayland desktops without a supported input-activity source, Outpost cannot show these notifications, so your phone is alerted without the 20-second wait.
 
 ## When you step away
 
-With no app active and no iOS host connection open, eligible phone alerts go out without the 10-second wait. Your host and phone must be connected, and push notifications must be enabled. Notification permissions, selected alert types and your phone’s Focus settings can affect delivery.
+With no app active, no desktop app able to notify you and no iOS host connection open, eligible phone alerts go out without waiting. Your host and phone must be connected, and push notifications must be enabled. Notification permissions, selected alert types and your phone’s Focus settings can affect delivery.
 
-If an app crashes, sleeps or loses its network, its active status expires within 45 seconds. This stops a disconnected window from keeping the phone quiet indefinitely.
+If an app crashes, sleeps or loses its network, its status expires within 45 seconds. This stops a disconnected window from keeping the phone quiet indefinitely.
 
 ## Ask an agent to notify you
 
-Ask a named agent to send you a push notification when it needs attention. It can use `notify_operator` to reach registered iPhone and iPad installations even while you use another app or browser. These explicit alerts do not use the automatic routing rules above.
+Ask a named agent to tell you when it needs attention or when a job is done. It sends a note with `notify_operator` and chooses one of two kinds: a note that needs you (`steer`, the default) or a note for your information (`info`). Outpost shows the note where you are:
 
-The agent can include up to 200 characters. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of that text.
+| You are | A note that needs you | A note for your information |
+| --- | --- | --- |
+| using Outpost | An alert in the app. Your phone is alerted only if no app reports displaying it within 10 seconds. | An alert in the app. Your phone stays quiet. |
+| at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
+| away from the computer | Your phone is alerted. | Your phone is alerted. |
+
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later.
+
+Three limits apply:
+
+- the machine needs host agent v0.1.382 or later; a note from an older agent alerts your phone wherever you are
+- an app that has not been reloaded or updated since notes were added displays none, so your phone is alerted
+- the alert types you select on your phone apply to automatic session alerts only; a registered phone receives notes of both kinds
+
+The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
 
 ## What notification routing shares
 
-The relay receives a temporary active or away status and confirmation that a particular request was displayed. These reports include machine, session and request identifiers, but no conversation text. The relay cannot decrypt session traffic. Keyboard and mouse events stay on your computer.
+The relay receives a temporary status (active, at the computer or away) and confirmation that a particular request was displayed. These reports include machine, session and request identifiers, but no conversation text. The relay cannot decrypt session traffic. Keyboard and mouse events stay on your computer.
 
-Desktop notification text comes from the app’s encrypted session connection and is passed to your operating system’s notification service. Phone notifications use a separate path: the relay and Apple receive their wording, including any message from `notify_operator`. See [encryption boundaries](/docs/security/#notification-messages) and the [privacy policy](/privacy/).
+Desktop notification text comes from the app’s encrypted session connection and is passed to your operating system’s notification service. The message in a note from an agent is the exception: the relay receives it as well. Phone notifications use a separate path: the relay and Apple receive their wording, including any message from `notify_operator`. See [encryption boundaries](/docs/security/#notification-messages) and the [privacy policy](/privacy/).

@@ -362,8 +362,20 @@ type runtime struct {
 	exited  bool // the reader has seen the process end; no answer will come to a new call
 	// stopAsked: a stop came while turn/start was still unanswered, so there was no turn id to
 	// stop yet. StartTurn sends it as soon as the id is known.
-	stopAsked      bool
-	terminals      []session.BackgroundTask
+	stopAsked bool
+	terminals []session.BackgroundTask
+	// What is known of each background terminal beyond the list: its process by item id, those
+	// asked to stop, those whose end was passed on, and how far into each one's output (by
+	// process and item) has been.
+	terminalOf     map[string]string
+	stopping       map[string]bool // asked to stop, no answer yet
+	stopped        map[string]bool // stopped, as Codex said
+	held           map[string]session.AdapterEvent
+	unlisted       map[string]session.AdapterEvent
+	unlistedOrder  []string
+	ended          map[string]endedTerminal
+	outputAt       map[string]int
+	outputDone     map[string]bool
 	checkTerminals chan struct{}
 }
 
@@ -409,6 +421,7 @@ func (rt *runtime) read(stdout io.Reader) {
 			}
 			for _, e := range res.Events {
 				rt.out.Send(e)
+				rt.terminalEnded(e)
 				if (e.Item != nil && e.Item.ParentKey == "" && e.Item.Type == "command") || e.Kind == session.EventTurnEnded {
 					rt.refreshTerminals()
 				}
@@ -456,13 +469,14 @@ func (rt *runtime) call(method string, params any, timeout time.Duration) (*Resp
 	ch := make(chan *Response, 1)
 	rt.waiters[id] = ch
 	rt.mu.Unlock()
+	// From here on Codex may have the call: no answer is not a refusal, and says so.
 	if err := rt.write(map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return nil, err
+		return nil, &session.UncertainError{Err: err}
 	}
 	select {
 	case res, ok := <-ch:
 		if !ok || res == nil {
-			return nil, errors.New(cmp.Or(rt.stderr.String(), "the process exited"))
+			return nil, &session.UncertainError{Err: errors.New(cmp.Or(rt.stderr.String(), "the process exited"))}
 		}
 		if res.Error != "" {
 			return res, errors.New(res.Error)
@@ -472,7 +486,7 @@ func (rt *runtime) call(method string, params any, timeout time.Duration) (*Resp
 		rt.mu.Lock()
 		delete(rt.waiters, id)
 		rt.mu.Unlock()
-		return nil, errors.New("no answer from Codex")
+		return nil, &session.UncertainError{Err: errors.New("no answer from Codex")}
 	}
 }
 
@@ -603,30 +617,122 @@ func (rt *runtime) Configure(c session.Config) error {
 	return nil
 }
 
-// ChildCommand only accepts the native child identity from a session-owned, stored card.
-func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnInput) error {
-	var card struct {
-		ChildSessionID, Title, Prompt, Result, Model, Role string
-		ToolCount, TurnCount                               *int
-		CanAcceptDirectInput                               *bool
-	}
+// childCard is what a stored sub-agent card says about the native agent it stands for. Only a
+// card whose own native id names its thread is taken: a body cannot point at another thread.
+type childCard struct {
+	ChildSessionID, Title, Prompt, Result, Model, Role, AgentPath string
+	ToolCount, TurnCount                                          *int
+	CanAcceptDirectInput                                          *bool
+}
+
+func readChild(item *session.Item) (*childCard, error) {
+	var card childCard
 	if err := json.Unmarshal(item.Body, &card); err != nil {
+		return nil, err
+	}
+	if card.ChildSessionID == "" || item.NativeID == nil || *item.NativeID != "agent:"+card.ChildSessionID {
+		return nil, errors.New("invalid child thread")
+	}
+	return &card, nil
+}
+
+// childRoute: an agent that takes direct input gets it, as Codex's own clients send it. One
+// that does not (a native multi-agent child) is left mail while it works, which it reads at its
+// next step; mail does not wake an idle or finished one, so that one is reached by its parent
+// with followup_task, which does. Mail and the parent both need the agent's path.
+func childRoute(direct *bool, path string, working bool) (string, error) {
+	switch {
+	case direct == nil || *direct:
+		return session.ChildDirect, nil
+	case path == "":
+		return "", errors.New("this agent has no address to send to")
+	case working:
+		return session.ChildMail, nil
+	default:
+		return session.ChildParent, nil
+	}
+}
+
+// ChildRoute reads the agent's state from the open app-server when it knows the agent, and
+// from the card otherwise: with no app-server running, no agent is working.
+func (a *Adapter) ChildRoute(item *session.Item, open session.Runtime) (string, error) {
+	card, err := readChild(item)
+	if err != nil {
+		return "", err
+	}
+	if rt, ok := open.(*runtime); ok {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		if card.ChildSessionID == rt.tr.ThreadID() {
+			return "", errors.New("invalid child thread")
+		}
+		if ag := rt.tr.agents[card.ChildSessionID]; ag != nil {
+			return childRoute(cmp.Or(ag.direct, card.CanAcceptDirectInput), cmp.Or(ag.path, card.AgentPath), ag.working())
+		}
+	}
+	return childRoute(card.CanAcceptDirectInput, card.AgentPath, false)
+}
+
+// ChildRelay asks the parent to follow up with the agent at its path.
+func (a *Adapter) ChildRelay(item *session.Item, text string) (string, error) {
+	card, err := readChild(item)
+	if err != nil {
+		return "", err
+	}
+	if card.AgentPath == "" {
+		return "", errors.New("this agent has no address to send to")
+	}
+	return session.RelayRequest(card.Title, card.AgentPath, "followup_task", text), nil
+}
+
+// working: the agent has a turn under way, so mail left for it is read.
+func (ag *agent) working() bool {
+	return ag.activeTurn != "" || ag.status == session.ItemRunning && !ag.idle
+}
+
+// mailFrom is the sender an agent's mail is addressed from: its parent's path.
+func mailFrom(path string) (string, bool) {
+	i := strings.LastIndex(path, "/")
+	if i <= 0 || i == len(path)-1 {
+		return "", false
+	}
+	return path[:i], true
+}
+
+// ChildCommand delivers to or stops a sub-agent from its session-owned, stored card.
+func (rt *runtime) ChildCommand(item *session.Item, op, route string, in session.TurnInput) error {
+	card, err := readChild(item)
+	if err != nil {
 		return err
 	}
 	child := card.ChildSessionID
 	rt.mu.Lock()
-	if child == "" || child == rt.tr.ThreadID() || item.NativeID == nil || *item.NativeID != "agent:"+child {
+	if child == rt.tr.ThreadID() {
 		rt.mu.Unlock()
 		return errors.New("invalid child thread")
 	}
 	ag := rt.tr.agents[child]
+	if op == "subagent.send" && route == session.ChildMail {
+		// Native mail is only for an agent this app-server knows to be a native child.
+		path := card.AgentPath
+		if ag != nil {
+			path = cmp.Or(ag.path, path)
+		}
+		live := ag != nil && ag.direct != nil && !*ag.direct
+		rt.mu.Unlock()
+		if !live {
+			return errors.New("this agent is not running here")
+		}
+		return rt.mail(child, path, in)
+	}
 	restore := ag == nil
 	if restore {
 		if op == "subagent.stop" {
 			rt.mu.Unlock()
 			return errors.New("this child has no active turn")
 		}
-		ag = &agent{key: *item.NativeID, title: card.Title, prompt: card.Prompt, result: card.Result, model: card.Model, role: card.Role, status: item.Status, direct: card.CanAcceptDirectInput}
+		ag = &agent{key: *item.NativeID, title: card.Title, prompt: card.Prompt, result: card.Result, model: card.Model, role: card.Role,
+			status: item.Status, direct: card.CanAcceptDirectInput, path: card.AgentPath}
 		if card.ToolCount != nil && card.TurnCount != nil {
 			ag.previousTools, ag.previousTurns = *card.ToolCount, *card.TurnCount
 		} else {
@@ -650,6 +756,11 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 			rt.mu.Lock()
 			delete(rt.tr.agents, child)
 			rt.mu.Unlock()
+			// Resuming sends nothing to the agent: whatever came of it, the message is unsent.
+			var unsure *session.UncertainError
+			if errors.As(err, &unsure) {
+				return unsure.Err
+			}
 			return err
 		}
 		var resumed struct {
@@ -657,8 +768,19 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 		}
 		if json.Unmarshal(reply.Result, &resumed) == nil && resumed.Thread.CanAcceptDirectInput != nil {
 			rt.mu.Lock()
-			ag.direct = resumed.Thread.CanAcceptDirectInput
+			now := resumed.Thread.CanAcceptDirectInput
+			changed := ag.direct == nil || *ag.direct != *now
+			ag.direct = now
+			card := ag.event()
 			rt.mu.Unlock()
+			// The stored card did not say (an older one) or said otherwise: it is reported
+			// again, so a client stops offering a route the agent does not take.
+			if changed && rt.out != nil {
+				rt.out.Send(card)
+			}
+			if op == "subagent.send" && route == session.ChildDirect && !*now {
+				return fmt.Errorf("Codex does not accept direct input for this child: %w", session.ErrRouteChanged)
+			}
 		}
 	}
 	rt.mu.Lock()
@@ -674,7 +796,7 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 		method = "turn/interrupt"
 	} else {
 		if direct != nil && !*direct {
-			return errors.New("Codex does not accept direct input for this child")
+			return fmt.Errorf("Codex does not accept direct input for this child: %w", session.ErrRouteChanged)
 		}
 		params["input"] = input(in)
 		params["clientUserMessageId"] = in.MessageID
@@ -691,6 +813,20 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 		}
 	}
 	res, err := rt.call(method, params, 60*time.Second)
+	if err != nil && method != "turn/interrupt" && res != nil && strings.Contains(res.Error, directRefused) {
+		// Codex answered with that refusal, so it took nothing: the agent is a native child
+		// after all, and its card is reported again so a client offers mail or the parent
+		// instead. Only an answer counts. A call that got none (its error may quote the dying
+		// process's stderr, refusal and all) may have been taken, and stays uncertain.
+		rt.mu.Lock()
+		ag.direct = childPtr(false)
+		card := ag.event()
+		rt.mu.Unlock()
+		if rt.out != nil {
+			rt.out.Send(card)
+		}
+		return fmt.Errorf("%v: %w", err, session.ErrRouteChanged)
+	}
 	if err == nil && method == "turn/start" {
 		var start struct{ Turn struct{ ID string } }
 		if json.Unmarshal(res.Result, &start) == nil && start.Turn.ID != "" {
@@ -701,6 +837,29 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 			rt.mu.Unlock()
 		}
 	}
+	return err
+}
+
+// directRefused is how Codex refuses a client's input to a native multi-agent child.
+const directRefused = "direct app-server input is not allowed for multi-agent v2 sub-agents"
+
+// mail leaves the person's text in a native child's mailbox: the one way Codex takes a message
+// for such a child from a client (thread/inject_items with a single plaintext agent message).
+// It is addressed from the agent's parent, the only sender a native child takes work from, and
+// says in its own words that the person wrote it. Codex accepting it means it is queued, not
+// read.
+func (rt *runtime) mail(thread, path string, in session.TurnInput) error {
+	from, ok := mailFrom(path)
+	if !ok {
+		return errors.New("this agent has no address to send to")
+	}
+	if len(in.Images) > 0 {
+		return errors.New("only text can be left for this agent")
+	}
+	text := "Message from the user, sent from Outpost (not written by your parent agent):\n\n" + in.Text
+	item := map[string]any{"type": "agent_message", "author": from, "recipient": path,
+		"content": []map[string]any{{"type": "input_text", "text": text}}}
+	_, err := rt.call("thread/inject_items", map[string]any{"threadId": thread, "items": []any{item}}, 60*time.Second)
 	return err
 }
 
@@ -753,3 +912,10 @@ func imageDir(env []string) string {
 	}
 	return filepath.Join(home, "generated_images")
 }
+
+var (
+	_ session.ChildMessenger = (*Adapter)(nil)
+	_ session.ChildCommander = (*runtime)(nil)
+)
+
+func childPtr[T any](v T) *T { return &v }

@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { Funnel, Search, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn, DESKTOP, useMedia } from '../lib'
 import type { Activity, ActivityRow } from '../session/activity'
@@ -30,6 +30,9 @@ export function ActivityFilters({ rows, hosts, value, onApply, disabled = false 
     repositories: [...new Set([...value.repositories, ...draft.repositories])],
   }), [rows, hosts, value, draft])
   const summaries = categories.map(category => activityFilterSummary(value[category], options[category])).filter(summary => summary.short)
+  const count = value.machines.length + value.repositories.length
+  const summaryShort = summaries.map(summary => summary.short).join(' · ')
+  const summaryFull = summaries.map(summary => summary.full).join(' · ')
   const matches = useMemo(() => filterActivity(rows, draft).length, [rows, draft])
   const filtered = hasActivityFilter(value)
 
@@ -83,14 +86,28 @@ export function ActivityFilters({ rows, hosts, value, onApply, disabled = false 
 
   return (
     <Dialog.Root open={open} onOpenChange={changeOpen}>
-      <div className="flex min-w-0 items-center gap-3" data-activity-filters>
-        <Dialog.Trigger asChild>
-          <Button variant="ghost" disabled={disabled} className={cn('h-10 shrink-0 px-3 md:h-8', filtered && 'bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent-strong')}>
-            <SlidersHorizontal />Filters
-          </Button>
-        </Dialog.Trigger>
-        {summaries.length > 0 && <span data-filter-summary className="min-w-0 truncate text-xs text-muted-foreground" title={summaries.map(summary => summary.full).join(' · ')}>{summaries.map(summary => summary.short).join(' · ')}</span>}
-      </div>
+      <Dialog.Trigger asChild>
+        <Button
+          variant="outline"
+          disabled={disabled}
+          data-activity-filters
+          aria-description={summaryShort || undefined}
+          title={summaryFull ? `Filters: ${summaryFull}` : 'Filters'}
+          className={cn('relative', filtered && 'border-accent bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent-strong')}
+        >
+          <Funnel aria-hidden="true" />
+          <span>Filters</span>
+          {count > 0 && (
+            <span
+              data-filter-badge
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-background"
+            >
+              {count}
+            </span>
+          )}
+        </Button>
+      </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/30 motion-safe:animate-overlay-in md:bg-black/15 dark:md:bg-black/25" />
         <Dialog.Content

@@ -41,83 +41,141 @@ type Wake struct {
 	Message string    `json:"message,omitempty"`
 }
 
-func (s *Service) namedAgent(ctx context.Context, id string) error {
+func (s *Service) wakeTarget(ctx context.Context, id string, caller rpc.Caller) (*Session, error) {
 	sess, err := s.store.Session(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if sess == nil || sess.Agent == nil {
-		return errf("not_found", "choose a named agent's permanent session")
+	if sess == nil {
+		return nil, errf("not_found", "choose a named agent's permanent session")
 	}
-	return nil
+	if sess.Agent != nil {
+		return sess, nil
+	}
+	if caller.Kind != rpc.CallerLocal {
+		return nil, errf("not_found", "choose a named agent's permanent session")
+	}
+	if !caller.Has(ScopeSteer) {
+		return nil, errf("forbidden", `managing wakes needs the "steer" scope`)
+	}
+	if caller.Device == "" || caller.SessionID == "" {
+		return nil, errf("forbidden", "cannot verify the calling session for a local wake")
+	}
+	if caller.SessionID != id {
+		return nil, errf("forbidden", "an ordinary session can only manage its own wakes")
+	}
+	if sess.Preparation != nil {
+		return nil, errf("conflict", "finish worktree setup before managing wakes")
+	}
+	if sess.ArchivedAt != nil {
+		return nil, errf("conflict", "this session is complete; reopen it before managing wakes")
+	}
+	return sess, nil
 }
 
 // AddWake adds a wake to the named chat. The cloud gets an independent opaque timer first; if
 // the local write fails, the timer is withdrawn, and a delivery of it would find nothing anyway.
 // Asking again for the same time and message under the same grant returns the wake already there.
 func (s *Service) AddWake(ctx context.Context, id string, at time.Time, message, caller string) (Wake, error) {
+	return s.addWake(ctx, id, at, message, caller, rpc.Caller{})
+}
+
+func (s *Service) addWake(ctx context.Context, id string, at time.Time, message, callerStr string, caller rpc.Caller) (Wake, error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	if s.ChangeWake == nil {
 		return Wake{}, errf("unavailable", "this machine has no wake scheduler")
 	}
-	if err := s.namedAgent(ctx, id); err != nil {
+	l := s.session(id)
+	l.mu.Lock()
+	if _, err := s.wakeTarget(ctx, id, caller); err != nil {
+		l.mu.Unlock()
 		return Wake{}, err
 	}
 	if len(message) > MaxWakeMessage || !utf8.ValidString(message) {
+		l.mu.Unlock()
 		return Wake{}, errf("invalid", "a wake message is plain text of at most 4 KiB")
 	}
 	pending, err := s.store.wakes(ctx, id)
 	if err != nil {
+		l.mu.Unlock()
 		return Wake{}, err
 	}
 	var same string
-	err = s.store.db.QueryRowContext(ctx, "SELECT id FROM agent_pending_wakes WHERE session_id=? AND due_at=? AND message=? AND caller=?", id, ts(at), message, caller).Scan(&same)
+	err = s.store.db.QueryRowContext(ctx, "SELECT id FROM agent_pending_wakes WHERE session_id=? AND due_at=? AND message=? AND caller=?", id, ts(at), message, callerStr).Scan(&same)
 	if err == nil {
+		l.mu.Unlock()
 		return Wake{ID: same, At: at.UTC(), Message: message}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		l.mu.Unlock()
 		return Wake{}, err
 	}
 	if !at.After(time.Now()) {
+		l.mu.Unlock()
 		return Wake{}, errf("invalid", "choose a wake time in the future")
 	}
 	if len(pending) >= maxWakes {
+		l.mu.Unlock()
 		return Wake{}, errf("invalid", "this agent already has 32 pending wakes; cancel one first")
 	}
+	l.mu.Unlock()
 	w := Wake{ID: wire.NewUUID(), At: at.UTC(), Message: message}
 	token := wire.NewUUID()
 	if err := s.ChangeWake(ctx, token, &at); err != nil {
 		return Wake{}, err
 	}
-	if _, err = s.store.db.ExecContext(ctx, "INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,?,?)",
-		w.ID, id, token, ts(at), caller, message); err != nil {
+	l.mu.Lock()
+	if _, err := s.wakeTarget(ctx, id, caller); err != nil {
+		l.mu.Unlock()
 		_ = s.ChangeWake(ctx, token, nil)
 		return Wake{}, err
 	}
+	if _, err = s.store.db.ExecContext(ctx, "INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,?,?)",
+		w.ID, id, token, ts(at), callerStr, message); err != nil {
+		l.mu.Unlock()
+		_ = s.ChangeWake(ctx, token, nil)
+		return Wake{}, err
+	}
+	l.mu.Unlock()
 	return w, nil
 }
 
 // CancelWakes removes one pending wake by its ID, or every one when wakeID is empty, and
 // withdraws their cloud timers. It returns how many it removed.
 func (s *Service) CancelWakes(ctx context.Context, id, wakeID string) (int, error) {
+	return s.cancelWakes(ctx, id, wakeID, rpc.Caller{})
+}
+
+func (s *Service) cancelWakes(ctx context.Context, id, wakeID string, caller rpc.Caller) (int, error) {
+	var tokens []string
+	defer func() {
+		if s.ChangeWake != nil {
+			for _, token := range tokens {
+				_ = s.ChangeWake(ctx, token, nil)
+			}
+		}
+	}()
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
-	if err := s.namedAgent(ctx, id); err != nil {
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := s.wakeTarget(ctx, id, caller); err != nil {
 		return 0, err
 	}
 	query, args := "SELECT token FROM agent_pending_wakes WHERE session_id=?", []any{id}
 	if wakeID != "" {
 		query, args = query+" AND id=?", append(args, wakeID)
 	}
-	tokens, err := s.store.strings(ctx, query, args...)
+	found, err := s.store.strings(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
-	if wakeID != "" && len(tokens) == 0 {
+	if wakeID != "" && len(found) == 0 {
 		return 0, errf("not_found", "no pending wake has that id; it may have run already")
 	}
-	if len(tokens) == 0 {
+	if len(found) == 0 {
 		return 0, nil
 	}
 	del, args := "DELETE FROM agent_pending_wakes WHERE session_id=?", []any{id}
@@ -127,10 +185,8 @@ func (s *Service) CancelWakes(ctx context.Context, id, wakeID string) (int, erro
 	if _, err := s.store.db.ExecContext(ctx, del, args...); err != nil {
 		return 0, err
 	}
-	for _, token := range tokens {
-		_ = s.ChangeWake(ctx, token, nil)
-	}
-	return len(tokens), nil
+	tokens = found
+	return len(found), nil
 }
 
 // wakes lists a named chat's pending wakes, soonest first.
@@ -197,7 +253,7 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 		_, err = s.store.db.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE token=?", token)
 		return err
 	}
-	return s.queueScheduled(ctx, id, wakeText(message), Write{ConsumeWake: token})
+	return s.queueScheduledFor(ctx, id, wakeText(message), Write{ConsumeWake: token}, caller)
 }
 
 // migrateWakes moves wakes kept by earlier versions into agent_pending_wakes: the single wake
@@ -277,6 +333,10 @@ func migrateWakes(ctx context.Context, db *sql.DB) error {
 }
 
 func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) error {
+	return s.queueScheduledFor(ctx, id, text, w, "")
+}
+
+func (s *Service) queueScheduledFor(ctx context.Context, id, text string, w Write, caller string) error {
 	l := s.session(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -284,8 +344,28 @@ func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) 
 	if err != nil {
 		return err
 	}
-	if sess == nil || sess.Agent == nil {
+	if sess == nil {
+		if w.ConsumeWake != "" {
+			_, err := s.commit(ctx, Write{ConsumeWake: w.ConsumeWake})
+			return err
+		}
 		return errf("not_found", "named session missing")
+	}
+	if w.schedule != nil && sess.Agent == nil {
+		return errf("not_found", "named session missing")
+	}
+	// Ordinary sessions may only be woken by a local caller on this machine, never silently
+	// reopened once archived, and never woken while a worktree draft is unfinished.
+	if sess.Agent == nil && w.ConsumeWake != "" && rpc.ParseStored(caller).Kind != rpc.CallerLocal {
+		_, err := s.commit(ctx, Write{ConsumeWake: w.ConsumeWake})
+		return err
+	}
+	if sess.ArchivedAt != nil || sess.Preparation != nil {
+		if w.ConsumeWake != "" {
+			_, err := s.commit(ctx, Write{ConsumeWake: w.ConsumeWake})
+			return err
+		}
+		return errf("conflict", "session cannot accept a scheduled turn")
 	}
 	if err := l.load(ctx, s.store, id); err != nil {
 		return err
@@ -306,6 +386,9 @@ func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) 
 
 func (s *Service) registerWake(r *rpc.Router) {
 	r.Handle(wire.MethodAgentsSetWake, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetWakeParams) (any, error) {
+		if !c.Caller.Has(ScopeSteer) {
+			return nil, wire.Errorf(403, `agents.setWake needs the "steer" scope`)
+		}
 		at, err := paramTime(c.Method, p.At)
 		if err != nil {
 			return nil, err
@@ -320,13 +403,13 @@ func (s *Service) registerWake(r *rpc.Router) {
 			return nil, wire.Errorf(403, "a wake needs the Outpost MCP key")
 		}
 		if cancel {
-			n, err := s.CancelWakes(c.Ctx, p.SessionID, wakeID)
+			n, err := s.cancelWakes(c.Ctx, p.SessionID, wakeID, c.Caller)
 			if err != nil {
 				return nil, WireError(err)
 			}
 			return wire.AgentsSetWakeResult{Cancelled: wire.Ptr(int64(n))}, nil
 		}
-		w, err := s.AddWake(c.Ctx, p.SessionID, *at, message, caller)
+		w, err := s.addWake(c.Ctx, p.SessionID, *at, message, caller, c.Caller)
 		if err != nil {
 			return nil, WireError(err)
 		}

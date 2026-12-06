@@ -13,7 +13,7 @@ func (s *Session) Wire() wire.Session {
 		Preparation: s.Preparation.wire(), ID: s.ID, Agent: s.Agent.wire(), Harness: wire.Harness(s.Harness), Profile: wire.Opt(s.Profile), NativeID: s.NativeID,
 		Title: s.Title, TitleBy: wire.Opt(s.TitleBy), Cwd: s.Cwd, Git: s.Git.wire(), Repositories: s.Repositories, PullRequests: s.PullRequests, Model: s.Model, Effort: s.Effort,
 		Mode: wire.SessionMode(s.Mode), Plan: s.Plan, Status: wire.SessionStatus(s.Status), ActiveTurnID: s.ActiveTurnID, PendingRequest: s.PendingRequest.wire(),
-		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), LastError: s.LastError.wire(),
+		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), RecentTasks: wire.Each(s.RecentTasks, BackgroundTask.wire), LastError: s.LastError.wire(),
 		ContextUsage: s.ContextUsage.wire(), External: s.External, CreatedAt: wire.Time(s.CreatedAt),
 		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ReloadedAt: wire.TimePtr(s.ReloadedAt), ForkedFrom: s.ForkedFrom.wire(),
 	}
@@ -56,8 +56,16 @@ func (t BackgroundTask) wire() wire.SessionBackgroundTask {
 	return wire.SessionBackgroundTask{
 		ID: t.ID, Kind: t.Kind, Title: t.Title, ItemID: wire.Opt(t.ItemID), StartedAt: wire.TimePtr(t.StartedAt),
 		AgentType: wire.Opt(t.AgentType), Tools: wire.Opt(int64(t.Tools)), LastTool: wire.Opt(t.LastTool),
-		Output: wire.Opt(t.Output),
+		Output: wire.Opt(t.Output), Command: wire.Opt(t.Command), Cwd: wire.Opt(t.Cwd), Status: wire.Opt(wire.BackgroundTaskStatus(t.Status)),
+		EndedAt: wire.TimePtr(t.EndedAt), ExitCode: exitCode(t.ExitCode), CanStop: &t.CanStop,
 	}
+}
+
+func exitCode(c *int) *int64 {
+	if c == nil {
+		return nil
+	}
+	return ptr(int64(*c))
 }
 
 func (f *Failure) wire() *wire.SessionFailure {

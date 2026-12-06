@@ -1069,10 +1069,14 @@ type Session struct {
 	Status         SessionStatus        `json:"status"`
 	ActiveTurnID   *string              `json:"activeTurnId"`
 	PendingRequest *PendingRequest      `json:"pendingRequest"`
-	// null or empty when there are none.
+	// What is running in the background now. null or empty when there are none.
 	BackgroundTasks []SessionBackgroundTask `json:"backgroundTasks"`
-	LastError       *SessionFailure         `json:"lastError"`
-	ContextUsage    *ContextUsage           `json:"contextUsage"`
+	// Background commands that have ended, newest first, at most 12 and about 16 KiB of text
+	// together, with their status. Their output stays readable with session.taskOutput while
+	// they are listed here.
+	RecentTasks  []SessionBackgroundTask `json:"recentTasks,omitempty"`
+	LastError    *SessionFailure         `json:"lastError"`
+	ContextUsage *ContextUsage           `json:"contextUsage"`
 	// Other clients can drive it (Codex's shared daemon).
 	External   bool    `json:"external"`
 	CreatedAt  string  `json:"createdAt"`
@@ -1107,6 +1111,19 @@ type SessionBackgroundTask struct {
 	LastTool  *string `json:"lastTool,omitempty"`
 	// A command's latest line of output.
 	Output *string `json:"output,omitempty"`
+	// The command line a background command runs, when the harness says (at most 2 KiB).
+	Command *string `json:"command,omitempty"`
+	// Where it runs, when the harness says. Absent is not the session's folder: it is not known.
+	Cwd    *string               `json:"cwd,omitempty"`
+	Status *BackgroundTaskStatus `json:"status,omitempty"`
+	// Only with the harness's word that it ended: the harness's time when it gives one,
+	// otherwise when the host received the word. Never set for unknown.
+	EndedAt *string `json:"endedAt,omitempty"`
+	// Only when the harness reported one.
+	ExitCode *int64 `json:"exitCode,omitempty"`
+	// task.stop can stop this task alone. Absent from older hosts, which offered task.stop for
+	// every task.
+	CanStop *bool `json:"canStop,omitempty"`
 }
 
 type ContextUsage struct {
@@ -1382,11 +1399,21 @@ type Command struct {
 	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
 	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
-	// images? } and subagent.stop { itemId } target a Codex child card belonging to this
-	// session. A send steers its active turn or starts another in the same child. task.stop {
-	// taskId } stops a Claude task. A named agent's session refuses rename, archive and delete;
-	// one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and
-	// archive or delete once setup has stopped.
+	// images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent
+	// card belonging to this session. Only hosts advertising session.subagent.route take route;
+	// older ones take direct sends to Codex children that accept direct input. route (default
+	// direct) is how the client offered to send; a send by another route than the agent's now
+	// is 409 with data.reason route_changed, and images on mail or parent are 422 with
+	// data.reason text_only. direct steers the Codex child's active turn or starts another in
+	// it; mail leaves text in a working native Codex child's mailbox (success means queued: it
+	// neither wakes the agent nor confirms it was read); parent sends an ordinary message to
+	// this session asking it to pass the text on (its user_message carries childItemId). A
+	// direct or mail send is recorded before it is handed over; one whose answer never came (or
+	// that a restart caught being handed over) is 503 with data.reason uncertain, and so is
+	// every retry of that id: it is never sent again or reported as sent. task.stop { taskId }
+	// stops a Claude task. A named agent's session refuses rename, archive and delete; one
+	// preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or
+	// delete once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
@@ -1403,6 +1430,21 @@ type AgentsSetFavoriteParams struct {
 	// add, remove or import (an existing device-local star).
 	Action    string `json:"action"`
 	SessionID string `json:"sessionId"`
+}
+
+type SessionTaskOutputParams struct {
+	SessionID string `json:"sessionId"`
+	TaskID    string `json:"taskId"`
+}
+
+type SessionTaskOutput struct {
+	// What is kept of what the command printed, as printed (terminal escapes included): its
+	// last 128 KiB, from a line start, within 1 MiB for the session's tasks together (one let
+	// go of answers empty and truncated).
+	Text string `json:"text"`
+	// Earlier output is not kept, or was not seen: text is not all the command printed.
+	Truncated bool                 `json:"truncated"`
+	Status    BackgroundTaskStatus `json:"status"`
 }
 
 type SessionPage struct {
@@ -1854,6 +1896,19 @@ const (
 	SessionModeAsk         SessionMode = "ask"
 	SessionModeAuto        SessionMode = "auto"
 	SessionModeFullAccess  SessionMode = "full-access"
+)
+
+// running while the harness lists it. completed, failed or stopped only on the harness's
+// own word; unknown when it stopped listing the task without one (or its process went
+// away), which is never taken as success.
+type BackgroundTaskStatus string
+
+const (
+	BackgroundTaskStatusCompleted BackgroundTaskStatus = "completed"
+	BackgroundTaskStatusFailed    BackgroundTaskStatus = "failed"
+	BackgroundTaskStatusRunning   BackgroundTaskStatus = "running"
+	BackgroundTaskStatusUnknown   BackgroundTaskStatus = "unknown"
+	BackgroundTaskStatusStopped   BackgroundTaskStatus = "stopped"
 )
 
 // The coding agent a session runs.

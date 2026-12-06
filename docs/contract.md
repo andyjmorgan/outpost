@@ -108,7 +108,7 @@ The harness receives the usual Outpost client notes, agent name and job, and the
 document when opening or resuming the conversation. Edits take effect when the next turn can
 safely resume the harness. A running turn, pending approval or background task keeps its process.
 
-The encrypted host method `agents.setWake { sessionId, at, message? }` requires steer access and a named session. It adds a wake and returns `{ at, id }`; a named agent may have up to 32 pending. `message` is plain text of at most 4096 bytes. Pass `cancel: true` in place of `at` with an `id` to remove that wake, or without one to remove them all; the result's `cancelled` says how many. An unknown `id` is refused with 404. Repeating an add with the same time, message and key returns the wake already there. For each wake the device registers its own opaque timer ID and deadline with the server, then stores its conversation, message and the caller's key (the Outpost MCP key when an MCP client set the wake) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. The turn's text is
+The encrypted host method `agents.setWake { sessionId, at, message? }` requires steer access and a named session, except that an ordinary open non-draft coding session attributed over `outpost-local` may add, list (`agents.getSchedule`) or cancel wakes for itself alone (verified by the host's kernel-attributed caller identity, never request parameters; browsers, public MCP, siblings, unattributed callers and other local sessions are refused). Recurring edits (`agents.setSchedule`) stay named-agent only. It adds a wake and returns `{ at, id }`; a session may have up to 32 pending. `message` is plain text of at most 4096 bytes. Pass `cancel: true` in place of `at` with an `id` to remove that wake, or without one to remove them all; the result's `cancelled` says how many. An unknown `id` is refused with 404. Repeating an add with the same time, message and key returns the wake already there. For each wake the device registers its own opaque timer ID and deadline with the server, then stores its conversation, message and the caller's key (the Outpost MCP key when an MCP client set the wake, or `local:<device>` over `outpost-local`) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. Archiving (`session.archive`) or deleting (`session.delete`) an ordinary session clears its pending wakes in the same transaction and withdraws their cloud timers best-effort afterwards; a wake never silently reopens an archived session or recreates a missing workspace. For ordinary sessions, scheduled turns preserve normal queue ordering and never answer or cancel a parked human question (including across queue drain or restart recovery): a human answer runs ahead of queued wakes, and dismissing the question unblocks them. The turn's text is
 
 ```
 <outpost-notification>
@@ -141,7 +141,9 @@ Session {
   status: 'idle' | 'starting' | 'running' | 'waiting' | 'failed'   // can also wait between turns for a question answered by message
   activeTurnId: string | null
   pendingRequest: { id, kind, createdAt } | null             // what "needs you" is
-  backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output? }[]   // output: a command's latest line
+  backgroundTasks: { id, kind, title, itemId?, startedAt?, agentType?, tools?, lastTool?, output?,
+                     command?, cwd?, status?, endedAt?, exitCode?, canStop? }[]   // what runs now; output: a command's latest line
+  recentTasks?: BackgroundTask[]   // ended commands, newest first, at most 12 ("Background tasks", below)
   lastError: { class, message, resetAt? } | null
   contextUsage: { used: number, window: number } | null
   external: boolean          // other clients can drive it; always false today (each session runs its own process)
@@ -185,8 +187,9 @@ Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
        startedAt, endedAt, nativeId: string | null, body }
 
 type / body:
-      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' }
-                                                  // images: paths on the machine; agent: a Codex sub-agent's prompt
+      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' | 'mail', childItemId? }
+                                                  // images: paths on the machine; agent: a Codex sub-agent's prompt;
+                                                  // mail: left in a sub-agent's mailbox; childItemId: a request to pass text on to that card's agent
     | 'assistant_message' { text, streaming: boolean }
     | 'reasoning'      { text, streaming }
     | 'command'        { command, description, cwd?, exitCode: number | null, output, outputTruncated, background: boolean }
@@ -197,7 +200,7 @@ type / body:
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
-    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
+    | 'subagent'       { title, agentType, model?: string, prompt, result, childSessionId: string | null, agentId?, agentPath?, role?, activity?, idleAt?, canAcceptDirectInput?, toolCount?, turnCount?, lastTool?, background? }
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
@@ -217,7 +220,8 @@ best it can and never fails on it.
   itself (a restart, a failed steer, an inexact fork) carry `tone` (`muted` or `danger`) instead.
 - A `subagent` carries its delegated `model` when the harness reports it. Claude's `agentType`
   holds the role and its `childSessionId` is null. Codex also stores the model in `agentType` for
-  older clients. Its `childSessionId` identifies the native Codex thread.
+  older clients. Its `childSessionId` identifies the native Codex thread and `agentPath` (`/root/explore`) its
+  address among the thread's agents.
 - `conversation_reset`: Claude started a new conversation in the same session (`/clear`). It is
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
@@ -233,7 +237,15 @@ best it can and never fails on it.
 
 Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
 
-Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session. A send targets the active Codex child turn or starts a turn on the same addressable child thread. A refused send leaves the draft available for retry. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
+Hosts advertising `session.subagent.control` accept `subagent.send { itemId, text, images? }` and `subagent.stop { itemId }` through the usual steer-scoped `command`. The item must belong to that Outpost session, and the agent is named by its native identity (`childSessionId` with the card's own native id, `agentPath`, `agentId`), never its title. Older hosts advertise `session.subagent.control` too but take only direct sends to Codex children that accept direct input; a client offers nothing else unless the host also advertises `session.subagent.route`. Those hosts take `route?: 'direct' | 'mail' | 'parent'` on a send, and the client names the route it offered:
+
+- `direct` (the default): Codex children that accept direct input. A send steers the active child turn or starts a turn on the same child thread. Images go with it.
+- `mail`: a working Codex child that refuses direct input (a native multi-agent child). The text is left in its mailbox with `thread/inject_items`, addressed from its parent's path and saying the user wrote it. Success means Codex queued it, not that the agent read it: mail does not wake the agent, and nothing reports whether or when it takes it in. The host draws it in the child's conversation as a `user_message` with intent `mail`, labelled as queued.
+- `parent`: a Claude agent (by `agentId`), or a native Codex child that is idle or finished (mail does not wake one). The host sends this session an ordinary message asking the parent to pass the text on word for word with `SendMessage` or `followup_task`, steered into a running turn when it can be, queued otherwise. It carries `childItemId`. It costs a parent turn, and the parent saying it passed the message on is the only evidence it did; for Claude the agent's own transcript shows it arriving.
+
+Completed sessions must be reopened before sending to their agents. A parent relay is refused while the parent has its own parked question, so the relay cannot accidentally answer it. A message answer to a child's question uses its direct or mail route, with the durable attempt keyed by request identity: retrying under a new command id cannot send an uncertain answer twice. The request's resolution, successful attempt and command receipt commit together. If only the parent route is available, the question stays pending and the refusal points to **Send via parent** in the child's conversation.
+
+`mail` and `parent` are text only: images are refused (422, `data.reason: "text_only"`), never dropped. A send by another route than the agent's now is refused (409, `data.reason: "route_changed"`) and nothing is sent. A direct or mail send is recorded as an attempt under its command id before it is handed to the harness, and settled after it answers. A refusal settles it as failed, so the draft can be sent again under the same id. A send whose answer never came, one still being handed over when the host restarted, or one whose outcome could not be recorded may have arrived: it is settled as uncertain, with a warning notice in the child's conversation, and refused as 503 with `data.reason: "uncertain"`. Every retry of that id, by any route, is refused the same way and never sent or reported as sent; changing the message makes a new command. A Codex child that turns out to refuse direct input (an older card restored, or Codex refusing direct input to a multi-agent v2 sub-agent) is refused as `route_changed` with nothing taken, and its card is published again with `canAcceptDirectInput: false`. A client shows what became of a parent request from the status of the turn that carries it now, not from its `intent`, and never as the agent having it. Claude task Stop uses `task.stop { taskId }`. The view-scoped `claude.sessions.agentHistory` reads one native session and agent by ID, with a `before` UUID for older pages.
 
 `parentItemId` nests a sub-agent's items under its `subagent` item. An adapter that meets a native
 shape it cannot map draws it as `tool` or `unknown`, and records the shape (Fabric's unknown-shape
@@ -298,7 +310,44 @@ Event { seq: number, at: string, commandId: string | null,
   coalesces native deltas every 50 ms. Resume and multi-device sync therefore need no reassembly, and
   a client that joins mid-stream is correct after one event.
 - There is no live stream of a running command's output. The output arrives in the item when the
-  command ends; a background command's latest line is on its `Session.backgroundTasks` entry.
+  command ends; a background command's latest line is on its `Session.backgroundTasks` entry, and
+  what the host kept of its output is read with `session.taskOutput` ("Background tasks", below).
+
+### Background tasks
+
+`backgroundTasks` is what the harness lists as running, each with `status: 'running'`. A command
+that leaves the list moves to `recentTasks` (at most 12, newest first, kept with the session). Its
+`status` is `completed`, `failed` or `stopped` only on the harness's own word: Claude Code's
+`task_updated` and `task_notification`, a Codex command item that completed with an exit code, or a
+Codex terminal Outpost terminated on `task.stop`. Without that word it is `unknown`; leaving the
+list, or the process exiting, is never taken as success; word that arrives after a task went
+`unknown` still settles it, and a list that still names a task the harness said ended does not
+start it again. `exitCode` is present only when the harness reported one. `endedAt` is present only
+with that word: the harness's own time when it gives one (Claude Code), otherwise when the host
+received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
+completion with a non-zero exit code, or a later `failed` without one, is `failed`; a stop stands
+whatever code follows it. A task id is one task at a time: when the harness lists an id the session
+holds for a different item (Codex process ids can repeat after its app-server restarts), the older
+task and its kept output are let go, and a late end naming the older item does not touch the new
+one. `cwd` is present
+only when the harness says where the command runs (Codex does; Claude Code doesn't). `canStop` says
+`task.stop` stops that one task alone; the host refuses `task.stop` for a listed task without it.
+Older hosts send none of these fields: their tasks are running and stoppable.
+
+Every `session.updated` carries the whole session, so the task text it carries is bounded: a title
+and latest line at 512 bytes, a command at 2 KiB, a folder at 1 KiB, and the recent tasks together
+at about 16 KiB (the oldest are let go past it, never the newest). `backgroundTasks` and
+`recentTasks` stay separate: callers that treat a non-empty `backgroundTasks` as live work (busy,
+reload, recovery, badges, MCP counts) are unaffected by ended tasks.
+
+`session.taskOutput { sessionId, taskId }` answers `{ text, truncated, status }` for a running or
+recent command: the last 128 KiB of what it printed, from a line start, terminal escapes included.
+`truncated` is true when earlier output was dropped, by the host or by the harness before the host
+saw it. Output is not pushed to subscribers; a client showing a running task asks again (every two
+seconds in the web client). Scope `view`, as `session.subscribe`, which carries command output too.
+The host keeps output only for tasks the session still lists, at most 1 MiB for a session's tasks
+together: past that, the output of the tasks that printed least recently is let go, and they
+answer empty text with `truncated: true`. It is deleted with the session.
 - The host keeps `session.repositories` in first-touch order. The selected GitHub repository or
   local checkout seeds the list. Successful structured edits, Claude push events with a checkout
   path, and identified pull requests can add entries. Each repository carries its local checkout
@@ -336,6 +385,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `subscription.cancel { sub }` | Ends a subscription opened on this connection. |
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
+| `session.taskOutput { sessionId, taskId }` | What is kept of a background command's output ("Background tasks", above). Scope `view`. |
 | `session.inspect { sessionId, ifRunning? }` | "Session details", below. Scope `view`; starting the agent's process to answer needs `steer`. |
 | `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
