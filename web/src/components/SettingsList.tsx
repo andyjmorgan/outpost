@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { ChevronsUpDown, Search } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { cn } from "../lib";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/components/dropdown-menu";
 
 // The form is a settings list: a label, its value, a hairline. A field only gets a box of its
 // own when it is somewhere to write at length (the prompt).
@@ -84,39 +85,95 @@ export function filterOptions(options: [string, string][], query: string, value:
   );
 }
 
-/** A Pick that grows a filter box once its list is too long to scroll through. */
+/** A Pick whose list, once too long to scroll through, opens with a filter box at its top. */
 export function FilterPick(props: Parameters<typeof Pick>[0]) {
+  const { label, value, onChange, options, disabled, danger, mono } = props;
   const [query, setQuery] = useState("");
-  if (props.options.length <= FILTER_FROM) return <Pick {...props} />;
-  const shown = filterOptions(props.options, query, props.value);
+  const [open, setOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  if (options.length <= FILTER_FROM) return <Pick {...props} />;
+  const shown = filterOptions(options, query, value);
+  const current = options.find(([id]) => id === value)?.[1] ?? value;
+  const choose = (id: string) => {
+    if (id !== value) onChange(id);
+  };
   return (
-    <span className="flex min-w-0 max-w-full items-center gap-2">
-      <span className="flex w-28 shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5">
-        <Search className="size-3 shrink-0 text-faint-foreground" />
-        <input
-          type="search"
-          aria-label={`Filter ${props.label.toLowerCase()}`}
-          placeholder={`Filter ${props.options.length}`}
-          spellCheck={false}
-          autoCapitalize="off"
-          className="w-full min-w-0 bg-transparent text-xs outline-none placeholder:text-faint-foreground"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
-            if (e.key === "Escape" && query) {
-              e.preventDefault();
+    <DropdownMenu
+      modal={false}
+      open={open}
+      onOpenChange={(open) => {
+        setOpen(open);
+        setQuery("");
+        // A phone would throw its keyboard up over the list; wait for a tap in the box there.
+        if (open && window.matchMedia?.("(pointer: fine)").matches) requestAnimationFrame(() => input.current?.focus());
+      }}
+    >
+      <DropdownMenuTrigger
+        aria-label={label}
+        disabled={disabled}
+        className={cn(
+          "flex min-w-0 max-w-full cursor-pointer items-center gap-1 py-0.5 pl-1 text-right text-[13px] font-medium outline-none disabled:cursor-not-allowed disabled:opacity-50",
+          danger && "text-danger",
+          mono && "font-mono text-xs font-normal",
+        )}
+      >
+        <span className="min-w-0 truncate">{current}</span>
+        <ChevronsUpDown className="size-3.5 shrink-0 text-faint-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="flex max-h-80 w-72 max-w-[calc(100vw-2rem)] flex-col p-1">
+        <div className="mb-1 flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 py-1">
+          <Search className="size-3.5 shrink-0 text-faint-foreground" />
+          <input
+            ref={input}
+            type="search"
+            aria-label={`Filter ${label.toLowerCase()}`}
+            placeholder={`Filter ${options.length}`}
+            spellCheck={false}
+            autoCapitalize="off"
+            className="w-full min-w-0 bg-transparent text-xs outline-none placeholder:text-faint-foreground"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Typing belongs to the box, not the menu's jump-to-letter; arrows and Escape still reach the menu.
+              if (e.key === "Escape" || e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab") return;
               e.stopPropagation();
-              setQuery("");
-            }
-          }}
-        />
-      </span>
-      <Pick {...props} options={shown} />
-    </span>
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const first = shown.find(([id]) => id !== value || shown.length === 1);
+                if (first) {
+                  choose(first[0]);
+                  setOpen(false);
+                }
+              }
+            }}
+          />
+        </div>
+        <div role="presentation" className="min-h-0 overflow-y-auto">
+          {shown.map(([id, text]) => (
+            <DropdownMenuItem
+              key={id}
+              onSelect={() => choose(id)}
+              // Keep the pointer from pulling focus out of the filter box as it passes over rows.
+              onPointerMove={(e) => e.preventDefault()}
+              onPointerLeave={(e) => e.preventDefault()}
+              className={cn(
+                "rounded-md px-2 py-1.5 text-xs hover:bg-elevated",
+                mono && "font-mono",
+                id === value && "bg-accent-subtle",
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate">{text}</span>
+              {id === value && <Check className="size-3.5" />}
+            </DropdownMenuItem>
+          ))}
+          {shown.length === 1 && query && shown[0][0] === value && (
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">No other matches</p>
+          )}
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
-
 /** An on/off value for a settings row: the switch sits where a value would. */
 export function Switch({
   label,

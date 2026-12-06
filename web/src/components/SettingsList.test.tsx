@@ -17,5 +17,6 @@ it('shows a filter only once the list is long', () => {
     <FilterPick label="Start from" value="b0" onChange={() => {}} options={branches(Array.from({ length: n }, (_, i) => `b${i}`))} />,
   )
   expect(pick(8)).not.toContain('Filter start from')
-  expect(pick(9)).toContain('aria-label="Filter start from"')
+  expect(pick(9)).toContain('aria-label="Start from"')
+  expect(pick(9)).not.toContain('<select')
 })
