@@ -83,7 +83,8 @@ function usePageVisible() {
   )
 }
 
-type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
+/** fetches counts answers received, so a browser test can see when output is (not) asked for. */
+type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest'; fetches: number }
 
 /**
  * A task's kept output, asked for as long as its details are open: every two seconds while it
@@ -91,7 +92,7 @@ type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
  * output is in), and at once whenever its status or exit code changes.
  */
 function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput>) | undefined, shown: boolean): Loaded {
-  const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading' })
+  const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading', fetches: 0 })
   // Not asked for while nobody can see it (another tab, a folded pane, a hidden page); asked
   // for at once when it can be seen again.
   const pageVisible = usePageVisible()
@@ -102,8 +103,8 @@ function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput
     let timer: ReturnType<typeof setTimeout> | undefined
     const tick = () =>
       load(task.id).then(
-        (r) => live && setOut({ text: r.text, truncated: r.truncated, state: 'ready' }),
-        () => live && setOut((o) => (o.state === 'ready' ? o : { text: '', truncated: false, state: 'error' })),
+        (r) => live && setOut((o) => ({ text: r.text, truncated: r.truncated, state: 'ready', fetches: o.fetches + 1 })),
+        () => live && setOut((o) => ({ ...(o.state === 'ready' ? o : { text: '', truncated: false, state: 'error' as const }), fetches: o.fetches + 1 })),
       ).finally(() => {
         if (live) timer = setTimeout(tick, delay)
       })
@@ -114,7 +115,7 @@ function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput
     }
   }, [task.id, task.status, task.exitCode, load, delay])
   // A host that keeps no output has only the latest line, which is never all of it.
-  if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest' }
+  if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest', fetches: 0 }
   return out
 }
 
@@ -183,7 +184,7 @@ export function TaskDetails({
   const ended = task.endedAt ? new Date(task.endedAt) : undefined
 
   return (
-    <section aria-label={`${task.title} details`} className={cn('flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)} data-testid="task-detail">
+    <section aria-label={`${task.title} details`} className={cn('flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)} data-testid="task-detail" data-fetches={out.fetches}>
       <header className="shrink-0 border-b border-border px-4 py-4 @3xl:px-5">
         {onBack && (
           <button type="button" onClick={onBack} className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @3xl:hidden">

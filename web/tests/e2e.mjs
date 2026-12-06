@@ -1412,18 +1412,35 @@ for (const engine of engines) {
       (await jobsTab.innerText()).trim() === '1' && await jobsPane.getByRole('heading', { name: 'Background jobs' }).isVisible()
       && await jobsPane.getByRole('button', { name: openChild }).count() === 0)
     if (shots) await side.screenshot({ path: join(shots, `${engine}-background-jobs.png`) })
-    // Details stop asking for output while their tab is hidden and ask again when it shows:
-    // the page keeps working through that, and the output is there when they come back.
+    // Details ask for output only while they can be seen. data-fetches counts the answers.
+    const errorsBefore = errors.length
     await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).click()
     const sideDetail = jobsPane.getByTestId('task-detail')
     await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    const fetches = async () => Number(await sideDetail.getAttribute('data-fetches'))
+    const shownFrom = await fetches()
+    await page.waitForTimeout(2600)
+    ok('shown details of a running task ask for its output', (await fetches()) > shownFrom)
     await side.getByRole('tab', { name: 'Details' }).click()
-    await page.waitForTimeout(500)
+    await page.waitForTimeout(300)
+    const hiddenFrom = await fetches()
+    await page.waitForTimeout(5500)
+    ok('details on a hidden tab ask for nothing', (await fetches()) === hiddenFrom && !(await sideDetail.isVisible()))
     await jobsTab.click()
+    await page.waitForFunction((n) => Number(document.querySelector('[data-testid="task-detail"]')?.getAttribute('data-fetches')) > n, hiddenFrom, { timeout: 3000 })
     await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
-    ok('task details hidden and shown again still show their output', true)
+    ok('details shown again ask at once and still show their output', true)
     const sideBack = sideDetail.getByRole('button', { name: 'All tasks' })
-    if (await sideBack.isVisible()) await sideBack.click()
+    if (await sideBack.isVisible()) {
+      // Too narrow for both: back on the list, the first task's details stay drawn but hidden.
+      await sideBack.click()
+      await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).waitFor()
+      const drawnFrom = await fetches()
+      await page.waitForTimeout(5500)
+      ok('details drawn but hidden behind the list ask for nothing', (await fetches()) === drawnFrom && !(await sideDetail.isVisible()))
+    }
+    const newErrors = errors.slice(errorsBefore).filter((e) => !/Failed to load resource/.test(e))
+    ok('hiding and showing task details raises no page errors', newErrors.length === 0, newErrors.join(' | '))
     // The overlapping animated icons are part of the card's navigation target.
     const toolChip = await mainCard.locator('[data-tool]').first().boundingBox()
     await page.mouse.click(toolChip.x + toolChip.width / 2, toolChip.y + toolChip.height / 2)
