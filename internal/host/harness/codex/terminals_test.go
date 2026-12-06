@@ -423,3 +423,31 @@ func TestAnEndWhileAStopIsAskedWaitsForTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The list answer names a terminal, the reader takes in its command's completion before the
+// poller publishes that answer, and the next list is empty. The end it saw still goes out,
+// after the terminal is registered and before it leaves the list, so the session records how
+// it ended instead of Outcome unknown.
+func TestACompletionBeforeItsTerminalIsRegistered(t *testing.T) {
+	rt := rig(t)
+	listed := []listedTerminal{{Command: "make", ItemID: "item-1", ProcessID: "p1"}} // the list RPC's answer
+	rt.take(delta("item-1", "building\n"))
+	rt.take(completed("item-1", "completed", ptr("building\ndone\n"), ptr(0))) // the reader, first
+	rt.publishTerminals(listed)                                                // the poller, late
+	rt.publishTerminals(nil)
+	var steps []string
+	for _, e := range taskEvents(rt) {
+		switch e.Kind {
+		case session.EventTasks:
+			steps = append(steps, fmt.Sprintf("tasks %d", len(e.Tasks)))
+		case session.EventTaskOutput:
+			steps = append(steps, fmt.Sprintf("output %q replace=%v", e.TaskOutput.Text, e.TaskOutput.Replace))
+		case session.EventTaskEnded:
+			steps = append(steps, fmt.Sprintf("ended %s %d", e.TaskEnd.Status, *e.TaskEnd.ExitCode))
+		}
+	}
+	want := []string{"tasks 1", `output "building\ndone\n" replace=true`, "ended completed 0", "tasks 0"}
+	if !slices.Equal(steps, want) {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(steps, "\n"), strings.Join(want, "\n"))
+	}
+}
