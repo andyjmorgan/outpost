@@ -39,6 +39,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/update"
+	"github.com/andyjmorgan/outpost/internal/host/usersock"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
@@ -70,6 +71,9 @@ Run "outpost-host <command> -h" for a command's flags.
 `
 
 func main() {
+	if code, ok := openurl.RunAsShim(); ok {
+		os.Exit(code)
+	}
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usage)
@@ -158,6 +162,23 @@ func controlPlaneIssuer(ctx context.Context, controlPlane string) string {
 	return cfg.Issuer
 }
 
+// enrolment is what this machine was enrolled against before the command ran.
+type enrolment struct{ ControlPlane, Issuer string }
+
+// issuer chooses the identity provider for an enrolment. A new enrolment, or one moving to
+// another control plane, takes the one that control plane names. An existing one keeps its
+// own: the issuer decides who owns this machine, so the control plane cannot move it. Only
+// the flag or $OUTPOST_ISSUER (explicit) does.
+func (was enrolment) issuer(explicit, named, controlPlane string) string {
+	if explicit != "" {
+		return pick(explicit)
+	}
+	if was.Issuer != "" && was.ControlPlane == controlPlane {
+		return was.Issuer
+	}
+	return pick(named, was.Issuer, config.DefaultIssuer)
+}
+
 func cmdEnrol(args []string) error {
 	fs := flag.NewFlagSet("enrol", flag.ExitOnError)
 	controlPlane := fs.String("control-plane", "", "control plane URL (default $OUTPOST_CONTROL_PLANE or "+config.DefaultControlPlane+")")
@@ -180,18 +201,23 @@ func cmdEnrol(args []string) error {
 	if dev == nil {
 		dev = &config.Device{DeviceID: wire.NewUUID()}
 	}
+	was := enrolment{ControlPlane: dev.ControlPlane, Issuer: dev.Issuer}
 	dev.ControlPlane = pick(*controlPlane, os.Getenv("OUTPOST_CONTROL_PLANE"), dev.ControlPlane, config.DefaultControlPlane)
 	dev.ClientID = *clientID
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	// The control plane says which issuer it trusts, so a sign-in always matches the server even
-	// after the identity provider moves. An explicit flag or $OUTPOST_ISSUER still wins.
-	dev.Issuer = pick(*issuer, os.Getenv("OUTPOST_ISSUER"), controlPlaneIssuer(ctx, dev.ControlPlane), dev.Issuer, config.DefaultIssuer)
+	explicit, named := pick(*issuer, os.Getenv("OUTPOST_ISSUER")), controlPlaneIssuer(ctx, dev.ControlPlane)
+	dev.Issuer = was.issuer(explicit, named, dev.ControlPlane)
+	if explicit == "" && named != "" && pick(named) != dev.Issuer {
+		fmt.Printf("note: %s names a different identity provider (%s); this machine keeps %s.\n      To move it, run: outpost-host enrol --issuer %s\n",
+			dev.ControlPlane, named, dev.Issuer, named)
+	}
 	ep := enrol.Discover(ctx, httpClient, dev.Issuer)
 
 	var tokens *enrol.Tokens
 	var st config.Store
-	if !*force && dev.CredentialStore != "" {
+	// The stored sign-in goes only to the identity provider that issued it.
+	if !*force && dev.CredentialStore != "" && dev.Issuer == was.Issuer {
 		// Already signed in: reuse the stored sign-in when it still works.
 		if s, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID); err == nil {
 			if refresh, err := s.Get(); err == nil {
@@ -291,8 +317,10 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// The prompt endpoint belongs to the same deployment as the host socket,
-// including any reverse-proxy path prefix. A custom dev hub uses its origin.
+// stablePromptURL names the deployment a host socket belongs to, by the address of its shared
+// agent prompt (including any reverse-proxy path prefix; a custom dev hub uses its origin). The
+// host no longer fetches that prompt, which is compiled in: the address only tells the hosted
+// service from another deployment.
 func stablePromptURL(target string) (string, error) {
 	u, err := url.Parse(target)
 	if err != nil {
@@ -533,7 +561,7 @@ func cmdRun(args []string) error {
 	watchServiceHost(cancel)
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
-	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir, StablePromptURL: promptURL,
+	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
@@ -551,6 +579,14 @@ func cmdRun(args []string) error {
 	// their level or key changes.
 	peers.Directory = directory
 	directory.Changed = peers.SiblingsChanged
+	// Keys trusted under another account do not carry over to this one.
+	if dropped, err := peers.Store.BindOwner(owner); err != nil {
+		return err
+	} else if dropped > 0 {
+		log.Printf("this machine is enrolled to a different account than before: forgot %d trusted keys", dropped)
+	}
+	// The owner's other machines count only as far as a trusted browser vouched for them.
+	directory.SetTrusted(peers.Store.Machines())
 	var wake func(context.Context, string) error
 	var watchLifecycle func(context.Context, func(wire.HostLifecycleParams))
 	if a.Sessions2 != nil {
@@ -590,6 +626,16 @@ func cmdRun(args []string) error {
 		a.Sessions2.ChangeWake = client.ChangeWake
 	}
 	local.serve(ctx, a, peers, owner, client)
+	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
+	// own, not through the relay. status.json says where it is and which key the agent answers
+	// with, so the app need not take the relay's word for the key.
+	if ln, err := usersock.Listen(usersock.Path(dir, "client")); err != nil {
+		log.Printf("clients on this computer cannot connect directly: %v", err)
+	} else {
+		status.ClientSocket, status.HostKey = usersock.Path(dir, "client"), hex.EncodeToString(static.Public)
+		go peers.ServeLocal(ctx, ln)
+		log.Printf("clients on this computer connect at %s", status.ClientSocket)
+	}
 	a.SetGitHubToken(client.GitHubToken)
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
@@ -694,6 +740,16 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 		if p.Message == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
 		}
+		// The owner's own clients first, over their encrypted channels: the relay cannot write
+		// into those, and it waits for a client in use to say it showed this. Nobody connected
+		// is no failure; the relay then alerts the phone.
+		kind := wire.NoticeKindSteer
+		if p.Kind != nil {
+			kind = *p.Kind
+		}
+		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
+			ID: wire.NewUUID(), SessionID: p.SessionID, Kind: kind, Message: p.Message, RequestID: p.RequestID, At: wire.Time(time.Now()),
+		})
 		return relay.NotifyOperator(ctx, p)
 	}
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
@@ -1189,7 +1245,9 @@ func cmdUnenrol(_ []string) error {
 	if err != nil {
 		fmt.Printf("warning: removing the service: %v\n", err)
 	}
-	for _, name := range []string{"device.json", "credentials.json", "status.json"} {
+	// The trusted keys go with the enrolment: they were trusted for the account being left.
+	// The machine's own key (noise.json) stays, so browsers that pinned it still know it.
+	for _, name := range []string{"device.json", "credentials.json", "status.json", "peers.json"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Printf("warning: %v\n", err)
 		}

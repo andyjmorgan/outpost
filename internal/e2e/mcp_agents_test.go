@@ -67,9 +67,9 @@ func (f *mcpFixture) prefs(t *testing.T, body string) {
 }
 
 // apply hands the machine the MCP setting, as a trusted browser does.
-func (f *mcpFixture) apply(t *testing.T, steer, fullAccess bool) {
+func (f *mcpFixture) apply(t *testing.T, steer bool) {
 	t.Helper()
-	must(t, f.browser.Call(f.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: true, Steer: steer, FullAccess: fullAccess}, nil))
+	must(t, f.browser.Call(f.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: true, Steer: steer}, nil))
 }
 
 // stored is the agent as the machine holds it, read by the owner's browser.
@@ -92,7 +92,7 @@ func (f *mcpFixture) create(t *testing.T, name string) mcptools.AgentCreated {
 func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
 	f := newMCPFixture(t)
 	f.prefs(t, `{"mcp":true,"mcpSteer":true}`)
-	f.apply(t, true, false)
+	f.apply(t, true)
 
 	check := func(name, want, note string) mcptools.AgentCreated {
 		t.Helper()
@@ -115,19 +115,9 @@ func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
 	f.prefs(t, `{"defaultMode":"ask"}`)
 	check("Ask", "ask", "")
 
-	// Full access saved, but Allow full access is off: Ask, and the result says why.
+	// Full access saved: steering is as much, so the agent gets it and keeps it for its
+	// scheduled runs.
 	f.prefs(t, `{"defaultMode":"full-access"}`)
-	check("Not allowed", "ask", "may not start full-access sessions")
-	// Allowed in Preferences, but the machine has not taken it: the machine refuses full access,
-	// and the one agent is made in Ask rather than not at all.
-	f.prefs(t, `{"mcpFullAccess":true}`)
-	pending := check("Not taken", "ask", "has not taken the Allow full access setting")
-	if again := f.create(t, "Not taken"); again.SessionID != pending.SessionID || again.Permissions != "ask" {
-		t.Fatalf("a retry made another agent or changed its mode: %+v then %+v", pending, again)
-	}
-
-	// Allowed, and taken: Full access, which the agent keeps for its scheduled runs.
-	f.apply(t, true, true)
 	full := check("Full", "full-access", "")
 	set := callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
 		Machine: f.hostID, Session: full.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
@@ -144,14 +134,9 @@ func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
 		t.Fatalf("agent_profile mode: %+v", read)
 	}
 
-	// Taking full access away again: the saved default no longer gives it to new agents, and
-	// the existing full-access agent is not touched by that.
-	f.prefs(t, `{"mcpFullAccess":false}`)
-	f.apply(t, true, false)
-	check("Taken away", "ask", "may not start full-access sessions")
 	// The preference is not consent by itself: read-only MCP still cannot create anything.
 	f.prefs(t, `{"mcpSteer":false}`)
-	f.apply(t, false, false)
+	f.apply(t, false)
 	if msg := toolError(t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{Machine: f.hostID, Name: "Read-only", Job: "x", Harness: "codex", Prompt: "x"}); !strings.Contains(msg, "read-only") {
 		t.Fatalf("create while read-only: %q", msg)
 	}
@@ -162,7 +147,7 @@ func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
 func TestMCPAgentRename(t *testing.T) {
 	f := newMCPFixture(t)
 	f.prefs(t, `{"mcp":true,"mcpSteer":true}`)
-	f.apply(t, true, false)
+	f.apply(t, true)
 	a := f.create(t, "Before")
 	schedule := callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
 		Machine: f.hostID, Session: a.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
@@ -212,7 +197,7 @@ func TestMCPAgentRename(t *testing.T) {
 	}
 	// Read-only MCP cannot rename.
 	f.prefs(t, `{"mcpSteer":false}`)
-	f.apply(t, false, false)
+	f.apply(t, false)
 	if msg := toolError(t, f.ctx, f.cs, "agent_profile", profile("rename", "Denied", renamed.Revision)); msg != linked(mcptools.ErrReadOnly, mcptools.AnchorMCP) {
 		t.Fatalf("rename while read-only: %q", msg)
 	}
@@ -223,7 +208,7 @@ func TestMCPAgentRename(t *testing.T) {
 func TestMCPAgentDeleteNeedsConfirmation(t *testing.T) {
 	f := newMCPFixture(t)
 	f.prefs(t, `{"mcp":true,"mcpSteer":true}`)
-	f.apply(t, true, false)
+	f.apply(t, true)
 	// Two agents with one name: only the session ID tells them apart.
 	doomed := f.create(t, "Twin")
 	twin := callTool[mcptools.AgentCreated](t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{
@@ -286,12 +271,12 @@ func TestMCPAgentDeleteNeedsConfirmation(t *testing.T) {
 
 	// Read-only MCP cannot delete, even confirmed.
 	f.prefs(t, `{"mcpSteer":false}`)
-	f.apply(t, false, false)
+	f.apply(t, false)
 	if msg := toolError(t, f.ctx, f.cs, "agent_delete", del(doomed.SessionID, "Doomed", renamed.Revision)); msg != linked(mcptools.ErrReadOnly, mcptools.AnchorMCP) {
 		t.Fatalf("delete while read-only: %q", msg)
 	}
 	f.prefs(t, `{"mcpSteer":true}`)
-	f.apply(t, true, false)
+	f.apply(t, true)
 
 	// Confirmed: the agent, its AGENT.md, schedule and wake go. The twin and the ordinary session stay.
 	gone := callTool[mcptools.AgentDeleteResult](t, f.ctx, f.cs, "agent_delete", del(doomed.SessionID, "Doomed", renamed.Revision))

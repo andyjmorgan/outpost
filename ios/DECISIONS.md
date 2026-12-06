@@ -126,3 +126,9 @@ Choices I made where the spec and handover were silent. Each one can be reversed
 ## The sidebar collapses to a rail (owner's call, 2026-12-02)
 
 The spec's iOS note replaces the web's 64 pt icon rail with the system sidebar toggle. The owner asked for the web's rail: the toggle sits beside Preferences and collapses the sidebar to icons, with a divider before Agents and one usage wheel per account; in the rail the toggle moves below Preferences. ⌃⌘S stays on the toggle, which is now on every screen.
+
+- **Presence:** the app tells the server when it is in front, as a lease it renews every 15 seconds (`PresenceReporter`, `AppPresence`), and gives the lease up when it leaves the front.
+  - In front means the scene is `.active`. The app switcher and a notification pulled over the app are not.
+  - The lease is named by the install's push installation id.
+  - The app does not yet say which requests it showed (`seen`), so the server takes it that whoever has it in front sees everything there. That is what it assumed from the open connection before.
+  - A note an agent sends itself (`notify_operator`) gets its system banner even while the app is in front, because the app shows it nowhere else. Requests and finished sessions still get none: "Needs you" shows them in place.

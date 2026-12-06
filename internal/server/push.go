@@ -92,10 +92,35 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
-// An open app receives lifecycle events in place. Explicit operator alerts always go to the phone.
-// The app may be open on a machine whose socket is at another process, so when none is open
-// here the store is asked whether any process vouches for one.
-func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
+// What to do with an alert.
+type pushRoute int
+
+const (
+	// pushNo: someone is using an app and sees it there, or the machine's connection is not
+	// the current one.
+	pushNo pushRoute = iota
+	// pushNow: alert the phone.
+	pushNow
+	// pushHold: someone is using an app; wait for it to say they saw this (alerts.go).
+	pushHold
+	// pushHoldNearby: nobody is using an app, but someone is at a computer where the desktop
+	// app shows a system notification; wait, longer, for them to open it.
+	pushHoldNearby
+)
+
+// A person using an app sees lifecycle events there, so the phone is left alone. Explicit
+// operator alerts always go to the phone.
+//
+// Someone is using an app when a client of the account holds an active lease (presence.go).
+// Until FeaturePresenceOnly an app's open socket counts too. The socket may be to a machine
+// held by another process, so when none is open here the store is asked whether any process
+// vouches for one.
+//
+// A lease says someone is there, not that they saw this alert. A request that needs a decision
+// is therefore held until an app says it was seen, when every client in use is one that says
+// (Lease.Seen). A socket, or a lease from a client that does not say, is taken at its word as
+// before: someone is using that app, and it holds the alert back.
+func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	s.mu.Lock()
 	current := s.hosts[host.id] == host
 	var mine []*hostConn
@@ -106,21 +131,46 @@ func (s *Server) needsPush(host *hostConn, alert pushAlert) bool {
 	}
 	s.mu.Unlock()
 	if !current {
-		return false
+		return pushNo
 	}
 	if alert.attention == "" {
-		return true
-	}
-	for _, h := range mine {
-		if h.hasApp() {
-			return false
-		}
+		return pushNow
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	present, err := s.Devices.Present(ctx, host.owner)
-	// When the store cannot say, send: an extra notification is better than a missed one.
-	return err != nil || !present
+	// Until leases decide alone, an app's open socket counts as someone using it, here or at
+	// another process.
+	if !s.Features.On(FeaturePresenceOnly) {
+		for _, h := range mine {
+			if h.hasApp() {
+				return pushNo
+			}
+		}
+		// When the store cannot say, send: an extra notification is better than a missed one.
+		present, err := s.Devices.Present(ctx, host.owner)
+		if err != nil {
+			return pushNow
+		}
+		if present {
+			return pushNo
+		}
+	}
+	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
+	switch {
+	case err != nil:
+		return pushNow
+	case !active.Held:
+		// At the computer, not in Outpost: the desktop app raises a system notification for a
+		// request that needs a decision. Anything else has nowhere to show, and goes now.
+		if nearby, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceNearby); steer(alert) && err == nil && nearby.Held && nearby.Seen {
+			return pushHoldNearby
+		}
+		return pushNow
+	// A client in use that does not say what it shows is taken at its word, as a socket is.
+	case steer(alert) && active.Seen:
+		return pushHold
+	}
+	return pushNo
 }
 
 func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
@@ -130,8 +180,19 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	var p wire.HostLifecycleParams
 	dec := json.NewDecoder(bytes.NewReader(msg.Params))
 	dec.DisallowUnknownFields()
-	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 || p.Seq <= h.lastPushSeq ||
-		alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
+	if len(msg.Params) > 512 || dec.Decode(&p) != nil || p.V != 1 {
+		return
+	}
+	// A request that needs nobody any more. It shares the number of the change that ended it,
+	// which may be the next request's, so it is not ordered by it; taking an alert back twice
+	// does nothing.
+	if p.Attention == wire.AttentionCleared {
+		if p.SessionID != nil && p.RequestID != nil && wire.IsOpaqueSessionID(*p.SessionID) && wire.IsOpaqueRequestID(*p.RequestID) {
+			s.cleared(h.owner, h.id, *p.SessionID, *p.RequestID)
+		}
+		return
+	}
+	if p.Seq <= h.lastPushSeq || alertText[p.Attention] == "" || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) {
 		return
 	}
 	if p.RequestID != nil && (p.SessionID == nil || !wire.IsOpaqueRequestID(*p.RequestID) ||
@@ -146,7 +207,19 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}
-	if !s.needsPush(h, alert) {
+	switch s.routePush(h, alert) {
+	case pushNo:
+		return
+	case pushHold:
+		if s.hold(h.owner, alert, h.clears(), holdFor) {
+			return
+		}
+	case pushHoldNearby:
+		if s.hold(h.owner, alert, h.clears(), nearbyFor) {
+			return
+		}
+	}
+	if s.repeated(h.owner, alert) {
 		return
 	}
 	select {
@@ -156,6 +229,13 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	}
 }
 
+// notifyOperator takes an alert a session's agent raised itself (the notify_operator tool).
+//
+// The machine sends the same notice to the owner's clients over their own channels
+// (operator.notice). While a client that shows notices is in use, the phone is left alone: a
+// steer alert waits to be seen there, as a request does, and an info alert is left to the app.
+// Otherwise the phone is alerted. The call fails only when there is neither a phone nor an app
+// to show it.
 func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	if !msg.IsRequest() {
 		return
@@ -166,7 +246,8 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		dec.DisallowUnknownFields()
 		if len(msg.Params) > 4096 || dec.Decode(&p) != nil || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) ||
 			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
-			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) {
+			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) ||
+			(p.Kind != nil && *p.Kind != wire.NoticeKindSteer && *p.Kind != wire.NoticeKindInfo) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
 			return
 		}
@@ -175,33 +256,81 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 			return
 		}
 	}
-	if !s.LocalMCP || !s.applePushOn() {
+	if !s.LocalMCP {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "operator notifications are disabled on this relay")))
 		return
 	}
+	// Left out, it is steer: an older agent is never quietly made less urgent. Such an agent
+	// tells no app about the note either, so no app can be counted on to show it.
+	info := p.Kind != nil && *p.Kind == wire.NoticeKindInfo
+	told := p.Kind != nil
 	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}
-	if !s.needsPush(h, alert) {
+	if s.routePush(h, alert) == pushNo {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))
 		return
 	}
+	done := func() {
+		res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
+		h.reply(res)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	ok, err := s.Devices.hasPush(ctx, h.owner, s.APNS.topic)
-	if err != nil {
-		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load push registrations")))
+	phones := false
+	if s.applePushOn() {
+		var err error
+		if phones, err = s.Devices.hasPush(ctx, h.owner, s.APNS.topic); err != nil {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not load push registrations")))
+			return
+		}
+	}
+	// Whether someone is using an app that shows the notice. When the store cannot say, nobody is.
+	active, activeErr := s.Devices.LeaseHeld(ctx, h.owner, PresenceActive)
+	shown := told && activeErr == nil && active.Held && active.Notices
+	switch {
+	case shown && info:
+		done()
+		return
+	case shown && !phones:
+		done()
+		return
+	case shown && active.Seen && s.hold(h.owner, alert, false, holdFor):
+		done()
 		return
 	}
-	if !ok {
-		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "no Outpost device registered for push notifications")))
+	// At the computer but not in Outpost: the desktop app shows a system notification, for a
+	// note that needs them.
+	var nearby Leased
+	if told && !info {
+		if l, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); err == nil && l.Notices {
+			nearby = l
+		}
+	}
+	if !phones {
+		if nearby.Held {
+			done()
+			return
+		}
+		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost")))
+		return
+	}
+	// The phone waits for them to open the notification, as for a request (routePush). Not
+	// when the store could not say whether someone is in an app.
+	if activeErr == nil && !active.Held && nearby.Held && nearby.Seen && s.hold(h.owner, alert, false, nearbyFor) {
+		done()
+		return
+	}
+	// An agent that pings about the request it is already waiting on: the request's own alert
+	// went out a moment ago.
+	if s.repeated(h.owner, alert) {
+		done()
 		return
 	}
 	select {
 	case h.push <- alert:
-		res, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
-		h.reply(res)
+		done()
 	default:
 		h.reply(wire.NewError(msg.ID, wire.Errorf(429, "push queue is full")))
 	}
@@ -215,23 +344,34 @@ func (s *Server) deliverPush(ctx context.Context, h *hostConn) {
 		case <-ctx.Done():
 			return
 		case p := <-h.push:
-			targets, err := s.Devices.pushTargets(ctx, h.owner, s.APNS.topic, string(p.attention))
-			if err != nil {
-				s.logf("could not load push registrations")
-				continue
-			}
-			for _, target := range targets {
-				if ctx.Err() != nil || !s.needsPush(h, p) {
-					break
-				}
-				invalid, err := s.APNS.send(ctx, target, p)
-				if err != nil {
-					s.logf("sending Apple push: %v", err)
-				}
-				if invalid && s.Devices.expirePush(ctx, target) != nil {
-					s.logf("could not expire push registration")
-				}
-			}
+			// Asked again before each phone: someone may have opened an app since. An alert
+			// that would now be held was held once already, or could not be.
+			s.sendPush(ctx, h.owner, p, func() bool { return s.routePush(h, p) != pushNo })
+		}
+	}
+}
+
+// sendPush alerts each of owner's phones that asked for this kind of alert, for as long as
+// still (when there is one) says to.
+func (s *Server) sendPush(ctx context.Context, owner string, p pushAlert, still func() bool) {
+	if s.APNS == nil {
+		return
+	}
+	targets, err := s.Devices.pushTargets(ctx, owner, s.APNS.topic, string(p.attention))
+	if err != nil {
+		s.logf("could not load push registrations")
+		return
+	}
+	for _, target := range targets {
+		if ctx.Err() != nil || (still != nil && !still()) {
+			break
+		}
+		invalid, err := s.APNS.send(ctx, target, p)
+		if err != nil {
+			s.logf("sending Apple push: %v", err)
+		}
+		if invalid && s.Devices.expirePush(ctx, target) != nil {
+			s.logf("could not expire push registration")
 		}
 	}
 }

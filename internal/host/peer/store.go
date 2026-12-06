@@ -91,9 +91,64 @@ func (r *Record) Active(now time.Time) bool {
 }
 
 type state struct {
+	// Owner is the account the keys below were trusted for. Keys outlive an enrolment on disk;
+	// they must not outlive it in effect (see BindOwner).
+	Owner string    `json:"owner,omitempty"`
 	Peers []*Record `json:"peers"`
 	// MCPRevision is the last Outpost MCP setting revision applied here.
 	MCPRevision int64 `json:"mcpRevision,omitempty"`
+	// Machines are the owner's other machines this one may talk to, as a trusted browser last
+	// set them (machines.set).
+	Machines []Machine `json:"machines,omitempty"`
+}
+
+// Machine is another of the owner's machines as a trusted browser vouched for it: the key the
+// browser itself pinned for it, and what its agents may do here. The control plane's directory
+// names machines too, but it is not believed for either: it only says who is connected, and
+// may lower or remove one.
+type Machine struct {
+	DeviceID string `json:"deviceId"`
+	NoisePub string `json:"noisePub"` // hex
+	Level    string `json:"level"`
+}
+
+// Machines lists the machines a browser vouched for.
+func (s *Store) Machines() (out []Machine) {
+	_ = s.update(func(st *state) error {
+		out = slices.Clone(st.Machines)
+		return nil
+	})
+	return out
+}
+
+// SetMachines replaces the machines a browser vouched for.
+func (s *Store) SetMachines(list []Machine) error {
+	return s.update(func(st *state) error {
+		st.Machines = slices.Clone(list)
+		return nil
+	})
+}
+
+// BindOwner ties the store to the account this machine is enrolled to, and reports how many keys
+// it dropped. Every key here was trusted because its holder proved to be that account (or was
+// turned on by one who had). When the machine is enrolled to a different account, those keys,
+// the MCP key among them, would still open channels with all their scopes if the relay routed
+// them here; they are forgotten instead, and the new account's browsers are trusted as they sign
+// in. A store from before this records the owner and keeps its keys: there is nothing to
+// compare them with.
+func (s *Store) BindOwner(owner string) (dropped int, err error) {
+	if owner == "" {
+		return 0, nil
+	}
+	err = s.update(func(st *state) error {
+		if st.Owner != "" && st.Owner != owner {
+			dropped = len(st.Peers)
+			st.Peers, st.MCPRevision, st.Machines = nil, 0, nil
+		}
+		st.Owner = owner
+		return nil
+	})
+	return dropped, err
 }
 
 func (s *Store) mcpRevision() (rev int64) {

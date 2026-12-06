@@ -454,7 +454,9 @@ func TestReportedShapes(t *testing.T) {
 }
 
 func TestModesAndLines(t *testing.T) {
-	for mode, want := range map[string]string{session.ModeAsk: "default", session.ModeAcceptEdits: "acceptEdits", session.ModeAuto: "auto", session.ModeFullAccess: "bypassPermissions", "": "default"} {
+	// A mode this build does not know asks first: it is never taken for full access.
+	for mode, want := range map[string]string{session.ModeAsk: "default", session.ModeAcceptEdits: "acceptEdits", session.ModeAuto: "auto", session.ModeFullAccess: "bypassPermissions", "": "default",
+		"yolo": "default", "Full-Access": "default", "bypassPermissions": "default"} {
 		if got := CLIMode(mode, false); got != want {
 			t.Errorf("mode %q is %q, want %q", mode, got, want)
 		}

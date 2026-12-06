@@ -11,6 +11,8 @@ on:
       - 'web/**'
       - 'wire/**'
       - 'internal/host/config/**'
+      - 'internal/host/usersock/**'
+      - 'internal/testdir/**'
       - 'internal/webapp/**'
       - 'go.mod'
       - 'go.sum'
@@ -22,6 +24,8 @@ on:
       - 'web/**'
       - 'wire/**'
       - 'internal/host/config/**'
+      - 'internal/host/usersock/**'
+      - 'internal/testdir/**'
       - 'internal/webapp/**'
       - 'go.mod'
       - 'go.sum'
@@ -96,8 +100,8 @@ jobs:
           nsis="/c/Program Files (x86)/NSIS"
           [ -x "$nsis/makensis.exe" ] || choco install nsis -y --no-progress
           cygpath -w "$nsis" >> "$GITHUB_PATH"
-      # The tests on Windows itself: the test job runs them on Linux only.
-      - if: matrix.target == 'windows'
+      # The tests on Windows and macOS themselves: the test job runs them on Linux only.
+      - if: matrix.target == 'windows' || matrix.target == 'darwin'
         working-directory: desktop
         run: go vet ./... && go test ./...
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
@@ -138,7 +142,26 @@ jobs:
       - name: package
         working-directory: desktop
         run: scripts/package.sh ${{ matrix.target }} ${{ steps.version.outputs.version }}
+      # Install the .deb as a user would and open the app. Ubuntu 24.04 restricts user
+      # namespaces, so this fails if the package's AppArmor profile is missing (docs/desktop.md).
+      # The check is shown to fail without the profile, so a pass means something.
+      - if: matrix.target == 'linux'
+        name: install and start (.deb)
+        working-directory: desktop
+        run: |
+          [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 ] ||
+            { echo "this runner does not restrict user namespaces: the check would prove nothing"; exit 1; }
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y -qq ./dist/*.deb
+          sudo aa-status | grep -qx '   outpost-desktop' || { echo "the profile is not loaded"; exit 1; }
+          scripts/smoke-linux.sh
+          sudo apparmor_parser -R /etc/apparmor.d/outpost-desktop
+          if scripts/smoke-linux.sh; then echo "the app started without its profile: the check is broken"; exit 1; fi
+          sudo apparmor_parser -r -W /etc/apparmor.d/outpost-desktop
+      # Upload even when the start check fails, so the packages can be examined. Publish still
+      # needs every job to pass.
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: desktop-${{ matrix.target }}-${{ runner.arch }}
           path: desktop/dist/*

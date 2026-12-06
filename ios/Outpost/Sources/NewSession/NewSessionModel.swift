@@ -80,14 +80,22 @@ final class NewSessionModel {
     private var attempted: Set<Choice> = []
     private(set) var checkingUsage = false
 
-    var mode = "full-access"
+    private var geminiCatalog: [CatalogModel] = []
+    private var geminiMode = ""
+    private var otherMode = "full-access"
+    var mode: String {
+        get { harness == .gemini ? geminiMode : otherMode }
+        set {
+            if harness == .gemini { geminiMode = newValue } else { otherMode = newValue }
+        }
+    }
     var folder = ""
 
     private(set) var repoRoot: String?
     private(set) var currentBranch: String?
     private(set) var sources: [(value: String, label: String)] = []
     var worktree = false
-    var branch = "claude/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
+    var branch = "outpost/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
     var source = ""
 
     private(set) var githubFeature = false
@@ -138,7 +146,7 @@ final class NewSessionModel {
         defaultModels = Dictionary(uniqueKeysWithValues: Harness.allCases.compactMap { h in
             prefs.defaultModel(for: h.rawValue).map { (h.rawValue, $0) }
         })
-        if !preferencesLoaded { mode = defaultMode }
+        if !preferencesLoaded { otherMode = defaultMode }
         preferencesLoaded = true
     }
 
@@ -210,6 +218,9 @@ final class NewSessionModel {
         attachments = []
         usage = [:]
         models = nil
+        model = ""
+        geminiCatalog = []
+        geminiMode = ""
         attempted = []
         picked = nil
     }
@@ -227,7 +238,7 @@ final class NewSessionModel {
     /// Gemini starts only in Full access for now, so a machine that can't offer it doesn't list Gemini.
     func installed(_ h: Harness) -> Bool {
         guard let tool = tool(h) else { return false }
-        return h != .gemini || modes(h).contains("full-access")
+        return h != .gemini || tool.permissionModes?.contains(.fullAccess) == true
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
@@ -244,11 +255,16 @@ final class NewSessionModel {
         return h == .claude ? all : all.filter { $0 != "plan" }
     }
 
-    /// Most headroom compares Claude and Codex accounts only: which Google pool a model uses isn't known up front.
     private var choices: [Choice] {
-        candidates.filter { $0 != .gemini }.flatMap { h in
+        candidates.flatMap { h in
             [Choice(harness: h)] + profiles(h).map { Choice(harness: h, profile: $0) }
         }
+    }
+
+    private var suggestedGeminiModel: CatalogModel? {
+        let native = geminiCatalog.filter { $0.id.hasPrefix("gemini-") }
+        return native.first { $0.id == defaultModels[Harness.gemini.rawValue] }
+            ?? native.first { $0.default == true } ?? native.first
     }
 
     private var selection: Choice? {
@@ -256,21 +272,25 @@ final class NewSessionModel {
         guard preferencesLoaded else { return nil }
         if defaultHarness != "lowest-usage" { return Choice(harness: Harness(rawValue: defaultHarness) ?? .claude) }
         let available = choices
-        if available.count == 1 { return available.first }
+        if available.count == 1, available.first?.harness != .gemini { return available.first }
         guard available.allSatisfy(attempted.contains) else { return nil }
-        return available.min { (Self.used(usage[$0], $0.harness) ?? .infinity) < (Self.used(usage[$1], $1.harness) ?? .infinity) }
+        let eligible = available.filter { $0.harness != .gemini || suggestedGeminiModel != nil }
+        return eligible.min { (Self.used(usage[$0], $0.harness) ?? .infinity) < (Self.used(usage[$1], $1.harness) ?? .infinity) }
     }
 
     var harness: Harness? { selection?.harness }
     var profile: String? { selection?.profile }
-    var usable: Bool { selection.map { $0.harness == .gemini ? installed(.gemini) : choices.contains($0) } ?? false }
+    var usable: Bool { selection.map { choices.contains($0) } ?? false }
+    var automaticGemini: Bool { picked == nil && defaultHarness == "lowest-usage" && harness == .gemini }
 
     func pick(_ h: Harness, profile: String? = nil) {
         guard installed(h) else { return }
         let was = harness
         picked = Choice(harness: h, profile: profile)
+        if was != h { geminiMode = "" }
+        if h == .gemini { return }
         let allowed = modes(h)
-        if was == .gemini, h != .gemini { mode = defaultMode }
+        if was == .gemini { mode = defaultMode }
         if !allowed.contains(mode) { mode = allowed.contains(defaultMode) ? defaultMode : allowed.first ?? "full-access" }
     }
 
@@ -284,18 +304,31 @@ final class NewSessionModel {
             let params = HarnessParams(harness: OutpostWire.Harness(rawValue: choice.harness.rawValue), profile: choice.profile)
             let result = try? await conn.call(HostMethods.usageRead, params, timeout: .seconds(60))
             guard hostId == self.hostId, !Task.isCancelled else { return }
+            if choice.harness == .gemini && defaultHarness == "lowest-usage" && picked == nil {
+                let catalog = try? await conn.call(HostMethods.modelsList, params, timeout: .seconds(60))
+                guard hostId == self.hostId, !Task.isCancelled else { return }
+                geminiCatalog = catalog?.models ?? []
+            }
             usage[choice] = result
             attempted.insert(choice)
         }
     }
 
-    /// The fullest account-wide window: Claude Code's five-hour and weekly limits, every Codex and Gemini limit.
     nonisolated static func used(_ result: UsageReadResult?, _ h: Harness) -> Double? {
-        let limits = (result?.limits ?? []).filter { h != .claude || ["five_hour", "seven_day"].contains($0.id) }
+        let limits = (result?.limits ?? []).filter { limit in
+            switch h {
+            case .claude: ["five_hour", "seven_day"].contains(limit.id)
+            case .codex: true
+            case .gemini: limit.id.hasPrefix("gemini-")
+            }
+        }
         return limits.map(\.usedPercent).max()
     }
 
     var usageLine: String {
+        if selection == nil, candidates == [.gemini], attempted.contains(Choice(harness: .gemini)) {
+            return "No native Gemini model available"
+        }
         guard let choice = selection, let result = usage[choice], let used = Self.used(result, choice.harness) else {
             return checkingUsage || (!connected && hostId != nil) ? "Checking usage…" : "Usage unavailable"
         }
@@ -311,6 +344,12 @@ final class NewSessionModel {
     func loadModels() async {
         guard let hostId, connected, let choice = selection, usable else { return }
         let h = choice.harness
+        if automaticGemini, let suggestedGeminiModel {
+            models = geminiCatalog
+            modelsFailed = false
+            model = suggestedGeminiModel.id
+            return
+        }
         models = nil
         modelsFailed = false
         model = ""
@@ -478,7 +517,8 @@ final class NewSessionModel {
         let place = fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
             : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
-        return connected && usable && place && !busy
+        return connected && usable && (harness != .gemini || mode == "full-access")
+            && (!automaticGemini || !model.isEmpty) && place && !busy
             && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed
     }
 

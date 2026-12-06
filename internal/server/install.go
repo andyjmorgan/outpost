@@ -55,6 +55,10 @@ func agentBinary(name string) (goos, goarch string, ok bool) {
 	return m[1], m[2], true
 }
 
+// plainHost is a Host header that is only a DNS name, an IPv4 address or a bracketed IPv6
+// address, with an optional port: nothing a shell reads as more than a word.
+var plainHost = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$`)
+
 // publicOrigin is the address this request was made to, as the person typed it.
 func publicOrigin(r *http.Request) string {
 	scheme := "https"

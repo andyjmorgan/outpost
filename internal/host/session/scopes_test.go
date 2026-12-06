@@ -22,8 +22,15 @@ func TestCommandScopesAreThePeerScopes(t *testing.T) {
 	}
 }
 
-// commandAs sends a command through the client API as a caller holding scopes.
+// commandAs sends a command through the client API as a delegated key holding scopes: the
+// Outpost MCP key.
 func (r *rig) commandAs(scopes []string, cmd Command) (int64, error) {
+	r.t.Helper()
+	return r.commandFrom(rpc.Caller{Scopes: scopes, Delegated: true, Name: peer.MCPName}, cmd)
+}
+
+// commandFrom sends a command through the client API as caller.
+func (r *rig) commandFrom(caller rpc.Caller, cmd Command) (int64, error) {
 	r.t.Helper()
 	router := rpc.NewRouter()
 	r.svc.Register(router)
@@ -32,7 +39,7 @@ func (r *rig) commandAs(scopes []string, cmd Command) (int64, error) {
 		r.t.Fatal("command is not routed")
 	}
 	raw, _ := json.Marshal(cmd)
-	res, err := h(&rpc.Call{Ctx: r.ctx, Method: wire.MethodCommand, Params: raw, Caller: rpc.Caller{Scopes: scopes, Delegated: true}})
+	res, err := h(&rpc.Call{Ctx: r.ctx, Method: wire.MethodCommand, Params: raw, Caller: caller})
 	if err != nil {
 		return 0, err
 	}
@@ -67,26 +74,61 @@ func TestFullAccessNeedsTheTerminalScope(t *testing.T) {
 		t.Fatal("a refused start made a session")
 	}
 	r.must(r.commandAs(steerOnly, start("ses-ask", map[string]any{"mode": ModeAsk})))
-	_, err = r.commandAs(steerOnly, Command{ID: "cfg-1", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess})})
+	// One of the owner's browsers that holds no terminal scope may change a mode, but not into
+	// full access.
+	browser := rpc.Caller{Scopes: steerOnly}
+	_, err = r.commandFrom(browser, Command{ID: "cfg-1", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess})})
 	forbidden(t, "configure into full access", err)
-	r.must(r.commandAs(steerOnly, Command{ID: "cfg-2", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeAuto})}))
+	r.must(r.commandFrom(browser, Command{ID: "cfg-2", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeAuto})}))
 
 	// A session the owner started in full access, the default.
 	owned := finished(r, "build it")
-	_, err = r.commandAs(steerOnly, Command{ID: "fork-1", SessionID: owned, Op: "session.fork", Args: body(map[string]any{"sessionId": "ses-fork"})})
+	_, err = r.commandFrom(browser, Command{ID: "fork-1", SessionID: owned, Op: "session.fork", Args: body(map[string]any{"sessionId": "ses-fork"})})
 	forbidden(t, "fork a full-access session", err)
 	r.must(r.commandAs(steerOnly, Command{ID: "send-1", SessionID: owned, Op: "turn.send", Args: body(map[string]any{"text": "and test it"})}))
-	r.must(r.commandAs(steerOnly, Command{ID: "cfg-3", SessionID: owned, Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess, "plan": true})}))
+	r.must(r.commandFrom(browser, Command{ID: "cfg-3", SessionID: owned, Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess, "plan": true})}))
 	r.must(r.commandAs(steerOnly, Command{ID: "stop-1", SessionID: owned, Op: "turn.interrupt"}))
 
 	// The owner's keys may, and a retry of a start that went through returns its first result
 	// to anyone holding the id.
 	all := []string{peer.ScopeView, peer.ScopeSteer, peer.ScopeFiles, peer.ScopeTerminal, peer.ScopeAdmin}
-	first := r.must(r.commandAs(all, start("ses-full", map[string]any{})))
+	first := r.must(r.commandFrom(rpc.Caller{Scopes: all}, start("ses-full", map[string]any{})))
 	if again, err := r.commandAs(steerOnly, start("ses-full", map[string]any{})); err != nil || again != first {
 		t.Fatalf("a retry got %d, %v; want %d", again, err, first)
 	}
-	r.must(r.commandAs(all, Command{ID: "cfg-4", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess})}))
+	r.must(r.commandFrom(rpc.Caller{Scopes: all}, Command{ID: "cfg-4", SessionID: "ses-ask", Op: "session.configure", Args: body(map[string]any{"mode": ModeFullAccess})}))
+}
+
+// Who answered a request is the key the answer came under. A delegated key cannot pass its
+// answer off as the person's by leaving out or changing a name, and a browser's answer stays
+// the person's whatever it sends.
+func TestAnAnswerIsRecordedAsItsCallers(t *testing.T) {
+	answered := func(caller rpc.Caller, args map[string]any) *Resolution {
+		t.Helper()
+		r := newRig(t, false)
+		id := r.start("run ls")
+		rt := r.untilCalls(1)
+		rt.events <- AdapterEvent{Kind: EventTurnStarted}
+		rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "n-req-1", Kind: "command", Title: "Run ls",
+			Options: []Option{{Decision: "accept", Label: "Allow"}, {Decision: "decline", Label: "Deny"}}}}
+		s := r.until(id, "the request", func(s *Session) bool { return s.PendingRequest != nil })
+		args["requestId"], args["decision"] = s.PendingRequest.ID, "accept"
+		r.must(r.commandFrom(caller, Command{ID: "answer-1", SessionID: id, Op: "request.answer", Args: body(args)}))
+		req, err := r.store.Request(r.ctx, s.PendingRequest.ID)
+		if err != nil || req == nil || req.Resolution == nil {
+			t.Fatalf("the answered request: %+v, %v", req, err)
+		}
+		return req.Resolution
+	}
+	mcp := rpc.Caller{Scopes: steerOnly, Delegated: true, Name: peer.MCPName}
+	for _, args := range []map[string]any{{}, {"via": ""}, {"via": "the person"}} {
+		if res := answered(mcp, args); res.By != "delegate" || res.Via != peer.MCPName {
+			t.Fatalf("a delegated answer with %v is recorded as by %q via %q", args, res.By, res.Via)
+		}
+	}
+	if res := answered(rpc.Caller{Scopes: steerOnly}, map[string]any{"via": "Outpost MCP"}); res.By != "user" || res.Via != "" {
+		t.Fatalf("a browser's answer is recorded as by %q via %q", res.By, res.Via)
+	}
 }
 
 // A key without the files scope cannot have the agent read files off the machine by naming

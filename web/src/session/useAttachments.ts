@@ -14,13 +14,18 @@ export function useAttachments(conn: HostConnection | undefined, home: string, s
   }
   useEffect(() => () => held.current.forEach((a) => URL.revokeObjectURL(a.url)), [])
   const picker = useRef<HTMLInputElement>(null)
+  // One upload at a time: several large images sent together can get further ahead of the
+  // machine than the relay allows a channel to be.
+  const sending = useRef<Promise<unknown>>(Promise.resolve())
   // An image is sent to the machine as soon as it is attached, so sending the message is instant.
   const attach = (files: File[]) => {
     if (!conn || !home) return
     for (const file of files) {
       const a: Attachment = { id: crypto.randomUUID(), name: file.name || 'image', url: URL.createObjectURL(file) }
       setAttachments((list) => [...list, a])
-      upload(conn, home, sessionId, file).then(
+      const sent = sending.current.then(() => upload(conn, home, sessionId, file))
+      sending.current = sent.catch(() => {})
+      sent.then(
         (path) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, path } : x))),
         (e) => setAttachments((list) => list.map((x) => (x.id === a.id ? { ...x, error: refusal(e) } : x))),
       )

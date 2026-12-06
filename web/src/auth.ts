@@ -188,6 +188,9 @@ export function me(): Me | null {
   return { name: user.profile.name ?? user.profile.preferred_username, email: user.profile.email }
 }
 
+/** The signed-in account, as the identity provider names it: what this browser keys an account's own notes by. */
+export const accountSubject = (): string => (dev ? 'dev' : (user?.profile.sub ?? ''))
+
 // Waits between tries of a refresh that failed on the way: a server mid-restart is back within these.
 export const RENEW_WAITS = [1000, 3000, 8000]
 

@@ -27,6 +27,8 @@ final class DiagramRenderer: NSObject, WKNavigationDelegate {
     private var mermaidTheme: String?
     private var inFlight: [String: Task<DiagramResult, Never>] = [:]
     private var tail: Task<Void, Never>?
+    /// Moves on at sign-out: a picture still being drawn for the account before is not kept.
+    private var epoch = 0
     private var pageLoaded: CheckedContinuation<Void, Error>?
     private let memory = NSCache<NSString, Box>()
     private let folder: URL = {
@@ -36,6 +38,12 @@ final class DiagramRenderer: NSObject, WKNavigationDelegate {
     }()
 
     private final class Box { let result: DiagramResult; init(_ r: DiagramResult) { result = r } }
+
+    func forgetCached() {
+        epoch += 1
+        inFlight.removeAll()
+        memory.removeAllObjects()
+    }
 
     static func key(_ kind: DiagramKind, _ source: String, theme: String) -> String {
         let digest = SHA256.hash(data: Data("\(kind.rawValue)\n\(theme)\n\(source)".utf8))
@@ -54,11 +62,12 @@ final class DiagramRenderer: NSObject, WKNavigationDelegate {
         if let hit = cached(key) { return hit }
         if let running = inFlight[key] { return await running.value }
         let previous = tail
+        let started = epoch
         let task = Task<DiagramResult, Never> {
             _ = await previous?.value
             do {
                 let drawn = try await draw(kind, source, theme: theme)
-                writeDisk(key, drawn)
+                if started == epoch { writeDisk(key, drawn) }
                 return .ready(drawn)
             } catch {
                 return .failed(Self.explain(error))
@@ -67,6 +76,7 @@ final class DiagramRenderer: NSObject, WKNavigationDelegate {
         inFlight[key] = task
         tail = Task { _ = await task.value }
         let result = await task.value
+        guard started == epoch else { return result }
         inFlight[key] = nil
         memory.setObject(Box(result), forKey: key as NSString)
         return result

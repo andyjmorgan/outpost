@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -29,9 +29,11 @@ func (c *Catalog) Harness() string { return session.HarnessCodex }
 func (c *Catalog) open() (*runtime, error) {
 	dir := c.Dir
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "outpost-codex-catalog")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+		var err error
+		if dir, err = hostenv.PrivateTempDir("outpost-codex-catalog"); err != nil {
+			return nil, err
+		}
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	rt, err := c.Adapter.start(dir, session.Session{Cwd: dir})

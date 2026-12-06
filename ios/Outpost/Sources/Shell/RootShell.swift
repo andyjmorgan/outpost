@@ -59,6 +59,7 @@ struct RootShell: View {
             if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            AppPresence.shared.set(active: phase == .active, relay: app.transport.relay)
             if phase == .active {
                 app.resume()
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }
@@ -252,23 +253,25 @@ struct AccountSection: View {
     @State private var confirming = false
     @State private var deleting = false
 
+    private var dev: Bool { auth?.state == .dev }
+
     var body: some View {
         OPFormSection(title: "Account") {
             OPSettingsCard {
                 HStack(spacing: 12) {
-                    Text(app.dev ? "LS" : Self.initials(auth?.name))
+                    Text(dev ? "LS" : Self.initials(auth?.name))
                         .opFont(.overline).textCase(nil)
                         .foregroundStyle(c.mutedForeground)
                         .frame(width: 32, height: 32)
                         .background(c.elevated, in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(app.dev ? "Local server" : auth?.name ?? "Signed in").opFont(.calloutMedium).foregroundStyle(c.foreground)
+                        Text(dev ? "Local server" : auth?.name ?? "Signed in").opFont(.calloutMedium).foregroundStyle(c.foreground)
                             .lineLimit(1)
-                        Text(app.dev ? "No sign-in" : auth?.email ?? "").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        Text(dev ? "No sign-in" : auth?.email ?? "").opFont(.footnote).foregroundStyle(c.mutedForeground)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)
-                    if !app.dev, let auth {
+                    if let auth, auth.state == .signedIn {
                         Button("Sign out") {
                             app.preferences.clear()
                             Task { await auth.signOut() }
@@ -280,7 +283,7 @@ struct AccountSection: View {
                 .padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
             }
-            if !app.dev, auth != nil {
+            if auth?.state == .signedIn {
                 Button(deleting ? "Deleting account…" : "Delete account") { confirming = true }
                     .opFont(.footnote)
                     .foregroundStyle(c.danger)

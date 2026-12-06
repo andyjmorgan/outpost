@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,9 +55,8 @@ type Service struct {
 	hub       *Hub
 	adapters  map[profiles.Ref]Adapter
 	Logf      func(format string, args ...any)
-	// OpenLink puts a sign-in link (a "link" item's body) in a session's conversation and lets
-	// its localhost callback be replayed from another device. Nil: the item alone.
-	OpenLink func(sessionID string, link map[string]any) error
+	// AnnounceSignIn lets a sign-in's localhost callback be replayed from another device.
+	AnnounceSignIn func(*url.URL)
 	// Worktree makes a worktree on a new branch in the repository folder is in, branched off
 	// from, and returns the repository's main folder and the worktree's. Nil where the machine
 	// cannot: starting a session on a branch of its own is then refused.
@@ -73,6 +73,9 @@ type Service struct {
 	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
 	// the folder as given.
 	Folder func(path string) (string, error)
+	// Attachment checks a file a message names as an image, before the message is recorded
+	// (AttachmentCheck). Nil takes every path.
+	Attachment func(path string) error
 	// MoreFolders adds folders sessions outside the store worked in (the legacy list) to
 	// sessions.folders. Nil adds none.
 	MoreFolders func() []FolderUse
@@ -101,13 +104,14 @@ type live struct {
 	mu            sync.Mutex      // one decision at a time per session
 	retiring      <-chan struct{} // an old process must exit before its conversation can be opened again
 	rt            Runtime
+	generation    atomic.Uint64 // completion invalidates instructions queued for the old runtime
 	loaded        bool
 	turnOrd       int
 	itemOrd       int
 	keys          map[string]string // harness item key -> item id
 	agentRevision string
 	effort        string // the reasoning effort the open runtime was started with
-	localMCP      string // the outpost-local command line the open runtime was started with
+	localMCP      string // how Outpost's MCP servers were configured for the open runtime
 	effects       *queue // carried out one at a time, in order
 	ended         int    // turn ends seen from rt (TurnInput.TurnsEnded)
 }
@@ -272,6 +276,10 @@ type Allowed struct {
 	// Paths lets the caller name files on the machine for the agent to read (a message's
 	// images are paths, and the adapters read them).
 	Paths bool
+	// Delegate names the service a delegated key acts through; empty for the owner's own
+	// browser. What such a caller answers is recorded as the service's, whatever its arguments
+	// claim.
+	Delegate string
 }
 
 // Everything is what the machine's owner may ask.
@@ -360,8 +368,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			Delivery  string   `json:"delivery"`
 		}
 		_ = json.Unmarshal(cmd.Args, &a)
-		if len(a.Images) > 0 && !may.Paths {
-			return 0, errNoPaths
+		if err := s.attach(a.Images, may); err != nil {
+			return 0, err
 		}
 		if strings.TrimSpace(a.Text) == "" && len(a.Images) == 0 {
 			return 0, errf("invalid", "a message needs text or an image")
@@ -392,7 +400,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		rt := l.rt
 		after = append(after, s.effect(&w, sess.ID, "turn.interrupt", func() error { return rt.Interrupt() }))
 	case "request.answer":
-		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args)
+		after, err = s.planAnswer(ctx, l, sess, &w, cmd.Args, may)
 	case "subagent.send", "subagent.stop":
 		var a struct {
 			ItemID string   `json:"itemId"`
@@ -402,8 +410,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		if json.Unmarshal(cmd.Args, &a) != nil || a.ItemID == "" || (cmd.Op == "subagent.send" && strings.TrimSpace(a.Text) == "" && len(a.Images) == 0) {
 			return 0, errf("invalid", "%s needs a child item and send needs text or an image", cmd.Op)
 		}
-		if len(a.Images) > 0 && !may.Paths {
-			return 0, errNoPaths
+		if err := s.attach(a.Images, may); err != nil {
+			return 0, err
 		}
 		item, err := s.store.Item(ctx, a.ItemID)
 		if err != nil {
@@ -499,6 +507,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			sess.ArchivedAt = nil
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
+			err = s.planComplete(ctx, sess, &w)
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
@@ -519,13 +528,21 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		return 0, err
 	}
-	if cmd.Op == "session.delete" {
-		// Only once the session is gone is its process let go of. Were it let go of before, a
-		// delete that failed to commit would leave the session with a process nobody listens to.
+	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
+		// Release the runtime only after the record commits. A failed completion or delete
+		// leaves the process attached and its queued instructions intact.
+		l.generation.Add(1)
 		if rt := l.rt; rt != nil {
-			l.rt = nil
-			after = append(after, func() { _ = rt.Close() })
+			l.retiring, l.rt = rt.Done(), nil
+			// Closing must not wait behind an instruction blocked on this very process.
+			go func() {
+				if err := rt.Close(); err != nil {
+					s.Logf("session %s: closing: %v", sess.ID, err)
+				}
+			}()
 		}
+	}
+	if cmd.Op == "session.delete" {
 		l.loaded, l.keys = false, map[string]string{}
 	}
 	for _, f := range after {
@@ -540,6 +557,25 @@ var (
 	errNoFullAccess = errf("forbidden", "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
 	errNoPaths      = errf("forbidden", "attaching files from the machine by path needs the files scope this key lacks")
 )
+
+// attach judges the files a command names as images: the caller must hold the files scope, and
+// each path must pass the machine's check (Service.Attachment).
+func (s *Service) attach(paths []string, may Allowed) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if !may.Paths {
+		return errNoPaths
+	}
+	if s.Attachment != nil {
+		for _, p := range paths {
+			if err := s.Attachment(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func validMode(m string) bool {
 	return m == ModeAsk || m == ModeAcceptEdits || m == ModeAuto || m == ModeFullAccess
@@ -631,8 +667,8 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	if a.Mode == ModeFullAccess && !may.FullAccess {
 		return 0, errNoFullAccess
 	}
-	if len(a.Images) > 0 && !may.Paths {
-		return 0, errNoPaths
+	if err := s.attach(a.Images, may); err != nil {
+		return 0, err
 	}
 	if a.SessionID == "" {
 		a.SessionID = cmp.Or(cmd.SessionID, newID("ses"))
@@ -712,8 +748,14 @@ func (s *Service) effect(w *Write, sessionID, kind string, run func() error) fun
 // that is given the effect's id.
 func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run func(id string) error) func() {
 	id := newID("eff")
+	l := s.session(sessionID)
+	generation := l.generation.Load()
 	w.Effects = append(w.Effects, Effect{ID: id, SessionID: sessionID, Kind: kind, ProcessBound: true, Payload: body(payload)})
 	return func() {
+		if l.generation.Load() != generation {
+			_ = s.store.FinishEffect(context.Background(), id, EffectCancelled)
+			return
+		}
 		status := "done"
 		if err := run(id); err != nil {
 			status = "failed"
@@ -869,11 +911,12 @@ func (s *Service) canSteer(l *live, sess *Session) bool {
 // steerEffect hands a message to the running turn once the write is committed.
 func (s *Service) steerEffect(w *Write, l *live, sess *Session, in TurnInput) func() {
 	rt := l.rt
+	generation := l.generation.Load()
 	in.TurnsEnded = l.ended
 	return s.effect(w, sess.ID, "turn.steer", func() error {
 		err := rt.Steer(in)
 		if err != nil {
-			err = s.steerFailed(sess.ID, in, err)
+			err = s.steerFailed(sess.ID, generation, in, err)
 		}
 		return err
 	})
@@ -984,11 +1027,14 @@ func withIntent(raw json.RawMessage, intent string) json.RawMessage {
 // message becomes a queued turn of its own, started now if nothing else is running or else
 // when the running turn ends, and it is delivered once. Any other failure is shown on the
 // message. It returns the error left to report, nil once the message is queued.
-func (s *Service) steerFailed(sessionID string, in TurnInput, cause error) error {
+func (s *Service) steerFailed(sessionID string, generation uint64, in TurnInput, cause error) error {
 	ctx := context.Background()
 	l := s.session(sessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.generation.Load() != generation {
+		return nil // completion cancelled this message, even if the session has since reopened
+	}
 	sess, err := s.store.Session(ctx, sessionID)
 	if err != nil || sess == nil {
 		return cause
@@ -1116,6 +1162,12 @@ func (s *Service) runtime(ctx context.Context, l *live, sessionID, forTurn strin
 }
 
 func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, forTurn string) (Runtime, error) {
+	if sess.ArchivedAt != nil {
+		return nil, errf("conflict", "this session is complete; reopen it or send a message to continue")
+	}
+	if forTurn != "" && (sess.ActiveTurnID == nil || *sess.ActiveTurnID != forTurn) {
+		return nil, errf("conflict", "this turn is no longer active")
+	}
 	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
 		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
@@ -1136,19 +1188,25 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		sess.MCPURL = s.MCPURL
 	}
 	localKey := strings.Join(append([]string{sess.MCPURL}, sess.LocalMCP...), "\x00")
+	caps := adapter.Capabilities()
+	if caps.ApprovalsAtStart && localKey != "" && sess.Mode == ModeFullAccess {
+		// How Outpost's tools are configured for the process also says whether it may call
+		// them all without asking, which only a session in full access may.
+		localKey += "\x00" + ModeFullAccess
+	}
 	if l.rt != nil {
-		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
+		if revision == l.agentRevision && localKey == l.localMCP && (!caps.EffortAtStart || l.effort == effort) {
 			return l.rt, nil
 		}
 		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
-		// waiting on, a task in the background. The new effort waits for a turn that starts
-		// with the process idle.
+		// waiting on, a task in the background. The new effort, or the new side of full access,
+		// waits for a turn that starts with the process idle.
 		busy := (sess.ActiveTurnID != nil && *sess.ActiveTurnID != forTurn) || sess.PendingRequest != nil || len(sess.BackgroundTasks) > 0
 		if forTurn == "" || busy {
 			return l.rt, nil
 		}
-		// The effort was changed since this process started and it cannot take the change, so
-		// it is replaced. The conversation is resumed by the new one; nothing the old one says
+		// What the process was started with has changed and it cannot take the change, so it
+		// is replaced. The conversation is resumed by the new one; nothing the old one says
 		// from here on is listened to.
 		if err := l.stopRuntime(); err != nil {
 			return nil, err
@@ -1208,14 +1266,12 @@ func (s *Service) childCommand(ctx context.Context, l *live, sess *Session, item
 	return nil
 }
 
-func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage) ([]func(), error) {
+func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Write, args json.RawMessage, may Allowed) ([]func(), error) {
 	var a struct {
 		RequestID string              `json:"requestId"`
 		Decision  string              `json:"decision"`
 		Answers   map[string][]string `json:"answers"`
 		Feedback  string              `json:"feedback"`
-		// Via is set by a service answering for the person, so the record says it was not them.
-		Via string `json:"via"`
 	}
 	_ = json.Unmarshal(args, &a)
 	req, err := s.store.Request(ctx, a.RequestID)
@@ -1244,8 +1300,10 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 	now := time.Now().UTC()
 	req.Status = RequestResolved
 	req.Resolution = &Resolution{Decision: a.Decision, Answers: a.Answers, Feedback: a.Feedback, By: "user", At: now}
-	if via := clipTitle(a.Via); via != "" {
-		req.Resolution.By, req.Resolution.Via = "delegate", via
+	// Who answered comes from the key the answer arrived under, never from its arguments: a
+	// delegated key cannot pass its answer off as the person's.
+	if may.Delegate != "" {
+		req.Resolution.By, req.Resolution.Via = "delegate", may.Delegate
 	}
 	w.Changes = append(w.Changes, req)
 	item, err := s.store.Item(ctx, req.ItemID)

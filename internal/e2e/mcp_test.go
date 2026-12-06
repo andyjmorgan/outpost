@@ -246,23 +246,13 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if row := listed(false); row == nil || row.ArchivedAt != nil {
 		t.Fatalf("a reopened session: %+v", row)
 	}
-	// Full access is a third, opt-in grant. Off, session_start says where to turn it on.
+	// Steering is as much as a shell, so it starts full-access sessions too: there is no third
+	// grant to ask for.
 	fullStart := mcptools.SessionStartInput{Machine: r.hostID, Agent: "codex", Folder: filepath.Join(r.home, "work"), Prompt: "ship it", Permissions: "full-access"}
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != linked(mcptools.ErrNoFullAccess, mcptools.AnchorFullAccess) || !strings.Contains(msg, "Danger zone") {
-		t.Fatalf("full access while not allowed: %q", msg)
-	}
-	// Allowed in Preferences, but the machine has not taken it: the machine refuses, and the tool says so.
-	prefs(`{"mcpFullAccess":true}`)
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); !strings.Contains(msg, "has not taken the Allow full access setting") {
-		t.Fatalf("full access before the machine took it: %q", msg)
-	}
 	var fa peer.MCPState
-	must(t, b.Call(r.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: true, Steer: true, FullAccess: true}, &fa))
+	must(t, b.Call(r.ctx, wire.MethodMcpSet, peer.MCPSetting{Enabled: true, Steer: true}, &fa))
 	if !fa.FullAccess || !fa.Steer {
-		t.Fatalf("mcp.set with full access: %+v", fa)
-	}
-	if w := callTool[mcptools.WhoAmI](t, r.ctx, cs, "whoami", map[string]any{}); !w.FullAccess {
-		t.Fatalf("whoami with full access: %+v", w)
+		t.Fatalf("mcp.set with steering: %+v", fa)
 	}
 	if full := callTool[mcptools.SessionRead](t, r.ctx, cs, "session_start", fullStart); full.Session.ID == "" {
 		t.Fatalf("full-access start: %+v", full.Session)
@@ -273,16 +263,10 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	must(t, err)
 	for _, method := range []string{wire.MethodTerminalOpen, wire.MethodProcessSpawn, wire.MethodClaudeSpawn, wire.MethodFilesWrite} {
 		if err := withTerminal.Call(r.ctx, method, map[string]any{}, nil); code(err) != peer.CodeForbidden {
-			t.Fatalf("a full-access MCP key reached %s: %v", method, err)
+			t.Fatalf("a steering MCP key reached %s: %v", method, err)
 		}
 	}
 	withTerminal.Close()
-	// Turning it off takes the scope away again.
-	prefs(`{"mcpFullAccess":false}`)
-	apply(true, true)
-	if msg := toolError(t, r.ctx, cs, "session_start", fullStart); msg != linked(mcptools.ErrNoFullAccess, mcptools.AnchorFullAccess) {
-		t.Fatalf("full access after turning it off: %q", msg)
-	}
 	manage := func(action string, definition *mcptools.Schedule, revision *string) mcptools.AgentScheduleResult {
 		t.Helper()
 		return callTool[mcptools.AgentScheduleResult](t, r.ctx, cs, "agent_schedule", mcptools.AgentScheduleInput{
@@ -468,9 +452,6 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"id": created.SessionID, "revision": "spoof"}, nil); err == nil {
 		t.Fatal("create accepted a target ID and revision")
-	}
-	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]string{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "mode": "full-access"}, nil); code(err) != peer.CodeForbidden {
-		t.Fatalf("delegated creation without the terminal scope took full access: %v", err)
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsCreate, map[string]any{"requestKey": "other", "name": "Other", "job": "Review", "harness": "codex", "prompt": "Review changes", "plan": true}, nil); code(err) != wire.CodeBadParams {
 		t.Fatalf("delegated creation accepted owner run settings: %v", err)

@@ -36,4 +36,20 @@ struct MarkdownBlocksTests {
     @Test func aPipeInProseIsNotATable() {
         #expect(Markdown.blocks("a | b\nnext") == [.paragraph("a | b\nnext")])
     }
+
+    @Test func deepNestingStopsAtSixteenLevelsAsText() {
+        func depth(_ blocks: [MarkdownBlock]) -> Int {
+            blocks.map { block in
+                switch block {
+                case .quote(let inner): 1 + depth(inner)
+                case .list(_, _, let items): 1 + items.map { depth($0.blocks) }.max()!
+                default: 0
+                }
+            }.max() ?? 0
+        }
+        let quotes = Markdown.blocks(String(repeating: ">", count: 50_000) + " deep")
+        #expect(depth(quotes) == 17)
+        let lists = Markdown.blocks(String(repeating: "- ", count: 50_000) + "deep")
+        #expect(depth(lists) == 17)
+    }
 }

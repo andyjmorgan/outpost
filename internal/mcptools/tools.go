@@ -45,7 +45,7 @@ const LocalName = "outpost-local"
 
 // PublicInstructions are the public service's instructions to the model.
 const PublicInstructions = "Outpost reaches coding sessions on the user's own machines. The user turns this on, and decides whether it may " +
-	"steer or only read, and whether sessions may be started in full access, under Preferences in the Outpost web app; a tool that is not allowed says so. " +
+	"steer or only read under Preferences in the Outpost web app; a tool that is not allowed says so. " +
 	"Reading is free. Answering a session's request, sending it a message or stopping it acts on the user's machine: do those as the user asks, not on your own judgement. " +
 	"Always use outpost-local first: whenever an outpost-local server is available, call its tools, not these. It runs on this machine, is faster and needs no sign-in. " +
 	"Use this server only when outpost-local is not available, or for something it cannot do, such as reaching a machine it cannot reach."
@@ -109,9 +109,12 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		extend(srv)
 	}
 	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
-		Description: "Send a one-way push that opens this agent's conversation. Supply a short lock-screen-safe status update, such as a job result, or omit message for the generic alert. The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued."}, s.notifyOperator)
+		Description: "Send the user a one-way alert that opens this agent's conversation. Supply a short lock-screen-safe message, or omit message for the generic alert. " +
+			"kind says how much it should interrupt: steer (the default) when you are blocked and need the user to decide or act; info for a status report, such as a job result. " +
+			"A steer alert reaches the user wherever they are: in the Outpost app if they are using it, otherwise as a notification on their computer or phone. An info alert is shown in the app if they are using it, and otherwise sent to the phone. " +
+			"The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued; fails when the user has no phone registered and is not using Outpost."}, s.notifyOperator)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
-		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP, steering and full-access sessions."}, s.whoami)
+		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
 		Description: "The user's machines: whether each is online, and what this service may do there."}, s.machinesList)
 	tool(s, srv, place, &mcp.Tool{Name: "sessions_list", Title: "List sessions", Annotations: readOnly(),
@@ -140,12 +143,12 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Permanently delete a named agent, only when the user asked to delete that agent. Without confirm it deletes nothing: it shows the agent, its schedule and pending wakes, and the revision. " +
 			"To delete, call again with confirm set to the agent's exact name and that revision. Deleting removes the agent's profile, permanent chat, schedule and pending wakes, as the web app's Delete does; other sessions and worktrees are untouched. It cannot be undone. Needs steer access."}, s.agentDelete)
 	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
-		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in the user's Default permissions from Outpost Preferences, or Ask when none is saved or full access is not allowed; permissions in the result is the mode it got, which its scheduled and woken runs use. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
+		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The chat starts idle in the user's Default permissions from Outpost Preferences, or Ask when none is saved; permissions in the result is the mode it got, which its scheduled and woken runs use. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
 	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex or Gemini through Antigravity) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
-			"full-access is refused unless the user has turned on Allow full access in Outpost Preferences (whoami's fullAccess says whether they have): pick another mode then, or tell them. " +
+			"Nobody is watching a session started from here, so use full-access only when the user asked for it. " +
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
 			"To start from GitHub instead of a folder, pass github (owner/name), from (an existing source branch) and branch (a new branch name). " +
 			"Find repositories and source branches with github_repos_list and github_branches_list. The host clones and fetches using the account's GitHub connection, then prepares a worktree in the background. " +
@@ -164,14 +167,23 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}, s.sessionStop)
 	tool(s, srv, place, &mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
 		Description: "Mark a coding session complete, as the Complete button does, or reopen it with reopen: true. Needs steer access. " +
-			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set; nothing in it is lost. " +
+			"Completion stops active and background work, cancels queued instructions, and closes the agent process; history and files are kept. " +
+			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set. " +
+			"Reopening starts no process until the next message resumes the conversation. " +
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
 	return srv
 }
 
 type notifyOperatorInput struct {
 	Message *string `json:"message,omitempty" jsonschema:"optional lock-screen message of 1 to 200 Unicode characters"`
+	Kind    string  `json:"kind,omitempty" jsonschema:"steer (the default): you need the user to decide or act. info: a status report that needs no answer"`
 }
+
+// The kinds of operator alert. Steer interrupts; info does not.
+const (
+	NoticeSteer = "steer"
+	NoticeInfo  = "info"
+)
 
 func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in notifyOperatorInput) (*mcp.CallToolResult, any, error) {
 	if s.NotifyOperator == nil {
@@ -180,7 +192,15 @@ func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in n
 	if err := wire.ValidatePushMessage(in.Message); err != nil {
 		return nil, nil, err
 	}
-	if err := s.NotifyOperator(ctx, in.Message); err != nil {
+	// Left out, it is steer: a caller that says nothing is never quietly made less urgent.
+	kind := in.Kind
+	if kind == "" {
+		kind = NoticeSteer
+	}
+	if kind != NoticeSteer && kind != NoticeInfo {
+		return nil, nil, errors.New("kind must be steer or info")
+	}
+	if err := s.NotifyOperator(ctx, in.Message, kind); err != nil {
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil
@@ -232,12 +252,22 @@ type Machines struct {
 // its handshake cannot hold back the others' answers.
 const perHost = 15 * time.Second
 
-// each runs fn on every host concurrently, in order of the hosts.
+// hostsAtOnce is how many machines one tool call works with at a time. Each is a connection and
+// what its machine sends on it, and anyone may enrol machines, so a call over an account with
+// many does not open them all at once.
+const hostsAtOnce = 8
+
+// each runs fn on every host, hostsAtOnce at a time, in order of the hosts.
 func each[T any](hosts []relayHost, fn func(relayHost) T) []T {
 	out := make([]T, len(hosts))
+	room := make(chan struct{}, hostsAtOnce)
 	var wg sync.WaitGroup
 	for i, h := range hosts {
-		wg.Go(func() { out[i] = fn(h) })
+		room <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-room }()
+			out[i] = fn(h)
+		})
 	}
 	wg.Wait()
 	return out
@@ -887,7 +917,7 @@ type SessionStartInput struct {
 	GitHub      string `json:"github,omitempty" jsonschema:"GitHub repository as owner/name, from github_repos_list; instead of folder; requires from and branch and a GitHub connection in Outpost Preferences → Integrations"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
 	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
-	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user has allowed it in Outpost Preferences"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user asked for it"`
 	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code only)"`
 	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; required with github; with folder, the folder must be in a git repository"`
 	From        string `json:"from,omitempty" jsonschema:"with github: required existing source branch name from github_branches_list (not a tag, commit or 'published main'); with folder and branch: a local revision or 'published main' to fetch main's upstream, defaulting to the current commit"`
@@ -944,12 +974,8 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute) // a worktree of a large repository takes a while
 	defer cancel()
-	a, err := s.gate(ctx, u, true)
-	if err != nil {
+	if _, err := s.gate(ctx, u, true); err != nil {
 		return nil, SessionRead{}, err
-	}
-	if in.Permissions == "full-access" && !a.FullAccess {
-		return nil, SessionRead{}, ErrNoFullAccess
 	}
 	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {

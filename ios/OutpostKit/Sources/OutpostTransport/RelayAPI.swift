@@ -1,11 +1,25 @@
 import Foundation
 
 public struct ServerConfig: Codable, Equatable, Sendable {
-    public let dev: Bool
+    private let relayDev: Bool
     public let issuer: String?
     public let clientId: String?
     public let authorizationEndpoint: String?
     public let endSessionEndpoint: String?
+
+    /// The relay is untrusted: only a debug build skips sign-in on its say-so.
+    public var dev: Bool {
+        #if DEBUG
+        relayDev
+        #else
+        false
+        #endif
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case relayDev = "dev"
+        case issuer, clientId, authorizationEndpoint, endSessionEndpoint
+    }
 }
 
 public struct RelayHost: Codable, Equatable, Sendable {
@@ -24,6 +38,9 @@ public struct RelayHost: Codable, Equatable, Sendable {
     public var level: String? = nil
     /// Where the level stands: waiting, update, changed or applied.
     public var access: String? = nil
+
+    /// Two levels now: an older relay's terminal is steer, which includes it.
+    public var steers: Bool { level == "steer" || level == "terminal" }
 
     /// A machine listed online without a key is treated as offline.
     public var dialableKey: Data? {
@@ -137,6 +154,15 @@ public actor RelayAPI {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
     }
 
+    /// Says whether someone is using this app, as a lease the server keeps for 45 seconds
+    /// (PresenceReporter). `client` names this install. Away gives the lease up.
+    public func putPresence(client: UUID, active: Bool) async throws {
+        struct Body: Encodable { let client: String; let kind: String; let state: String }
+        let body = try JSONEncoder().encode(Body(client: client.uuidString.lowercased(), kind: "ios",
+                                                 state: active ? "active" : "away"))
+        _ = try await request("PUT", "api/v1/presence", timeout: 6, body: body)
+    }
+
     /// Registers, or refreshes, this install's APNs token for the signed-in account.
     public func registerPush(installation: UUID, token: String, environment: String, kinds: [String]? = nil) async throws {
         struct Body: Encodable { let token: String; let environment: String; let kinds: [String]? }
@@ -205,7 +231,7 @@ public actor RelayAPI {
 
     public func setLevel(_ hostId: String, to level: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
-        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level]))
+        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level == "terminal" ? "steer" : level]))
     }
 
     public func removeDevice(_ hostId: String) async throws {

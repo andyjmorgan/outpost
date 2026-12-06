@@ -8,10 +8,13 @@ import (
 
 // desktopSelf is what /desktop/self answers (web/src/desktop.ts, DesktopSelf).
 type desktopSelf struct {
-	Version string     `json:"version"`
-	OS      string     `json:"os"`
-	Arch    string     `json:"arch"`
-	Host    *localHost `json:"host,omitempty"`
+	Version string `json:"version"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch"`
+	// ControlPlane is the Outpost server the app works with, as an origin (https://host). The
+	// page's own origin is the app's loopback address, which is no use in a command to copy.
+	ControlPlane string     `json:"controlPlane"`
+	Host         *localHost `json:"host,omitempty"`
 }
 
 // localHost is the host agent's enrolment on this computer.
@@ -21,6 +24,11 @@ type localHost struct {
 	State    string `json:"state,omitempty"`
 	Version  string `json:"version,omitempty"`
 	Running  bool   `json:"running"`
+	// HostKey is the running agent's public key, in hex, when it takes clients on this computer
+	// directly (/desktop/host). The window pins it as it pins the key the relay lists.
+	HostKey string `json:"hostKey,omitempty"`
+	// socket is where the running agent takes those clients.
+	socket string
 }
 
 // readSelf reads the host agent's own state directory: device.json says which machine this
@@ -42,6 +50,9 @@ func readSelf() desktopSelf {
 		out.Host.Version = st.Version
 		if out.Host.Running {
 			out.Host.State = st.State
+			if st.ClientSocket != "" && st.HostKey != "" {
+				out.Host.HostKey, out.Host.socket = st.HostKey, st.ClientSocket
+			}
 		}
 	}
 	return out

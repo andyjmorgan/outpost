@@ -14,9 +14,10 @@ func (s *Server) listAccess(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// setLevel answers PUT /api/v1/devices/{id}/level {"level": "view"|"steer"|"terminal"}. Only
-// a signed-in console user (s.client), never an outside app: a level decides what the
-// account's machines may do to each other.
+// setLevel answers PUT /api/v1/devices/{id}/level {"level": "view"|"steer"}. An app from when
+// there were three levels may still send "terminal": it is taken, and reads back as steer. Only a
+// signed-in console user (s.client), never an outside app: a level decides what the account's
+// machines may do to each other.
 func (s *Server) setLevel(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.client(w, r)
 	if !ok {
@@ -29,7 +30,7 @@ func (s *Server) setLevel(w http.ResponseWriter, r *http.Request) {
 		Level string `json:"level"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body) != nil || !slices.Contains([]string{LevelView, LevelSteer, LevelTerminal}, body.Level) {
-		http.Error(w, "level is view, steer or terminal", http.StatusBadRequest)
+		http.Error(w, "level is view or steer", http.StatusBadRequest)
 		return
 	}
 	found, err := s.Devices.SetLevel(r.Context(), owner, r.PathValue("id"), body.Level)

@@ -137,6 +137,14 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 	if err != nil {
 		return err
 	}
+	alertsHeld, err := m.Int64ObservableCounter("outpost.relay.alerts.held")
+	if err != nil {
+		return err
+	}
+	alertsKept, err := m.Int64ObservableCounter("outpost.relay.alerts.kept")
+	if err != nil {
+		return err
+	}
 	record := func(seconds float64, kind string, failed bool) {
 		meshOpenTime.Record(context.Background(), seconds, metric.WithAttributes(attribute.String("kind", kind), attribute.String("result", result(failed))))
 	}
@@ -178,8 +186,14 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 			d = 1
 		}
 		o.ObserveInt64(draining, d)
+		for i, outcome := range heldOutcomeNames {
+			o.ObserveInt64(alertsHeld, st.alertsHeld[i].Load(), metric.WithAttributes(attribute.String("outcome", outcome)))
+		}
+		for i, outcome := range keptOutcomeNames {
+			o.ObserveInt64(alertsKept, st.alertsKept[i].Load(), metric.WithAttributes(attribute.String("outcome", outcome)))
+		}
 		return nil
-	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, muxSockets, muxChannels, muxDials)
+	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, muxSockets, muxChannels, muxDials, alertsHeld, alertsKept)
 	if err != nil {
 		return err
 	}

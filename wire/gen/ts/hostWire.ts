@@ -5,6 +5,7 @@ export interface HostPingParams {
 }
 
 export interface HostNotifyOperatorParams {
+    kind?: NoticeKind;
     /**
      * Explicit lock-screen text.
      */
@@ -19,8 +20,41 @@ export interface HostNotifyOperatorParams {
     sessionId?: string;
 }
 
+/**
+ * How much an operator notice should interrupt. steer: the agent needs the owner to decide
+ * or act. info: for information only. Left out of host.notifyOperator it is steer; a relay
+ * from before kinds refuses the field, and the agent then sends again without it.
+ */
+export type NoticeKind = "steer" | "info";
+
+export interface OperatorNoticeParams {
+    at: string;
+    /**
+     * uuid the agent minted for this notice
+     */
+    id:   string;
+    kind: NoticeKind;
+    /**
+     * The agent's own words. Absent for the generic alert.
+     */
+    message?: string;
+    /**
+     * The session's pending request, when the notice is about one.
+     */
+    requestId?: string;
+    /**
+     * The session whose agent sent it, when the caller is one.
+     */
+    sessionId?: string;
+}
+
 export interface HostLifecycleParams {
-    at:        string;
+    at: string;
+    /**
+     * What the session needs, or cleared: the pending request named by requestId was answered
+     * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+     * in host.hello.
+     */
     attention: Attention;
     /**
      * Opaque Outpost request ID of the pending approval or question.
@@ -31,7 +65,12 @@ export interface HostLifecycleParams {
     v:          number;
 }
 
-export type Attention = "approval" | "question" | "failed" | "completed";
+/**
+ * What the session needs, or cleared: the pending request named by requestId was answered
+ * or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+ * in host.hello.
+ */
+export type Attention = "approval" | "question" | "failed" | "completed" | "cleared";
 
 export interface HostPingResult {
     at: string;
@@ -1146,8 +1185,10 @@ export interface DirectorySibling {
 }
 
 /**
- * What a machine's agents may do to the owner's other machines: view (list and read), steer
- * (start and drive sessions) or terminal (terminals and files too).
+ * What a machine's agents may do to the owner's other machines: view (list and read) or
+ * steer (start and drive sessions, terminals and files). terminal is the old name for
+ * steer: a machine reads it as steer, and the relay still sends it for a level saved under
+ * that name, which an older agent needs for terminals and files.
  */
 export type MachineLevel = "view" | "steer" | "terminal";
 
@@ -1245,10 +1286,8 @@ export type SessionMode = "ask" | "accept-edits" | "auto" | "full-access";
 export interface McpSetting {
     enabled: boolean;
     /**
-     * With steer: the MCP key also holds the terminal scope, so it may start sessions in
-     * full-access mode and move sessions into it. Left out (a browser from before it), the
-     * machine keeps what the key holds. A machine that predates it ignores it and grants view
-     * and steer only.
+     * Retired: steer decides. A browser sends it equal to steer for machines from when full
+     * access was a separate setting; a current machine does not read it.
      */
     fullAccess?: boolean;
     /**
@@ -1256,14 +1295,21 @@ export interface McpSetting {
      */
     revision?: number;
     /**
-     * The MCP key may steer; otherwise it only reads (view).
+     * The MCP key may steer, which includes starting sessions in full-access mode and moving
+     * sessions into it (the terminal scope); otherwise it only reads (view).
      */
     steer: boolean;
 }
 
 export interface GrantsListResult {
     grants: ClientKey[];
-    mcp:    McpState;
+    /**
+     * The owner's other machines this one may talk to, as a browser last set them
+     * (machines.set): an empty list when none. Left out only by a machine from before
+     * machines.set.
+     */
+    machines?: TrustedMachine[];
+    mcp:       McpState;
 }
 
 /**
@@ -1291,6 +1337,15 @@ export interface ClientGrant {
     lastUsed: string;
 }
 
+export interface TrustedMachine {
+    deviceId: string;
+    level:    MachineLevel;
+    /**
+     * Hex, the machine's Noise static public key, as the browser itself pinned it.
+     */
+    noisePub: string;
+}
+
 export interface McpState {
     /**
      * The MCP key's client id, while enabled.
@@ -1302,7 +1357,8 @@ export interface McpState {
     configured: boolean;
     enabled:    boolean;
     /**
-     * The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+     * Equal to steer, for browsers from when full access was a separate setting. Left out by a
+     * machine that predates it.
      */
     fullAccess?: boolean;
     /**
@@ -1310,6 +1366,10 @@ export interface McpState {
      */
     revision: number;
     steer:    boolean;
+}
+
+export interface TrustedMachines {
+    machines: TrustedMachine[];
 }
 
 export interface SessionIdParams {
@@ -2460,6 +2520,7 @@ export interface HostMethods {
     "host.key": { params: HostKeyParams; result: void };
     "host.lifecycle": { params: HostLifecycleParams; result: void };
     "host.notifyOperator": { params: HostNotifyOperatorParams | undefined; result: EmptyResult };
+    "operator.notice": { params: OperatorNoticeParams; result: void };
     "host.wake.ready": { params: undefined; result: void };
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
@@ -2473,6 +2534,7 @@ export interface HostMethods {
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };
     "mcp.set": { params: McpSetting; result: McpState };
+    "machines.set": { params: TrustedMachines; result: TrustedMachines };
     "sessions.watch": { params: undefined; result: SessionsWatchResult };
     "sessions.folders": { params: SessionsFoldersParams | undefined; result: SessionsFoldersResult };
     "session.subscribe": { params: SessionSubscribeParams; result: SessionSubscribeResult };

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,16 +48,19 @@ type Adapter struct {
 func (a *Adapter) Harness() string { return session.HarnessCodex }
 
 // Capabilities: a message sent while Codex is working is delivered into the turn, and a thread
-// can be forked through any finished turn (`thread/fork` with `lastTurnId`).
+// can be forked through any finished turn (`thread/fork` with `lastTurnId`). Which Outpost tools
+// it calls without asking is a launch argument (mcpArgs).
 func (a *Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{Steer: true, Fork: session.ForkTurn}
+	return session.Capabilities{Steer: true, Fork: session.ForkTurn, ApprovalsAtStart: true}
 }
 
+// environment is what the CLI runs in (hostenv.Harness: on Windows, nothing named without a
+// path is looked for in the session's folder first).
 func (a *Adapter) environment() []string {
 	if a.Env != nil {
-		return a.Env()
+		return hostenv.Harness(a.Env())
 	}
-	return os.Environ()
+	return hostenv.Harness(os.Environ())
 }
 
 func lookup(env []string, name string) string {
@@ -84,12 +88,16 @@ func PolicyFor(mode string) Policy {
 		return Policy{Approval: "on-request", Sandbox: "workspace-write"}
 	case session.ModeAuto:
 		return Policy{Approval: "on-request", Reviewer: "auto_review", Sandbox: "workspace-write"}
+	case session.ModeFullAccess:
+		// Not "never": that would also refuse the prompts a person should still see (a tool
+		// server asking them to sign in). T3 Code's choice, kept.
+		return Policy{Approval: map[string]any{"granular": map[string]bool{
+			"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
+			Sandbox: "danger-full-access"}
 	}
-	// Full access. Not "never": that would also refuse the prompts a person should still see
-	// (a tool server asking them to sign in). T3 Code's choice, kept.
-	return Policy{Approval: map[string]any{"granular": map[string]bool{
-		"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
-		Sandbox: "danger-full-access"}
+	// A mode this build does not know asks first, as the Claude adapter does: never full access
+	// by falling through.
+	return Policy{Approval: "untrusted", Sandbox: "read-only"}
 }
 
 // sandboxPolicy is the same sandbox in the form turn/start takes.
@@ -103,14 +111,44 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 	return map[string]any{"type": "dangerFullAccess"}
 }
 
+// autoApproved are the Outpost tools a session that is not in full access may still call without
+// being asked: the ones that only read, and notify_operator, which reaches nobody but the owner.
+// Every other tool acts (starts, steers, answers or stops a session, or changes a named agent),
+// and a tool this list does not know is asked about.
+var autoApproved = []string{"whoami", "machines_list", "sessions_list", "session_read", "folders_list",
+	"github_repos_list", "github_branches_list", "notify_operator"}
+
+// AutoApproved lists the Outpost tools a session outside full access calls without being asked.
+func AutoApproved() []string { return slices.Clone(autoApproved) }
+
+// approvalArgs says which of an Outpost server's tools Codex may call without asking, which
+// follows the session's permission mode. In full access (a named agent working unattended)
+// all of them: without approve, Codex asks before every tool call. In any other mode, and in a
+// mode this build does not know, only the tools that read: one that acts goes to whoever
+// approves for the session, as a command would, or a session started to ask first could start
+// another in full access, or answer another session's request, with one unasked call. The
+// default is prompt and the exceptions are per tool, so a Codex that does not read the per-tool
+// setting asks about everything.
+func approvalArgs(server, mode string) []string {
+	key := "mcp_servers." + server
+	if mode == session.ModeFullAccess {
+		return []string{"-c", key + `.default_tools_approval_mode="approve"`}
+	}
+	args := []string{"-c", key + `.default_tools_approval_mode="prompt"`}
+	for _, tool := range autoApproved {
+		args = append(args, "-c", key+".tools."+tool+`.approval_mode="approve"`)
+	}
+	return args
+}
+
 // mcpArgs configures the Outpost MCP servers of a session, added to the user's own (from
-// their config.toml): the public one, and the on-device one over stdio.
-// Outpost's own servers are trusted: without approve, Codex asks before every tool call.
+// their config.toml): the public one, and the on-device one over stdio. They are launch
+// arguments, so they hold for the life of the process (Capabilities.ApprovalsAtStart).
 func mcpArgs(s session.Session) []string {
 	var args []string
 	if s.MCPURL != "" {
-		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`,
-			"-c", `mcp_servers.outpost.default_tools_approval_mode="approve"`)
+		args = append(args, "-c", "mcp_servers.outpost.url="+strconv.Quote(s.MCPURL), "-c", `mcp_servers.outpost.scopes=["mcp:outpost"]`)
+		args = append(args, approvalArgs("outpost", s.Mode)...)
 	}
 	if len(s.LocalMCP) > 0 {
 		quoted := make([]string, len(s.LocalMCP)-1)
@@ -118,8 +156,8 @@ func mcpArgs(s session.Session) []string {
 			quoted[i] = strconv.Quote(a)
 		}
 		args = append(args, "-c", "mcp_servers.outpost-local.command="+strconv.Quote(s.LocalMCP[0]),
-			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]",
-			"-c", `mcp_servers.outpost-local.default_tools_approval_mode="approve"`)
+			"-c", "mcp_servers.outpost-local.args=["+strings.Join(quoted, ",")+"]")
+		args = append(args, approvalArgs("outpost-local", s.Mode)...)
 	}
 	return args
 }
@@ -598,7 +636,16 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 	}
 	rt.mu.Unlock()
 	if restore {
-		reply, err := rt.call("thread/resume", map[string]any{"threadId": child, "excludeTurns": true}, 60*time.Second)
+		// The child is resumed under the session's permission mode, as its parent was: left out,
+		// it would run under whatever the person's own Codex configuration defaults to.
+		rt.mu.Lock()
+		policy := PolicyFor(rt.conf.Mode)
+		rt.mu.Unlock()
+		resume := map[string]any{"threadId": child, "excludeTurns": true, "approvalPolicy": policy.Approval, "sandbox": policy.Sandbox}
+		if policy.Reviewer != "" {
+			resume["approvalsReviewer"] = policy.Reviewer
+		}
+		reply, err := rt.call("thread/resume", resume, 60*time.Second)
 		if err != nil {
 			rt.mu.Lock()
 			delete(rt.tr.agents, child)
@@ -615,7 +662,7 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 		}
 	}
 	rt.mu.Lock()
-	turn, status, idle, direct := ag.activeTurn, ag.status, ag.idle, ag.direct
+	turn, status, idle, direct, conf := ag.activeTurn, ag.status, ag.idle, ag.direct, rt.conf
 	rt.mu.Unlock()
 	params := map[string]any{"threadId": child}
 	method := "turn/start"
@@ -636,6 +683,11 @@ func (rt *runtime) ChildCommand(item *session.Item, op string, in session.TurnIn
 			params["expectedTurnId"] = turn
 		} else if status == session.ItemRunning && !idle {
 			return errors.New("the child's active turn is not available yet")
+		} else {
+			// A new turn in the child carries the session's permission mode, as StartTurn's does.
+			policy := PolicyFor(conf.Mode)
+			params["approvalPolicy"], params["sandboxPolicy"] = policy.Approval, policy.sandboxPolicy(conf.Cwd)
+			params["approvalsReviewer"] = cmp.Or(policy.Reviewer, "user")
 		}
 	}
 	res, err := rt.call(method, params, 60*time.Second)

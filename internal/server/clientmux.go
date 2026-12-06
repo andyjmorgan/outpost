@@ -249,7 +249,7 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit + 4)
 	ctx, cancel := context.WithCancel(r.Context())
-	m := &muxSocket{s: s, ws: ws, owner: pass.owner, clientType: classifyClient(r, pass.clientType), ctx: ctx, cancel: cancel,
+	m := &muxSocket{s: s, ws: ws, owner: pass.owner, clientType: pass.client(r), ctx: ctx, cancel: cancel,
 		chans: map[uint32]*muxChan{}, replies: make(chan *wire.Message, 8)}
 	s.mu.Lock()
 	if s.muxes == nil {

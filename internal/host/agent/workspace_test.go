@@ -25,6 +25,12 @@ func TestMetricsSnapshotShape(t *testing.T) {
 	}
 	var m wire.HostMetrics
 	must(t, r.host.Call(r.ctx, wire.MethodHostMetricsSnapshot, nil, &m))
+	// Percentages are since the sample before, which the agent may have taken a moment ago:
+	// too short a stretch for a small machine's clock to have ticked. Ask again until it has.
+	for i := 0; i < 20 && m.CPU.User+m.CPU.System+m.CPU.Iowait+m.CPU.Idle <= 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+		must(t, r.host.Call(r.ctx, wire.MethodHostMetricsSnapshot, nil, &m))
+	}
 	if _, err := time.Parse(time.RFC3339Nano, m.At); err != nil {
 		t.Fatalf("at: %q", m.At)
 	}

@@ -217,6 +217,7 @@ private struct SessionContent: View {
                                 pendingCount: model.view.state.pendingRequests.count,
                                 collapsed: pinnedCollapsed, fill: true,
                                 onToggle: { withAnimation(OPMotion.pinnedIn) { pinnedCollapsed.toggle() } })
+                        .id(pinned.id)
                         .padding(.horizontal, regular ? 32 : 16)
                         .padding(.bottom, 8)
                         .transition(.opacity.combined(with: .offset(y: 6)))

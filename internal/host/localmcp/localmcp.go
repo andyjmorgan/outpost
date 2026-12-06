@@ -20,8 +20,6 @@ package localmcp
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +27,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,6 +37,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
+	"github.com/andyjmorgan/outpost/internal/host/usersock"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
@@ -91,21 +88,7 @@ func (s *Server) Refusals() int64 { return s.refused.Load() }
 // user's runtime directory on Linux ($XDG_RUNTIME_DIR/outpost), their caches on macOS, and the
 // state directory otherwise. The name carries a hash of stateDir, so two agents of one user
 // (an install and one under test) never share a socket.
-func SocketPath(stateDir string) string {
-	sum := sha256.Sum256([]byte(stateDir))
-	name := "mcp-" + hex.EncodeToString(sum[:4]) + ".sock"
-	switch runtime.GOOS {
-	case "linux":
-		if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-			return filepath.Join(d, "outpost", name)
-		}
-	case "darwin":
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, "Library", "Caches", "outpost", name)
-		}
-	}
-	return filepath.Join(stateDir, "mcp.sock")
-}
+func SocketPath(stateDir string) string { return usersock.Path(stateDir, "mcp") }
 
 // Command is the command line a harness runs to reach the server at path.
 func Command(binary, path string) []string { return []string{binary, "mcp", "--socket", path} }
@@ -113,23 +96,8 @@ func Command(binary, path string) []string { return []string{binary, "mcp", "--s
 // Listen opens the socket at path. A socket another live agent serves is left alone (an
 // error); a stale one is replaced.
 func (s *Server) Listen(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := restrict(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		c.Close()
-		return fmt.Errorf("another agent is serving %s", path)
-	}
-	_ = os.Remove(path)
-	ln, err := net.Listen("unix", path)
+	ln, err := usersock.Listen(path)
 	if err != nil {
-		return err
-	}
-	if err := restrict(path, 0o600); err != nil {
-		ln.Close()
 		return err
 	}
 	s.ln, s.path = ln, path
@@ -168,16 +136,6 @@ func (s *Server) Serve(ctx context.Context) {
 		}
 		go s.handle(ctx, c)
 	}
-}
-
-// restrict sets path's permission bits. Windows has none to set (Chmod there only marks a file
-// read-only, and a socket's attributes may not be changeable at all): the profile's access
-// control list keeps other users out.
-func restrict(path string, mode os.FileMode) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	return os.Chmod(path, mode)
 }
 
 func (s *Server) logf(format string, args ...any) {
@@ -257,8 +215,8 @@ func (s *Server) tools(who string) *mcptools.Tools {
 	t := mcptools.New(backend{s}, s.WebURL, s.Version, mcptools.LocalName)
 	if s.NotifyOperator != nil {
 		id, attributed := strings.CutPrefix(who, SessionHint)
-		t.NotifyOperator = func(ctx context.Context, message *string) error {
-			p := wire.HostNotifyOperatorParams{Message: message}
+		t.NotifyOperator = func(ctx context.Context, message *string, kind string) error {
+			p := wire.HostNotifyOperatorParams{Message: message, Kind: wire.Ptr(wire.NoticeKind(kind))}
 			if attributed && wire.IsOpaqueSessionID(id) {
 				p.SessionID = &id
 			} else if message != nil {
@@ -281,7 +239,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // Access: local traffic is always allowed, full-access sessions included, whatever the
 // outside-app MCP setting says.
 func (backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
-	return mcptools.Access{Enabled: true, Steer: true, FullAccess: true}, nil
+	return mcptools.Access{Enabled: true, Steer: true}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {
@@ -295,10 +253,11 @@ func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error
 	}
 	hosts := []mcptools.Host{h}
 	// The account's other machines, reached machine to machine at the level each gives this
-	// one. Whether one is online shows when it is dialled.
+	// one. Whether one is online, and whether a browser has confirmed it, shows when it is
+	// dialled.
 	if d := b.s.Directory; d != nil && b.s.Dialer != nil {
 		if _, on := d.Switches(); on {
-			for _, sib := range d.Siblings() {
+			for _, sib := range d.Named() {
 				hosts = append(hosts, mcptools.Host{ID: sib.DeviceID, Name: sib.Name, Online: true})
 			}
 		}

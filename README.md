@@ -24,7 +24,7 @@ After adding an MCP server, skill, or plugin on the machine, choose **Reload har
 
 Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
 
-Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
+Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches, and is given it only once it has proved its key. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
 
 It is behind a feature flag: set `OUTPOST_FEATURE_GITHUB=true` on the server to show it. To offer it on your own server, also create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Then set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot work out its public address from the request. The app asks for the `repo` scope, so it can clone private repositories.
 
@@ -62,17 +62,16 @@ Both Claude Code and Codex sessions support these URL requests. Codex sessions c
 
 To check your machines from claude.ai or another MCP client, add `https://mcp.agentoutpost.app/mcp` and sign in. Then ask, “Which sessions are waiting for me?”
 
-First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read. **Allow full access**, under **Danger zone**, lets clients start sessions in full access as well; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
+First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
 
 ![A trusted browser turns MCP on for a machine, which fetches the account's key from the MCP service. The MCP client signs in and the service reads sessions over the encrypted channel.](docs/diagrams/mcp-access.png)
 
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. |
-| Allow full access | Also start sessions in full access, which run commands and edit files without asking. Anyone holding the key gets the equivalent of a shell on your machines. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions in any permission mode and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. Anyone holding the key gets the equivalent of a shell on your machines. |
 
-Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with full access, a session it starts can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
+Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with steering, a session it starts or answers can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
 
 ## Run Outpost locally
 
@@ -135,6 +134,20 @@ Omitting `kinds` selects approval, question and failure alerts. Include `complet
 into completion alerts. Repeat the PUT to replace this installation's token or choices.
 Before sign-out, or when notifications are disabled, send an authenticated
 `DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
+
+The relay holds an alert back while someone is using an app on the account, which each client
+(web, desktop and iOS) reports as a [presence lease](docs/contract.md#presence-leases). Set
+`OUTPOST_FEATURE_PRESENCE_ONLY=true` once the clients that report leases are out: until then
+an app's open connection holds alerts back as well, whether or not anyone is looking at it.
+
+While someone is using an app, an approval or question waits 10 seconds for the app to say it
+showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,
+the phone is alerted. With nobody in an app but someone at a computer where the desktop app
+shows a system notification, the wait is 20 seconds, for them to open it. A request that was seen alerts the phone once if it is still not
+answered when the person stops using Outpost, or 15 minutes after it was seen. An answer in
+between takes the alert back. A note an agent sends itself (`notify_operator`) follows the
+[same rules](docs/contract.md#notes-from-an-agent), and a relay without Apple push accepts
+one while an app is in use.
 
 A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
 `sessionId`. Open the session or Activity and read the pending question over the encrypted channel.

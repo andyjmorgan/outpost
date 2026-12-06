@@ -1,10 +1,12 @@
 ---
 title: Give an agent a job and a schedule
-nav: Personas and schedules
+nav: Named agents and schedules
 group: Work with agents
 order: 4
 description: Give a Claude Code, Codex or Gemini agent a standing prompt and schedule recurring assignments on its home machine.
 ---
+
+A named agent is a specialist you can keep working with. Give it a job such as planning, reviewing code or maintaining documentation. It keeps a permanent conversation and can work with agents on other providers and machines. See [how to plan and run an agent team](/docs/teamwork/).
 
 ## Create a named agent
 
@@ -32,6 +34,14 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 ## Pause the schedule
 
 Set **Repeat** to **Off** and save. You can still send the agent a message or edit its standing prompt.
+
+## Keep favorite agents close
+
+Choose **Favorite** from an agent’s conversation menu. On the web, you can also open its three-dot menu in **Agents**. On iOS, press and hold the agent and choose **Favourite**. A filled star appears beside its name.
+
+The three most recently starred agents appear above Activity. Additional favorites remain in the Agents list. Removing a shortcut makes room for the next most recently starred favorite.
+
+Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. Changing a favorite requires admin access and a host that supports favorites. The full **Agents** directory continues to list every agent.
 
 ## Manage an agent through MCP
 

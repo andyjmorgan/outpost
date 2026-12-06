@@ -29,7 +29,7 @@ import { RpcError, type HostConnection } from "../outpost/connection";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
-import { listModels, lowestUsageHarness, profileChoices, type HarnessChoice, type HarnessUsage, type Model } from "../outpost/catalog";
+import { listModels, lowestUsageHarness, profileChoices, readHarnessUsage, type HarnessChoice, type HeadroomChoice, type Model } from "../outpost/catalog";
 import {
   connect,
   explain,
@@ -43,7 +43,7 @@ import {
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
-import { Pick, plain, Row, Switch } from "../components/SettingsList";
+import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList";
 import { MODES, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 import { thisMachine } from "../desktop";
@@ -117,9 +117,10 @@ async function recentFolders(conn: HostConnection, info: HostInfo): Promise<stri
     )
     .slice(0, RECENT_FOLDERS);
 }
-const worktreePath = (repo: string, branch: string) =>
+export const defaultSessionBranch = (short: string) => `outpost/session-${short}`;
+export const worktreePath = (repo: string, branch: string) =>
   `${repo.replace(/\/+$/, "")}/${WORKTREES_DIR}/${branch.replace(/\/+$/, "").split("/").pop() || branch}`;
-const validBranch = (n: string) =>
+export const validBranch = (n: string) =>
   /^[A-Za-z0-9._/-]+$/.test(n) &&
   !n.startsWith("-") &&
   !n.startsWith("/") &&
@@ -204,8 +205,8 @@ export function NewSessionDialog({
   }>();
   const [pickedHarness, setPickedHarness] = useState<Harness["id"]>();
   const [pickedProfile, setPickedProfile] = useState("");
-  const [usage, setUsage] = useState<HarnessUsage & { candidates: HarnessChoice[] }>();
-  const { defaultMode, defaultHarness } = usePreferences();
+  const [usage, setUsage] = useState<{ candidates: HarnessChoice[]; choice?: HeadroomChoice }>();
+  const { defaultMode, defaultHarness, defaultModel } = usePreferences();
   const [preferencesReady, setPreferencesReady] = useState(false);
   useEffect(() => {
     void loadPreferences().then(() => setPreferencesReady(true));
@@ -245,7 +246,7 @@ export function NewSessionDialog({
     setFetchError(null);
   }
   const [name, setName] = useState("");
-  const [model, setModel] = useState("");
+  const [pickedModel, setPickedModel] = useState<{ key: string; id: string }>();
   // The models the chosen agent offers on the chosen machine; "failed" falls back to typing one.
   const [models, setModels] = useState<{
     key: string;
@@ -358,32 +359,36 @@ export function NewSessionDialog({
   const harnesses = useMemo(() => harnessesOf(info), [info]);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
-    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" ? h.id !== "antigravity" : preferred === h.id))
+    .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
     .flatMap((h) => preferred === "lowest-usage"
       ? profileChoices(h.id, info?.host[h.id]?.profiles)
       : [{ id: h.id, profile: pickedProfile || undefined }]), [harnesses, info, preferred, pickedProfile]);
   useEffect(() => {
     if (!hostId || !candidates.length) return;
     let live = true;
-    void lowestUsageHarness(hostId, candidates).then((choice) => {
-      if (live && choice) setUsage({ candidates, ...choice });
+    const reading = preferred === "lowest-usage"
+      ? lowestUsageHarness(hostId, candidates, defaultModel?.antigravity)
+      : readHarnessUsage(hostId, candidates[0]);
+    void reading.then((choice) => {
+      if (live) setUsage({ candidates, choice });
     });
     return () => {
       live = false;
     };
-  }, [hostId, candidates]);
+  }, [hostId, candidates, preferred, defaultModel?.antigravity]);
 
-  const measured = usage?.candidates === candidates ? usage : undefined;
+  const checked = usage?.candidates === candidates;
+  const measured = checked ? usage.choice : undefined;
   const harnessId = preferred === "lowest-usage"
-    ? (candidates.length === 1 ? candidates[0].id : measured?.id)
+    ? (candidates.length === 1 && candidates[0].id !== "antigravity" ? candidates[0].id : measured?.id)
     : preferred;
-  const checkingUsage = !measured && (candidates.length > 0 || !preferencesReady || (hostId && !here?.error && !info));
+  const checkingUsage = !checked && (candidates.length > 0 || !preferencesReady || (hostId && !here?.error && !info));
   const noneInstalled = !!info && !harnesses.some((h) => h.installed);
   const usageStatus = checkingUsage
     ? "Checking usage…"
     : noneInstalled
       ? "No agent installed"
-      : "Usage unavailable";
+      : checked && !measured ? "No native Gemini model available" : "Usage unavailable";
   const harness = harnesses.find((h) => h.id === harnessId) ?? harnesses[0];
   const profiles = info?.host[harness.id]?.profiles ?? [];
   const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
@@ -391,41 +396,44 @@ export function NewSessionDialog({
   // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
   const requestedMode = MODES.find((m) => m.id === modeId);
   const google = harness.id === "antigravity";
+  // A mode this page does not know (a preference from elsewhere) is the one that asks.
   const mode = google ? (googleFullAccess ? harness.modes[0] : undefined)
     : harness.modes.find((m) => m.id === modeId)
     ?? harness.modes.find((m) => m.id === requestedMode?.mode)
+    ?? harness.modes.find((m) => m.id === "ask")
     ?? harness.modes[0];
   function chooseHarness(h: Harness) {
     if (pickedHarness === h.id) return;
     setPickedHarness(h.id);
     setPickedProfile("");
-    setModel("");
+    setPickedModel(undefined);
     setGoogleFullAccess(false);
     if (h.id !== "antigravity" && !h.modes.some(m => m.id === modeId))
-      setModeId(getPreferences().defaultMode);
+      setModeId(undefined); // back to the account's default, once it is read
   }
   const folder = path.trim();
   const modelsKey = JSON.stringify([hostId, harness.id, profile]);
-  const modelList = models?.key === modelsKey ? models.list : undefined;
+  const autoGemini = measured?.gemini;
+  const modelList = autoGemini?.models ?? (models?.key === modelsKey ? models.list : undefined);
+  const lastModel = defaultModel?.[harness.id];
+  const remembered = Array.isArray(modelList) ? modelList.find(m => m.id === lastModel)?.id : undefined;
+  const model = pickedModel?.key === modelsKey ? pickedModel.id : autoGemini?.suggestedModel ?? remembered ?? "";
+  const setModel = (id: string) => setPickedModel({ key: modelsKey, id });
 
   useEffect(() => {
-    if (!conn || !hostId || !usable) return;
+    if (!conn || !hostId || !usable || autoGemini) return;
     let live = true;
-    setModel("");
     listModels(hostId, harness.id, profile).then(
       (res) => {
         if (!live) return;
         setModels({ key: modelsKey, list: res.models });
-        // Start on the model last used with this agent, if the machine still offers it.
-        const last = getPreferences().defaultModel?.[harness.id];
-        if (last && res.models.some((m) => m.id === last)) setModel(last);
       },
       () => live && setModels({ key: modelsKey, list: "failed" }),
     );
     return () => {
       live = false;
     };
-  }, [conn, hostId, harness.id, profile, usable, modelsKey]);
+  }, [conn, hostId, harness.id, profile, usable, modelsKey, autoGemini]);
 
   // The folders inside the chosen one, and whether it is a git repository.
   useEffect(() => {
@@ -500,7 +508,7 @@ export function NewSessionDialog({
   const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
-  const branch = worktreeName ?? `claude/session-${short}`;
+  const branch = worktreeName ?? defaultSessionBranch(short);
   const localBranch = repoHere?.current || repoHere?.branches[0] || "";
   const upstream = repoHere?.publishedMain;
   const published = upstream ? `published ${upstream}` : null;
@@ -513,6 +521,8 @@ export function NewSessionDialog({
   const canCreate =
     !!conn &&
     usable && !!mode &&
+    // Not in the built-in default mode while the account's own is still being read.
+    (preferencesReady || pickedMode !== undefined || google) &&
     (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&
@@ -665,7 +675,7 @@ export function NewSessionDialog({
                       onChange={(id) => {
                         if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
                         setGoogleFullAccess(false);
-                        setModel("");
+                        setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
                       }}
@@ -687,7 +697,7 @@ export function NewSessionDialog({
                 <div className="relative max-sm:has-[:focus-visible]:ring-2 max-sm:has-[:focus-visible]:ring-inset max-sm:has-[:focus-visible]:ring-accent">
                   <Row label="Agent" hint={
                     <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
-                      {measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
+                      {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
                         {pool.name} <Remaining usedPercent={pool.usedPercent} />
                       </span>) : <span className="whitespace-nowrap">
                         {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
@@ -758,6 +768,7 @@ export function NewSessionDialog({
                     <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
                       setPickedHarness(harness.id);
                       setPickedProfile(name);
+                      setPickedModel(undefined);
                     }} options={[["", "Default sign-in"], ...profiles.map((name): [string, string] => [name, name])]} />
                   </Row>
                 )}
@@ -890,7 +901,7 @@ export function NewSessionDialog({
                       />
                     </Row>
                     <Row label="Start from" hint={usePublished ? "Fetch the latest published commit on Create." : "Use the commit on this machine."}>
-                      <Pick
+                      <FilterPick
                         label="Start from"
                         mono
                         value={sourceBranch}
@@ -928,7 +939,7 @@ export function NewSessionDialog({
                       onChange={setModel}
                       disabled={!modelList}
                       options={[
-                        ["", "Default"],
+                        ...(autoGemini ? [] : [["", "Default"] as [string, string]]),
                         ...(modelList ?? []).map(
                           (m) => [m.id, m.label] as [string, string],
                         ),

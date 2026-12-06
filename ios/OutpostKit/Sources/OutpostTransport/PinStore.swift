@@ -10,36 +10,46 @@ public struct PinnedHost: Codable, Equatable, Sendable {
 
 public actor PinStore {
     private let store: SecureStore
-    private var pins: [String: PinnedHost]
+    private var loaded: [String: PinnedHost]?
 
     public init(store: SecureStore) {
         self.store = store
-        let saved = (try? store.read(StoreAccount.pins)).flatMap { try? JSONDecoder().decode([PinnedHost].self, from: $0) }
-        pins = Dictionary((saved ?? []).map { ($0.hostId, $0) }, uniquingKeysWith: { $1 })
+        loaded = try? Self.read(store)
     }
 
-    public func pin(for hostId: String) -> PinnedHost? { pins[hostId] }
+    /// nil when the Keychain can't be read yet: pins are never rebuilt from nothing over ones that may exist.
+    private static func read(_ store: SecureStore) throws -> [String: PinnedHost] {
+        let saved = try store.read(StoreAccount.pins).flatMap { try? JSONDecoder().decode([PinnedHost].self, from: $0) }
+        return Dictionary((saved ?? []).map { ($0.hostId, $0) }, uniquingKeysWith: { $1 })
+    }
 
-    public var all: [PinnedHost] { pins.values.sorted { $0.hostId < $1.hostId } }
+    private var pins: [String: PinnedHost] {
+        get throws {
+            if let loaded { return loaded }
+            let fresh = try Self.read(store)
+            loaded = fresh
+            return fresh
+        }
+    }
+
+    public func pin(for hostId: String) throws -> PinnedHost? { try pins[hostId] }
+
+    public var all: [PinnedHost] { get throws { try pins.values.sorted { $0.hostId < $1.hostId } } }
 
     public func pin(_ host: PinnedHost) throws {
-        pins[host.hostId] = host
-        try save()
+        var next = try pins
+        next[host.hostId] = host
+        try save(next)
     }
 
     public func unpin(_ hostId: String) throws {
-        guard pins.removeValue(forKey: hostId) != nil else { return }
-        try save()
+        var next = try pins
+        guard next.removeValue(forKey: hostId) != nil else { return }
+        try save(next)
     }
 
-    /// Drops pins for machines no longer on the account.
-    public func prune(keeping listed: Set<String>) throws {
-        let before = pins.count
-        pins = pins.filter { listed.contains($0.key) }
-        if pins.count != before { try save() }
-    }
-
-    private func save() throws {
-        try store.write(StoreAccount.pins, JSONEncoder().encode(all))
+    private func save(_ next: [String: PinnedHost]) throws {
+        try store.write(StoreAccount.pins, JSONEncoder().encode(next.values.sorted { $0.hostId < $1.hostId }))
+        loaded = next
     }
 }

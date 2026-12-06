@@ -113,6 +113,8 @@ final class Auth {
                 // Only the provider saying no signs out; a network failure keeps the sign-in and retries.
                 save(nil)
                 state = .signedOut
+                // Not awaited here: the teardown ends connections that may be waiting on this refresh.
+                Task { await self.willSignOut?() }
                 throw refused
             } catch {
                 lastError = error
@@ -127,7 +129,7 @@ final class Auth {
         case google, github, microsoft, apple
         var id: String { rawValue }
 
-        static let offered: [Provider] = [.google, .github, .microsoft]
+        static let offered: [Provider] = [.google, .github, .microsoft, .apple]
     }
 
     func signIn(with provider: Provider? = nil) async {

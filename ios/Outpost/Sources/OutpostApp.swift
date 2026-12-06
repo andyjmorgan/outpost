@@ -1,3 +1,4 @@
+import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -5,6 +6,7 @@ import SwiftUI
 struct OutpostApp: App {
     @UIApplicationDelegateAdaptor(NotificationTapDelegate.self) private var notifications
     @State private var startup = Startup.load()
+    @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
@@ -22,9 +24,13 @@ struct OutpostApp: App {
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
+            .environment(\.openURL, OpenURLAction { WebLink.allows($0) ? .systemAction : .discarded })
             .background(KeyboardDismissal())
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, case .failed = startup { startup = Startup.load() }
+            }
         }
         .commands { OutpostCommands() }
     }
@@ -53,10 +59,12 @@ enum Startup {
             let account = Account {
                 AppModel(transport: Transport(identity: identity, pins: PinStore(store: store), server: Transport.savedServer,
                                               accessToken: { try await auth.accessToken() },
-                                              identityToken: { try await auth.idToken() }))
+                                              identityToken: { try await auth.idToken() }),
+                         account: { auth.state == .dev ? "dev" : auth.subject })
             }
             auth.willSignOut = {
-                await PushNotifications.shared.signOut()
+                await AppPresence.shared.signOut()
+                await PushNotifications.shared.signOut(relay: account.app.transport.relay)
                 await account.restart()
             }
             return .ready(auth, account)

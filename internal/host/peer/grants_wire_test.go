@@ -18,7 +18,7 @@ func TestGrantsWriteWhatTheyDid(t *testing.T) {
 		sametest.JSON(t, "grant", r, r.wire())
 	}
 	for _, st := range []MCPState{
-		{MCPSetting: MCPSetting{Enabled: true, Steer: true, Revision: 9}, ClientID: "c", Revision: 7, Configured: true},
+		{MCPSetting: MCPSetting{Enabled: true, Steer: true, Revision: 9}, FullAccess: true, ClientID: "c", Revision: 7, Configured: true},
 		{},
 	} {
 		sametest.JSON(t, "MCP state", st, st.wire())

@@ -9,11 +9,13 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
-import { savePreferences, usePreferences, type Preferences } from '../preferences'
+import { confirmShapes, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
 import { Feature } from '../features'
+import { allowDesktopNotices, isDesktop } from '../desktop'
+import { desktopNoticesOn, setDesktopNotices } from '../session/desktopNotice'
 
 const MODES: [Preferences['defaultMode'], string][] = [
   ['full-access', 'Full access'],
@@ -37,6 +39,40 @@ function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boo
     <Row label={title} hint={hint}>
       <Switch label={title} on={on} onChange={onChange} />
     </Row>
+  )
+}
+
+// System notifications, in the desktop app only. The switch belongs to this computer, not the
+// account: a laptop and a desk machine can differ.
+function DesktopNotifications() {
+  const [on, setOn] = useState(desktopNoticesOn)
+  // Unknown until asked; the system may refuse the app whatever the switch says.
+  const [allowed, setAllowed] = useState<boolean>()
+  useEffect(() => {
+    if (!on) return
+    let current = true
+    void allowDesktopNotices().then((ok) => current && setAllowed(ok))
+    return () => {
+      current = false
+    }
+  }, [on])
+  const hint = on && allowed === false
+    ? 'This computer is not letting Outpost show notifications. Allow them in its notification settings.'
+    : 'When a session needs an answer and you are at this computer but not in Outpost. Your phone is alerted as well.'
+  return (
+    <FormSection title="Notifications">
+      <div className={CARD}>
+        <Toggle
+          on={on}
+          onChange={(next) => {
+            setDesktopNotices(next)
+            setOn(next)
+          }}
+          title="Notify me on this computer"
+          hint={hint}
+        />
+      </div>
+    </FormSection>
   )
 }
 
@@ -166,6 +202,7 @@ export function PreferencesPage() {
           </Row>
         </div>
       </FormSection>
+      {isDesktop && <DesktopNotifications />}
       <Feature flag="github">
         <GitHubConnect />
       </Feature>
@@ -173,8 +210,11 @@ export function PreferencesPage() {
       <FormSection title="Help improve Outpost">
         <div className={CARD}>
           <Toggle
-            on={!!prefs.shapeTelemetry}
-            onChange={(on) => save({ shapeTelemetry: on })}
+            on={sharesShapes(prefs)}
+            onChange={(on) => {
+              confirmShapes(on)
+              void save({ shapeTelemetry: on })
+            }}
             title="Report messages Outpost cannot show"
             hint="Field names and types only, never what was said."
           />

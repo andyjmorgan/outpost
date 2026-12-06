@@ -2,7 +2,10 @@ package conn_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -75,5 +78,53 @@ func TestAuthRefreshAndRevoke(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("client did not stop after 4403")
+	}
+}
+
+// A relay from before alert kinds refuses the field. The agent sends the alert again without
+// it: such a relay alerts the phone every time, which is the most a kind could ask for.
+func TestNotifyOperatorOnARelayFromBeforeKinds(t *testing.T) {
+	hub := hubtest.New()
+	t.Cleanup(hub.Close)
+	var mu sync.Mutex
+	var got []string
+	hub.Answer = func(msg *wire.Message) *wire.Message {
+		if msg.Method != wire.MethodHostNotifyOperator {
+			return nil
+		}
+		mu.Lock()
+		got = append(got, string(msg.Params))
+		mu.Unlock()
+		var p map[string]any
+		_ = json.Unmarshal(msg.Params, &p)
+		if _, ok := p["kind"]; ok {
+			return wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification"))
+		}
+		resp, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
+		return resp
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := conn.New(conn.Config{URL: hub.URL, DeviceID: "d",
+		Hello: func() wire.HostHelloParams { return wire.HostHelloParams{DeviceID: "d", Protocol: wire.Protocol} }, Logf: t.Logf})
+	done := make(chan struct{})
+	go func() { _ = client.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	h, err := hub.Next(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.WaitHello(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const id = "ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"
+	msg := "Nightly job finished."
+	if err := client.NotifyOperator(ctx, wire.HostNotifyOperatorParams{SessionID: wire.Ptr(id), Message: &msg, Kind: wire.Ptr(wire.NoticeKindInfo)}); err != nil {
+		t.Fatalf("the alert was lost on an older relay: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || !strings.Contains(got[0], `"kind":"info"`) || strings.Contains(got[1], "kind") || !strings.Contains(got[1], msg) {
+		t.Fatalf("sent %q", got)
 	}
 }

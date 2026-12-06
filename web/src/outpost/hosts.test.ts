@@ -11,14 +11,16 @@ vi.mock('./keystore', () => ({
 }))
 
 afterEach(() => {
+  vi.clearAllTimers()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.clearAllMocks()
+  vi.resetModules()
 })
 
-it('gives a relay outage one toast and resumes individual machines when the relay answers', async () => {
+it('gives a relay outage one toast and marks unreachable machines once retries finish', async () => {
   vi.useFakeTimers()
-  const { recover, listRelayHosts } = await import('./hosts')
+  const { recover, listRelayHosts, unreachableHosts } = await import('./hosts')
   let gatewayDown = false
   let alphaOnline = false
   vi.mocked(api).mockImplementation(async (path) => {
@@ -50,7 +52,48 @@ it('gives a relay outage one toast and resumes individual machines when the rela
   expect(toast.success).toHaveBeenCalledExactlyOnceWith('Reconnected to Outpost', expect.objectContaining({ id: outage }))
   expect(toast.loading).toHaveBeenLastCalledWith('Reconnecting to Beta…', expect.anything())
   await vi.advanceTimersByTimeAsync(40000)
-  expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not reconnect to Beta', expect.objectContaining({ description: 'Offline' }))
+  expect(toast.error).not.toHaveBeenCalled()
+  expect(toast.dismiss).toHaveBeenCalledWith('connection-beta')
+  expect(unreachableHosts()).toEqual([{ hostId: 'beta', name: 'Beta' }])
+})
+
+it('clears the unreachable mark once a machine comes back online or is removed', async () => {
+  vi.useFakeTimers()
+  const { recover, listRelayHosts, unreachableHosts } = await import('./hosts')
+  const { HostConnection: Conn } = await import('./connection')
+  let alphaOnline = false
+  let alphaListed = true
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path.endsWith('ws-ticket')) return Response.json({ ticket: 'ticket' })
+    return Response.json({
+      hosts: alphaListed ? [{ hostId: 'alpha', name: 'Alpha', online: alphaOnline, hostKey: 'aa' }] : [],
+    })
+  })
+  const closers: ((reason: string) => void)[] = []
+  vi.spyOn(Conn, 'open').mockImplementation(async () => ({
+    closedReason: null,
+    onClose: (fn: (reason: string) => void) => closers.push(fn),
+  }) as unknown as HostConnection)
+
+  await recover('alpha')
+  await vi.advanceTimersByTimeAsync(40000)
+  expect(toast.error).not.toHaveBeenCalled()
+  expect(toast.dismiss).toHaveBeenCalledWith('connection-alpha')
+  expect(unreachableHosts()).toEqual([{ hostId: 'alpha', name: 'Alpha' }])
+
+  // Comes back online: watchOnline reconnects and clears the badge.
+  alphaOnline = true
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(unreachableHosts()).toEqual([])
+
+  // Drops again and is later removed on another device: badge clears on next host list.
+  alphaOnline = false
+  closers.pop()!('host_gone')
+  await vi.advanceTimersByTimeAsync(40000)
+  expect(unreachableHosts()).toEqual([{ hostId: 'alpha', name: 'Alpha' }])
+  alphaListed = false
+  await listRelayHosts()
+  expect(unreachableHosts()).toEqual([])
 })
 
 it('reopens a path the relay moved without a word, and speaks up only if that does not work', async () => {

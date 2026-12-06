@@ -6,9 +6,13 @@ order: 9
 description: Learn which endpoints decrypt your session, what Outpost Cloud can see and what to check when a machine’s identity changes.
 ---
 
-## From browser to machine
+<span id="from-browser-to-machine"></span>
 
-Each host opens its own outbound connection to Outpost Cloud. When you select a machine, your browser establishes an encrypted channel with that host through Outpost Cloud. Each endpoint encrypts the messages it sends and decrypts the ones it receives. This covers prompts, responses, diffs and terminal input and output.
+## From your device to the host
+
+Each host opens an outbound connection to Outpost Cloud. When you select a machine, your app or browser establishes an encrypted channel with that host. This covers prompts, replies, diffs and terminal input and output. Each endpoint holds the keys for its side of the connection.
+
+With a compatible desktop app and host on the same computer, their encrypted session traffic takes a direct local path. Other machines use the relay. The local path still authenticates the device and encrypts the session; see [desktop connections](/docs/desktop/#connect-to-the-host-on-this-computer).
 
 Session history lives in a SQLite database on the machine. The coding CLI still sends requests to its model provider under your existing account and settings.
 
@@ -22,6 +26,16 @@ On first connection, the browser remembers the machine’s public key supplied b
 
 This design relies on the identity provider, the first host key and the server that delivers the web console. If Agent Outpost says the machine’s identity changed, verify that you reinstalled the host before accepting its new key.
 
+## Why a new host may ask you to sign in again
+
+Being signed in to Outpost and being trusted by a particular host are separate checks. Before accepting a new app or browser, the host verifies signed proof that links your account to that device’s encryption key. The encrypted handshake also proves that the device holds the corresponding private key. This establishes who is at the other end of the end-to-end encrypted connection.
+
+That pairing proof has an expiry time. Outpost can still show you as signed in after it expires, and hosts that already trust your device can keep recognizing it. A newly added host may need you to sign in again to issue fresh proof. The same can happen when you use a new browser or phone, or clear a browser’s site data.
+
+Use the same Outpost account when the prompt opens. On iPhone or iPad, choose **Sign in again** on the machine page; the server’s sign-in page offers the available providers. The web console may redirect you through sign-in automatically. If your identity provider still has an active session, it may return you without asking you to type your credentials again.
+
+After signing in, return to **Machines** and open the host. You do not need to reinstall it for this check. A warning that the host’s identity has changed is a different situation: verify the host before accepting a new key.
+
 ## When you enable MCP
 
 When another agent delegates a coding task, the Agent Outpost MCP server is the endpoint that decrypts the session information it returns to that agent. Outpost Cloud forwards encrypted traffic between the MCP server and your machine. You choose whether clients can read session summaries or start and steer coding sessions. See [MCP setup and permissions](/docs/mcp/).
@@ -30,4 +44,14 @@ Agents inside Outpost use `outpost-local` without signing in to the external ser
 
 ## Notification messages
 
+To route alerts, the relay receives temporary app activity and confirmation that a request was displayed, including machine, session and request identifiers. These reports contain no conversation text or keyboard and mouse events. The relay forwards encrypted session traffic but cannot decrypt it. See [notification routing](/docs/notifications/).
+
+Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text.
+
 Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay and Apple receive that text. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
+
+## Delete your account
+
+To request deletion, email [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). If **Preferences → Account → Delete account** is available in your client, you can also use its confirmation dialog. Deletion removes your account, registered machines, settings, notification details and GitHub connection. It cannot be undone. Conversations and files remain on your own machines.
+
+If the app reports an error, retry or contact us. Deletion is complete only when the operation succeeds. See the [privacy policy](/privacy/) for data handling and deletion details.

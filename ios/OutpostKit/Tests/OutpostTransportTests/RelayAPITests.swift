@@ -30,6 +30,56 @@ private final class Recorder: URLProtocol, @unchecked Sendable {
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
 }
 
+@Test func presenceIsALeaseForThisInstall() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [PresenceStub.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    let client = try #require(UUID(uuidString: "9DA6C920-0D50-4FC6-8D01-DEE465E4F184"))
+    try await api.putPresence(client: client, active: true)
+    try await api.putPresence(client: client, active: false)
+    #expect(PresenceStub.seen.count == 2)
+    for request in PresenceStub.seen {
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.absoluteString == "https://relay.test/api/v1/presence")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
+    }
+    #expect(PresenceStub.bodies == [
+        ["client": "9da6c920-0d50-4fc6-8d01-dee465e4f184", "kind": "ios", "state": "active"],
+        ["client": "9da6c920-0d50-4fc6-8d01-dee465e4f184", "kind": "ios", "state": "away"],
+    ])
+}
+
+private final class PresenceStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var seen: [URLRequest] = []
+    nonisolated(unsafe) static var bodies: [[String: String]] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.seen.append(request)
+        // URLSession hands a protocol the body as a stream.
+        var data = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                if read <= 0 { break }
+                data.append(buffer, count: read)
+            }
+            stream.close()
+        }
+        Self.bodies.append((try? JSONDecoder().decode([String: String].self, from: data)) ?? [:])
+        let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 @Test func githubCallsKeepTheirQuery() async throws {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [GitHubStub.self]
@@ -86,7 +136,25 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
 @Test func machineLevelsDecode() throws {
     let host = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h1","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"steer","access":"changed"}"#.utf8))
     #expect(host.level == "steer")
+    #expect(host.steers)
     #expect(host.access == "changed")
+    let terminal = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h3","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"terminal"}"#.utf8))
+    #expect(terminal.steers)
     let plain = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h2","enrolledAt":"2026-12-01T00:00:00Z","online":false}"#.utf8))
     #expect(plain.level == nil)
+    #expect(!plain.steers)
+}
+
+@Test func aTerminalLevelIsSentAsSteer() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Recorder.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    try await api.setLevel("lvl-host", to: "terminal")
+    let put = try #require(Recorder.seen.last { $0.url?.path == "/api/v1/devices/lvl-host/level" })
+    let stream = try #require(put.httpBodyStream)
+    stream.open()
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: 512); if n <= 0 { break }; data.append(buffer, count: n) }
+    #expect(try JSONSerialization.jsonObject(with: data) as? [String: String] == ["level": "steer"])
 }

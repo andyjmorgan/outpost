@@ -13,6 +13,7 @@ type HostPingParams struct {
 }
 
 type HostNotifyOperatorParams struct {
+	Kind *NoticeKind `json:"kind,omitempty"`
 	// Explicit lock-screen text.
 	Message *string `json:"message,omitempty"`
 	// For a generic ping, the current host-minted pending request ID, when present.
@@ -21,8 +22,24 @@ type HostNotifyOperatorParams struct {
 	SessionID *string `json:"sessionId,omitempty"`
 }
 
+type OperatorNoticeParams struct {
+	At string `json:"at"`
+	// uuid the agent minted for this notice
+	ID   string     `json:"id"`
+	Kind NoticeKind `json:"kind"`
+	// The agent's own words. Absent for the generic alert.
+	Message *string `json:"message,omitempty"`
+	// The session's pending request, when the notice is about one.
+	RequestID *string `json:"requestId,omitempty"`
+	// The session whose agent sent it, when the caller is one.
+	SessionID *string `json:"sessionId,omitempty"`
+}
+
 type HostLifecycleParams struct {
-	At        string    `json:"at"`
+	At string `json:"at"`
+	// What the session needs, or cleared: the pending request named by requestId was answered
+	// or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+	// in host.hello.
 	Attention Attention `json:"attention"`
 	// Opaque Outpost request ID of the pending approval or question.
 	RequestID *string `json:"requestId,omitempty"`
@@ -951,12 +968,11 @@ type ToolVersion struct {
 
 type MCPSetting struct {
 	Enabled bool `json:"enabled"`
-	// The MCP key may steer; otherwise it only reads (view).
+	// The MCP key may steer, which includes starting sessions in full-access mode and moving
+	// sessions into it (the terminal scope); otherwise it only reads (view).
 	Steer bool `json:"steer"`
-	// With steer: the MCP key also holds the terminal scope, so it may start sessions in
-	// full-access mode and move sessions into it. Left out (a browser from before it), the
-	// machine keeps what the key holds. A machine that predates it ignores it and grants view
-	// and steer only.
+	// Retired: steer decides. A browser sends it equal to steer for machines from when full
+	// access was a separate setting; a current machine does not read it.
 	FullAccess *bool `json:"fullAccess,omitempty"`
 	// Assigned by the server on each change; a machine refuses one older than the last it took.
 	Revision *int64 `json:"revision,omitempty"`
@@ -964,7 +980,11 @@ type MCPSetting struct {
 
 type GrantsListResult struct {
 	Grants []ClientKey `json:"grants"`
-	MCP    MCPState    `json:"mcp"`
+	// The owner's other machines this one may talk to, as a browser last set them
+	// (machines.set): an empty list when none. Left out only by a machine from before
+	// machines.set.
+	Machines []TrustedMachine `json:"machines,omitzero"`
+	MCP      MCPState         `json:"mcp"`
 }
 
 // A key the machine trusts.
@@ -989,7 +1009,8 @@ type ClientGrant struct {
 type MCPState struct {
 	Enabled bool `json:"enabled"`
 	Steer   bool `json:"steer"`
-	// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+	// Equal to steer, for browsers from when full access was a separate setting. Left out by a
+	// machine that predates it.
 	FullAccess *bool `json:"fullAccess,omitempty"`
 	// The MCP key's client id, while enabled.
 	ClientID *string `json:"clientId,omitempty"`
@@ -997,6 +1018,17 @@ type MCPState struct {
 	Revision int64 `json:"revision"`
 	// False on a machine with no Outpost MCP service to fetch the key from.
 	Configured bool `json:"configured"`
+}
+
+type TrustedMachine struct {
+	DeviceID string `json:"deviceId"`
+	// Hex, the machine's Noise static public key, as the browser itself pinned it.
+	NoisePub string       `json:"noisePub"`
+	Level    MachineLevel `json:"level"`
+}
+
+type TrustedMachines struct {
+	Machines []TrustedMachine `json:"machines"`
 }
 
 type SessionIDParams struct {
@@ -1772,6 +1804,19 @@ type RPCError struct {
 	Message string      `json:"message"`
 }
 
+// How much an operator notice should interrupt. steer: the agent needs the owner to decide
+// or act. info: for information only. Left out of host.notifyOperator it is steer; a relay
+// from before kinds refuses the field, and the agent then sends again without it.
+type NoticeKind string
+
+const (
+	NoticeKindInfo  NoticeKind = "info"
+	NoticeKindSteer NoticeKind = "steer"
+)
+
+// What the session needs, or cleared: the pending request named by requestId was answered
+// or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
+// in host.hello.
 type Attention string
 
 const (
@@ -1779,10 +1824,13 @@ const (
 	AttentionCompleted Attention = "completed"
 	AttentionFailed    Attention = "failed"
 	AttentionQuestion  Attention = "question"
+	AttentionCleared   Attention = "cleared"
 )
 
-// What a machine's agents may do to the owner's other machines: view (list and read), steer
-// (start and drive sessions) or terminal (terminals and files too).
+// What a machine's agents may do to the owner's other machines: view (list and read) or
+// steer (start and drive sessions, terminals and files). terminal is the old name for
+// steer: a machine reads it as steer, and the relay still sends it for a level saved under
+// that name, which an older agent needs for terminals and files.
 type MachineLevel string
 
 const (

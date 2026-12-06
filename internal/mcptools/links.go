@@ -13,7 +13,6 @@ import (
 // sections carry these ids, so a refusal links straight to the switch that would allow it.
 const (
 	AnchorMCP          = "outpost-mcp"
-	AnchorFullAccess   = "full-access"
 	AnchorDevices      = "device-security"
 	AnchorIntegrations = "integrations"
 )
@@ -51,8 +50,6 @@ func (s *Tools) withLink(err error) error {
 		anchor = l.anchor
 	case errors.Is(err, ErrMCPOff), errors.Is(err, ErrReadOnly):
 		anchor = AnchorMCP
-	case errors.Is(err, ErrNoFullAccess):
-		anchor = AnchorFullAccess
 	case errors.As(err, &rpcErr) && rpcErr.Code == peer.CodeForbidden && strings.Contains(rpcErr.Message, SiblingRefusal),
 		strings.Contains(err.Error(), SiblingRefusal): // the other machine's refusal, however it was wrapped
 		anchor = AnchorDevices

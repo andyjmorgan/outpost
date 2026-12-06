@@ -22,7 +22,13 @@ func scripts(binary string) map[string]string {
 	return out
 }
 
+// install has nothing more to put in dir: the scripts are all of it.
+func install(string, string) error { return nil }
+
 func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
 // restrict sets path's permission bits.
 func restrict(path string, mode os.FileMode) error { return os.Chmod(path, mode) }
+
+// RunAsShim is for Windows, where BROWSER is the agent under another name: here it is a script.
+func RunAsShim() (code int, ok bool) { return 0, false }

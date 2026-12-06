@@ -44,6 +44,10 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 	} else {
 		err = store.clearWake(ctx, h.owner, h.id, w.ID)
 	}
+	if errors.Is(err, errTooManyWakes) {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(429, "this machine already has %d wakes waiting; cancel some first", maxWakes)))
+		return
+	}
 	if err != nil {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeAgentError, "could not save the wake")))
 		return
@@ -56,15 +60,9 @@ func (s *Server) changeWake(h *hostConn, msg *wire.Message) {
 // heartbeat. A wake is sent again until the machine clears it, so one that fell due while it was
 // offline goes out once it reconnects.
 func (s *Server) deliverWakes(h *hostConn) {
-	if !h.wakesEnabled {
-		return
-	}
-	// Only to the device's registered connection: one still waiting to prove its key may be
-	// refused, and must not learn the device's wake ids.
-	s.mu.Lock()
-	registered := s.hosts[h.id] == h
-	s.mu.Unlock()
-	if !registered {
+	// Only to the device's proven connection (proven): another must not learn its wake ids. A
+	// machine that says it is ready before its proof is in is sent them when it is (proveHost).
+	if !h.wakesEnabled.Load() || !s.proven(h) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -81,6 +79,19 @@ func (s *Server) deliverWakes(h *hostConn) {
 }
 
 func (p *PostgresStore) putWake(ctx context.Context, owner, device string, w wake) error {
+	// Moving a wake the machine already has is always taken; a new one only below maxWakes.
+	// Two new ones in the same instant may both be counted before either is stored, so the
+	// bound can be passed by a few: it is there to stop millions.
+	var known bool
+	var n int64
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_wakes WHERE device_id=$1 AND owner=$2 AND id=$3),
+	  (SELECT count(*) FROM agent_wakes WHERE device_id=$1 AND owner=$2)`, device, owner, w.ID).Scan(&known, &n)
+	if err != nil {
+		return err
+	}
+	if !known && n >= maxWakes {
+		return errTooManyWakes
+	}
 	tag, err := p.pool.Exec(ctx, `INSERT INTO agent_wakes(device_id,owner,id,due_at)
 	  SELECT id,owner,$3,$4 FROM devices WHERE id=$1 AND owner=$2
 	  ON CONFLICT (device_id,owner,id) DO UPDATE SET due_at=EXCLUDED.due_at`, device, owner, w.ID, w.At)
@@ -114,6 +125,9 @@ func (m *MemoryStore) putWake(_ context.Context, owner, device string, w wake) e
 	}
 	if m.wakes[device] == nil {
 		m.wakes[device] = map[string]time.Time{}
+	}
+	if _, known := m.wakes[device][w.ID]; !known && len(m.wakes[device]) >= maxWakes {
+		return errTooManyWakes
 	}
 	m.wakes[device][w.ID] = w.At
 	return nil

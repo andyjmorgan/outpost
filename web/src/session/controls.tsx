@@ -5,7 +5,7 @@
 import { Diagram } from './Diagram'
 import { CodeBlock } from './CodeBlock'
 import { parseDiff } from './diff'
-import { Children, createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Children, createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ import {
   Copy,
   ExternalLink,
   FilePen,
+  ArrowDown,
   GitFork,
   Globe,
   ImageIcon,
@@ -41,8 +42,10 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, webUrl } from '../lib'
+import { cn, contentLink, linkTarget, useArmed, webUrl } from '../lib'
 import { LinkedText } from './links'
+import { Visible, visibleText } from './visible'
+import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
@@ -61,7 +64,7 @@ export interface Ctx {
   image?: (path: string) => Promise<string>
   /** What forks the session from this reply, where that can be done. */
   fork?: (item: Item) => (() => void) | undefined
-  /** The request held above the composer; where it was asked, it is only marked. */
+  /** The request held above the composer; where it and those behind it were asked, they are only marked. */
   pinned?: string
   /** Each tool server's icon in this conversation, for its steps that did not carry it. */
   serverIcons?: Map<string, string>
@@ -205,11 +208,18 @@ function Fenced({ children, node }: { children?: ReactNode; node?: { position?: 
 // A Markdown link can itself contain code. Only linkify code outside an existing link.
 const InMarkdownLink = createContext(false)
 
-const MarkdownLink: NonNullable<Components['a']> = ({ node, children, href, ...rest }) => (
-  <InMarkdownLink.Provider value={true}>
-    <a {...rest} href={href} {...(webUrl(href) && { target: '_blank', rel: 'noreferrer' })}>{children}</a>
-  </InMarkdownLink.Provider>
-)
+// A link the text wrote never takes this tab anywhere: another site opens in a tab of its own,
+// and an address on this app's own origin is not a link at all.
+const MarkdownLink: NonNullable<Components['a']> = ({ node, children, href, ...rest }) => {
+  const link = contentLink(href)
+  return (
+    <InMarkdownLink.Provider value={true}>
+      {!link ? <span>{children}</span>
+        : link.external ? <a {...rest} href={link.href} target="_blank" rel="noopener noreferrer">{children}</a>
+        : <a {...rest} href={link.href}>{children}</a>}
+    </InMarkdownLink.Provider>
+  )
+}
 
 const MarkdownCode: NonNullable<Components['code']> = ({ node, children, ...rest }) => {
   const inLink = useContext(InMarkdownLink)
@@ -558,7 +568,7 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
     }
     case 'request': {
       const id = str(a.item.body?.requestId)
-      return a.ctx.request(id) === b.ctx.request(id) && (a.ctx.pinned === id) === (b.ctx.pinned === id)
+      return a.ctx.request(id) === b.ctx.request(id) && !a.ctx.pinned === !b.ctx.pinned && (a.ctx.pinned === id) === (b.ctx.pinned === id)
     }
     case 'assistant_message':
       return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
@@ -719,7 +729,10 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'request': {
       const req = ctx.request(str(b.requestId))
       // The request itself arrives in its own event; until it has, there is nothing to draw.
-      if (req && req.status === 'pending' && ctx.pinned === req.id) return <WaitingMarker request={req} />
+      // While one is held above the composer, every request of the conversation's own is answered
+      // there, in its turn: here they are only marked, so nothing is approved from a card that
+      // scrolled under a finger. A sub-agent's request is never held there, and stays live.
+      if (req && req.status === 'pending' && ctx.pinned && (ctx.pinned === req.id || !item.parentItemId)) return <WaitingMarker request={req} />
       return req ? <RequestControl request={req} canSteer={ctx.canSteer} onAnswer={(a) => ctx.onAnswer(req.id, a)} /> : <div data-shape="request" data-status={item.status} />
     }
     case 'notice': {
@@ -799,74 +812,31 @@ function Divider({ shape, status, icon: Icon, children }: { shape: string; statu
  * reach), the address the browser ends on is pasted back and replayed there.
  */
 function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
-  const [pasted, setPasted] = useState('')
-  const [state, setState] = useState<'idle' | 'sending' | 'done' | string>('idle')
+  const [done, setDone] = useState(false)
   const url = str(b.url)
-  let host = ''
-  try {
-    host = new URL(url).host
-  } catch {
-    // shown without a host
-  }
+  // Where it really leads, said in full: the server's name for itself is its own to choose.
+  const link = linkTarget(url)
   const port = typeof b.redirectPort === 'number' ? b.redirectPort : null
-  const finish = async () => {
-    let back: URL
-    try {
-      const address = pasted.trim()
-      // Safari can leave the scheme off a copied localhost address.
-      const bareLoopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(address)
-      back = new URL(bareLoopback ? 'http://' + address : address)
-    } catch {
-      return setState('That is not an address.')
-    }
-    if (!port || Number(back.port || (back.protocol === 'https:' ? 443 : 80)) !== port || !['localhost', '127.0.0.1', '[::1]'].includes(back.hostname))
-      return setState(`Paste the localhost callback address for port ${port}.`)
-    setState('sending')
-    try {
-      const status = await ctx.loopback!(port, back.pathname + back.search)
-      setState(status >= 200 && status < 400 ? 'done' : `The machine answered ${status}.`)
-    } catch (e) {
-      setState((e as Error).message || 'The machine could not be reached.')
-    }
-  }
   return (
-    <div data-shape="link" data-status={state === 'done' ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
+    <div data-shape="link" data-status={done ? 'completed' : 'waiting'} className="rounded-lg border border-border border-l-2 border-l-info bg-card p-3 text-[13px] [overflow-wrap:anywhere]">
       <div className="flex items-center gap-2 font-semibold">
         <KeyRound className="size-3.5 shrink-0 text-info" />
-        {b.server ? `Sign in to ${str(b.server)}` : `Sign in${host && ` at ${host}`}`}
+        {b.server ? `Sign in to ${str(b.server)}` : 'Sign in'}
       </div>
+      {link && <p data-link-host="" className="mt-1.5 break-all font-mono text-xs text-muted-foreground">{link.host}</p>}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Button asChild size="sm" variant="primary">
-          <a href={/^https?:\/\//i.test(url) ? url : undefined} target="_blank" rel="noreferrer">Open</a>
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(url)}>
+        {link && !link.hasCredentials && (
+          <Button asChild size="sm" variant="primary">
+            <a href={link.href} target="_blank" rel="noreferrer">Open</a>
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
           Copy link
         </Button>
       </div>
-      {port !== null && ctx.loopback && state !== 'done' && (
-        <form
-          className="mt-2.5 flex gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void finish()
-          }}
-        >
-          <input
-            aria-label="The address the sign-in ended on"
-            placeholder={`Paste the localhost:${port} address it ends on`}
-            value={pasted}
-            onChange={(e) => (setPasted(e.target.value), setState('idle'))}
-            spellCheck={false}
-            autoCapitalize="off"
-            className="h-7 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-2 font-mono text-xs outline-none placeholder:font-sans placeholder:text-faint-foreground focus:border-accent"
-          />
-          <Button size="sm" type="submit" variant="secondary" disabled={!ctx.canSteer || !pasted.trim() || state === 'sending'}>
-            Finish
-          </Button>
-        </form>
+      {port !== null && ctx.loopback && (
+        <LoopbackSignIn port={port} loopback={ctx.loopback} canSteer={ctx.canSteer} onDone={() => setDone(true)} />
       )}
-      {state === 'done' && <p className="mt-2 flex items-center gap-1.5 text-xs text-success"><Check className="size-3.5" /> Signed in on the machine.</p>}
-      {state !== 'idle' && state !== 'sending' && state !== 'done' && <p className="mt-1.5 text-xs text-danger">{state}</p>}
     </div>
   )
 }
@@ -933,6 +903,37 @@ const typing = (e: KeyboardEvent) => {
   return !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
 }
 
+// How close to its end a scrolled area counts as at it.
+const END_SLACK = 8
+
+/**
+ * Whether everything in a scrolling area has been on screen: when it all fits, and otherwise
+ * once it has been scrolled to its end. What grows afterwards is to be scrolled to its end again.
+ */
+function useReadToEnd() {
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  // The height of what is in it, when that is more than fits.
+  const [height, setHeight] = useState<number | null>(null)
+  const [seen, setSeen] = useState(0)
+  const measure = useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    const over = el.scrollHeight - el.clientHeight > END_SLACK
+    setHeight(over ? el.scrollHeight : null)
+    if (over && el.scrollTop + el.clientHeight >= el.scrollHeight - END_SLACK) setSeen((s) => Math.max(s, el.scrollHeight))
+  }, [])
+  useLayoutEffect(() => {
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(measure)
+    if (scroller.current) watch.observe(scroller.current)
+    if (content.current) watch.observe(content.current)
+    return () => watch.disconnect()
+  }, [measure])
+  return { scroller, content, measure, read: height === null || seen >= height - END_SLACK }
+}
+
 export function RequestControl({
   request: r,
   canSteer,
@@ -967,6 +968,12 @@ export function RequestControl({
     })),
   )
   const [sent, setSent] = useState(false)
+  // Nothing is approved in the first moment a card is up: it may have just taken the place of
+  // the one a tap was meant for. Declining is never held back.
+  const armed = useArmed()
+  // Nor while part of what is being approved has never been on screen: a command can be long,
+  // or made long, so that the line that matters is below the fold.
+  const detail = useReadToEnd()
   // Form fields changed by hand: one cleared is sent empty, not left out.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const touch = (q: Question) => !touched.has(q.id) && setTouched(new Set(touched).add(q.id))
@@ -988,7 +995,9 @@ export function RequestControl({
   // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.
   const isForm = r.kind === 'elicitation' && !isURLRequest && r.questions.length > 0
   const asks = isQuestion || isForm
-  const webLink = isURLRequest ? webUrl(d.url) : null
+  // A question's answers are in the area itself: only what is approved as a whole is held back.
+  const read = asks || detail.read
+  const webLink = isURLRequest ? linkTarget(d.url) : null
   const Icon = requestIcon(r)
 
   if (r.status !== 'pending') {
@@ -1031,8 +1040,8 @@ export function RequestControl({
       <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status={r.status} className="flex items-center gap-2 py-1 text-xs">
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || d.command || d.paths?.[0] || r.title}</span>
-        {webLink && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || visibleText(str(d.command || d.paths?.[0] || '')) || r.title}</span>
+        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>
     )
@@ -1071,6 +1080,7 @@ export function RequestControl({
     : !isQuestion || qs.every((q) => valueOf(q).length > 0)
   const canAccept = complete && (!isURLRequest || (!!webLink && opened))
   const click = (decision: string, p = picked, t = typed) => {
+    if ((!armed || !read) && decision !== 'decline' && decision !== 'cancel') return
     if (isURLRequest && decision === 'accept' && !canAccept) return
     setSent(true)
     const answers = Object.fromEntries(qs.flatMap((q) => {
@@ -1085,6 +1095,7 @@ export function RequestControl({
     }, () => setSent(false))
   }
   const choose = (q: Question, label: string) => {
+    if (!armed) return
     touch(q)
     const had = own(picked, q.id) ?? []
     if (q.multi) return setPicked({ ...picked, [q.id]: had.includes(label) ? had.filter((l) => l !== label) : [...had, label] })
@@ -1121,13 +1132,14 @@ export function RequestControl({
         {aside}
       </div>
 
-      <div className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-        {r.kind === 'command' && <Code className="mt-3 max-h-none overflow-visible"><span className="select-none text-faint-foreground">$ </span>{str(d.command)}</Code>}
+      <div ref={detail.scroller} onScroll={detail.measure} className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+       <div ref={detail.content}>
+        {r.kind === 'command' && <Code className="mt-3 max-h-none overflow-visible"><span className="select-none text-faint-foreground">$ </span><Visible links text={str(d.command)} /></Code>}
         {r.kind === 'file_change' && (
           <ul className="mt-3 space-y-1">
             {(d.paths ?? []).map((p: string) => (
-              <li key={p} className="truncate rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
-                {p}
+              <li key={p} className="break-all rounded-lg bg-code px-3 py-2 font-mono text-xs text-code-foreground">
+                <Visible text={str(p)} />
               </li>
             ))}
           </ul>
@@ -1141,15 +1153,16 @@ export function RequestControl({
         {(r.kind === 'tool' || r.kind === 'elicitation' || !known) && (
           <>
             {d.message && <p className="mt-2 text-sm leading-6">{str(d.message)}</p>}
+            {webLink && <p data-link-host="" className="mt-2 break-all font-mono text-xs text-muted-foreground">{webLink.host}</p>}
             {isURLRequest && (
-              <div className="relative mt-2">
+              <div className={cn('relative', webLink ? 'mt-1' : 'mt-2')}>
                 <Input
                   type="url"
                   aria-label="Destination URL"
                   dir="ltr"
                   readOnly
-                  value={d.url}
-                  title={d.url}
+                  value={webLink?.href ?? visibleText(d.url)}
+                  title={webLink?.href ?? visibleText(d.url)}
                   className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
                 />
                 <div className="absolute inset-y-0 right-1 flex items-center">
@@ -1160,8 +1173,14 @@ export function RequestControl({
                     title="Copy URL"
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(d.url)
+                        await navigator.clipboard.writeText(webLink?.href ?? d.url)
                         setURLCopied(true)
+                        // An address with a name or password in it is not opened from here, only
+                        // copied: copying it is how it gets opened.
+                        if (webLink?.hasCredentials) {
+                          setOpened(true)
+                          sessionStorage.setItem(openedKey, '1')
+                        }
                         setTimeout(() => setURLCopied(false), 1500)
                       } catch {
                         toast.error('Could not copy the link. Select the URL to copy it.')
@@ -1170,7 +1189,7 @@ export function RequestControl({
                   >
                     {urlCopied ? <Check aria-hidden="true" className="text-success" /> : <Copy aria-hidden="true" />}
                   </Button>
-                  {webLink && canSteer && !sent && r.answer === 'live' && (
+                  {webLink && !webLink.hasCredentials && canSteer && !sent && r.answer === 'live' && (
                     <Button asChild variant="ghost" size="iconSm">
                       <a
                         href={webLink.href}
@@ -1192,10 +1211,10 @@ export function RequestControl({
             )}
             {isURLRequest && webLink && <p className="mt-2 text-xs text-muted-foreground">Finish in the other tab, then return here to continue.</p>}
             {d.tool && <p className="mt-2 font-mono text-xs text-muted-foreground">{str(d.tool)}</p>}
-            {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2 max-h-none overflow-visible">{str(d.input)}</Code>}
+            {d.input && Object.keys(d.input).length > 0 && <Code className="mt-2 max-h-none overflow-visible"><Visible links text={str(d.input)} /></Code>}
           </>
         )}
-        {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to {str(d.blockedPath)}</p>}
+        {d.blockedPath && <p className="mt-2 text-xs text-muted-foreground">Needs access to <Visible text={str(d.blockedPath)} /></p>}
 
         {tabbed && (
           <div role="tablist" aria-label="Questions" className="-mx-1 mt-3 flex items-end overflow-x-auto border-b border-border px-1 [scrollbar-width:none]">
@@ -1235,7 +1254,7 @@ export function RequestControl({
                     role={q.multi ? 'checkbox' : 'radio'}
                     aria-checked={on}
                     data-key={numbered === q && n < 9 ? String(n + 1) : undefined}
-                    disabled={!canSteer || sent}
+                    disabled={!canSteer || sent || !armed}
                     onClick={() => choose(q, o.label)}
                     className={cn(
                       'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] leading-5 transition-colors disabled:opacity-50',
@@ -1309,14 +1328,22 @@ export function RequestControl({
             })}
           </ul>
         )}
+       </div>
+        {!read && <div aria-hidden className="pointer-events-none sticky bottom-0 -mt-8 h-8 bg-linear-to-t from-card to-transparent" />}
       </div>
 
       {canAnswerHere ? (
         <div className="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          {!read && canSteer && (
+            <span data-testid="request-more" className="mr-auto flex items-center gap-1 text-xs font-semibold text-warning">
+              <ArrowDown aria-hidden="true" className="size-3.5" /> Scroll to the end
+            </span>
+          )}
           {keys && canSteer && r.answer === 'message' && <span className="mr-auto text-xs text-muted-foreground">Reply with a message below to answer.</span>}
           {!canSteer && <span className="mr-auto text-xs text-muted-foreground">This browser can only view this session.</span>}
           {[...r.options].reverse().map((o) => {
             const positive = o.decision === 'accept'
+            const negative = o.decision === 'decline' || o.decision === 'cancel'
             if (positive && tabbed && !onReview) return null
             return (
               <Button
@@ -1326,7 +1353,7 @@ export function RequestControl({
                 className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
                 data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
-                disabled={!canSteer || sent || (positive && !canAccept)}
+                disabled={!canSteer || sent || (positive && !canAccept) || (!negative && (!armed || !read))}
                 onClick={() => click(o.decision)}
               >
                 {positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : o.label}

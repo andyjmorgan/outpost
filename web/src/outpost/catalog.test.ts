@@ -43,3 +43,39 @@ it('returns the exact profile with the most headroom on one harness', async () =
   expect(await lowestUsageHarness('machine', [{ id: 'codex' }, { id: 'codex', profile: 'Work' }])).toMatchObject({ id: 'codex', profile: 'Work', usedPercent: 15 })
   expect(call).toHaveBeenLastCalledWith('usage.read', { harness: 'codex', profile: 'Work' }, 60000)
 })
+
+const withGemini: HarnessChoice[] = [...installed, { id: 'antigravity' }]
+const geminiCatalog = [
+  { id: 'partner', label: 'Partner', default: true },
+  { id: 'gemini-one', label: 'Gemini One' },
+  { id: 'gemini-two', label: 'Gemini Two' },
+]
+
+it.each([
+  ['partner', 'gemini-one'], ['gemini-two', 'gemini-two'],
+])('uses only native Gemini windows and picks a native model with %s saved', async (saved, expected) => {
+  call.mockResolvedValueOnce({ limits: [limit('five_hour', 50)] })
+      .mockResolvedValueOnce({ limits: [limit('primary', 40)] })
+      .mockResolvedValueOnce({ limits: [limit('3p-weekly', 100), limit('gemini-weekly', 10), limit('gemini-5h', 0)] })
+      .mockResolvedValueOnce({ models: geminiCatalog })
+  expect(await lowestUsageHarness('machine', withGemini, saved)).toMatchObject({
+    id: 'antigravity', usedPercent: 10, gemini: { suggestedModel: expected },
+  })
+})
+
+it.each([
+  { name: 'missing', limits: [limit('3p-weekly', 0)] },
+  { name: 'exhausted', limits: [limit('3p-weekly', 0), limit('gemini-5h', 10), limit('gemini-weekly', 100)] },
+])('keeps a measured Codex profile ahead of $name native quota', async ({ limits }) => {
+  call.mockResolvedValueOnce({ limits: [limit('primary', 50)] }).mockResolvedValueOnce({ limits })
+  expect(await lowestUsageHarness('machine', [{ id: 'codex', profile: 'Work' }, { id: 'antigravity' }]))
+    .toMatchObject({ id: 'codex', profile: 'Work' })
+  expect(call).toHaveBeenCalledTimes(2)
+})
+
+it('tries the next subscription when Gemini only offers partner models', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('primary', 50)] })
+      .mockResolvedValueOnce({ limits: [limit('gemini-5h', 0)] })
+      .mockResolvedValueOnce({ models: [geminiCatalog[0]] })
+  expect(await lowestUsageHarness('machine', [{ id: 'codex' }, { id: 'antigravity' }])).toMatchObject({ id: 'codex' })
+})

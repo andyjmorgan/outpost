@@ -126,6 +126,11 @@ type Status struct {
 	Connects    int       `json:"connects"`
 	Version     string    `json:"version"`
 	ConnectedAt time.Time `json:"connectedAt,omitzero"`
+	// ClientSocket is where a client on this computer (the desktop app) reaches the running
+	// agent, and HostKey the public key, in hex, the agent answers a channel with. Both are
+	// empty when the agent is not listening there.
+	ClientSocket string `json:"clientSocket,omitempty"`
+	HostKey      string `json:"hostKey,omitempty"`
 }
 
 // SaveStatus writes status.json.

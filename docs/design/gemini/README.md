@@ -6,7 +6,7 @@ The host adapter uses the personal Google sign-in in Antigravity CLI. Its wire I
 
 On phones, tap the Agent row to open the native picker. On desktop, select an agent directly. Gemini appears on machines that advertise Full access support for Antigravity. Select Gemini, choose Full access, and pick a model from the machine’s catalog or use the CLI default. Switching away from Gemini clears the permission choice. The picker shows the remaining capacity of both Google pools.
 
-Gemini is available for manual selection. Automatic selection under Most headroom still compares direct Claude and Codex accounts. Comparing Google against them would require knowing which Google pool a model consumes.
+Most headroom compares the tightest native Gemini quota window with the Claude and Codex subscription windows. When Gemini wins, the picker selects an available native Gemini model. Partner pools are visible under Usage and manual model selection includes partner models.
 
 ## Machine software
 

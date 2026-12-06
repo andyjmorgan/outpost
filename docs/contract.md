@@ -84,13 +84,15 @@ repeating an accepted save returns the existing session. The home machine and ha
 fixed for the life of the chat. The host refuses session archive, delete and rename commands
 for named agents. Interrupt continues to stop the current turn.
 
-On each create and edit the host fetches `GET /api/v1/agents/stable-prompt` from its
-Outpost server. The request carries no agent ID or private text. The device assembles the shared
+The shared prompt is compiled into the host agent, which ships in signed releases. The host
+never fetches it: a control plane that supplied it could write instructions into every named
+agent. (`GET /api/v1/agents/stable-prompt` still serves the same text to host agents from before
+that.) On each create and edit the device assembles the shared
 prompt, `## Standing prompt` and the user's verbatim instructions. Its SQLite transaction records
 that document and the session together. It publishes the document at
 `<host state directory>/agents/<id>/AGENT.md` by atomic rename and restores the file at
 startup after an interrupted save. The default state directory on Linux and macOS is
-`~/.config/outpost-host`. A failed fetch leaves the previous definition intact.
+`~/.config/outpost-host`. A failed save leaves the previous definition intact.
 The prompt-only `agents.saveDefinition { id, prompt }` remains available for standalone definitions.
 `agents.delete { id }` removes a named agent. The host removes `agents/<id>/` first, then its
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
@@ -334,7 +336,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `subscription.cancel { sub }` | Ends a subscription opened on this connection. |
 | `session.recent { sessionId, limit }` | The newest end as a short account, for a client that is not a browser: the session, what it is waiting on, and the last `limit` things said (10 by default, 50 at most) with a line for each step since. Scope `view`. |
 | `session.read { sessionId, limit }` | The same with each step's outcome (output, tool input and answer, diff) and the agent's thinking. Scope `steer`. Neither tells a login link. |
-| `session.inspect { sessionId, ifRunning? }` | "Session details", below. |
+| `session.inspect { sessionId, ifRunning? }` | "Session details", below. Scope `view`; starting the agent's process to answer needs `steer`. |
 | `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
@@ -346,8 +348,8 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
-Notifications are `sessions.events { sub, events }`, `session.events { sub, events }` and
-`subscription.closed { sub, reason }`. A snapshot is `{ seq, session, turns, items, requests, hasMore }`.
+Notifications are `sessions.events { sub, events }`, `session.events { sub, events }`,
+`subscription.closed { sub, reason }` and `operator.notice` (section 9, "Notes from an agent"). A snapshot is `{ seq, session, turns, items, requests, hasMore }`.
 
 **Snapshot or replay** is the host's decision from one cursor (T3). It replays when the client has
 missed at most 128 events and 1 MiB of the session's retained log; otherwise it sends a snapshot. The
@@ -390,6 +392,12 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'request.answer'  { requestId, decision?, answers?, feedback?, via? }  // via: the service answering for the person; recorded as resolution.by 'delegate'
   | 'task.stop'       { taskId }
 ```
+
+`session.archive` marks a session complete and closes its harness process after saving the
+archive. Active and queued turns become interrupted, pending requests are cancelled, and
+background work stops. History and files remain. Reopening only clears `archivedAt`; the next
+message resumes the saved conversation in a fresh process. Sending a message also reopens the
+session. Inspecting a completed session returns stored details without starting a process.
 
 A host advertising `session.worktreeDraft` accepts `worktree.background: true` by saving the
 session and its first prompt before starting Git. Follow the session's optional `preparation`
@@ -447,7 +455,11 @@ publishes the new session folder and records the first turn together.
   `terminal`, since its agent then runs commands without asking. Sending to, answering or stopping
   a session already in that mode needs only `steer`: its owner chose the mode.
 - `images` (on `session.start` and `turn.send`) are paths on the machine that the agent reads, so a
-  non-empty list needs the `files` scope.
+  non-empty list needs the `files` scope. Each must be an absolute path (`invalid` otherwise) and
+  not one the files methods refuse to everyone, such as the agent's state directory (`forbidden`,
+  `data.reason: 'protected'`); both are checked before anything is recorded. Claude Code and
+  Gemini sessions take only regular JPEG, PNG, WebP or GIF files, 32 MiB a message in all: a
+  device, a pipe or anything else fails the turn without being read.
 - `session.start` checks `cwd` before recording anything: it must be an absolute path to a directory
   that exists. A worktree start checks the repository folder it branches from. Outside home is
   allowed (as `files.*` with `allowOutsideHome: true`), but the agent's own state directory is
@@ -493,8 +505,12 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
 `session.inspect { sessionId, ifRunning? }` asks the session's agent what it is running with, for a
 person to look at. It starts the agent's process if it is not running and sends the model nothing.
 With `ifRunning: true` it starts nothing: a session with no process is answered from the record
-alone, with `dormant: true`. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
-capabilities. It never restarts a running one: an effort change that needs a new process waits for
+alone, with `dormant: true`. Completed sessions always return stored details without starting a
+process. Hosts that honour `ifRunning` list `session.inspect.ifRunning` in their
+capabilities. A caller without the `steer` scope is always answered as if it had sent
+`ifRunning: true`: starting a session's CLI in its folder is steering it, and a `view` key
+(another of the owner's machines at View, say) could otherwise start one for every stored
+session. It never restarts a running one: an effort change that needs a new process waits for
 the next turn that starts with the process idle.
 
 ```ts
@@ -525,10 +541,10 @@ it can be signed in from here.
 `session.mcpSignIn { sessionId, server }` (steer) starts a tool server's sign-in, Claude Code
 only, with its `mcp_authenticate`, and answers `{ url, callback }`. Like `session.inspect` it
 starts the process if it is not running and never replaces one. The CLI opens no browser: the
-page is given to the client, and also added to the conversation as a `link` item with
-`server` set. When `callback` is true the sign-in ends on a localhost address on the machine; the
-CLI listens there and reconnects the server by itself, and the item carries the redirect port so
-that address can be pasted back from another device (`http.loopbackGet`, for ten minutes). When it is
+page is given to the client for the details pane, without adding a conversation item.
+When `callback` is true the sign-in ends on a localhost address on the machine; the CLI listens
+there and reconnects the server by itself. The details pane reads the redirect port from the
+sign-in URL so that address can be pasted back from another device (`http.loopbackGet`, for ten minutes). When it is
 false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.
@@ -666,6 +682,19 @@ Codex full access uses a granular policy, not `never`, because `never` also reje
 should still see (T3). The Codex column differs from Fabric's presets, which left the sandbox at
 workspace-write for its "ask first" mode.
 
+Outpost's own MCP servers (`outpost-local`, and `outpost` for a named agent) follow the mode in a
+Codex session. In `full-access` every tool is approved in its configuration
+(`default_tools_approval_mode = "approve"`), so a named agent works unattended. In any other mode
+the default is `"prompt"` and only the tools that read, and `notify_operator`, are approved
+(`tools.<name>.approval_mode = "approve"`): a tool that acts, such as `session_start` or
+`session_answer`, goes to whoever approves for the session, as a command does. Otherwise a session
+started to ask first could start another in full access with one unasked call. These are launch
+arguments of the app-server, so a session with those tools that moves into or out of `full-access`
+gets a new process (and its thread resumed) at its next turn that starts with the process idle,
+as a changed effort does for Claude Code. Claude Code asks about these tools through its own
+permission prompt, by mode, with no restart. A mode a host does not know is refused by
+`session.start` and `session.configure`, and an adapter handed one asks first.
+
 ## 8. Restart survival
 
 SQLite holds events, entities, receipts and an **outbox** of side effects, all written in one
@@ -730,8 +759,14 @@ is a `host.lifecycle` notification on the authenticated host control socket.
 
 ```ts
 { v: 1, sessionId?: string, requestId?: string, seq: number, at: string,
-  attention: 'approval' | 'question' | 'failed' | 'completed' }
+  attention: 'approval' | 'question' | 'failed' | 'completed' | 'cleared' }
 ```
+
+`cleared` takes back an `approval` or `question` signal: the request it named was answered,
+taken back, replaced by another, or its session was removed. It carries that `sessionId` and
+`requestId`, alerts nobody, and is how the relay stops waiting on a request
+([below](#alerts-seen-in-an-app)). An agent that sends it lists `host.lifecycle.cleared` in the
+`capabilities` of its `host.hello`, and sends it only to a relay with `pushRequestLinks`.
 
 The relay derives the owner and machine from the socket. It discards repeated or
 out-of-order sequence numbers on that socket. A custom session ID can contain private text,
@@ -743,11 +778,169 @@ can also receive the host-minted request ID. Linked pushes carry `hostId` and `s
 Tapping a request link opens its live prompt over the authenticated session channel.
 If the request has already been handled, the app opens the conversation.
 
-If the account has no connected browser or iOS channel, the relay sends matching registered
+If nobody is using an app on the account (below), the relay sends matching registered
 installations a generic alert such as “A session has a question for you”. The app must
 open its encrypted channel and check the current pending request before displaying the
 question or submitting an answer. The host starts with a fresh baseline on reconnect.
 Alerts are best effort and missed transitions are not replayed.
+
+### Presence leases
+
+A phone alert is held back while a person can see the request in an app. An open socket
+doesn't show that: a background tab or the desktop app in the tray keeps its socket for hours.
+So each web, desktop and iOS client tells the relay its own state, as a short lease.
+
+```http
+PUT /api/v1/presence
+Authorization: Bearer <client access token>
+Content-Type: application/json
+
+{"client":"<uuid>","kind":"web","state":"active","seen":true,"notices":true}
+```
+
+| Field | Values |
+| --- | --- |
+| `client` | A UUID the window or app installation makes up once and keeps. |
+| `kind` | `web`, `desktop` or `ios`. |
+| `state` | `active`: the window is showing and focused, and had input in the last 3 minutes (the iOS app: it is in front). `nearby`: not active, but the person is at this computer, where the app would show them a system notification: the screen is unlocked, the keyboard or mouse was used in the last 60 seconds in any app, and notifications are allowed and switched on (desktop app only). `away`: anything else. |
+| `seen` | Optional. `true`: this client tells the relay which requests it showed the person ([below](#alerts-seen-in-an-app)). |
+| `notices` | Optional. `true`: this client shows the notes an agent sends the person itself ([below](#notes-from-an-agent)). |
+
+The answer is 204. A lease runs out 45 seconds after the relay received it; the client's clock
+is never used. A client sends on every change of state, and every 15 seconds while `active`
+or `nearby`. `away` gives the lease up and is sent once. No lease, or one that ran out, means
+away, so a client that crashes, sleeps or goes offline stops counting within 45 seconds.
+
+- Only the account's own clients may report (the token `PUT /api/v1/push/installations` takes).
+  Machines, and tokens the MCP service forwards, get 401. A machine can't say a person is
+  present.
+- A relay that takes leases lists `"presence": true` in `GET /api/v1/features`. A client
+  reports only where it is listed.
+- The relay stores the owner, the client's UUID, its kind, its state and when the lease runs
+  out, in an unlogged table that any relay process can read, with the two flags above. It keeps no history and writes
+  none of it to its log. It never receives idle times, input events or which session is on
+  screen. Leases are deleted with the account.
+
+A lifecycle alert goes to the phone unless one of these holds:
+
+- a client of the account holds an `active` lease. A request that needs a decision then
+  waits to be seen, as described next. A client that doesn't say what it shows (no `seen`,
+  as the iOS app) is taken at its word that the person sees everything there;
+- an app (the iOS app, a browser or the desktop app) has a channel open through the relay,
+  and the relay doesn't have `OUTPOST_FEATURE_PRESENCE_ONLY=true`.
+
+With no `active` lease, a desktop app's `nearby` lease does not keep an alert from the phone.
+It delays one: a request that needs a decision waits 20 seconds for the person to open the
+system notification the app shows ([below](#alerts-seen-in-an-app)). A session that
+finished or failed shows no notification, and goes to the phone at once.
+
+The second one is how the relay decided before leases, and it stays until the clients that
+report leases are out. With `presence_only` on, a client from before leases holds nothing
+back, so the phone gets every alert until that tab reloads or that app updates. An iOS app
+from before leases shows no banner over itself while it is in front, so there the alert is
+sent and not seen twice. When the
+relay can't read the leases, it sends the alert. A note an agent sends itself
+(`notify_operator`) has rules of its own, [below](#notes-from-an-agent).
+
+### Alerts seen in an app
+
+An `active` lease says someone is using an app, not that they saw this request: the app's
+channel to that machine may be down. So the relay holds an `approval` or `question` alert
+for 10 seconds, and the client that shows the request says so:
+
+```http
+POST /api/v1/alerts/seen
+Authorization: Bearer <client access token>
+Content-Type: application/json
+
+{"host":"<machine id>","session":"<session id>","request":"<request id>"}
+```
+
+The answer is 204, whether or not such an alert was held. `request` is optional; without it
+the word covers whatever the session is asking.
+
+- **Seen in time:** the phone is not alerted now. The relay keeps the alert until the request
+  is answered, and alerts the phone once if the person goes first:
+  - **Answered** (the machine sends `cleared`): the alert is dropped.
+  - **Everyone left:** no client of the account holds an `active` lease any more. A lease
+    lasts 45 seconds, so this is within a minute of the last window closing or going idle.
+  - **Still not answered 15 minutes after it was seen**, even while someone is in an app.
+- **Not seen in 10 seconds:** the phone is alerted, even if someone is still in the app.
+- **Answered before either** (`cleared` while the alert is held): nothing is sent.
+- A client sends it only when it is `active` and has put the request on screen: its toast,
+  or the session itself when that is the one open. The relay ignores it unless a client of
+  the account holds an `active` lease, so an app nobody is using can't quiet the phone.
+- **At the computer, not in Outpost** (no `active` lease, a `nearby` one from a client that
+  sends `seen`): the wait is 20 seconds, for the desktop app's system notification. Clicking
+  it brings the window forward at that session. The app first reports `active`, then that
+  the request was seen, and the phone is left alone. Coming to the app without opening that
+  session is not seeing it: the phone is alerted when the 20 seconds are up.
+- A client whose window is not in use but has the session open keeps the word for up to 20
+  seconds, and sends it if the person comes to the window while the request still stands.
+- It may arrive before the machine's own word of the request. The relay remembers it for
+  30 seconds.
+- `completed` and `failed` alerts are never held. While a client is `active` they stay off
+  the phone; otherwise they go at once.
+- The relay waits only when every client holding an `active` lease sent `"seen": true` with
+  it. A client from before this (it sends no `seen`) can't be waited for, so while one is
+  `active` the alert stays off the phone, as it did before.
+- The same request reported twice while it is held is one alert.
+- A seen alert is kept only for a request with an id, from an agent that sends `cleared`.
+  For an older agent the relay could never learn the answer, so a seen alert is dropped, as
+  before.
+- Kept alerts are in an unlogged table any relay process reads (owner, machine, session and
+  request ids, the kind, and when it was seen), checked every 5 seconds. They survive a relay
+  restart, are deleted with the account, and each is sent at most once. An agent that
+  restarts starts from a fresh baseline and takes nothing back, so a request answered while
+  it was down can still alert the phone, once.
+- When in doubt the phone is alerted: the relay can't read the leases, word that the alert
+  was seen is lost between relay processes, the alert names no session, or the relay is
+  stopping. A relay that stops in an orderly way sends what it holds first. One that
+  crashes loses what it holds.
+
+The relay learns that a request it already knew of was seen, and nothing else: not which
+client saw it, and not what is on screen otherwise.
+
+### Notes from an agent
+
+An agent can tell the person something itself with the `notify_operator` tool
+([docs/mcp.md](mcp.md#on-each-machine-outpost-local)). A note is one of two kinds:
+
+- `steer` (the default): the agent needs the person. Treated like a request.
+- `info`: something to know, such as a finished job. Never repeated, and never interrupts
+  outside an app.
+
+The machine sends the note two ways at once. To the account's own clients, inside each
+encrypted channel, as an `operator.notice` notification (scope `view`):
+
+```ts
+{ id: string, sessionId?: string, kind: 'steer' | 'info', message?: string,
+  requestId?: string, at: string }
+```
+
+And to the relay, as the `host.notifyOperator` request it has always sent, now with `kind`.
+A relay from before kinds refuses the field, and the agent sends again without it. The relay
+reads `kind` left out as `steer` from an agent that tells no client, so that note goes to
+the phone whoever is in an app, as it always did.
+
+| The person is | `steer` | `info` |
+| --- | --- | --- |
+| in an app (`active`, with `notices`) | A toast. The phone is alerted only if no app says it was seen within 10 seconds. | A toast. Nothing else. |
+| at the computer, not in Outpost (`nearby`, desktop app) | A system notification. The phone is alerted only if it is not opened within 20 seconds. | The phone. |
+| away | The phone. | The phone. |
+
+- A client that shows a note says so with `POST /api/v1/alerts/seen`, as for a request. A
+  note that names no session can't be matched, so the phone is alerted as well.
+- A note is not kept after it is seen: there is nothing to answer, so nothing is sent later.
+- A client from before notes (no `notices` on its lease) shows none, so the phone is alerted
+  as it always was.
+- The tool succeeds when the note reached somewhere: a phone was queued, or an app that
+  shows notes is in use. With no phone registered and nobody in Outpost it fails with
+  "nobody to notify". A relay without Apple push no longer refuses the call.
+- A generic note (no message) about the request the session is already waiting on, within 10
+  seconds of that request's own alert, is the same alert and is not sent twice.
+- Each registered phone gets explicit notes of both kinds. A phone's `kinds` setting
+  applies to the automatic session alerts only.
 
 ## 10. Models and limits
 
@@ -812,8 +1005,7 @@ Preferences {
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
   mcp: boolean                                                   // default: false; the Outpost MCP setting, docs/mcp.md
   mcpSteer: boolean                                              // default: false
-  mcpFullAccess: boolean                                         // default: false; needs mcp and mcpSteer (422 without), cleared when either goes off
-  mcpRevision?: number                                           // set by the server on each change to mcp, mcpSteer or mcpFullAccess
+  mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
 }
 ```
 
@@ -830,9 +1022,11 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 With `lowest-usage`, the New session dialog compares installed agents on the chosen machine.
-It selects the lowest of their highest reported account-wide usage percentages. An agent with
+It compares the fullest account-wide window for each Claude and Codex sign-in with the fullest native
+Gemini window (`gemini-` bucket IDs). Gemini is eligible when its catalog offers a native model.
+If it wins, the picker preselects an explicit native model from that catalog. An agent with
 reported usage takes precedence over one with unknown usage. Claude Code wins ties when installed,
-including when neither agent reports usage. Choosing an agent manually applies to that session.
+including when all readings are unknown. Choosing an agent manually applies to that session.
 
 ### Account deletion
 
@@ -842,7 +1036,8 @@ and anonymous requests receive 401.
 
 On success the response is **204 No Content**. Both clients clear their local sign-in.
 Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push installations,
-preferences, reported shapes and sightings, wake timers, socket tickets and enrolled machines.
+preferences, reported shapes and sightings, wake timers, socket tickets, presence leases and
+enrolled machines.
 Machine removal closes live hosts (4403) and their client channels across the relay. The
 owner's multiplexed client sockets also close. Sessions and files stay on the machines.
 Deleting the user in the issuing Keycloak realm invalidates online and offline refresh tokens.
@@ -912,7 +1107,8 @@ those cover. That is expected, and handled as a flywheel, not by trying to captu
 - **Shape telemetry is an account preference, off by default.** When on, the server receives a
   redacted outline of each new shape: where it appeared, the agent's version, and the key paths
   with value types. Never values. `{"command":"rm -rf x","cwd":"/home/a"}` is reported as
-  `{command: string, cwd: string}`.
+  `{command: string, cwd: string}`. A browser sends outlines only when the preference is on and
+  it was turned on in that browser: the server's saying so is not enough.
 - The server stores them in a table that
   is reviewed and turned into fixtures and adapter fixes.
 - The host records each outline once per agent version in `<state>/shapes.jsonl`, stamped with that

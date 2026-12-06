@@ -430,9 +430,11 @@ func (c *Catalog) run(ctx context.Context) (*probe, error) {
 	}
 	dir := c.Dir
 	if dir == "" {
-		dir = filepath.Join(os.TempDir(), fmt.Sprintf("outpost-claude-probe-%d", os.Getuid()))
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+		var err error
+		if dir, err = hostenv.PrivateTempDir("outpost-claude-probe"); err != nil {
+			return nil, err
+		}
+	} else if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	cmd := exec.Command(binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",

@@ -361,36 +361,54 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	if _, err := auth.RelayToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err == nil {
 		t.Fatal("a host token was accepted as a client with OtherClients")
 	}
-	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
-	for _, c := range []struct {
+	otherStore := &MemoryStore{}
+	otherAPI := httptest.NewServer((&Server{Auth: auth, Devices: otherStore, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{}}).Handler())
+	type otherCall struct {
 		method, path string
 		want         int
-	}{
-		{"GET", "/api/v1/hosts", 200},
-		{"POST", "/api/v1/ws-ticket", 200},
-		{"DELETE", "/api/v1/devices/m1", 401},
-		{"PATCH", "/api/v1/devices/m1", 401},
-		{"PUT", "/api/v1/preferences", 401},
-		{"GET", "/api/v1/preferences", 401},
-		{"GET", "/api/v1/mcp-access", 200},
-		// Discovery accepts another client's user token; connection changes remain web-only.
-		{"GET", "/api/v1/github/repos", 409},
-		{"GET", "/api/v1/github/branches?repo=acme/widget", 409},
-		{"GET", "/api/v1/github", 401},
-		{"POST", "/api/v1/github/authorize", 401},
-		{"DELETE", "/api/v1/github", 401},
-	} {
-		req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
-		req.Header.Set("Authorization", "Bearer "+dcr)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != c.want {
-			t.Errorf("another client's token on %s %s: %d, want %d", c.method, c.path, resp.StatusCode, c.want)
+	}
+	asOther := func(calls ...otherCall) {
+		t.Helper()
+		for _, c := range calls {
+			req, _ := http.NewRequest(c.method, otherAPI.URL+c.path, strings.NewReader(`{}`))
+			req.Header.Set("Authorization", "Bearer "+dcr)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != c.want {
+				t.Errorf("another client's token on %s %s: %d, want %d", c.method, c.path, resp.StatusCode, c.want)
+			}
 		}
 	}
+	asOther(
+		otherCall{"GET", "/api/v1/hosts", 200},
+		otherCall{"POST", "/api/v1/ws-ticket", 200},
+		otherCall{"DELETE", "/api/v1/devices/m1", 401},
+		otherCall{"PATCH", "/api/v1/devices/m1", 401},
+		otherCall{"PUT", "/api/v1/preferences", 401},
+		otherCall{"GET", "/api/v1/preferences", 401},
+		otherCall{"GET", "/api/v1/mcp-access", 200},
+		// Discovery accepts another client's user token only while the account allows Outpost
+		// MCP; connection changes remain web-only.
+		otherCall{"GET", "/api/v1/github/repos", 403},
+		otherCall{"GET", "/api/v1/github/branches?repo=acme/widget", 403},
+		otherCall{"GET", "/api/v1/github", 401},
+		otherCall{"POST", "/api/v1/github/authorize", 401},
+		otherCall{"DELETE", "/api/v1/github", 401},
+	)
+	if err := otherStore.SetPreferences(ctx, "alice", json.RawMessage(`{"mcp":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	// Allowed, and answered that GitHub is not connected.
+	asOther(otherCall{"GET", "/api/v1/github/repos", 409}, otherCall{"GET", "/api/v1/github/branches?repo=acme/widget", 409})
+	// The web client's own token lists whatever the setting.
+	if err := otherStore.SetPreferences(ctx, "alice", json.RawMessage(`{"mcp":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	dcr = mint(key, issuer, "outpost", "outpost", "alice", soon)
+	asOther(otherCall{"GET", "/api/v1/github/repos", 409})
 	otherAPI.Close()
 	auth.OtherClients = false
 
@@ -482,7 +500,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 		t.Fatalf("steer without mcp: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":false,"steer":true}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
 		t.Fatalf("mcp and steer: %s", body)
 	}
 	_, before := h.do("GET", "/api/v1/preferences", "web:alice", "")
@@ -500,31 +518,27 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":"yes"}`); code != 422 {
 		t.Fatalf("a bad mcp setting: %d", code)
 	}
-	// Full access needs MCP and steering on; turning either off turns it off, and each change
-	// moves the revision on so machines take it.
-	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true,"mcpSteer":false}`); code != 422 {
-		t.Fatalf("full access without steering: %d", code)
-	}
+	// Steering is the whole grant. An app from when full access was a setting of its own still
+	// sends mcpFullAccess: it is taken, not kept, moves no revision, and is reported as
+	// steering is.
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":"yes"}`); code != 422 {
 		t.Fatalf("a bad full access setting: %d", code)
 	}
-	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`); code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) {
-		t.Fatalf("full access with steering: %d %s", code, body)
+	code, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":false}`)
+	var b3 struct{ McpRevision int64 }
+	json.Unmarshal([]byte(body), &b3)
+	if code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) || b3.McpRevision != b2.McpRevision {
+		t.Fatalf("the old full access key: %d %s", code, body)
 	}
 	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
-		t.Fatalf("mcp access with full access: %s", body)
+		t.Fatalf("mcp access with steering: %s", body)
 	}
 	_, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":false}`)
-	var b3 struct{ McpRevision int64 }
 	json.Unmarshal([]byte(body), &b3)
 	if !strings.Contains(body, `"mcpFullAccess":false`) || b3.McpRevision <= b2.McpRevision {
 		t.Fatalf("turning steering off left full access, or the revision: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":false,"steer":true}`+"\n" {
-		t.Fatalf("full access came back with steering: %s", body)
-	}
-	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpFullAccess":true}`)
 	if _, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":false}`); !strings.Contains(body, `"mcpFullAccess":false`) {
 		t.Fatalf("turning MCP off left full access: %s", body)
 	}
@@ -579,17 +593,20 @@ func TestMCPAccessCarriesOnlyASavedDefaultMode(t *testing.T) {
 			t.Fatalf("%s: %s", mode, got)
 		}
 	}
-	// A full-access default grants nothing: fullAccess still follows the MCP setting alone.
-	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true,"mcpSteer":true}`)
-	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":false,"steer":true}` {
+	// A full-access default grants nothing: fullAccess follows steering alone.
+	if got := access(); got != `{"defaultMode":"full-access","enabled":false,"fullAccess":false,"steer":false}` {
 		t.Fatalf("full-access default without the grant: %s", got)
+	}
+	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true,"mcpSteer":true}`)
+	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":true,"steer":true}` {
+		t.Fatalf("full-access default with steering: %s", got)
 	}
 	// A stored value the server does not know (an older or newer client wrote it) is left out.
 	for _, bad := range []string{`"everything"`, `true`, `{"a":1}`} {
 		if err := store.SetPreferences(context.Background(), "alice", json.RawMessage(`{"defaultMode":`+bad+`,"mcp":true,"mcpSteer":true}`)); err != nil {
 			t.Fatal(err)
 		}
-		if got := access(); got != `{"enabled":true,"fullAccess":false,"steer":true}` {
+		if got := access(); got != `{"enabled":true,"fullAccess":true,"steer":true}` {
 			t.Fatalf("invalid %s: %s", bad, got)
 		}
 	}

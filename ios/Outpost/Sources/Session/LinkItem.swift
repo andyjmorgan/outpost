@@ -37,7 +37,7 @@ struct LoginLinkCard: View {
     private var canSteer: Bool { preview ? !viewOnly : model.canSteer }
 
     private var openable: URL? {
-        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        guard let url = URL(string: link), WebLink.opens(url) else { return nil }
         return url
     }
 

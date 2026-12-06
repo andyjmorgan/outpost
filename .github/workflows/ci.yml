@@ -28,7 +28,7 @@ env:
 jobs:
   # Which parts the change touches. A change to this workflow runs everything.
   #   go:           any Go code, the module, or the wire contract it is generated from (also
-  #                 the agent's build and tests on Windows)
+  #                 the agent's build and tests on Windows and macOS)
   #   web:          the web client, or the generated wire types it compiles against
   #   server:       what goes into the server image and the agents: Go code other than
   #                 outpost-web's, the module, the wire contract, Dockerfile
@@ -120,6 +120,29 @@ jobs:
           GOARCH: arm64
         run: go build -o outpost-host-arm64.exe ./cmd/outpost-host
       - run: go vet ./cmd/outpost-host ./internal/host/...
+      - run: go test ./internal/host/...
+
+  # The agent on macOS, as on Windows above.
+  go-macos:
+    name: Go on macOS (agent build, test)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: macos-latest
+    # Advisory until it has gone green once; then drop this and make releases wait for it.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./cmd/outpost-host
+      - name: go build ./cmd/outpost-host (amd64)
+        env:
+          GOARCH: amd64
+        run: go build -o outpost-host-amd64 ./cmd/outpost-host
+      - run: go vet ./cmd/outpost-host ./internal/host/...
+      - name: Install what the tests drive
+        run: brew install tmux
       - run: go test ./internal/host/...
 
   # Also for a Go-only change: the browser tests need the build.
@@ -283,13 +306,15 @@ jobs:
         working-directory: web
       # The tests start their own server and agent, with stand-in claude and codex CLIs.
       - run: node web/tests/e2e.mjs chromium
+      - name: The same over one socket for all machines (API v2)
+        run: OUTPOST_E2E_MUX=1 node web/tests/e2e.mjs chromium
       - name: Cancel and resume a worktree with the browser closed
         run: OUTPOST_CHECKOUT_TEST=short node web/tests/e2e.mjs chromium
 
   release:
     name: Release
-    # Not go-windows yet: it has never passed, so it does not hold releases back. Add it here
-    # (needs and the condition) once it is green.
+    # Not go-windows or go-macos yet: neither has passed, so they do not hold releases back. Add
+    # each here (needs and the condition) once it is green.
     needs: [changes, go, web, browser]
     # Only when the server or the agents changed; their checks must have run and passed.
     if: >-
@@ -309,9 +334,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # No build cache: the other jobs' is shared, and they run npm and browser code that could
+      # write to it. What is signed and published here is built from source alone.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Version
         id: version
         run: |

@@ -91,10 +91,11 @@ func (s *Server) housekeeping(ctx context.Context) {
 		}
 	}()
 	defer func() { <-beating }()
-	beat, check, present := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery)
+	beat, check, present, kept := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery), time.NewTicker(keptEvery)
 	defer beat.Stop()
 	defer check.Stop()
 	defer present.Stop()
+	defer kept.Stop()
 	var vouched []string
 	var vouchedAt time.Time
 	for {
@@ -105,6 +106,10 @@ func (s *Server) housekeeping(ctx context.Context) {
 			s.mesh.sweep(ctx, beatEvery)
 		case <-check.C:
 			s.recheck(ctx, checkEvery)
+		case <-kept.C:
+			c, cancel := context.WithTimeout(ctx, 15*time.Second)
+			s.pushDue(c)
+			cancel()
 		case <-present.C:
 			owners := s.appOwners()
 			if equalStrings(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
@@ -131,8 +136,12 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// appOwners are the accounts with a browser or the iOS app attached to a machine held here.
+// appOwners are the accounts with an app's socket attached to a machine held here (hasApp).
+// With FeaturePresenceOnly no socket counts, so there are none.
 func (s *Server) appOwners() []string {
+	if s.Features.On(FeaturePresenceOnly) {
+		return []string{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seen := map[string]bool{}
@@ -149,11 +158,16 @@ func (s *Server) appOwners() []string {
 	return out
 }
 
+// hasApp reports whether an app has a socket open to this machine: the iOS app, a browser tab
+// or the desktop app. It is how the relay took someone to be using an app before clients said
+// so themselves, and counts for nothing once FeaturePresenceOnly is on. An open socket shows
+// little: a tab keeps one in the background, the desktop app in the tray, and the iOS app for
+// as long as the system lets it after it leaves the screen.
 func (h *hostConn) hasApp() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, c := range h.clients {
-		if c.clientType == "browser" || c.clientType == "ios" {
+		if c.clientType == "ios" || c.clientType == "browser" {
 			return true
 		}
 	}
@@ -191,6 +205,13 @@ func (s *Server) onEvent(e Event) {
 		s.mu.Unlock()
 		if held {
 			s.directoryChanged(e.Owner)
+		}
+	case EventSeen:
+		s.mu.Lock()
+		h := s.hosts[e.ID]
+		s.mu.Unlock()
+		if h != nil && h.owner == e.Owner {
+			s.seen(e.Owner, e.ID, e.Session, e.Request)
 		}
 	case EventResync:
 		s.stats.listens.Add(1)
@@ -386,6 +407,8 @@ func (s *Server) Drain(settle, grace time.Duration) {
 func (s *Server) Close() {
 	s.notReady.Store(true)
 	s.draining.Store(true)
+	// Alerts still waiting to be seen would be lost with the process.
+	s.flushHolds()
 	if s.stop == nil {
 		return
 	}

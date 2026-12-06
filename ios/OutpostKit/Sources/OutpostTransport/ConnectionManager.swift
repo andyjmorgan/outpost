@@ -49,6 +49,7 @@ public enum ToastEvent: Equatable, Sendable {
 
 /// One connection per machine, shared by every screen, with the web's recovery rules.
 public actor ConnectionManager {
+    static let maxHostIdBytes = 128
     public static let waits: [Duration] = [.seconds(2), .seconds(5), .seconds(10), .seconds(20)]
     public static let attempts = 5
     static let gaveUpWatch: Duration = .seconds(30)
@@ -181,7 +182,8 @@ public actor ConnectionManager {
 
     private func dial(_ hostId: String) async throws -> HostConnection {
         let hosts = try await fetchHosts()
-        let pin = await pins.pin(for: hostId)
+        let pin: PinnedHost?
+        do { pin = try await pins.pin(for: hostId) } catch { throw ChannelClosed(.error("this device's keys can't be read yet")) }
         guard let listed = hosts.first(where: { $0.hostId == hostId }) else { throw ChannelClosed(.known(.notYours)) }
         names[hostId] = listed.name ?? pin?.name
         guard let keyHex = listed.hostKey, listed.online, let hostKey = listed.dialableKey else {
@@ -246,9 +248,8 @@ public actor ConnectionManager {
         hostsInFlight = task
         defer { hostsInFlight = nil }
         do {
-            let hosts = try await task.value
+            let hosts = try await task.value.filter { $0.hostId.utf8.count <= Self.maxHostIdBytes }
             relayReachable()
-            try? await pins.prune(keeping: Set(hosts.map(\.hostId)))
             return hosts
         } catch let status as RelayStatusError {
             if status.status >= 500 { relayUnreachable() } else { relayReachable() }

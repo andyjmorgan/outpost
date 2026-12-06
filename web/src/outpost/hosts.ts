@@ -5,11 +5,15 @@
 // machine trusts this browser when it is shown your identity token for this browser's key.
 
 import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
+import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
-import { ChannelClosed, HostConnection, RpcError, unhex } from './connection'
-import { loadIdentity, pinHost, pinnedHosts, unpinHost } from './keystore'
-import { applyMcp, settingOf } from './mcp'
+import { ChannelClosed, HostConnection, RpcError, unhex, type Wire } from './connection'
+import { localHostKey } from '../desktop'
+import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
+import { applyMachines, confirmedMachines, levelOf, others, settle } from './machines'
+import { checkRelay, relayWire } from './relay'
+import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
 import { freshPreferences } from '../preferences'
 
 export interface RelayHost {
@@ -24,7 +28,7 @@ export interface RelayHost {
   os?: string
   arch?: string
   agentVersion?: string
-  /** What this machine's agents may do to your other machines. */
+  /** What this machine's agents may do to your other machines. Terminal, from an older server, is steer. */
   level?: MachineLevel
   /** Where the level stands: no proven key yet, an agent too old to prove one, a key that changed, or in effect. */
   access?: 'waiting' | 'update' | 'changed' | 'applied'
@@ -66,7 +70,8 @@ export async function setMachineLevel(hostId: string, level: MachineLevel): Prom
   const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}/level`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ level }),
+    // Steer holds what terminal did: terminal is never sent.
+    body: JSON.stringify({ level: levelOf(level) }),
   })
   if (!res.ok) throw new Error(`the server answered ${res.status}`)
 }
@@ -91,7 +96,7 @@ export async function removeMachine(hostId: string): Promise<void> {
   open.delete(hostId)
   clearTimeout(recovering.get(hostId)?.timer)
   recovering.delete(hostId)
-  gaveUp.delete(hostId)
+  clearGaveUp(hostId)
   unwatch(hostId)
   names.delete(hostId)
   toast.dismiss('connection-' + hostId)
@@ -132,9 +137,17 @@ async function readRelayHosts(): Promise<RelayHost[]> {
   // A removed machine enrolled again comes back with the same id: reach it again. Only a
   // listing asked for after the removal can say so.
   for (const h of hosts) if ((removed.get(h.hostId) ?? Infinity) < asked) removed.delete(h.hostId)
-  relayReconnected()
+  const visible = hosts.filter((h) => !removed.has(h.hostId))
+  // A machine removed on another device is no longer listed: drop its badge and stop watching.
+  for (const hostId of [...gaveUp]) {
+    if (!visible.some((h) => h.hostId === hostId)) {
+      unwatch(hostId)
+      clearGaveUp(hostId)
+    }
+  }
+  relayReconnected(visible)
   // One asked for before the removal still lists it: leave it out.
-  return hosts.filter((h) => !removed.has(h.hostId))
+  return visible
 }
 
 /** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
@@ -169,33 +182,96 @@ async function dial(hostId: string): Promise<HostConnection> {
       duration: Infinity, action: undefined,
     })
   }
+  // One path to a machine at a time, so nothing arrives twice. In the desktop app, the agent on
+  // this computer is reached through the app itself; the relay is for when that cannot be (the
+  // agent is not running, or is one from before it listened there), and for every other machine.
+  const localKey = await localHostKey(hostId)
+  if (localKey) {
+    try {
+      return await openChannel(hostId, localKey, identity, known, listed.name, () => Promise.resolve({ local: true }), { relay, pinned })
+    } catch (e) {
+      // Only a socket that never opened, or never answered, falls back. A refusal from the
+      // agent is its answer, and the relay would only carry the same one.
+      if (!(e instanceof ChannelClosed) || (e.reason !== 'host_offline' && e.reason !== 'timeout')) throw e
+    }
+  }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
+  // Through the relay: a channel of the socket this browser shares between its machines where
+  // the relay serves that (API v2), and a socket of its own where it does not.
+  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => {
+    const wire = await relayWire(hostId)
+    return wire ? { wire } : { ticket: await ticket() }
+  }, { relay, pinned })
+}
+
+/**
+ * Opens this browser's channel to a machine along one path: as a key the machine knows, or,
+ * failing that, by introducing the key with the owner's identity token.
+ */
+async function openChannel(
+  hostId: string,
+  hostKeyHex: string,
+  identity: Awaited<ReturnType<typeof loadIdentity>>,
+  known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
+  name: string | undefined,
+  path: () => Promise<{ ticket: string } | { local: true } | { wire: Wire }>,
+  account: { relay: RelayHost[]; pinned: PinnedHost[] },
+): Promise<HostConnection> {
   // The key was pinned on first contact. A different one now is either a reinstalled agent or
   // something pretending to be this machine; either way a person decides, not this code.
-  if (known && known.hostKey !== listed.hostKey) throw new ChannelClosed('host_key_changed')
-  const hostKey = unhex(listed.hostKey)
+  if (known && known.hostKey !== hostKeyHex) throw new ChannelClosed('host_key_changed')
+  const hostKey = unhex(hostKeyHex)
 
   if (known) {
     try {
-      return await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ticket: await ticket() })
+      const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
+      settleMcp(hostId, conn, false)
+      settleMachines(hostId, conn, account)
+      return conn
     } catch (e) {
       // The machine no longer has this browser's key (it was forgotten there): introduce it again.
       if (!(e instanceof ChannelClosed) || e.reason !== 'unknown_client') throw e
     }
   }
   const token = await identityToken()
-  const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'IK', ticket: await ticket() })
+  const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'IK', ...(await path()) })
   try {
     await conn.call('auth.token', { idToken: token })
   } catch (e) {
     conn.close()
     throw e instanceof RpcError ? new ChannelClosed('not_trusted') : e
   }
-  await pinHost({ hostId, hostKey: listed.hostKey, name: listed.name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
-  // This browser was just trusted here, so it carries the account's MCP setting over, with no
-  // prompt: the person already chose it in Preferences. Only once the setting has been read.
-  void freshPreferences().then((p) => p && applyMcp(hostId, conn, settingOf(p))).catch(() => {})
+  await pinHost({ hostId, hostKey: hostKeyHex, name: name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
+  settleMcp(hostId, conn, true)
+  settleMachines(hostId, conn, account)
   return conn
+}
+
+/**
+ * After every connection, along either path, the machine is held to the account's MCP setting,
+ * with nothing waiting on it. A machine that holds more than the setting is narrowed to it: it
+ * was offline when MCP was turned down or off. A machine this browser was only just trusted on
+ * (a newly enrolled one, say) also takes a wider setting, when a person chose that level in this
+ * browser. What the server says the setting is never widens a machine by itself.
+ */
+function settleMcp(hostId: string, conn: HostConnection, trusted: boolean) {
+  void (async () => {
+    const p = await freshPreferences()
+    if (!p) return // only once the setting has been read
+    const want = settingOf(p)
+    await applyMcp(hostId, conn, want, (has) => (trusted ? decide(want, has, confirmedMcp()) === 'apply' : rank(want) < rank(has)))
+  })().catch(() => {})
+}
+
+/**
+ * After every connection, along either path, the machine is likewise held to the machines this
+ * browser vouches for (machines.ts): a level is lowered, a machine that left the account or
+ * whose key changed is dropped, and one it does not hold is added only as a person chose in
+ * this browser. What the server lists never gives a machine anything by itself.
+ */
+function settleMachines(hostId: string, conn: HostConnection, account: { relay: RelayHost[]; pinned: PinnedHost[] }) {
+  const { want, unpinned } = others(hostId, account.relay, account.pinned)
+  void applyMachines(hostId, conn, (has) => settle(want, has, confirmedMachines(), undefined, unpinned)).catch(() => {})
 }
 
 /** The relay closed this path and the machine is still online: connect again, and say nothing. */
@@ -212,6 +288,38 @@ const recovering = new Map<string, { attempt: number; running: boolean; afterRel
 // restarting (it answers 503), so two quick ones follow before this becomes an ordinary drop.
 const QUIET_WAITS = [300, 900]
 const gaveUp = new Set<string>()
+const gaveUpListeners = new Set<() => void>()
+let unreachable: readonly { hostId: string; name: string }[] = []
+
+function emitGaveUp() {
+  unreachable = [...gaveUp].map((hostId) => ({ hostId, name: names.get(hostId) || 'your machine' }))
+  gaveUpListeners.forEach((fn) => fn())
+}
+
+function markGaveUp(hostId: string) {
+  if (gaveUp.has(hostId)) return
+  gaveUp.add(hostId)
+  emitGaveUp()
+}
+
+function clearGaveUp(hostId: string): boolean {
+  if (!gaveUp.delete(hostId)) return false
+  emitGaveUp()
+  return true
+}
+
+/** Machines whose reconnect attempts have all failed and are still waiting to come back. */
+export const unreachableHosts = () => unreachable
+
+export function useUnreachableHosts(): readonly { hostId: string; name: string }[] {
+  return useSyncExternalStore(
+    (fn) => {
+      gaveUpListeners.add(fn)
+      return () => { gaveUpListeners.delete(fn) }
+    },
+    unreachableHosts,
+  )
+}
 // Five tries, with a longer wait before each: 2 s, 5 s, 10 s and 20 s. A machine that restarts
 // its agent is back within the first two; one that is really off is not worth hammering.
 const WAITS = [2000, 5000, 10000, 20000]
@@ -240,12 +348,17 @@ function relayDisconnected() {
   toast.loading('Reconnecting to Outpost…', { id: relayToast, classNames: connectionToastClasses, duration: Infinity })
 }
 
-function relayReconnected() {
+function relayReconnected(hosts?: RelayHost[]) {
   if (!relayPoll) return
   clearInterval(relayPoll)
   relayPoll = undefined
   toast.success('Reconnected to Outpost', { id: relayToast, classNames: connectionToastClasses, duration: 2000 })
-  for (const hostId of [...recovering.keys(), ...gaveUp]) recover(hostId, true)
+  for (const hostId of [...recovering.keys()]) void recover(hostId, true)
+  for (const hostId of [...gaveUp]) {
+    if (recovering.has(hostId)) continue
+    if (!hosts || hosts.some((h) => h.hostId === hostId && h.online)) void recover(hostId, true)
+    else watchOnline(hostId)
+  }
 }
 
 /** Calls fn each time a connection to the machine is made again. Returns how to stop. */
@@ -287,7 +400,6 @@ export async function recover(hostId: string, now = false, quiet = false) {
     state = { attempt: 0, running: false, afterRelay: !!relayPoll, quiet, quietTries: 0 }
     recovering.set(hostId, state)
   }
-  gaveUp.delete(hostId)
   unwatch(hostId)
   clearTimeout(state.timer)
   if (relayPoll) return
@@ -324,20 +436,15 @@ export async function recover(hostId: string, now = false, quiet = false) {
     }
     if (FINAL.has(reason)) {
       recovering.delete(hostId)
+      clearGaveUp(hostId)
       toast.error(explain(reason), { id, classNames: undefined, description: undefined, duration: 8000, action: undefined })
       return
     }
     if (state.attempt >= ATTEMPTS) {
       recovering.delete(hostId)
-      gaveUp.add(hostId)
+      markGaveUp(hostId)
       watchOnline(hostId)
-      toast.error(`Could not reconnect to ${names.get(hostId) || 'your machine'}`, {
-        id,
-        classNames: connectionToastClasses,
-        description: reason === 'host_offline' ? 'Offline' : undefined,
-        duration: Infinity,
-        action: { label: 'Retry', onClick: () => { void recover(hostId) } },
-      })
+      toast.dismiss(id)
       return
     }
     state.timer = setTimeout(() => void recover(hostId, true), WAITS[Math.max(0, state.attempt - 1)])
@@ -352,8 +459,16 @@ if (typeof document !== 'undefined') {
   const wake = () => {
     if (document.visibilityState !== 'visible') return
     if (relayPoll) void listRelayHosts().catch(() => {})
-    for (const hostId of recovering.keys()) recover(hostId, true)
-    for (const hostId of [...gaveUp]) recover(hostId)
+    checkRelay()
+    for (const hostId of recovering.keys()) void recover(hostId, true)
+    if (gaveUp.size > 0 && !relayPoll) {
+      void listRelayHosts().then((hosts) => {
+        for (const hostId of [...gaveUp]) {
+          if (recovering.has(hostId)) continue
+          if (hosts.some((h) => h.hostId === hostId && h.online)) void recover(hostId)
+        }
+      }, () => {})
+    }
     for (const [hostId, pending] of open) {
       void pending.then(
         (c) => {
@@ -393,8 +508,8 @@ function dialOnce(hostId: string): Promise<HostConnection> {
   open.set(hostId, attempt)
   attempt.then(
     (c) => {
-      // A page got through after the toast had given up: it is no longer true.
-      if (gaveUp.delete(hostId)) toast.dismiss('connection-' + hostId)
+      // A page got through after recovery gave up: clear the offline badge.
+      if (clearGaveUp(hostId)) toast.dismiss('connection-' + hostId)
       unwatch(hostId)
       waiters.get(hostId)?.forEach((fn) => fn())
       c.onClose((reason) => {
@@ -444,6 +559,8 @@ export function explain(reason: string): string {
       return 'The machine went offline.'
     case 'relay_moved':
       return 'The connection is moving to another server. It will be back in a moment.'
+    case 'timeout':
+      return 'The machine did not answer in time.'
     case 'backpressure':
       return 'This connection fell too far behind and was closed.'
     default:

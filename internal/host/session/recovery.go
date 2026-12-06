@@ -167,6 +167,15 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		return err
 	}
 	var w Write
+	if sess.ArchivedAt != nil {
+		// Older hosts archived without stopping work. A completed session must never resend
+		// a pending prompt or pick up queued work when this host starts.
+		if err := s.planComplete(ctx, sess, &w); err != nil {
+			return err
+		}
+		_, err := s.commit(ctx, w)
+		return err
+	}
 	now := time.Now().UTC()
 
 	// What the dead process was given, or was about to be.

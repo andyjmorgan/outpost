@@ -5,8 +5,10 @@
 // The agent sets BROWSER, and puts an xdg-open first on PATH, for its children: both are small
 // scripts in <Dir>/bin that run `outpost-host open-url`, which sends the URL over a unix socket
 // (<Dir>/open-url.sock, in a 0700 directory) to the running agent. On Windows there is no
-// xdg-open to stand in for, and BROWSER names a .cmd script; only programs that honour BROWSER
-// are caught there (most open links through the shell instead).
+// xdg-open to stand in for, and BROWSER names the agent's own executable under another name
+// (a hard link or copy in <Dir>/bin, which acts as `open-url` when started by that name): a
+// batch file would pass the URL through cmd.exe, where an `&` starts another command. Only
+// programs that honour BROWSER are caught there (most open links through the shell instead).
 //
 // Only a process the agent spawned may open a link. Each spawn gets its own random token
 // (EnvToken), and the agent accepts a URL only when the kernel-reported caller (SO_PEERCRED, or
@@ -145,6 +147,9 @@ func (s *Service) Start() error {
 		if err := os.Rename(tmp, path); err != nil {
 			return err
 		}
+	}
+	if err := install(s.Binary, s.BinDir()); err != nil {
+		return err
 	}
 	sock := s.SocketPath()
 	_ = os.Remove(sock) // a stale socket from an earlier run

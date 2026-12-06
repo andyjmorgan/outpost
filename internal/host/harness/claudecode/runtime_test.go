@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 type cliRig struct {
@@ -31,7 +32,7 @@ type cliRig struct {
 
 func newCLIRig(t *testing.T) *cliRig {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	fake, _ := filepath.Abs("testdata/fakecli")
 	store, err := session.Open(filepath.Join(dir, "sessions.db"))
 	if err != nil {
@@ -201,6 +202,43 @@ func TestAnInterruptAlwaysEndsTheTurn(t *testing.T) {
 		t.Fatalf("%d processes after an interrupt", n)
 	}
 	r.cmd(id, "session.delete", nil)
+}
+
+func TestCompletingASessionStopsTheCLIAndResumesItsConversation(t *testing.T) {
+	r := newCLIRig(t)
+	defer r.svc.Close()
+	exits := make(chan struct{}, 2)
+	r.a.Spawn = func(string) ([]string, func(int), func()) {
+		return nil, func(int) {}, func() { exits <- struct{}{} }
+	}
+	const id = "ses_complete"
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": cwd, "prompt": "first"})
+	first := r.until(id, "the first approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	// The stand-in writes its transcript when its first turn ends.
+	r.cmd(id, "request.answer", map[string]any{"requestId": first.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "the saved first turn", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+	r.cmd(id, "turn.send", map[string]any{"text": "hang"})
+	r.until(id, "the running turn", func(s *session.Session) bool { return s.Status == session.StatusRunning })
+	r.cmd(id, "session.archive", nil)
+	select {
+	case <-exits:
+	case <-r.ctx.Done():
+		t.Fatal("completion did not stop the Claude Code process")
+	}
+	r.cmd(id, "session.archive", map[string]any{"archived": false})
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("reopening started a process: %d launches", n)
+	}
+	r.cmd(id, "turn.send", map[string]any{"text": "follow-up"})
+	second := r.until(id, "the follow-up approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	launches := r.launches()
+	if len(launches) != 2 || *second.NativeID != *first.NativeID {
+		t.Fatalf("follow-up did not resume in a new process: %d launches, session %+v", len(launches), second)
+	}
+	if args := strings.Join(toStrings(launches[1]["argv"]), " "); !strings.Contains(args, "--resume "+*first.NativeID) {
+		t.Fatalf("follow-up did not resume the saved conversation: %s", args)
+	}
 }
 
 // A message queued behind a running turn is steered into it when sent now: one turn, the message

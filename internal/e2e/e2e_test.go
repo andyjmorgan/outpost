@@ -24,6 +24,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 	"github.com/andyjmorgan/outpost/internal/server"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 const canary = "PLAINTEXT-CANARY-outpost-e2e"
@@ -49,7 +50,7 @@ func newAgent(t *testing.T, home, promptURL string) *agent.Agent {
 		t.Fatal(err)
 	}
 	env := []string{"HOME=" + home, "FAKE_CLAUDE_LOG=" + filepath.Join(home, "cli.log"), "PATH=" + fakes + ":/usr/bin:/bin", "CODEX_INSTALL_DIR=" + fakes, "SHELL=/bin/sh", "LANG=C.UTF-8", "TMUX_TMPDIR=" + home}
-	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"), StablePromptURL: promptURL,
+	a := agent.New(agent.Options{DeviceID: "host-e2e", Version: "test", Home: home, StateDir: filepath.Join(home, ".config", "outpost-host"),
 		Env: func() []string { return append([]string(nil), env...) }})
 	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
 	return a
@@ -60,7 +61,7 @@ func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.S
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, Canary: []byte(canary), TestHooks: true}
 	hs := httptest.NewServer(srv.Handler())
-	home := t.TempDir()
+	home := testdir.New(t)
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +387,7 @@ func TestWrongKeysAndTamperingAreRefused(t *testing.T) {
 func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 	hub := hubtest.New()
 	defer hub.Close()
-	home := t.TempDir()
+	home := testdir.New(t)
 	a := newAgent(t, home, "")
 	store := &peer.Store{}
 	static, _ := store.Identity()
@@ -517,4 +518,29 @@ func TestTheSessionContractThroughTheRelay(t *testing.T) {
 	if st := &r.srv.Stats; st.TransportFrames.Load() == 0 || st.CanaryHits.Load() != 0 {
 		t.Fatalf("the relay saw plaintext: %d records, %d canary hits", st.TransportFrames.Load(), st.CanaryHits.Load())
 	}
+}
+
+// A key the machine does not trust yet can have it hold no more than a token's worth: a large
+// message ends the channel. Once the owner has signed in on it, the same channel takes one.
+func TestAStrangerCannotMakeTheMachineHoldALargeMessage(t *testing.T) {
+	r := start(t)
+	big := strings.Repeat("x", 200<<10)
+
+	key, _ := sc.GenerateKeypair()
+	c, err := r.dial(key, "IK")
+	must(t, err)
+	if err := c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": big}, nil); reason(err) != sc.ReasonDecryptFailed {
+		t.Fatalf("a large message from a stranger: %v", err)
+	}
+	<-c.Done()
+	if r.store.Lookup(sc.ClientID(key.Public)) != nil {
+		t.Fatal("the stranger's key was trusted")
+	}
+
+	c, err = r.dial(key, "IK")
+	must(t, err)
+	defer c.Close()
+	must(t, c.Call(r.ctx, wire.MethodAuthToken, map[string]string{"idToken": tokenFor("alice", key)}, nil))
+	// Unknown parameters are ignored, so this is only a large message to a method that answers.
+	must(t, c.Call(r.ctx, wire.MethodClaudeSessionsList, map[string]string{"pad": big}, nil))
 }

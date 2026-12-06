@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'vite'
+
+let bundle
+async function fixtureBundle() {
+  if (bundle) return bundle
+  const root = resolve(import.meta.dirname, '..')
+  const entry = join(root, 'tests/activity-fixture.tsx')
+  const built = await build({
+    configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',
+    plugins: [{ name: 'activity-fixture', enforce: 'pre', resolveId(source, importer) {
+      if (['SessionsPage.tsx', 'NewSessionDialog.tsx'].some(file => importer === join(root, 'src/pages', file)) && source === '../session/activity') return entry
+    } }],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'activityFixture' } },
+  })
+  const output = (Array.isArray(built) ? built[0] : built).output
+  bundle = { js: output.filter(o => o.type === 'chunk').map(o => o.code).join('\n'), css: output.filter(o => o.fileName.endsWith('.css')).map(o => o.source).join('\n') }
+  return bundle
+}
+
+export async function checkActivityFilters(browser, ok, shots) {
+  const { js, css } = await fixtureBundle()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  try {
+    await page.route('http://activity-fixture.test/**', route => {
+      const path = new URL(route.request().url()).pathname
+      if (/^\/harness\/[a-z-]+\.svg$/.test(path)) return route.fulfill({ contentType: 'image/svg+xml', body: readFileSync(join(import.meta.dirname, '../public', path)) })
+      return route.fulfill({ contentType: 'text/html', body: '<html><head></head><body><div id="root"></div></body></html>' })
+    })
+    await page.goto('http://activity-fixture.test/')
+    await page.addStyleTag({ content: css })
+    await page.addScriptTag({ content: js })
+    const trigger = page.getByRole('button', { name: 'Filters', exact: true })
+    const panel = page.getByRole('dialog', { name: 'Filters' })
+    const choice = name => panel.getByRole('checkbox', { name, exact: true })
+    const apply = count => panel.getByRole('button', { name: `Show ${count} ${count === 1 ? 'session' : 'sessions'}`, exact: true })
+    const summary = page.locator('[data-filter-summary]')
+    const sessionCount = () => page.locator('main [aria-label="Mark complete"]').count()
+    const shot = async name => {
+      if (!shots) return
+      mkdirSync(shots, { recursive: true })
+      await page.screenshot({ path: join(shots, `${browser.browserType().name()}-filters-${name}.png`) })
+    }
+    await trigger.click()
+    await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    const desktop = await panel.boundingBox()
+    assert.equal(desktop.x + desktop.width, 1280)
+    assert.equal(desktop.y, 0)
+    assert.equal(desktop.height, 800)
+    assert.equal(await panel.getByRole('tab').count(), 0)
+    await choice('minigpu').check()
+    await choice('macbook').check()
+    await choice('andyjmorgan/outpost').check()
+    assert.equal(await sessionCount(), 4, 'draft must not alter Activity')
+    await apply(2).waitFor()
+    await shot('desktop-light')
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await shot('desktop-dark')
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await apply(2).click()
+    await summary.waitFor()
+    assert.equal(await sessionCount(), 2)
+    assert.equal(await summary.innerText(), 'minigpu +1 · outpost')
+    ok('Activity drawer applies machine and repository multiselect, including secondary repositories', true)
+
+    await trigger.click()
+    await panel.getByRole('button', { name: 'Reset all' }).click()
+    await apply(4).waitFor()
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await sessionCount(), 2)
+    await page.waitForFunction(() => document.activeElement?.closest('[data-activity-filters]'))
+    await trigger.click()
+    assert.equal(await choice('minigpu').isChecked(), true)
+    await choice('studio').check()
+    await page.mouse.click(100, 200)
+    await panel.waitFor({ state: 'hidden' })
+    await trigger.click()
+    assert.equal(await choice('studio').isChecked(), false)
+    await panel.getByRole('button', { name: 'Reset all' }).click()
+    await apply(4).click()
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await sessionCount(), 4)
+    assert.equal(await summary.count(), 0)
+    ok('Escape and backdrop cancel the draft; Reset all applies only on confirmation', true)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await trigger.click()
+    await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    const mobile = await panel.boundingBox()
+    assert.equal(mobile.x, 0)
+    assert.equal(mobile.width, 390)
+    assert.equal(mobile.y + mobile.height, 844)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    await choice('minigpu').check()
+    await choice('macbook').check()
+    await shot('mobile-machines')
+    const machines = panel.getByRole('tab', { name: /^Machines/ })
+    await machines.focus()
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await panel.getByRole('tab', { name: /^Repositories/ }).getAttribute('aria-selected'), 'true')
+    await panel.getByRole('searchbox').fill('andyjmorgan')
+    assert.equal(await panel.getByRole('checkbox').count(), 2)
+    await panel.getByRole('searchbox').fill('outpost')
+    assert.equal(await panel.getByRole('checkbox').count(), 1)
+    await choice('andyjmorgan/outpost').check()
+    await panel.getByRole('searchbox').fill('')
+    await apply(2).waitFor()
+    await shot('mobile-light')
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await shot('mobile-dark')
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await machines.click()
+    assert.equal(await choice('minigpu').isChecked(), true)
+    await apply(2).click()
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await sessionCount(), 2)
+    ok('phone bottom sheet keeps selections across tabs, with keyboard navigation and repository search', true)
+
+    await trigger.click()
+    await panel.getByRole('button', { name: 'Reset all' }).click()
+    const handle = panel.locator('[aria-hidden="true"]').first()
+    const handleBox = await handle.boundingBox()
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + 90, { steps: 5 })
+    await page.mouse.up()
+    await panel.waitFor({ state: 'hidden' })
+    assert.equal(await sessionCount(), 2)
+    await trigger.click()
+    await panel.getByRole('tab', { name: /^Repositories/ }).click()
+    await page.evaluate(() => window.updateFilterFixture('add'))
+    await choice('andyjmorgan/new-project').waitFor()
+    await page.evaluate(() => window.updateFilterFixture('remove'))
+    await apply(0).waitFor()
+    assert.equal(await choice('andyjmorgan/outpost').isChecked(), true)
+    await apply(0).click()
+    await page.getByText('No matching sessions', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
+    await page.getByText('No sessions yet', { exact: true }).waitFor()
+    assert.deepEqual(errors, [])
+    ok('swipe cancels edits, live repository changes update choices, and empty results can be cleared', true)
+  } catch (error) {
+    if (errors.length) console.error('Activity fixture browser errors:', errors)
+    throw error
+  } finally {
+    await page.close()
+  }
+}
+
+// Run alone while working on the panel, or as part of the full browser suite.
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const pw = await import('playwright')
+  for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['chromium']) {
+    const browser = await pw[engine].launch()
+    try { await checkActivityFilters(browser, name => console.log(`ok ${engine} ${name}`), process.env.SHOTS) }
+    finally { await browser.close() }
+  }
+}

@@ -3,7 +3,7 @@ title: Track subscription usage
 nav: Subscription usage
 group: Work with agents
 order: 7
-description: Read Claude Code, Codex and Gemini usage windows, and choose between Claude Code and Codex by available subscription capacity.
+description: Read Claude Code, Codex and Gemini usage windows, and choose an agent by available subscription capacity.
 ---
 
 ## Read usage and reset times
@@ -16,7 +16,7 @@ Gemini uses the account signed in to Antigravity CLI. Its usage separates Gemini
 
 ## Use another subscription on the same machine
 
-The usual CLI sign-in appears as **Default sign-in**. To add a subscription, create a directory named for it under the host's configuration directory and sign in there. For a profile called **Work**, run the commands for the provider you use.
+The usual CLI sign-in appears as **Default sign-in**. To add a subscription, create a directory named for it under the host's configuration directory and sign in there. On macOS or Linux, use the commands below for a profile called **Work**. Run the commands for the provider you use.
 
 ```sh
 state_dir="${OUTPOST_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/outpost-host}"
@@ -32,7 +32,7 @@ Restart the Outpost host after adding a directory. Choose **Subscription** when 
 
 ## Delegate new work by headroom
 
-In **Preferences**, find **New sessions start with** and set **Agent** to **Most headroom**. For a new web-console session, Outpost compares Claude Code and Codex subscription profiles on the selected machine. It preselects the profile with the most reported headroom. Gemini is excluded from this ranking; select it explicitly when you want to use it.
+In **Preferences**, find **New sessions start with** and set **Agent** to **Most headroom**. On web and iOS, Outpost compares Claude Code and Codex subscription profiles with the native Gemini quota on the selected machine. For Gemini it uses the lower of the remaining five-hour and weekly allowances. When Gemini wins, the picker selects your last native Gemini model if available, or another native model from the machine. You can change the model before starting.
 
 Outpost compares each subscription’s fullest account-wide usage window. For example, if Claude is 20% through its five-hour allowance but 80% through its weekly allowance, its tightest window has 20% left. If Codex has at least 45% left in each window, Outpost selects Codex. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
 

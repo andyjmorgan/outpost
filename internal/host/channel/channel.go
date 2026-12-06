@@ -377,6 +377,11 @@ func (c *Channel) receive(offset int64, data []byte) {
 		c.Fail(wire.CodeConflict, problem)
 		return
 	}
+	if len(data) == 0 {
+		// Nothing to deliver. Queued, empty frames would cost memory the window never counts.
+		c.mu.Unlock()
+		return
+	}
 	c.recvNext += int64(len(data))
 	c.inbox = append(c.inbox, data)
 	c.mu.Unlock()

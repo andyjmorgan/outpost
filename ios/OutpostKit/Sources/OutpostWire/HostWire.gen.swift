@@ -547,17 +547,20 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     public var sessionId: String?
     /// For a generic ping, the current host-minted pending request ID, when present.
     public var requestId: String?
+    public var kind: NoticeKind?
 
     enum CodingKeys: String, CodingKey {
         case message
         case sessionId
         case requestId
+        case kind
     }
 
-    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil) {
         self.message = message
         self.sessionId = sessionId
         self.requestId = requestId
+        self.kind = kind
     }
 
     public init(from decoder: Decoder) throws {
@@ -565,6 +568,7 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.kind = try c.decodeIfPresent(NoticeKind.self, forKey: .kind)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -572,14 +576,100 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(message, forKey: .message)
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encodeIfPresent(requestId, forKey: .requestId)
+        try c.encodeIfPresent(kind, forKey: .kind)
     }
 }
 
+/// How much an operator notice should interrupt. steer: the agent needs the owner to decide or act. info: for information only. Left out of host.notifyOperator it is steer; a relay from before kinds refuses the field, and the agent then sends again without it.
+public enum NoticeKind: Codable, Hashable, Sendable {
+    case steer
+    case info
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "steer": self = .steer
+        case "info": self = .info
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .steer: "steer"
+        case .info: "info"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct OperatorNoticeParams: Codable, Hashable, Sendable {
+    /// uuid the agent minted for this notice
+    public var id: String
+    /// The session whose agent sent it, when the caller is one.
+    public var sessionId: String?
+    public var kind: NoticeKind
+    /// The agent's own words. Absent for the generic alert.
+    public var message: String?
+    /// The session's pending request, when the notice is about one.
+    public var requestId: String?
+    public var at: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId
+        case kind
+        case message
+        case requestId
+        case at
+    }
+
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, requestId: String? = nil, at: String) {
+        self.id = id
+        self.sessionId = sessionId
+        self.kind = kind
+        self.message = message
+        self.requestId = requestId
+        self.at = at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.kind = try c.decode(NoticeKind.self, forKey: .kind)
+        self.message = try c.decodeIfPresent(String.self, forKey: .message)
+        self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.at = try c.decode(String.self, forKey: .at)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(requestId, forKey: .requestId)
+        try c.encode(at, forKey: .at)
+    }
+}
+
+/// What the session needs, or cleared: the pending request named by requestId was answered or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared in host.hello.
 public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
     case approval
     case question
     case failed
     case completed
+    case cleared
     case unknown(String)
 
     public init(rawValue: String) {
@@ -588,6 +678,7 @@ public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
         case "question": self = .question
         case "failed": self = .failed
         case "completed": self = .completed
+        case "cleared": self = .cleared
         default: self = .unknown(rawValue)
         }
     }
@@ -598,6 +689,7 @@ public enum HostLifecycleParamsAttention: Codable, Hashable, Sendable {
         case .question: "question"
         case .failed: "failed"
         case .completed: "completed"
+        case .cleared: "cleared"
         case .unknown(let value): value
         }
     }
@@ -619,6 +711,7 @@ public struct HostLifecycleParams: Codable, Hashable, Sendable {
     public var requestId: String?
     public var seq: Int
     public var at: String
+    /// What the session needs, or cleared: the pending request named by requestId was answered or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared in host.hello.
     public var attention: HostLifecycleParamsAttention
 
     enum CodingKeys: String, CodingKey {
@@ -4745,7 +4838,7 @@ public struct DirectorySibling: Codable, Hashable, Sendable {
     }
 }
 
-/// What a machine's agents may do to the owner's other machines: view (list and read), steer (start and drive sessions) or terminal (terminals and files too).
+/// What a machine's agents may do to the owner's other machines: view (list and read) or steer (start and drive sessions, terminals and files). terminal is the old name for steer: a machine reads it as steer, and the relay still sends it for a level saved under that name, which an older agent needs for terminals and files.
 public enum MachineLevel: Codable, Hashable, Sendable {
     case view
     case steer
@@ -5101,9 +5194,9 @@ public struct ClientKey: Codable, Hashable, Sendable {
 
 public struct McpSetting: Codable, Hashable, Sendable {
     public var enabled: Bool
-    /// The MCP key may steer; otherwise it only reads (view).
+    /// The MCP key may steer, which includes starting sessions in full-access mode and moving sessions into it (the terminal scope); otherwise it only reads (view).
     public var steer: Bool
-    /// With steer: the MCP key also holds the terminal scope, so it may start sessions in full-access mode and move sessions into it. Left out (a browser from before it), the machine keeps what the key holds. A machine that predates it ignores it and grants view and steer only.
+    /// Retired: steer decides. A browser sends it equal to steer for machines from when full access was a separate setting; a current machine does not read it.
     public var fullAccess: Bool?
     /// Assigned by the server on each change; a machine refuses one older than the last it took.
     public var revision: Int?
@@ -5142,7 +5235,7 @@ public struct McpSetting: Codable, Hashable, Sendable {
 public struct McpState: Codable, Hashable, Sendable {
     public var enabled: Bool
     public var steer: Bool
-    /// The MCP key holds the terminal scope. Left out by a machine that predates the setting.
+    /// Equal to steer, for browsers from when full access was a separate setting. Left out by a machine that predates it.
     public var fullAccess: Bool?
     /// The MCP key's client id, while enabled.
     public var clientId: String?
@@ -5193,27 +5286,88 @@ public struct McpState: Codable, Hashable, Sendable {
 public struct GrantsListResult: Codable, Hashable, Sendable {
     public var grants: [ClientKey]
     public var mcp: McpState
+    /// The owner's other machines this one may talk to, as a browser last set them (machines.set): an empty list when none. Left out only by a machine from before machines.set.
+    public var machines: [TrustedMachine]?
 
     enum CodingKeys: String, CodingKey {
         case grants
         case mcp
+        case machines
     }
 
-    public init(grants: [ClientKey], mcp: McpState) {
+    public init(grants: [ClientKey], mcp: McpState, machines: [TrustedMachine]? = nil) {
         self.grants = grants
         self.mcp = mcp
+        self.machines = machines
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.grants = try c.decodeLossyArray(ClientKey.self, forKey: .grants) ?? []
         self.mcp = try c.decode(McpState.self, forKey: .mcp)
+        self.machines = try c.decodeLossyArray(TrustedMachine.self, forKey: .machines)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(grants, forKey: .grants)
         try c.encode(mcp, forKey: .mcp)
+        try c.encodeIfPresent(machines, forKey: .machines)
+    }
+}
+
+public struct TrustedMachine: Codable, Hashable, Sendable {
+    public var deviceId: String
+    /// Hex, the machine's Noise static public key, as the browser itself pinned it.
+    public var noisePub: String
+    public var level: MachineLevel
+
+    enum CodingKeys: String, CodingKey {
+        case deviceId
+        case noisePub
+        case level
+    }
+
+    public init(deviceId: String, noisePub: String, level: MachineLevel) {
+        self.deviceId = deviceId
+        self.noisePub = noisePub
+        self.level = level
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.deviceId = try c.decode(String.self, forKey: .deviceId)
+        self.noisePub = try c.decode(String.self, forKey: .noisePub)
+        self.level = try c.decode(MachineLevel.self, forKey: .level)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(deviceId, forKey: .deviceId)
+        try c.encode(noisePub, forKey: .noisePub)
+        try c.encode(level, forKey: .level)
+    }
+}
+
+public struct TrustedMachines: Codable, Hashable, Sendable {
+    public var machines: [TrustedMachine]
+
+    enum CodingKeys: String, CodingKey {
+        case machines
+    }
+
+    public init(machines: [TrustedMachine]) {
+        self.machines = machines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.machines = try c.decodeLossyArray(TrustedMachine.self, forKey: .machines) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(machines, forKey: .machines)
     }
 }
 

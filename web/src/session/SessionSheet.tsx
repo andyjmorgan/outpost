@@ -4,7 +4,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
 import { Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
-import { cn } from '../lib'
+import { cn, linkTarget } from '../lib'
+import { LoopbackSignIn, signInCallbackPort } from './LoopbackSignIn'
 import type { HostConnection } from '../outpost/connection'
 import type { MCPSignIn, Session, SessionDetails } from '../outpost/sessions'
 
@@ -58,7 +59,7 @@ const live = (st: SignInState): st is Extract<SignInState, { phase: 'waiting' }>
 /**
  * onCompact, when given, offers to summarise the conversation so far to free the window. It is
  * left out when this browser may not steer the session. onSignIn and onReconnect, likewise,
- * start a tool server's sign-in (its link also lands in the conversation) and connect it again.
+ * start a tool server's sign-in in this pane and connect it again.
  */
 export function SessionSheet({ conn, session, workspace, onClose, onCompact, onSignIn, onReconnect, inline, shown = true, passive = false }: {
   conn: HostConnection | undefined
@@ -333,6 +334,9 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                       // One that needed no page has failed once the harness says so.
                       const pending = !!sign && live(sign) && s.status !== 'connected' && !(sign.phase === 'waiting' && !sign.url && s.status === 'failed')
                       const open = pending && !!sign.url
+                      const callbackPort = open && sign.callback ? signInCallbackPort(sign.url) : null
+                      // Where the sign-in really leads: the server chose its own name.
+                      const link = open ? linkTarget(sign.url) : null
                       const st = pending ? { label: open ? 'Waiting for sign-in…' : 'Connecting…', tone: 'text-info' } : SERVER[s.status] ?? { label: s.status, tone: 'text-muted-foreground' }
                       const busyRow = sign?.phase === 'starting' || sign?.phase === 'reconnecting'
                       // Only Claude Code takes these from here.
@@ -365,11 +369,17 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                           {open && (
                             <div className="mt-1 ml-3.5 rounded-lg border border-border bg-card p-2.5 text-xs">
                               <p className="text-muted-foreground">
-                                {sign.callback ? 'The sign-in link is also in the conversation. Signing in on another device? Paste the localhost address it ends on there.' : 'Finish signing in on the page, then reconnect it here.'}
+                                {sign.callback ? 'Finish signing in on the page. Signing in on another device? Paste the localhost address it ends on below.' : 'Finish signing in on the page, then reconnect it here.'}
                               </p>
+                              {link && <p data-link-host="" className="mt-2 break-all font-mono text-muted-foreground">{link.host}</p>}
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                <Button asChild size="sm" variant="primary">
-                                  <a href={sign.url} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                {link && !link.hasCredentials && (
+                                  <Button asChild size="sm" variant="primary">
+                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                  </Button>
+                                )}
+                                <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
+                                  Copy link
                                 </Button>
                                 {!sign.callback && onReconnect && (
                                   <Button variant="outline" size="sm" data-testid={`mcp-reconnect-${s.name}`} onClick={() => void reconnect(s.name)}>
@@ -382,6 +392,11 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                                   </Button>
                                 )}
                               </div>
+                              {callbackPort !== null && conn && onSignIn && (
+                                <LoopbackSignIn key={sign.url} port={callbackPort} canSteer loopback={async (port, pathAndQuery) =>
+                                  (await conn.call('http.loopbackGet', { port, pathAndQuery }, 30000)).status
+                                } />
+                              )}
                             </div>
                           )}
                           {sign?.phase === 'error' && <p className="ml-3.5 break-words text-[11.5px] text-danger">{sign.message}</p>}

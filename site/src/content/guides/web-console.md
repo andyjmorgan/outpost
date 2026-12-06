@@ -1,22 +1,40 @@
 ---
-title: Use the web console on Android and desktop
-nav: Android and desktop
+title: Use the Outpost console
+nav: Using the console
 group: Get started
-order: 2
-description: Start a session in a desktop browser and continue it on Android while your coding agent works on the same host.
+order: 2.5
+description: Find sessions, send commands and review work in the web console or desktop app.
 ---
 
-## Open the web console
+<span id="open-the-web-console"></span>
 
-Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in your Android or desktop browser. Sign in with the account you used to connect your machine. Under **Activity**, open an existing session or choose **New**.
+## Open the console
 
-Under **Machines**, you can see every host connected to your account. Choose a host when you create a session. The browser is your client. Claude Code, Codex or Gemini runs on the connected Mac or Linux host, using its repositories, tools and signed-in account. If this is your first session, [connect a machine](/docs/).
+Open the [web console](https://dash.agentoutpost.app/) in a browser, or use the [desktop app](/docs/desktop/). Sign in with the account you used to connect your host. Both use the same session controls.
 
-## Move between desktop and Android
+Under **Activity**, open a session or choose **New**. Under **Machines**, select a host to see its status and tools. If you have not connected a host yet, follow the [quickstart](/docs/).
 
-Start a task in your desktop browser, then open the web console on Android with the same account. Select the same session under **Activity** to read the response, review **Changes** or answer a pending approval. Closing the browser leaves the agent running on the host.
+## Organize the sidebar
 
-On desktop, you can also [open a shell or attach to tmux](/docs/terminal/). For iPhone access, see [connect from iPhone](/docs/ios/).
+At desktop width, Activity lists every open session. On a phone, it shows the latest 10. Folded Agents, Terminals and Usage sections keep their saved state when the sidebar narrows to icons. Select the terminal icon to show machines, or the usage gauge to open account usage.
+
+You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
+
+## When a machine cannot reconnect
+
+A red count on **Machines** means some hosts could not reconnect after repeated attempts. It remains visible when the sidebar is collapsed. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
+
+An offline host stays quiet until it appears online again. Check its network connection and whether the computer is awake. If a new host asks for **Sign in again**, that is a [device-pairing security check](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again); finish the sign-in before retrying.
+
+<span id="move-between-desktop-and-android"></span>
+
+## Continue on another device
+
+Open Outpost on the other device and sign in with the same account. Select the session under **Activity** to read its replies, review **Changes** or answer a pending approval. Closing the app or browser leaves the agent running on its host.
+
+At desktop width, you can also [open a terminal](/docs/terminal/). See [iPhone and iPad access](/docs/ios/) for Safari and native app notifications.
+
+A background browser tab does not keep your phone quiet. While you use the console, it reports when it displays an approval or question so Outpost can avoid a duplicate phone alert. See [when notifications reach each device](/docs/notifications/).
 
 ## Work in the session canvas
 

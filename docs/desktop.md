@@ -27,23 +27,180 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   `X-Outpost-Desktop` header. A page elsewhere can't set that header without a preflight the
   server never answers. Nothing behind the port carries a sign-in either: that lives in the
   window's storage.
+- **The launch key.** Those checks stop a web page, not a program: another account on the
+  computer can send any header with `curl`. So at each start the app makes a random key and
+  gives it to its window in the first address it loads, `/desktop/enter?key=…`. The server
+  answers with the key as a cookie that scripts can't read (`HttpOnly`, `SameSite=Strict`,
+  only for `/desktop/`) and sends the window on to `/`, so the key stays out of the address.
+  Every `/desktop/…` path refuses a request without that cookie, the window's state, its
+  events and the notifications included. The two exceptions are how a browser or the window
+  first arrives: `/desktop/callback` and `/desktop/enter`.
+- **The Outpost server's answers can't act as pages.** What `dash.agentoutpost.app` answers is
+  served from the app's origin, where the client keeps its keys. The client only reads those
+  answers with `fetch` and over sockets, so each one is passed on with
+  `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff`: loaded as a page, it runs nothing. Cookies are dropped
+  both ways. A cookie belongs to `127.0.0.1` whatever the port, so the window would otherwise
+  send the server the cookies of other programs on the computer.
 - **Sign-in in the system browser.** Google and others refuse sign-in inside an embedded web view.
   The client creates the usual sign-in request (PKCE, with this browser's key as the nonce) and
-  asks the app to open it in the system browser. `/desktop/open` opens only the identity
-  provider's own addresses, as named by the server's `/api/v1/config`. The identity provider
-  returns the browser to `http://127.0.0.1:47615/desktop/callback`. The app hands that answer
-  to the window's `/auth/callback`, where the client finishes as usual, and tells the browser
-  tab to close. A forged callback fails, because the window refuses a state it didn't create.
-  Signing out also ends the identity provider's session in the system browser.
+  asks the app to open it in the system browser. The identity provider is built into the app
+  (`DefaultIssuer` in `internal/host/config`), like the server's address: `/desktop/open` opens
+  only `https` addresses on that host, and writes the address out afresh before the operating
+  system's opener gets it. The server still says where the sign-in page is (`/api/v1/config`,
+  which it reads from the identity provider), but the app answers that path itself and refuses
+  an answer that names another identity provider, a page on another host, or no sign-in at all
+  (only a [test build](#build-and-run) takes "no sign-in").
+  The identity provider returns the browser to `http://127.0.0.1:47615/desktop/callback`. The
+  app hands that answer to the window's `/auth/callback`, where the client finishes as usual,
+  and tells the browser tab to close. Any web page can send a browser to that address, so the
+  app remembers the `state` of each sign-in it opened, for 10 minutes, and moves the window
+  only for one of those, once. Anything else gets the same page and the window stays where it
+  is. Signing out also ends the identity provider's session in the system browser.
 - **Knowing itself.** `/desktop/self` reads the host agent's `device.json` and `status.json` (the
   state directory from `internal/host/config`). The client marks that machine **This machine**,
-  lists it first and picks it first for a new session.
+  lists it first and picks it first for a new session. It also says which server the app works
+  with (`controlPlane`), for commands to copy: the page's own address is the loopback one.
 - **Staying connected.** Closing the window hides it, and the app stays in the tray (on macOS, in
   the menu bar). **Quit Outpost** in the tray menu quits. Only one copy runs at a time; opening
   it again brings the window forward.
+- **Nothing for a page to call.** Wails answers a page's calls (open an address, show a dialog,
+  read the clipboard, move the window) at `/wails/runtime` on its own asset server, and in
+  v3.1.0 it answers any page in the window, whatever its origin. The app uses none of that:
+  the window, the tray, the single instance and the notification service are driven from Go,
+  and the page reaches the app only through `/desktop/…`. So the asset server answers 404 to
+  everything (`Assets.Middleware` in `desktop/main.go`). The window also denies every
+  permission a page can ask for (camera, microphone, location, the web view's own
+  notifications, reading the clipboard, and on Windows the rest of WebView2's list). Copy
+  buttons need none, and the app's [notifications](#notifications) are the system's, shown
+  from Go. Wails v3.1.0 has no hook to stop the window leaving the loopback address, so that
+  is not enforced.
+- **When it can't start.** If another program holds port 47615, the app says so in a dialog
+  and quits.
+
+- **Talking to the host on this computer.** The app reaches its own host agent directly, not
+  through the relay. The agent listens on a socket only the user can open
+  (`internal/host/usersock`; `status.json` names it as `clientSocket`). The window opens
+  `ws://127.0.0.1:47615/desktop/host`, and the app pipes each message to that socket and back
+  (`desktop/hostbridge.go`), so it only ever sees ciphertext. The channel is the one a browser
+  opens through the relay: the same Noise handshake (IK the first time, then KK) and JSON-RPC,
+  served by the same handler in the agent (`peer.ServeLocal`). The agent's public key comes
+  from `status.json` (`hostKey`), not from the relay.
+  - **Opening the socket proves nothing.** Agent sessions run as the same user and can open it
+    too. A key is trusted because the agent knows it, or because it presents the owner's
+    sign-in token, exactly as through the relay.
+  - **One path per machine.** `web/src/outpost/hosts.ts` uses the local path for this machine
+    and the relay for the others. It falls back to the relay only when the local socket never
+    opens (the agent isn't running, or is one from before it listened there), and never holds
+    both, so no event arrives twice.
+  - **No header on a socket.** A browser can't add `X-Outpost-Desktop` to a WebSocket, so
+    `/desktop/host` relies on the Host check, requires this origin's Origin, and requires the
+    launch key, which a socket carries as a cookie. Without the key, the port would open the
+    user's own socket to every other account on the computer.
+  - **Checking it.** The check runs outside the window, so it needs the launch key. Start the
+    app with `OUTPOST_DESKTOP_KEY` set to 32 or more random characters, which it then uses as
+    the key. With the agent running too:
+    `OUTPOST_DESKTOP_LIVE=1 OUTPOST_DESKTOP_KEY=<the same> go test -run TestLiveHostBridge -v .`
+    in `desktop/`.
+
+- **Telling the page about the window.** `GET /desktop/window` answers with what the app knows
+  now: whether the window is showing and focused, how long since the keyboard or mouse was
+  used in any app, whether the screen is locked, and whether the system lets the app notify.
+  `GET /desktop/events` stays open and sends a line of JSON when the window shows, hides,
+  or gains or loses the keyboard, and when a notification is clicked (`desktop/events.go`,
+  `web/src/desktop.ts`). See
+  [What the app knows about its window](#what-the-app-knows-about-its-window).
+- **System notifications.** When a session needs an answer (an approval or a question) and
+  you are at the computer but not in Outpost, the app shows a system notification. Clicking
+  it brings the window forward at that session, and it is taken back once the request is
+  answered. **Notify me on this computer** in Preferences turns it off; the switch belongs to
+  the computer, not the account. See [Notifications](#notifications).
+- **A dot on the tray icon** while a session is waiting on you, with the count in the icon's
+  tooltip. The page says how many (`POST /desktop/attention {"waiting": n}`, 0 to 9999) and
+  the shell draws the dot onto its own icon (`desktop/tray.go`): amber on Windows and Linux,
+  part of the template on macOS so it takes the menu bar's colour. The session on screen
+  counts too, since the window may be behind another or in the tray. In a browser the same
+  count is in the tab's title, `(2) Outpost`.
 
 Your phone and other browsers reach the computer's sessions through its host agent, as they do
 for any machine, whether or not the desktop app is open.
+
+## What the app knows about its window
+
+Closing the window hides it and the app stays connected, so the page has to know that nobody
+is looking. Read from Wails v3.1.0, the version in `desktop/go.mod`:
+
+| OS | How Wails hides the window | Source |
+| --- | --- | --- |
+| macOS | `[NSWindow orderOut:]` | `pkg/application/webview_window_darwin.go` |
+| Windows | `ShowWindow(SW_HIDE)`, then the WebView2 controller's `IsVisible` is set to false | `pkg/application/webview_window_windows.go`, `internal/webview2/pkg/edge/chromium.go` |
+| Linux | `gtk_widget_set_visible(window, false)` | `pkg/application/linux_cgo.go` |
+
+The page does not decide from what the web view reports. Measured on Linux (WebKitGTK 2.52,
+GTK 4.14, X11) with the window hidden to the tray: `document.visibilityState` is `hidden`,
+but `document.hasFocus()` stays true, and timers run at about half speed. So the app tells
+the page (`desktopEnv` in `web/src/outpost/presence.ts`): the page is in use only while the
+app says its window is showing and focused, and input arrived in the last 3 minutes. Until
+the app has answered, the page counts as away, so a failure leaves the phone alerted. The
+page asks again when the web view's own events fire and every 15 seconds, in case an event
+from the app is missed.
+
+The app does not use Wails' `ExecJS` to reach the page. Wails holds scripts back until its own
+runtime has loaded in the page, and this page is the web client from the loopback server,
+which never loads it, so nothing sent that way arrives. The page holds `/desktop/events` open.
+
+How the app reads the person's last input and the lock (`desktop/idle_*.go`):
+
+| OS | Last input | Screen locked |
+| --- | --- | --- |
+| macOS | `CGEventSourceSecondsSinceLastEventType` | `CGSSessionScreenIsLocked` in the session dictionary |
+| Windows | `GetLastInputInfo` | `OpenInputDesktop` is refused |
+| Linux | GNOME's `org.gnome.Mutter.IdleMonitor`; else the X screen saver extension, in an X11 session | logind's `LockedHint` |
+
+The X extension needs `libXss` (`libxss1`, or `libXScrnSaver` on Fedora), which the packages
+recommend and the app opens only if it is there.
+
+On Linux with neither source (KDE and others on Wayland), the app cannot say when the
+computer was last used. It then counts nobody as being at the computer and shows no
+notifications; the phone is alerted as usual.
+
+## Notifications
+
+`web/src/session/desktopNotice.ts` decides and `desktop/notify.go` shows, through Wails'
+notification service: the notification centre on macOS, toasts on Windows,
+`org.freedesktop.Notifications` on Linux.
+
+- **When.** A session starts waiting on an approval or a question, the app is not in use
+  (its window is hidden, behind another, or untouched for 3 minutes), the screen is
+  unlocked, and the keyboard or mouse was used in the last 60 seconds. A session that
+  finished or failed raises none. In the app you get the toast, and away from the computer
+  the phone has it.
+- **A note from an agent** (`notify_operator`) raises one the same way when it is one that
+  needs you (`steer`). A note that only informs (`info`) raises none. A click opens the
+  session that sent it.
+- **The phone waits 20 seconds.** While its window is not in use, the app tells the relay
+  whether a notification would be shown here (`nearby`: the same test as above, asked again
+  every 15 seconds). The relay then gives a request 20 seconds before it alerts the phone.
+  Clicking the notification opens the session and tells the relay the request was seen, and
+  the phone stays quiet. With notifications switched off, or nobody at the computer, the
+  app says `away` and the phone is alerted at once
+  ([contract](contract.md#alerts-seen-in-an-app)).
+- **What it says** comes from the page, which knows the session over its encrypted channel.
+  The title never passes the relay.
+- **A click** brings the window forward and opens the session. `/desktop/notify` takes only a
+  path of the client itself, so a notification can't send the window to another site.
+- **Permission.** macOS asks the first time, once you are signed in. If the system refuses,
+  Preferences says so. If the service can't start (no session bus on Linux, or `go run` on
+  macOS, which has no bundle), the app runs without notifications.
+
+Checked on Linux by running the app under Xvfb with a stand-in notification daemon and a real
+session asking for approval: in the tray with the mouse moving, one notification, taken back
+when the request was answered in a browser; in the tray and untouched for over a minute, none;
+with the window in front and in use, none. A click showed the window and opened the path.
+
+Not checked, for want of the machines: anything on macOS or Windows beyond compiling. That
+covers the idle and lock readings, the permission prompt, whether a hidden page keeps
+running on macOS (App Nap), and that Windows can't take a toast back.
 
 ## Build and run
 
@@ -58,6 +215,12 @@ cd desktop && go run .
 
 Tests: `cd desktop && go test ./...`.
 
+To run the app against another server, such as `outpost --dev` on this computer, set it at
+build time: `go build -ldflags "-X main.controlPlane=http://127.0.0.1:8080" .`
+Only such a test build accepts a server that asks for no sign-in, as `outpost --dev` does. The
+identity provider is set the same way, for a server with a sign-in of its own (it must be
+`https`): `-X main.issuer=https://auth.example/realms/test`.
+
 To package, install the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`)
 and run `scripts/package.sh <darwin|linux|windows> <version>` in `desktop/`. Packages land in
 `desktop/dist/`. The script builds the web client first unless `SKIP_WEB=1`.
@@ -67,6 +230,19 @@ and run `scripts/package.sh <darwin|linux|windows> <version>` in `desktop/`. Pac
 | `darwin` | macOS | `Outpost.app` (Intel and Apple silicon in one binary), as `.dmg` and `.zip` |
 | `windows` | anywhere with `makensis` | `outpost-desktop.exe` and a per-user installer, for amd64 and arm64 |
 | `linux` | Linux, per architecture | `.deb` and `.rpm`, plus an AppImage on x86_64 |
+
+**Linux and AppArmor.** Ubuntu 24.04 and later refuse unprivileged user namespaces to an app
+without an AppArmor profile that allows them (23.10 had this as an option, off by default), and
+WebKitGTK's sandbox needs one: without it the window fails at start with
+`bwrap: setting up uid map: Permission denied`. The `.deb` and `.rpm` carry a profile
+(`build/linux/apparmor-profile`) that, like Ubuntu's own for Chrome and VS Code, confines nothing
+and only allows user namespaces. Their install script copies it into `/etc/apparmor.d` where
+AppArmor 4 is present, and the package's removal takes it away again. A profile changed locally
+is left alone (local additions belong in `/etc/apparmor.d/local/outpost-desktop`), and one
+disabled under `/etc/apparmor.d/disable` is not loaded. A profile names a path, so the AppImage,
+which runs from wherever it was saved, does not start where the restriction is on: use the
+`.deb` there. CI installs the `.deb` on Ubuntu 24.04, opens the app, and checks that it does not
+start without the profile (`scripts/smoke-linux.sh`).
 
 ## Releases
 
@@ -102,10 +278,15 @@ The `outpost` client in the realm must allow the redirect URI
 `http://127.0.0.1:47615/desktop/callback`. Until it does, sign-in from the app stops at the
 identity provider with "Invalid parameter: redirect_uri".
 
-## Next: the host on this computer (agreed design, not built)
+## Next: the host on this computer (agreed design, partly built)
 
 The host agent stays its own process, the standalone `outpost-host`, so your phone can reach the
 computer when the app is closed, and a Mac can run the host with no app at all.
+
+Built: talking to it locally (above). Still to build: first-run setup and the two reuse items.
+Also open: the web client asks the relay for the list of machines before every connection,
+and the first pairing needs the identity provider, so the local path does not yet work with
+no internet at all. The agent's side does, once it knows a key.
 
 - **First-run setup.** After first sign-in, if `device.json` shows no host enrolled to this
   account, the app offers "Use this computer with Outpost". **Set up** copies the bundled
@@ -115,30 +296,20 @@ computer when the app is closed, and a Mac can run the host with no app at all.
   The app runs the agent's own commands and doesn't reimplement them. There's no token exchange:
   the approval is the user's consent to make the computer reachable. A host enrolled to another
   account is left alone, and the app says so.
-- **Talking to it locally.** The app reaches its own host over a socket only the user can open,
-  not through the relay. The web client runs the same Noise handshake (IK first, then KK) and
-  JSON-RPC as through the relay. The window opens `ws://127.0.0.1:47615/desktop/host`, and the
-  app's Go server pipes those bytes to the socket, so it only ever sees ciphertext. The host's
-  public key comes from disk, not from the relay. Noise is kept for authentication: agent
-  sessions also run as the user, and they must not get owner rights by opening the socket.
-- **In the host.** The socket reuses the user-only socket setup in `localmcp` and feeds the same
-  channel handler as the relay. The event hub already sends every subscriber its own copy, so a
-  local subscriber needs nothing new. The host writes its public key where the app can read it.
-- **In the web client.** `connection.ts` picks one path per machine: the local socket for this
-  machine, the relay for the others. It never uses both at once, so events never arrive twice.
-  Browsers can't add headers to a WebSocket, so `/desktop/host` relies on the Host and Origin
-  checks, with Noise as the real gate.
-- **Push presence.** The relay holds back phone alerts while a client is watching (`needsPush`
-  in `internal/server/push.go`). The host adds a "local client connected" flag to its relay
-  heartbeat, so a desktop that talks only locally still counts. The flag expires with the
-  heartbeat.
+- **Push presence.** The relay holds back phone alerts while someone is using an app, and
+  the app says when that is: the client reports a presence lease straight to the relay
+  ([contract.md](contract.md#presence-leases), `web/src/outpost/presence.ts`). A lease doesn't
+  depend on a channel, so it covers a desktop that talks to its host only locally, and an app
+  hidden in the tray stops holding alerts back. The app tells the page whether its window
+  is showing and focused; see
+  [What the app knows about its window](#what-the-app-knows-about-its-window).
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
   Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 
 ## Not built yet
 
-- **The host agent with the app:** see above. The Windows port of the agent is in PR #197,
-  which no Windows machine has run yet.
+- **The host agent with the app:** see above. The Windows host port has merged in PR #197
+  and passed its Windows CI job. The host still needs a separate installation; see the
+  [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
 - **Updates.** Updates are manual: install the newer package. The plan is to check the same
   Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
-- **Notifications** for attention signals while the window is hidden.

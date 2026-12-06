@@ -12,6 +12,14 @@ When a CLI on your machine opens a sign-in URL through Outpost’s browser helpe
 
 Some tools finish at a `localhost` or `127.0.0.1` address. On your phone, that address points to the phone while the CLI is waiting on the remote machine. Copy the full final address from the browser, return to the sign-in card, paste it in the callback field and select **Finish**. Outpost delivers it to the waiting CLI. This lets you complete the sign-in without opening a terminal on that machine.
 
+## Sign in to an MCP server
+
+For a Claude Code session in the web console or desktop app, open **Details**, then find the server under **Tool servers**. Choose **Sign in** when offered, then **Open sign-in** or **Copy link**. This server sign-in stays in Details; it does not add a card to the conversation.
+
+If signing in on another device ends at a localhost address, paste that final address into the callback field in Details and choose **Finish**. When the server’s sign-in ends on the provider’s site instead, return to Details and choose **Reconnect** when offered.
+
+These are sign-ins to a tool’s service. If Outpost asks you to sign in again when connecting to a new host, follow the [device-pairing instructions](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
+
 ## Answer a tool request
 
 An MCP tool can pause to ask you for information. MCP calls this an elicitation. For example, a deployment tool might ask for an environment, a replica count and a region. Fill in the request beside the conversation and select **Submit**. The tool receives your choices and can resume its work.

@@ -1,16 +1,20 @@
 ---
-title: Update the coding tools and the Outpost host
+title: Keep Outpost and your coding tools up to date
 nav: Software updates
 group: Manage machines
 order: 10
-description: Update Claude Code or Codex on a connected machine from the web console and check how the Outpost host updates itself.
+description: Update Claude Code, Codex or Gemini on a connected machine and check how the Outpost host and desktop app receive updates.
 ---
 
-## Update Claude Code or Codex
+<span id="update-claude-code-or-codex"></span>
 
-Open **Machines** in the web console and select an online host. Find Claude Code or Codex in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Your browser needs steering access to that host.
+## Update Claude Code, Codex or Gemini
 
-The selected machine runs the CLI’s own updater (`claude update` or `codex update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+Open **Machines** and select an online host. Find Claude Code, Codex or Gemini in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
+
+The selected machine runs the CLI’s own updater (`claude update`, `codex update` or `agy update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+
+If Gemini is missing from this list, update the Outpost host and client. The installed version remains visible when the release service cannot be reached.
 
 ## How automatic host updates work
 
@@ -18,9 +22,15 @@ A release build of the host checks for updates after startup and roughly every f
 
 A pending approval or other request for your input holds the restart until you answer. An active turn can delay the restart for up to 12 hours. Development builds skip automatic updates.
 
+The server operator chooses the host release offered to machines and can pin a machine to a specific release. A newer GitHub release may therefore differ from the version your host is offered. Hosts do not automatically install an older or equal version. Operators can follow the repository’s [host release procedure](https://github.com/andyjmorgan/outpost/blob/main/docs/releases.md#shipping-an-agent).
+
+## Update the desktop app
+
+Desktop updates are manual and separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) to install a newer app package.
+
 ## Check the installed version
 
-Run these commands on the machine that runs the host.
+Run these commands on the host. In Windows PowerShell, use `.\outpost-host.exe` from its installation folder in place of `outpost-host`.
 
 ```sh
 outpost-host version

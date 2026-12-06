@@ -34,3 +34,22 @@ func FolderCheck(f *fence.Fence) func(string) (string, error) {
 		return p, nil
 	}
 }
+
+// AttachmentCheck returns the check made of each file a message names as an image: an absolute
+// path, and not one the fence keeps every client out of (the agent's own state, which holds the
+// machine's key). The adapters read these files and send them to the model, so a caller with the
+// files scope could otherwise read through a session what files.read refuses it. Outside home is
+// allowed, as it is for a session's folder.
+func AttachmentCheck(f *fence.Fence) func(string) error {
+	return func(p string) error {
+		if !filepath.IsAbs(p) {
+			return &Error{Code: "invalid", Message: "An attached image needs its full path on this machine: " + p}
+		}
+		if f != nil {
+			if _, err := f.Resolve(p, true); err != nil {
+				return &Error{Code: "forbidden", Message: "The file " + p + " cannot be attached: no client may reach it.", Reason: "protected"}
+			}
+		}
+		return nil
+	}
+}

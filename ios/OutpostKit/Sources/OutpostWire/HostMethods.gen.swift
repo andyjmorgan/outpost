@@ -93,8 +93,10 @@ public enum HostMethods {
     public static let hostInfo = HostMethod<NoParams, HostInfoResult>("host.info")
     /// The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
-    /// Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
+    /// Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
+    /// Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.
+    public static let machinesSet = HostMethod<TrustedMachines, TrustedMachines>("machines.set", scope: "admin")
     /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
     public static let sessionsWatch = HostMethod<NoParams, SessionsWatchResult>("sessions.watch", scope: "view")
     /// The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
@@ -115,7 +117,7 @@ public enum HostMethods {
     public static let sessionInspect = HostMethod<SessionInspectParams, SessionDetails>("session.inspect", scope: "view")
     /// The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
     public static let sessionDebug = HostMethod<SessionDebugParams, JSONValue>("session.debug", scope: "admin")
-    /// Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
+    /// Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is returned for the details pane and is not added to the conversation. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
     public static let sessionMcpSignIn = HostMethod<SessionMcpServerParams, SessionMcpSignInResult>("session.mcpSignIn", scope: "steer")
     /// Connects one of a session's tool servers again (Claude Code only, mcp_reconnect): after a sign-in that ends on the provider's site, or to retry a failed server.
     public static let sessionMcpReconnect = HostMethod<SessionMcpServerParams, EmptyResult>("session.mcpReconnect", scope: "steer")
@@ -178,8 +180,10 @@ public enum HostNotifications {
     public static let hostMetrics = HostNotification<HostMetrics>("host.metrics")
     /// The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
     public static let hostKey = HostNotification<HostKeyParams>("host.key")
-    /// A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+    /// A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.
     public static let hostLifecycle = HostNotification<HostLifecycleParams>("host.lifecycle")
+    /// A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.
+    public static let operatorNotice = HostNotification<OperatorNoticeParams>("operator.notice")
     /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
     /// Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
@@ -256,6 +260,7 @@ extension HostMethods {
         "host.info": MethodCodec(HostMethods.hostInfo),
         "grants.list": MethodCodec(HostMethods.grantsList),
         "mcp.set": MethodCodec(HostMethods.mcpSet),
+        "machines.set": MethodCodec(HostMethods.machinesSet),
         "sessions.watch": MethodCodec(HostMethods.sessionsWatch),
         "sessions.folders": MethodCodec(HostMethods.sessionsFolders),
         "session.subscribe": MethodCodec(HostMethods.sessionSubscribe),
@@ -303,6 +308,7 @@ extension HostNotifications {
         "host.metrics": NotificationCodec(HostNotifications.hostMetrics),
         "host.key": NotificationCodec(HostNotifications.hostKey),
         "host.lifecycle": NotificationCodec(HostNotifications.hostLifecycle),
+        "operator.notice": NotificationCodec(HostNotifications.operatorNotice),
         "host.wake.ready": NotificationCodec(HostNotifications.hostWakeReady),
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),
         "session.events": NotificationCodec(HostNotifications.sessionEvents),

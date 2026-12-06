@@ -524,7 +524,7 @@
     },
     {
       "name": "host.lifecycle",
-      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.",
+      "summary": "A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.",
       "x-direction": "agent",
       "x-notification": true,
       "x-transport": "socket",
@@ -533,13 +533,21 @@
     },
     {
       "name": "host.notifyOperator",
-      "summary": "Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.",
+      "summary": "Alert the enrolled host's operator. An attributed caller may supply a short lock-screen message. kind steer (the default) is for an agent that is blocked on the owner; info is a status report. The relay leaves the phone alone while a client of the account that shows notices is in use: a steer alert then waits to be seen, as a request does, and an info alert is left to the app. Success means a phone was queued, or a client of the account is there to show it; 404 when there is neither.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/HostNotifyOperatorParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "operator.notice",
+      "summary": "A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/OperatorNoticeParams" } }]
     },
     {
       "name": "host.wake.ready",
@@ -656,12 +664,22 @@
     },
     {
       "name": "mcp.set",
-      "summary": "Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
+      "summary": "Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/McpSetting" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/McpState" } },
+      "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
+    },
+    {
+      "name": "machines.set",
+      "summary": "Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TrustedMachines" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TrustedMachines" } },
       "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
     },
     {
@@ -765,7 +783,7 @@
     },
     {
       "name": "session.mcpSignIn",
-      "summary": "Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.",
+      "summary": "Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is returned for the details pane and is not added to the conversation. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.",
       "x-direction": "plane",
       "x-scope": "steer",
       "paramStructure": "by-name",
@@ -1041,8 +1059,27 @@
         "properties": {
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Explicit lock-screen text." },
           "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
-          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." }
+          "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." },
+          "kind": { "$ref": "#/components/schemas/NoticeKind" }
         },
+        "additionalProperties": false
+      },
+      "NoticeKind": {
+        "type": "string",
+        "enum": ["steer", "info"],
+        "description": "How much an operator notice should interrupt. steer: the agent needs the owner to decide or act. info: for information only. Left out of host.notifyOperator it is steer; a relay from before kinds refuses the field, and the agent then sends again without it."
+      },
+      "OperatorNoticeParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "uuid the agent minted for this notice" },
+          "sessionId": { "type": "string", "description": "The session whose agent sent it, when the caller is one." },
+          "kind": { "$ref": "#/components/schemas/NoticeKind" },
+          "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The agent's own words. Absent for the generic alert." },
+          "requestId": { "type": "string", "description": "The session's pending request, when the notice is about one." },
+          "at": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "kind", "at"],
         "additionalProperties": false
       },
       "HostLifecycleParams": {
@@ -1053,7 +1090,7 @@
           "requestId": { "type": "string", "description": "Opaque Outpost request ID of the pending approval or question." },
           "seq": { "type": "integer", "minimum": 1 },
           "at": { "type": "string", "format": "date-time" },
-          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed"] }
+          "attention": { "type": "string", "enum": ["approval", "question", "failed", "completed", "cleared"], "description": "What the session needs, or cleared: the pending request named by requestId was answered or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared in host.hello." }
         },
         "required": ["v", "seq", "at", "attention"],
         "additionalProperties": false
@@ -2212,7 +2249,7 @@
       "MachineLevel": {
         "type": "string",
         "enum": ["view", "steer", "terminal"],
-        "description": "What a machine's agents may do to the owner's other machines: view (list and read), steer (start and drive sessions) or terminal (terminals and files too)."
+        "description": "What a machine's agents may do to the owner's other machines: view (list and read) or steer (start and drive sessions, terminals and files). terminal is the old name for steer: a machine reads it as steer, and the relay still sends it for a level saved under that name, which an older agent needs for terminals and files."
       },
       "DirectorySnapshotParams": {
         "type": "object",
@@ -2298,8 +2335,8 @@
         "x-go-ordered": true,
         "properties": {
           "enabled": { "type": "boolean" },
-          "steer": { "type": "boolean", "description": "The MCP key may steer; otherwise it only reads (view)." },
-          "fullAccess": { "type": "boolean", "description": "With steer: the MCP key also holds the terminal scope, so it may start sessions in full-access mode and move sessions into it. Left out (a browser from before it), the machine keeps what the key holds. A machine that predates it ignores it and grants view and steer only." },
+          "steer": { "type": "boolean", "description": "The MCP key may steer, which includes starting sessions in full-access mode and moving sessions into it (the terminal scope); otherwise it only reads (view)." },
+          "fullAccess": { "type": "boolean", "description": "Retired: steer decides. A browser sends it equal to steer for machines from when full access was a separate setting; a current machine does not read it." },
           "revision": { "type": "integer", "description": "Assigned by the server on each change; a machine refuses one older than the last it took." }
         },
         "required": ["enabled", "steer"]
@@ -2310,7 +2347,7 @@
         "properties": {
           "enabled": { "type": "boolean" },
           "steer": { "type": "boolean" },
-          "fullAccess": { "type": "boolean", "description": "The MCP key holds the terminal scope. Left out by a machine that predates the setting." },
+          "fullAccess": { "type": "boolean", "description": "Equal to steer, for browsers from when full access was a separate setting. Left out by a machine that predates it." },
           "clientId": { "type": "string", "description": "The MCP key's client id, while enabled." },
           "revision": { "type": "integer", "description": "The last setting revision the machine took." },
           "configured": { "type": "boolean", "description": "False on a machine with no Outpost MCP service to fetch the key from." }
@@ -2321,9 +2358,27 @@
         "type": "object",
         "properties": {
           "grants": { "type": "array", "items": { "$ref": "#/components/schemas/ClientKey" } },
-          "mcp": { "$ref": "#/components/schemas/McpState" }
+          "mcp": { "$ref": "#/components/schemas/McpState" },
+          "machines": { "x-go-omitzero": true, "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" }, "description": "The owner's other machines this one may talk to, as a browser last set them (machines.set): an empty list when none. Left out only by a machine from before machines.set." }
         },
         "required": ["grants", "mcp"]
+      },
+      "TrustedMachine": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "noisePub": { "type": "string", "description": "Hex, the machine's Noise static public key, as the browser itself pinned it." },
+          "level": { "$ref": "#/components/schemas/MachineLevel" }
+        },
+        "required": ["deviceId", "noisePub", "level"]
+      },
+      "TrustedMachines": {
+        "type": "object",
+        "properties": {
+          "machines": { "type": "array", "items": { "$ref": "#/components/schemas/TrustedMachine" } }
+        },
+        "required": ["machines"]
       },
       "SessionIdParams": {
         "type": "object",

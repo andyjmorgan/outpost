@@ -57,7 +57,7 @@ func newCluster(t *testing.T, n int) *cluster {
 			}
 			t.Cleanup(p.pool.Close)
 			if i == 0 {
-				if _, err := p.pool.Exec(context.Background(), `TRUNCATE devices, directory, preferences, relay_pods, relay_tickets, relay_presence CASCADE`); err != nil {
+				if _, err := p.pool.Exec(context.Background(), `TRUNCATE devices, directory, preferences, relay_pods, relay_tickets, relay_presence, relay_leases CASCADE`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -534,19 +534,19 @@ func TestAnAppOpenAtAnotherProcessHoldsBackAnAlert(t *testing.T) {
 	c.machine(0, "alice", "box1", newKey(t))
 	b := c.machine(1, "alice", "box2", newKey(t))
 	alert := pushAlert{attention: wire.AttentionApproval}
-	if !c.s[0].needsPush(c.conn(0, "box1"), alert) {
+	if c.s[0].routePush(c.conn(0, "box1"), alert) != pushNow {
 		t.Fatal("with no app open the alert was held back")
 	}
 	cli, _ := c.browser(1, 1, "alice", "box2")
 	clientSend(t, cli, sc.KindOpen, `{}`)
 	b.frame(t)
-	waitFor(t, "the alert to be held back", func() bool { return !c.s[0].needsPush(c.conn(0, "box1"), alert) })
+	waitFor(t, "the alert to be held back", func() bool { return c.s[0].routePush(c.conn(0, "box1"), alert) == pushNo })
 	// An operator's own alert always goes out.
-	if !c.s[0].needsPush(c.conn(0, "box1"), pushAlert{}) {
+	if c.s[0].routePush(c.conn(0, "box1"), pushAlert{}) != pushNow {
 		t.Fatal("an explicit alert was held back")
 	}
 	cli.Close(websocket.StatusNormalClosure, "")
-	waitFor(t, "the alert to go out again", func() bool { return c.s[0].needsPush(c.conn(0, "box1"), alert) })
+	waitFor(t, "the alert to go out again", func() bool { return c.s[0].routePush(c.conn(0, "box1"), alert) == pushNow })
 }
 
 // Changes to one account's preferences arriving at two processes at once each get their own
@@ -937,6 +937,8 @@ func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
 		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}:  1,
 		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "out"}: 1,
 		{name: "outpost.relay.draining"}:                                               0,
+		{name: "outpost.relay.alerts.held", label: "outcome=seen "}:                    0,
+		{name: "outpost.relay.alerts.held", label: "outcome=unseen "}:                  0,
 		{name: "outpost.relay.host.closes", label: "reason=fenced "}:                   0,
 		{name: "outpost.relay.drain.machines", label: "outcome=moved "}:                0,
 	} {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,6 +86,35 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 			t.Fatalf("the MCP key called %s: %v", m, err)
 		}
 	}
+	// Nor say which other machines this one may talk to: only an owner's browser does.
+	other := wire.TrustedMachine{DeviceID: "box-other", NoisePub: strings.Repeat("ab", 32), Level: wire.MachineLevelSteer}
+	if err := s.Call(r.ctx, wire.MethodMachinesSet, wire.TrustedMachines{Machines: []wire.TrustedMachine{other}}, nil); code(err) != peer.CodeForbidden {
+		t.Fatalf("the MCP key called machines.set: %v", err)
+	}
+	for what, bad := range map[string]wire.TrustedMachine{
+		"this machine itself": {DeviceID: r.hostID, NoisePub: other.NoisePub, Level: other.Level},
+		"a short key":         {DeviceID: "box-other", NoisePub: "abcd", Level: other.Level},
+		"an unknown level":    {DeviceID: "box-other", NoisePub: other.NoisePub, Level: "admin"},
+	} {
+		if err := b.Call(r.ctx, wire.MethodMachinesSet, wire.TrustedMachines{Machines: []wire.TrustedMachine{bad}}, nil); err == nil {
+			t.Fatalf("machines.set took %s", what)
+		}
+	}
+	var set1 wire.TrustedMachines
+	must(t, b.Call(r.ctx, wire.MethodMachinesSet, wire.TrustedMachines{Machines: []wire.TrustedMachine{other}}, &set1))
+	var held wire.GrantsListResult
+	must(t, b.Call(r.ctx, wire.MethodGrantsList, nil, &held))
+	if len(set1.Machines) != 1 || len(held.Machines) != 1 || held.Machines[0] != other {
+		t.Fatalf("machines.set: %+v, then grants.list: %+v", set1, held.Machines)
+	}
+	must(t, b.Call(r.ctx, wire.MethodMachinesSet, wire.TrustedMachines{Machines: []wire.TrustedMachine{}}, nil))
+	// A machine that trusts none says so with an empty list: a browser reads a missing one as
+	// an agent from before machines.set, and would never offer to confirm a machine to it.
+	var raw map[string]json.RawMessage
+	must(t, b.Call(r.ctx, wire.MethodGrantsList, nil, &raw))
+	if string(raw["machines"]) != "[]" {
+		t.Fatalf("grants.list with no machines: machines = %q", raw["machines"])
+	}
 	var list struct {
 		Grants []peer.Record
 		MCP    peer.MCPState
@@ -105,7 +135,7 @@ func TestABrowserTurnsTheMCPKeyOnAndOff(t *testing.T) {
 	s, err = r.dial(svc, "KK")
 	must(t, err)
 	must(t, s.Call(r.ctx, wire.MethodHostInfo, nil, &info))
-	if !slices.Equal(info.Scopes, []string{peer.ScopeView, peer.ScopeSteer}) {
+	if !slices.Equal(info.Scopes, []string{peer.ScopeView, peer.ScopeSteer, peer.ScopeTerminal}) {
 		t.Fatalf("steer scopes: %v", info.Scopes)
 	}
 	// Applying the same setting again (as each browser does) leaves the open channel be.

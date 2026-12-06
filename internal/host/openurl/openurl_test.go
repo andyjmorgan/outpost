@@ -270,13 +270,11 @@ func TestWrapEnvAndScripts(t *testing.T) {
 		t.Fatalf("env %v", env)
 	}
 	for _, c := range []struct{ name, source string }{{"outpost-browser", SourceBrowser}, {"xdg-open", SourceXdgOpen}} {
-		cmd := exec.Command(c.name, "https://example.com/a?b=c d")
-		cmd.Env = env
+		bin := hostenv.LookPath(env, "xdg-open")
 		if c.name == "outpost-browser" {
-			cmd = exec.Command(hostenv.Get(env, "BROWSER"), "https://example.com/a?b=c d")
-		} else {
-			cmd.Path = hostenv.LookPath(env, "xdg-open")
+			bin = hostenv.Get(env, "BROWSER")
 		}
+		cmd := exec.Command(bin, "https://example.com/a?b=c d")
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v %s", c.name, err, out)

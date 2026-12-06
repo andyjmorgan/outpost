@@ -113,10 +113,12 @@ const (
 	MethodHostMetrics = "host.metrics"
 	// MethodHostKey: The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
 	MethodHostKey = "host.key"
-	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.
 	MethodHostLifecycle = "host.lifecycle"
-	// MethodHostNotifyOperator: Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.
+	// MethodHostNotifyOperator: Alert the enrolled host's operator. An attributed caller may supply a short lock-screen message. kind steer (the default) is for an agent that is blocked on the owner; info is a status report. The relay leaves the phone alone while a client of the account that shows notices is in use: a steer alert then waits to be seen, as a request does, and an info alert is left to the app. Success means a phone was queued, or a client of the account is there to show it; 404 when there is neither.
 	MethodHostNotifyOperator = "host.notifyOperator"
+	// MethodOperatorNotice: A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.
+	MethodOperatorNotice = "operator.notice"
 	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
 	MethodHostWakeReady = "host.wake.ready"
 	// MethodHostWakeSet: Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.
@@ -141,8 +143,10 @@ const (
 	MethodHostInfo = "host.info"
 	// MethodGrantsList: The delegated keys the machine honours (only the Outpost MCP key) and the MCP setting. Only an owner's browser with admin, never a delegated key.
 	MethodGrantsList = "grants.list"
-	// MethodMcpSet: Turn the owner's Outpost MCP key on, off, read-only or full access on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
+	// MethodMcpSet: Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
 	MethodMcpSet = "mcp.set"
+	// MethodMachinesSet: Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.
+	MethodMachinesSet = "machines.set"
 	// MethodSessionsWatch: Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
 	MethodSessionsWatch = "sessions.watch"
 	// MethodSessionsFolders: The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
@@ -163,7 +167,7 @@ const (
 	MethodSessionInspect = "session.inspect"
 	// MethodSessionDebug: The raw CLI traffic of a session, captured per connection while an admin browser has it open (the wire debug view). action: prime (before starting or forking a session, to include its handshake), open, read (frames after the exclusive sequence after) or close. Keeps up to 512 messages or 4 MiB per open session in memory. read answers { first, last, frames }; the others answer {}.
 	MethodSessionDebug = "session.debug"
-	// MethodSessionMcpSignIn: Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is also added to the conversation as a link item with server set. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
+	// MethodSessionMcpSignIn: Starts the sign-in of one of a session's tool servers (Claude Code only, mcp_authenticate) and answers its page: { url, callback }. url is empty when the server signed in without help. The page is returned for the details pane and is not added to the conversation. callback: the sign-in ends on a localhost address on the machine, which the CLI listens on (http.loopbackGet can replay it from another device); false (a claude.ai connector): it ends on the provider's site, and session.mcpReconnect connects the server afterwards. Starts the process if it is not running, never replaces one.
 	MethodSessionMcpSignIn = "session.mcpSignIn"
 	// MethodSessionMcpReconnect: Connects one of a session's tool servers again (Claude Code only, mcp_reconnect): after a sign-in that ends on the provider's site, or to retry a failed server.
 	MethodSessionMcpReconnect = "session.mcpReconnect"
@@ -278,6 +282,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostKey, Direction: "agent", Notification: true},
 	{Name: MethodHostLifecycle, Direction: "agent", Notification: true},
 	{Name: MethodHostNotifyOperator, Direction: "agent", Notification: false},
+	{Name: MethodOperatorNotice, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeReady, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
@@ -291,6 +296,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},
 	{Name: MethodMcpSet, Direction: "plane", Notification: false},
+	{Name: MethodMachinesSet, Direction: "plane", Notification: false},
 	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
 	{Name: MethodSessionsFolders, Direction: "plane", Notification: false},
 	{Name: MethodSessionSubscribe, Direction: "plane", Notification: false},
