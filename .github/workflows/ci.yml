@@ -335,7 +335,8 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild build -quiet -project Outpost.xcodeproj -scheme Outpost \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO \
+            -skipPackagePluginValidation -skipMacroValidation
 
   release:
     name: Release
