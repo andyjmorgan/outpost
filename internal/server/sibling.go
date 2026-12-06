@@ -288,7 +288,13 @@ func (s *Server) connectLink(src *link, target string) {
 		src.shut([]byte(reason))
 		return
 	}
-	if !src.wire(func(kind byte, payload []byte) error { return up.send(append([]byte{kind}, payload...)) },
+	// A send that fails says only that the stream has ended. How it ended, with the target's
+	// reason or with none, is pumpLink's to read: shutting the link from here could get in
+	// ahead of a reason that has already arrived.
+	if !src.wire(func(kind byte, payload []byte) error {
+		_ = up.send(append([]byte{kind}, payload...))
+		return nil
+	},
 		func(reason []byte) {
 			_ = up.send(append([]byte{sc.KindClose}, reason...))
 			up.finish()
