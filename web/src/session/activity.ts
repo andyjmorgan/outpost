@@ -6,6 +6,7 @@ import { connect, FINAL, listRelayHosts, machineLabel, MOVED, reasonOf, supports
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
+import type { OperatorNotice } from './operatorNotice'
 
 export interface ActivityRow {
   hostId: string
@@ -24,6 +25,16 @@ export interface Activity {
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
   hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+}
+
+// Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
+// on the connections kept here.
+const noticeListeners = new Set<(n: OperatorNotice) => void>()
+
+/** Calls fn with each notice a session's agent sends, from any machine being watched. */
+export function onOperatorNotice(fn: (n: OperatorNotice) => void): () => void {
+  noticeListeners.add(fn)
+  return () => void noticeListeners.delete(fn)
 }
 
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
@@ -172,6 +183,11 @@ function start(): () => void {
           drop(hostId, self)
         },
       )
+      const offNotice = conn.on('operator.notice', (p) => {
+        if (!live || watches.get(hostId) !== self) return
+        const notice = { ...p, hostId, machine: known[hostId]?.machine ?? machine }
+        for (const fn of noticeListeners) fn(notice)
+      })
       const offClose = conn.onClose((reason) => {
         if (watches.get(hostId) !== self) return
         drop(hostId, self)
@@ -183,6 +199,7 @@ function start(): () => void {
       })
       self.off = () => {
         off()
+        offNotice()
         offClose()
       }
     } catch (e) {

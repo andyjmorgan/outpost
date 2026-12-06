@@ -705,6 +705,16 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 		if p.Message == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
 		}
+		// The owner's own clients first, over their encrypted channels: the relay cannot write
+		// into those, and it waits for a client in use to say it showed this. Nobody connected
+		// is no failure; the relay then alerts the phone.
+		kind := wire.NoticeKindSteer
+		if p.Kind != nil {
+			kind = *p.Kind
+		}
+		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
+			ID: wire.NewUUID(), SessionID: p.SessionID, Kind: kind, Message: p.Message, RequestID: p.RequestID, At: wire.Time(time.Now()),
+		})
 		return relay.NotifyOperator(ctx, p)
 	}
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {

@@ -42,6 +42,7 @@ const good = () => {
     closedReason: null,
     call: async () => ({ host: { hostname: 'box', home: '/' }, scopes: [] }),
     onClose: (fn: (reason: string) => void) => (state.closers.push(fn), () => {}),
+    on: () => () => {},
   })
 }
 

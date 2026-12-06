@@ -370,7 +370,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 		t.Fatalf("counted %d flushed", n)
 	}
 	// And holds nothing after: what arrives while it stops goes straight to the phone.
-	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}) {
+	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}, false) {
 		t.Fatal("a stopping process held an alert")
 	}
 }
@@ -378,7 +378,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 // An alert with nothing an app could name it by cannot wait for one.
 func TestAnAlertWithNoSessionIsNotHeld(t *testing.T) {
 	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
-	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}) {
+	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}, false) {
 		t.Fatal("held an alert no app could say it saw")
 	}
 }
@@ -403,7 +403,7 @@ func TestSeenAtAnotherProcess(t *testing.T) {
 	if route := c.s[0].routePush(c.conn(0, "box"), alert); route != pushHold {
 		t.Fatalf("a lease taken at the other process: route %d", route)
 	}
-	if !c.s[0].hold("alice", alert) || holding() != 1 {
+	if !c.s[0].hold("alice", alert, false) || holding() != 1 {
 		t.Fatal("the alert was not held")
 	}
 	// Word of another session changes nothing.
@@ -423,5 +423,439 @@ func TestSeenAtAnotherProcess(t *testing.T) {
 	c.s[1].holds.mu.Unlock()
 	if kept != 0 {
 		t.Fatalf("the other process kept %d", kept)
+	}
+}
+
+// reportsCleared has the machine's agent say it reports when a request is answered.
+func (r *alertRig) reportsCleared() {
+	r.t.Helper()
+	r.write(`{"jsonrpc":"2.0","method":"host.hello","params":{"os":"linux","arch":"amd64","agentVersion":"test","protocol":1,"capabilities":["` + clearedCapability + `"]}}`)
+	r.ping()
+}
+
+// cleared has the machine report that a request needs nobody any more. It carries the number
+// of the change that ended it, which the next alert may share.
+func (r *alertRig) cleared(session, request string) {
+	r.t.Helper()
+	r.write(fmt.Sprintf(`{"jsonrpc":"2.0","method":"host.lifecycle","params":{"v":1,"seq":%d,"at":%q,"attention":"cleared","sessionId":%q,"requestId":%q}}`,
+		r.seq+1, wire.Time(time.Now()), session, request))
+	r.ping()
+}
+
+func (r *alertRig) kept() int {
+	r.t.Helper()
+	store := r.s.Devices.(*MemoryStore)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return len(store.kept)
+}
+
+// Answered before anyone said they saw it: nothing is left to alert about.
+func TestAnAnsweredRequestIsTakenBack(t *testing.T) {
+	tune(t, &holdFor, 300*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.cleared(alertSession, alertRequest)
+	if r.holding() != 0 {
+		t.Fatal("an answered request is still held")
+	}
+	r.quiet(2*holdFor, "answered while it waited")
+	if n := r.s.stats.alertsHeld[heldAnswered].Load(); n != 1 {
+		t.Fatalf("counted %d answered", n)
+	}
+	// The request that follows at once shares the number of the change, and is not lost.
+	r.alert(wire.AttentionApproval, alertSession, otherRequest)
+	if r.holding() != 1 {
+		t.Fatal("the next request was dropped with the one it followed")
+	}
+	// Word of another request, or of one nobody holds, changes nothing.
+	r.cleared(alertSession, alertRequest)
+	r.cleared(otherSession, otherRequest)
+	r.pushed("the next request, which nobody saw")
+}
+
+// Seen is not answered. Whoever saw a request and then left Outpost is alerted on the phone.
+func TestSeenThenLeft(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	waitFor(t, "the seen request to be kept", func() bool { return r.kept() == 1 })
+	r.quiet(300*time.Millisecond, "still in the app")
+	r.lease("away")
+	if got := r.pushed("they left without answering"); !strings.Contains(got, alertRequest) || !strings.Contains(got, alertSession) {
+		t.Fatalf("the alert lost what it is about: %s", got)
+	}
+	// Once.
+	r.lease("active")
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "after the one alert")
+	if n := r.s.stats.alertsKept[keptLeft].Load(); n != 1 {
+		t.Fatalf("counted %d left", n)
+	}
+}
+
+func TestSeenThenAnswered(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	// Seen before the machine's word arrived, and kept all the same.
+	r.seen("web:alice", alertSession, alertRequest)
+	r.alert(wire.AttentionQuestion, alertSession, alertRequest)
+	waitFor(t, "the seen request to be kept", func() bool { return r.kept() == 1 })
+	r.cleared(alertSession, alertRequest)
+	if r.kept() != 0 {
+		t.Fatal("an answered request is still kept")
+	}
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they answered, then left")
+	if n := r.s.stats.alertsKept[keptAnswered].Load(); n != 1 {
+		t.Fatalf("counted %d answered", n)
+	}
+}
+
+// Still in the app, and the request still stands: the phone is alerted after a while, once.
+func TestSeenAndLeftStanding(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	tune(t, &repushAfter, 400*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.reportsCleared()
+	r.lease("active")
+	began := time.Now()
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.quiet(200*time.Millisecond, "seen a moment ago")
+	r.pushed("left standing")
+	if waited := time.Since(began); waited < repushAfter {
+		t.Fatalf("alerted after %s", waited)
+	}
+	r.quiet(2*repushAfter, "after the one alert")
+	if n := r.s.stats.alertsKept[keptLate].Load(); n != 1 {
+		t.Fatalf("counted %d late", n)
+	}
+}
+
+// An agent from before it reported answers cannot take an alert back, so nothing is kept for
+// it: seen is the end of it, as it was. So is an alert that names no request.
+func TestSeenIsFinalForAnOlderAgent(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.reportsCleared()
+	r.alert(wire.AttentionQuestion, otherSession, "")
+	r.seen("web:alice", otherSession, "")
+	time.Sleep(100 * time.Millisecond)
+	if r.kept() != 0 {
+		t.Fatal("kept an alert that can never be taken back")
+	}
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they left")
+}
+
+// brokenKeep is a store that cannot keep an alert.
+type brokenKeep struct{ *MemoryStore }
+
+func (brokenKeep) KeepAlert(context.Context, KeptAlert) error {
+	return errors.New("the store is unreachable")
+}
+
+// A seen request the store cannot keep would never reach the phone if they walked away.
+func TestSeenAndTheStoreCannotKeepIt(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	r := newAlertRig(t, brokenKeep{&MemoryStore{}})
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	r.pushed("the store could not keep it")
+}
+
+// slowKeep is a store that takes its time keeping an alert, until told to go on.
+type slowKeep struct {
+	*MemoryStore
+	began, goOn chan struct{}
+}
+
+func (k slowKeep) KeepAlert(ctx context.Context, a KeptAlert) error {
+	close(k.began)
+	<-k.goOn
+	return k.MemoryStore.KeepAlert(ctx, a)
+}
+
+// The answer arrives while the seen alert is still being written: it must not be left behind
+// to alert the phone when they go.
+func TestAnsweredWhileBeingKept(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &keptEvery, 50*time.Millisecond)
+	store := slowKeep{&MemoryStore{}, make(chan struct{}), make(chan struct{})}
+	r := newAlertRig(t, store)
+	r.reportsCleared()
+	r.lease("active")
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.seen("web:alice", alertSession, alertRequest)
+	<-store.began
+	r.cleared(alertSession, alertRequest)
+	close(store.goOn)
+	r.lease("away")
+	r.quiet(300*time.Millisecond, "they answered, then left")
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if len(store.kept) != 0 {
+		t.Fatal("an answered request is still kept")
+	}
+}
+
+func TestKeptAlertStore(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { checkKeptAlerts(t, &MemoryStore{}) })
+	t.Run("postgres", func(t *testing.T) { checkKeptAlerts(t, openTestPostgres(t)) })
+}
+
+func checkKeptAlerts(t *testing.T, store DeviceStore) {
+	ctx := context.Background()
+	owner, other := "kept-"+randomHex(5), "kept-"+randomHex(5)
+	a := KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: alertRequest, Attention: "approval"}
+	b := KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: otherRequest, Attention: "question"}
+	c := KeptAlert{Owner: other, Host: "box", Session: alertSession, Request: alertRequest, Attention: "approval"}
+	keep := func(k KeptAlert) {
+		t.Helper()
+		if err := store.KeepAlert(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// due are this test's alerts among those now due; a shared database may hold others'.
+	due := func(after time.Duration) []DueAlert {
+		t.Helper()
+		all, err := store.DueAlerts(ctx, after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mine []DueAlert
+		for _, d := range all {
+			if d.Owner == owner || d.Owner == other {
+				mine = append(mine, d)
+			}
+		}
+		return mine
+	}
+	lease := func(o, state string) {
+		t.Helper()
+		if err := store.SetLease(ctx, Lease{Owner: o, Client: leaseClient, Kind: "web", State: state}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease(owner, PresenceActive)
+	lease(other, PresenceActive)
+	keep(a)
+	keep(a) // twice is once
+	keep(b)
+	keep(c)
+	if got := due(time.Hour); len(got) != 0 {
+		t.Fatalf("due while everyone is in an app: %+v", got)
+	}
+	// Answered: forgotten, and only that one, whatever kind the caller knows it as.
+	if was, err := store.ClearAlert(ctx, KeptAlert{Owner: owner, Host: "box", Session: alertSession, Request: otherRequest}); err != nil || !was {
+		t.Fatalf("clearing a kept alert: %v %v", was, err)
+	}
+	if was, err := store.ClearAlert(ctx, b); err != nil || was {
+		t.Fatalf("clearing it again: %v %v", was, err)
+	}
+	// One account leaves (being at the computer is not being in Outpost): its alert is due, once.
+	lease(owner, PresenceNearby)
+	got := due(time.Hour)
+	if len(got) != 1 || got[0].KeptAlert != a || got[0].Late {
+		t.Fatalf("after the owner left: %+v", got)
+	}
+	if got := due(time.Hour); len(got) != 0 {
+		t.Fatalf("handed out twice: %+v", got)
+	}
+	// The other is still there, and its alert has stood too long.
+	time.Sleep(20 * time.Millisecond)
+	got = due(10 * time.Millisecond)
+	if len(got) != 1 || got[0].KeptAlert != c || !got[0].Late {
+		t.Fatalf("left standing: %+v", got)
+	}
+	// Kept alerts go with the account.
+	lease(owner, PresenceActive)
+	keep(a)
+	if err := store.DeleteAccount(ctx, owner, time.Now().Add(time.Hour), func(*GitHubAccount) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.KeepAlert(ctx, a); !errors.Is(err, errAccountDeleted) {
+		t.Fatalf("keeping an alert for a deleted account: %v", err)
+	}
+	if got := due(0); len(got) != 0 {
+		t.Fatalf("a deleted account's alert is still kept: %+v", got)
+	}
+}
+
+// ---- alerts an agent raises itself (notify_operator) ----
+
+// leaseNotices is what a client sends that also shows operator notices.
+func leaseNotices(client, kind, state string) string {
+	return `{"client":"` + client + `","kind":"` + kind + `","state":"` + state + `","seen":true,"notices":true}`
+}
+
+// inApp puts alice in an app that shows operator notices (state active), or takes her out.
+func (r *alertRig) inApp(state string) {
+	r.t.Helper()
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "web", state)); code != 204 {
+		r.t.Fatal(code)
+	}
+}
+
+// operator has the machine pass on a notify_operator call, and returns the relay's answer.
+func (r *alertRig) operator(params string) string {
+	r.t.Helper()
+	r.seq++
+	r.write(fmt.Sprintf(`{"jsonrpc":"2.0","id":"op%d","method":"host.notifyOperator","params":%s}`, r.seq, params))
+	ctx, cancel := context.WithTimeout(r.t.Context(), 5*time.Second)
+	defer cancel()
+	_, b, err := readHost(ctx, r.ws)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func accepted(answer string) bool { return strings.Contains(answer, `"result":{}`) }
+
+func TestAnOperatorAlertWaitsToBeSeen(t *testing.T) {
+	tune(t, &holdFor, 400*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.s.LocalMCP = true
+	r.inApp("active")
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?","kind":"steer"}`, alertSession)
+	// Seen in the app: the phone is left alone.
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 1 {
+		t.Fatal("a steer alert did not wait for the app")
+	}
+	r.seen("web:alice", alertSession, "")
+	r.quiet(2*holdFor, "seen in the app")
+	// Not seen: the phone gets the agent's own words.
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.quiet(200*time.Millisecond, "while it waits to be seen")
+	if got := r.pushed("nobody saw it"); !strings.Contains(got, "Blocked: which branch?") || !strings.Contains(got, alertSession) {
+		t.Fatalf("pushed %s", got)
+	}
+	// An agent from before kinds tells no app, so nothing waits for one: the phone has it
+	// at once, as it always did.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"From an older agent."}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("a note no app was told of waited for an app")
+	}
+	if got := r.pushed("an older agent"); !strings.Contains(got, "From an older agent.") {
+		t.Fatalf("pushed %s", got)
+	}
+	// For information only: the app has it, and nothing waits or is sent.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("an info alert was held")
+	}
+	r.quiet(2*holdFor, "an info alert with someone in the app")
+	// Nobody in an app: both kinds go to the phone at once.
+	r.inApp("away")
+	for _, kind := range []string{"steer", "info"} {
+		if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":%q}`, alertSession, kind)); !accepted(got) {
+			t.Fatal(got)
+		}
+		r.pushed(kind + " with nobody in an app")
+	}
+	if got := r.operator(`{"kind":"loud"}`); !strings.Contains(got, "invalid operator notification") {
+		t.Fatalf("an unknown kind: %s", got)
+	}
+}
+
+// A client from before operator notices shows none, so it holds nothing back: the phone is
+// alerted whoever is using it, as it always was.
+func TestAnOperatorAlertAndAnOlderClient(t *testing.T) {
+	tune(t, &holdFor, 200*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.s.LocalMCP = true
+	r.lease("active") // says what it shows, but shows no notices
+	for _, kind := range []string{"steer", "info"} {
+		if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Deploy done.","kind":%q}`, alertSession, kind)); !accepted(got) {
+			t.Fatal(got)
+		}
+		if r.holding() != 0 {
+			t.Fatal("an alert waited for a client that cannot show it")
+		}
+		r.pushed(kind + " with an older client in use")
+	}
+	// One newer client beside it is not enough to be sure it was the one in front of them.
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(otherClient, "desktop", "active")); code != 204 {
+		t.Fatal(code)
+	}
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Deploy done.","kind":"info"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.pushed("an older and a newer client both in use")
+}
+
+// With no phone registered, or no Apple push at all, an alert still reaches someone in an app.
+// It fails only when there is nobody to show it to.
+func TestAnOperatorAlertWithoutAPhone(t *testing.T) {
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, LocalMCP: true}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); s.Close() })
+	r := &alertRig{t: t, s: s, h: &harness{t, srv}, sent: make(chan string)}
+	if code, _ := r.h.do("POST", "/api/v1/devices/enrol", "host:alice", `{"deviceId":"machine"}`); code != 200 {
+		t.Fatal(code)
+	}
+	r.ws, _ = r.h.host("host:alice", "machine")
+	t.Cleanup(func() { r.ws.CloseNow() })
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?","kind":"steer"}`, alertSession)
+	info := fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)
+	older := fmt.Sprintf(`{"sessionId":%q,"message":"From an older agent."}`, alertSession)
+	for _, p := range []string{steer, info, older} {
+		if got := r.operator(p); !strings.Contains(got, `"code":404`) || !strings.Contains(got, "nobody to notify") {
+			t.Fatalf("nobody there: %s", got)
+		}
+	}
+	// A client that shows no notices is nobody, for this.
+	r.lease("active")
+	if got := r.operator(steer); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("only an older client there: %s", got)
+	}
+	r.inApp("active")
+	for _, p := range []string{steer, info} {
+		if got := r.operator(p); !accepted(got) {
+			t.Fatalf("someone in an app: %s", got)
+		}
+	}
+	if r.holding() != 0 {
+		t.Fatal("held an alert with no phone to fall back to")
+	}
+	// An agent from before kinds told no app, so nobody was shown its note.
+	if got := r.operator(older); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("an older agent with someone in an app: %s", got)
+	}
+	// At the computer but not in Outpost: the desktop app shows a steer notice, and only that.
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "desktop", "nearby")); code != 204 {
+		t.Fatal(code)
+	}
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatalf("someone at the computer: %s", got)
+	}
+	if got := r.operator(info); !strings.Contains(got, "nobody to notify") {
+		t.Fatalf("an info alert with nobody in an app: %s", got)
 	}
 }

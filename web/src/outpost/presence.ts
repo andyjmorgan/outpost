@@ -285,8 +285,9 @@ function serverEnv(): ReportEnv {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         // seen: this client tells the server which requests it showed (alerts.ts), so the
-        // server may wait for that word before it alerts the phone.
-        body: JSON.stringify({ client, kind, state, seen: true }),
+        // server may wait for that word before it alerts the phone. notices: it shows what a
+        // session's agent sends the person itself (session/operatorNotice.ts).
+        body: JSON.stringify({ client, kind, state, seen: true, notices: true }),
         // Closing the tab hides it first, and that last `away` must outlive the page.
         keepalive: true,
       })
