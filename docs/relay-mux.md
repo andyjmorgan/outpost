@@ -186,17 +186,17 @@ A page asks once when it loads, so a page open before the switch was turned on s
 until it is reloaded. The desktop app still reaches the machine it runs on directly.
 
 - One socket, opened by the first machine a page needs, with one channel per machine.
-- On `relay.relocate`, on close code 4411, or after two dials in a row refused with
-  `relay_moved`, it gives the socket up and ends each of its channels as `relay_moved`. Each
+- On `relay.relocate`, on close code 4411, or after two dials of one machine in a row refused
+  with `relay_moved`, it gives the socket up and ends each of its channels as `relay_moved`. Each
   machine is then dialled on a new socket, quietly, as after a `relay_moved` on v1. It does not
   hold the old channels open while the new ones handshake, so a request in flight at that
   moment is lost as it is with any close.
 - It cannot read the answer to a failed upgrade (a browser hides it), so each try at the socket
-  has a new ticket: three tries, then the machine is treated as unreachable and retried with
-  the usual backoff.
+  has a new ticket: three tries, then that dial uses a v1 socket. This covers the minutes in
+  which the switch is on at some relay processes and not yet at others.
 - When the page returns from the background or the network comes back, and when a dial has had
   no answer for 8 seconds, it sends `relay.ping` and gives the socket up if there is no answer
-  in 4 seconds.
+  in 4 seconds. A machine that has not answered a dial in 30 seconds is taken for unreachable.
 - It sends a stream (terminal input) at most 1 MiB ahead of the machine's `stream.ack`, and
   uploads attachments one at a time, so it stays inside the limits above.
 

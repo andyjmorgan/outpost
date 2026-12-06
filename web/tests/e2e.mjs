@@ -76,8 +76,9 @@ const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
 // OUTPOST_E2E_MUX=1 runs everything over API v2: the browser reaches its machines on one socket
 // (docs/relay-mux.md), which the server serves only with the client_mux feature on.
 const mux = !!process.env.OUTPOST_E2E_MUX
-// The socket a browser reaches its machines on, in either version.
-const clientSocket = mux ? /\/api\/v2\/clients\/connect/ : /\/api\/v1\/clients\/connect/
+// The socket a browser reaches its machines on. Both versions: a page that cannot open the
+// shared socket tries one of the old kind.
+const clientSocket = /\/api\/v[12]\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
 if (checkoutTest) {
   const shims = join(home, 'shims')

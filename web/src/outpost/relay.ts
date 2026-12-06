@@ -23,6 +23,8 @@ export const timing = {
   hello: 8000,
   /** How long a dial may go unanswered before the socket itself is checked. */
   dial: 8000,
+  /** How long a machine has to answer a dial before it is taken for unreachable. */
+  answer: 30000,
   /** How long the relay has to answer relay.ping. */
   ping: 4000,
   /** Waits between tries at opening the socket. */
@@ -36,6 +38,7 @@ interface Channel {
   ended: boolean
   /** The machine has answered on it, so the relay did carry the dial. */
   answered: boolean
+  hostId: string
 }
 
 interface Socket {
@@ -43,8 +46,8 @@ interface Socket {
   channels: Map<number, Channel>
   /** The last channel number used. Numbers only go up on a socket and are never reused. */
   last: number
-  /** Dials in a row refused with relay_moved before the machine answered. */
-  refused: number
+  /** For each machine, dials in a row refused with relay_moved before it answered. */
+  refused: Map<string, number>
   /** No new dials: the process behind it is stopping, or the socket is gone. */
   retired: boolean
   pings: Map<number, () => void>
@@ -111,7 +114,7 @@ function onBinary(s: Socket, data: Uint8Array) {
   const frame = data.subarray(4)
   if (frame[0] !== KIND_CLOSE) {
     c.answered = true
-    s.refused = 0
+    s.refused.delete(c.hostId)
     return deliver(c, frame)
   }
   c.ended = true
@@ -119,7 +122,10 @@ function onBinary(s: Socket, data: Uint8Array) {
   deliver(c, frame)
   // One refusal can be a machine that moved as it was dialled. A second in a row means this
   // process is stopping: dial on a new socket, not again and again on this one.
-  if (!c.answered && dec.decode(frame.subarray(1)) === MOVED && ++s.refused >= 2) retire(s, MOVED)
+  if (c.answered || dec.decode(frame.subarray(1)) !== MOVED) return
+  const refused = (s.refused.get(c.hostId) ?? 0) + 1
+  s.refused.set(c.hostId, refused)
+  if (refused >= 2) retire(s, MOVED)
 }
 
 function onText(s: Socket, text: string) {
@@ -150,12 +156,18 @@ function attempt(url: string): Promise<Socket | null> {
   return new Promise((resolve) => {
     const ws = new WebSocket(url)
     ws.binaryType = 'arraybuffer'
-    const s: Socket = { ws, channels: new Map(), last: 0, refused: 0, retired: false, pings: new Map(), nextPing: 1 }
+    const s: Socket = { ws, channels: new Map(), last: 0, refused: new Map(), retired: false, pings: new Map(), nextPing: 1 }
     let greeted = false
-    const timer = setTimeout(() => ws.close(), timing.hello)
+    // The attempt fails when the time is up, not when the browser gets round to closing: a
+    // socket whose network has gone can take a minute to say it is closed.
+    const timer = setTimeout(() => {
+      resolve(null)
+      ws.close()
+    }, timing.hello)
     ws.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return onBinary(s, new Uint8Array(ev.data as ArrayBuffer))
       if (!greeted) {
+        if (ws.readyState !== WebSocket.OPEN) return
         greeted = true
         clearTimeout(timer)
         resolve(s)
@@ -183,7 +195,22 @@ async function openSocket(): Promise<Socket | null> {
     const s = await attempt(`${base}/api/v2/clients/connect?ticket=${encodeURIComponent(t)}`)
     if (s) return s
   }
-  throw new ChannelClosed('host_offline')
+  throw new NoSocket()
+}
+
+/** No v2 socket could be opened, though the server issued tickets for one. */
+class NoSocket extends Error {}
+
+/** The socket, or null when there is none to be had and a v1 socket should be tried. */
+async function usable(): Promise<Socket | null> {
+  try {
+    return await socket()
+  } catch (e) {
+    // While the feature is being switched on, a server that has it can issue the ticket and
+    // one that has not can be sent the upgrade. A v1 socket still works at either.
+    if (e instanceof NoSocket) return null
+    throw e
+  }
 }
 
 function socket(): Promise<Socket | null> {
@@ -211,7 +238,8 @@ function socket(): Promise<Socket | null> {
 
 /** Asks the relay whether a socket is alive, and gives the socket up if it does not say. */
 function check(s: Socket) {
-  if (s.retired) return
+  // One at a time: the relay answers only so many at once, and one answer says enough.
+  if (s.retired || s.pings.size > 0) return
   const id = s.nextPing++
   const timer = setTimeout(() => {
     if (s.pings.delete(id)) retire(s, 'socket_closed')
@@ -238,16 +266,16 @@ export function checkRelay() {
  */
 export async function relayWire(hostId: string): Promise<Wire | null> {
   if (unserved || !(await featureOn('client_mux'))) return null
-  let s = await socket()
+  let s = await usable()
   if (!s) return null
   // Retired between being opened and being used: one more, and that one is new.
-  if (s.retired) s = await socket()
+  if (s.retired) s = await usable()
   if (!s) return null
   if (s.retired) throw new ChannelClosed(MOVED)
 
   const sock = s
   const id = ++sock.last
-  const c: Channel = { queue: [], wake: null, ended: false, answered: false }
+  const c: Channel = { queue: [], wake: null, ended: false, answered: false, hostId }
   sock.channels.set(id, c)
   const dial = enc.encode(JSON.stringify({ host: hostId }))
   const f = new Uint8Array(1 + dial.length)
@@ -257,6 +285,14 @@ export async function relayWire(hostId: string): Promise<Wire | null> {
   // A dial has no answer of its own. If the machine's reply does not come, find out whether
   // the socket is still there before waiting any longer.
   setTimeout(() => !c.answered && !c.ended && check(sock), timing.dial)
+  // The socket is alive and the machine still has not answered: do not wait for ever.
+  setTimeout(() => {
+    if (c.answered || c.ended) return
+    put(sock, id, Uint8Array.of(KIND_CLOSE))
+    c.ended = true
+    sock.channels.delete(id)
+    deliver(c, closeFrame('host_offline'))
+  }, timing.answer)
 
   const end = () => {
     c.ended = true

@@ -185,10 +185,14 @@ it('stops dialling on a socket that refuses twice with relay_moved', async () =>
   const first = await dial(relayWire, 'alpha')
   ws.frame(2, 4, 'relay_moved')
   expect(reason(await first.next())).toBe('relay_moved')
-  // One refusal can be the machine moving: the next dial is on the same socket.
+  // One refusal can be the machine moving, and another machine's refusal is its own affair:
+  // the next dial is on the same socket.
+  const third = await dial(relayWire, 'gamma')
+  ws.frame(3, 4, 'relay_moved')
+  expect(reason(await third.next())).toBe('relay_moved')
   const second = await dial(relayWire, 'alpha')
   expect(FakeSocket.all).toHaveLength(1)
-  ws.frame(3, 4, 'relay_moved')
+  ws.frame(4, 4, 'relay_moved')
   expect(reason(await second.next())).toBe('relay_moved')
   // Two in a row: the process is stopping, and the machine that was fine moves with the rest.
   expect(reason(await other.next())).toBe('relay_moved')
@@ -235,15 +239,52 @@ it('tries again with a new ticket when the socket does not open', async () => {
   expect(await wire).not.toBeNull()
 })
 
-it('says the machine cannot be reached when no socket opens', async () => {
+// While the feature is being switched on, the ticket can come from a server that has v2 and the
+// upgrade go to one that has not. A browser cannot see that 404; a v1 socket works at either.
+it('leaves the machine to a v1 socket this once when no shared socket opens', async () => {
   const { relayWire, timing } = await import('./relay')
   timing.retry = [0, 1]
-  const wire = relayWire('alpha').catch((e) => e)
+  const wire = relayWire('alpha')
   await until(() => FakeSocket.all.length === 1)
   FakeSocket.all[0].close(1006)
   await until(() => FakeSocket.all.length === 2)
   FakeSocket.all[1].close(1006)
-  expect(await wire).toMatchObject({ reason: 'host_offline' })
+  expect(await wire).toBeNull()
+  // It was not written off: the next dial tries the shared socket again.
+  expect(await dial(relayWire, 'alpha')).not.toBeNull()
+  expect(FakeSocket.all).toHaveLength(3)
+})
+
+it('does not wait on a socket that never says hello or closes', async () => {
+  const { relayWire, timing } = await import('./relay')
+  timing.retry = [0]
+  timing.hello = 10
+  const close = FakeSocket.prototype.close
+  FakeSocket.prototype.close = function () {}
+  try {
+    expect(await relayWire('alpha')).toBeNull()
+  } finally {
+    FakeSocket.prototype.close = close
+  }
+})
+
+it('takes a machine that never answers a dial for unreachable', async () => {
+  const { relayWire, timing } = await import('./relay')
+  timing.answer = 10
+  const a = await dial(relayWire, 'alpha')
+  expect(reason(await a.next())).toBe('host_offline')
+  expect(FakeSocket.all[0].frames().at(-1)).toEqual([1, 4, ''])
+  expect(FakeSocket.all[0].readyState).toBe(1)
+})
+
+it('asks the relay once however many dials are waiting', async () => {
+  const { relayWire, timing } = await import('./relay')
+  timing.dial = 5
+  timing.ping = 1000
+  await dial(relayWire, 'alpha')
+  await dial(relayWire, 'beta')
+  await new Promise((r) => setTimeout(r, 30))
+  expect(FakeSocket.all[0].sent.filter((d) => typeof d === 'string')).toHaveLength(1)
 })
 
 it('leaves the machine to a v1 socket when the feature is off or the server has no v2', async () => {

@@ -29,7 +29,8 @@ function load() {
 
 /** Whether a flag is on, once the server has said. False when it cannot be asked. */
 export async function featureOn(name: FeatureName): Promise<boolean> {
-  await load()
+  // Not for ever: a caller that is connecting to a machine must not hang on this.
+  await Promise.race([load(), new Promise((r) => setTimeout(r, 3000))])
   return flags[name] === true
 }
 
