@@ -85,6 +85,26 @@ export function linkTarget(s: unknown): { href: string; host: string; hasCredent
   return u && { href: u.href, host: u.host, hasCredentials: u.username !== '' || u.password !== '' }
 }
 
+/**
+ * Where a link written in content (an agent's reply, a prompt) may lead, read as the browser
+ * would from this page: another site, opened in a tab of its own, or a place further down this
+ * page (#…). Null for the rest, which is drawn as plain text: an address on this app's own
+ * origin (/preferences, //… and ../… included), which would take this tab, or the desktop app's
+ * window, somewhere the text chose; and any scheme that is not the web's or mail's.
+ */
+export function contentLink(href: unknown, here: string = location.href): { href: string; external: boolean } | null {
+  if (typeof href !== 'string' || !href.trim()) return null
+  if (href.startsWith('#')) return { href, external: false }
+  try {
+    const u = new URL(href, here)
+    if (u.protocol === 'mailto:') return { href: u.href, external: true }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+    return u.origin === new URL(here).origin ? null : { href: u.href, external: true }
+  } catch {
+    return null
+  }
+}
+
 /** How long a button that approves something ignores a press after it appears. */
 export const ARM_MS = 450
 

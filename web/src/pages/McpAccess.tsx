@@ -13,7 +13,7 @@ import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
 import { cn } from '../lib'
-import { LevelControl } from './MachineAccess'
+import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
 // Outpost with (claude.ai, Claude Code, Codex, named agents) share one key; this says whether it
@@ -27,7 +27,7 @@ import { LevelControl } from './MachineAccess'
 type Status = { kind: 'state'; state: McpState } | { kind: 'offline' } | { kind: 'old' } | { kind: 'applying' } | { kind: 'error'; message: string }
 
 
-function describe(s: Status | undefined): { text: string; tone?: 'ok' | 'bad' } {
+function describe(s: Status | undefined, want: McpSetting): { text: string; tone?: 'ok' | 'bad' } {
   if (!s) return { text: 'Checking…' }
   switch (s.kind) {
     case 'applying':
@@ -39,7 +39,7 @@ function describe(s: Status | undefined): { text: string; tone?: 'ok' | 'bad' } 
     case 'error':
       return { text: s.message, tone: 'bad' }
   }
-  return describeState(s.state)
+  return describeState(s.state, want)
 }
 
 export function McpAccess() {
@@ -106,7 +106,7 @@ export function McpAccess() {
   }, [sync])
 
   const unapplied = (hosts ?? []).flatMap((h) => {
-    const d = describe(status[h.hostId])
+    const d = describe(status[h.hostId], setting)
     return d.tone === 'bad' ? [{ h, text: d.text }] : []
   })
 
@@ -171,7 +171,7 @@ export function McpAccess() {
             )}
             {waiting.length > 0 && (
               <div data-testid="mcp-waiting" className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span className="min-w-0 flex-1">{waiting.map((h) => `${label(h)}: ${describe(status[h.hostId]).text}`).join(' · ')}</span>
+                <span className="min-w-0 flex-1">{waiting.map((h) => `${label(h)}: ${describe(status[h.hostId], setting).text}`).join(' · ')}</span>
                 {applyButton}
               </div>
             )}
@@ -183,7 +183,7 @@ export function McpAccess() {
               {!hosts && !loadError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading machines…</p>}
               {hosts?.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No machines yet.</p>}
               {hosts?.map((h) => {
-                const d = describe(status[h.hostId])
+                const d = describe(status[h.hostId], setting)
                 return (
                   <div key={h.hostId} data-machine={h.hostId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                     <Server className="size-4 shrink-0 text-muted-foreground" />
@@ -197,6 +197,8 @@ export function McpAccess() {
               })}
             </div>
             <p className="text-xs text-muted-foreground">Applies to all your machines, including ones you add later. A machine that is offline now takes it the next time you open this page.</p>
+            {/* Without machine levels there is no Device security: machines are confirmed to each other here. */}
+            <MachinesWaiting hosts={hosts} label={label} />
           </>
         )}
       </FormSection>
@@ -213,21 +215,12 @@ export function McpAccess() {
         }}
       />
       {outside && (
-        <FormSection id="device-security" title="Device security">
-          <div data-testid="mcp-machines" className="divide-y divide-border rounded-xl border border-border bg-card">
-            {loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
-            {!hosts && !loadError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading machines…</p>}
-            {hosts?.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No machines yet.</p>}
-            {hosts?.map((h) => (
-              <div key={h.hostId} data-machine={h.hostId} className="flex items-center gap-3 px-4 py-2 text-sm">
-                <span className={cn('size-1.5 shrink-0 rounded-full', h.online ? 'bg-success' : 'bg-muted-foreground/50')} title={h.online ? 'Online' : 'Offline'} />
-                <span className="min-w-0 flex-1 truncate font-medium">{label(h)}</span>
-                <LevelControl row={h} label={label(h)} onChanged={(next) => setHosts((all) => all?.map((x) => (x.hostId === h.hostId ? { ...x, level: next, access: x.access === 'changed' ? 'applied' : x.access } : x)) ?? null)} />
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">What each machine's agents can do on your other machines.</p>
-        </FormSection>
+        <DeviceSecurity
+          hosts={hosts}
+          loadError={loadError}
+          label={label}
+          onLevel={(hostId, next) => setHosts((all) => all?.map((x) => (x.hostId === hostId ? { ...x, level: next, access: x.access === 'changed' ? 'applied' : x.access } : x)) ?? null)}
+        />
       )}
     </>
   )

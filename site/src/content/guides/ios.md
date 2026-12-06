@@ -85,6 +85,8 @@ Allow notifications when the native app prompts you. Notifications need a server
 
 Tap an alert to open its conversation or pending request. Opening an approval alert does not approve the action; review and answer it in the conversation.
 
+The phone can stay quiet while you use Outpost elsewhere. Updated web and desktop apps report whether they displayed a question or approval; otherwise, the phone gets an alert after a short wait. An open iOS connection still suppresses automatic session alerts. See [how Outpost routes notifications](/docs/notifications/) for the timing and older-client limits.
+
 A named agent can use `notify_operator` to send you a status alert. An explicit alert reaches registered installations even while a browser is open. It may include a short message of up to 200 characters, which the relay and Apple receive for the lock screen. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
 
 <span id="native-client-protocol"></span>

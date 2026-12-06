@@ -152,12 +152,13 @@ type Session struct {
 	maxMessage, maxPartial int
 }
 
-// LimitReceive lowers what Open will reassemble from the peer: the size of one message and how
-// many may be in flight at once. An endpoint that expects only small answers, and serves many
-// peers from one process, uses it so that no one peer can have it hold MaxPartial messages of
-// MaxMessage each. Values of zero or above the defaults leave the default. Call it before the
-// first Open.
+// LimitReceive sets what Open will reassemble from the peer: the size of one message and how
+// many may be in flight at once. An endpoint that expects only small messages, or does not
+// yet know who the peer is, uses it so that no one peer can have it hold MaxPartial messages
+// of MaxMessage each. Zero, or a value above the default, means the default, so a later call
+// can lift an earlier limit. Call it from the goroutine that calls Open.
 func (s *Session) LimitReceive(maxMessage, maxPartial int) {
+	s.maxMessage, s.maxPartial = MaxMessage, MaxPartial
 	if maxMessage > 0 && maxMessage < MaxMessage {
 		s.maxMessage = maxMessage
 	}

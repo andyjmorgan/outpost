@@ -23,14 +23,21 @@ const MAX_BYTES = 1_500_000
  * photo is, always: a JPEG or WebP carries where and when it was taken (EXIF), and that would
  * go to the machine and on to the model's provider. So is one too big, or in a format the
  * agents may not read (HEIC). A PNG or GIF of a sendable size goes as it is: a screenshot has
- * no such record, and a GIF drawn again would stop moving.
+ * no such record, and a GIF drawn again would stop moving. What it is drawn as: drawnAs.
  */
 export const redrawn = (type: string, size: number) => size > MAX_BYTES || !/^image\/(png|gif)$/.test(type)
+
+/**
+ * What an image that is drawn again is drawn as. A photo, or anything being cut down to size,
+ * is a JPEG. A WebP or AVIF of a sendable size is a PNG: either may be see-through, and a JPEG
+ * has no such thing (what was clear would come out black).
+ */
+export const drawnAs = (type: string, size: number): 'png' | 'jpeg' => (size <= MAX_BYTES && /^image\/(webp|avif)$/.test(type) ? 'png' : 'jpeg')
 
 async function prepare(file: File): Promise<{ blob: Blob; ext: string }> {
   const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'png'
   if (!redrawn(file.type, file.size)) return { blob: file, ext }
-  // Drawn again as a JPEG: only the picture comes through, scaled down when it is large.
+  // Drawn again: only the picture comes through, scaled down when it is large.
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -38,8 +45,12 @@ async function prepare(file: File): Promise<{ blob: Blob; ext: string }> {
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
-  // A photo that was small enough to send is kept a little finer than one being cut down.
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', file.size > MAX_BYTES ? 0.85 : 0.9))
+  const encode = (type: string, quality?: number) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, quality))
+  const png = drawnAs(file.type, file.size) === 'png' ? await encode('image/png') : null
+  if (png && png.type === 'image/png' && png.size <= MAX_BYTES) return { blob: png, ext: 'png' }
+  // A PNG is not small for a picture with a lot in it: past the limit it goes as a large one
+  // does. A photo that was small enough to send is kept a little finer than one being cut down.
+  const blob = await encode('image/jpeg', file.size > MAX_BYTES || png ? 0.85 : 0.9)
   if (!blob) throw new Error('This image could not be read.')
   return { blob, ext: 'jpg' }
 }

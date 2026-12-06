@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +54,14 @@ const (
 	clientQueueBytes = 64 << 20
 	// hostClients is how many channels one machine carries at once: far more than a person's
 	// tabs and MCP calls, and a bound on what one account can make the relay hold.
-	hostClients  = 256
+	hostClients = 256
+	// hostDials is how many machine-to-machine channels one machine may have dialled at once,
+	// open or still looking for their target: each costs the relay a goroutine and a lookup, so
+	// a machine that sends dial frames as fast as it can is refused past this many.
+	hostDials = 64
+	// hostLists is how many github.list requests one machine may have under way: each waits on
+	// GitHub off the socket's read loop.
+	hostLists    = 8
 	writeTimeout = 15 * time.Second
 )
 
@@ -117,6 +125,8 @@ type Server struct {
 	stop      context.CancelFunc
 	housekept chan struct{}
 	stats     relayStats
+	// holds are the alerts waiting for an app to say the person saw them (alerts.go).
+	holds alertHolds
 	// meshOpenTime records how long opening a channel on the mesh took, when telemetry is on.
 	meshOpenTime atomic.Pointer[func(seconds float64, kind string, failed bool)]
 	mesh         *mesh
@@ -148,6 +158,25 @@ type Server struct {
 type ticket struct {
 	owner      string
 	clientType string
+	// app is whether it was bought with the account's own app's token (the web client's: a
+	// browser, the desktop app, the iOS app), not one another client was issued, which the MCP
+	// service forwards. Only an app's socket says a person may be looking (hasApp).
+	app bool
+}
+
+// ticketOutside is the client type stored for a ticket that was not bought by the account's
+// own app. The store keeps one text per ticket and every app's ticket has a type, so no type
+// says it: a ticket from a server before this was always stored with one.
+const ticketOutside = ""
+
+// client is the kind of client a socket opened with this ticket is. Only the account's own
+// app says which it is: anything else is "other", whatever its headers say, so it is never
+// taken for a person using an app.
+func (t ticket) client(r *http.Request) string {
+	if !t.app {
+		return "other"
+	}
+	return classifyClient(r, t.clientType)
 }
 
 const ticketTTL = 30 * time.Second
@@ -157,7 +186,7 @@ type hostConn struct {
 	push         chan pushAlert
 	pushEnabled  bool
 	lastPushSeq  int64
-	wakesEnabled bool // only read and written in the socket control loop
+	wakesEnabled atomic.Bool
 	id, owner    string
 	ws           *websocket.Conn
 	wmu          sync.Mutex
@@ -174,6 +203,9 @@ type hostConn struct {
 	// the key it proved.
 	proof     atomic.Int32
 	provenKey atomic.Pointer[[]byte]
+	// keyless is set, for a connection whose agent cannot prove a key, when its device has
+	// never proved one (Server.proven).
+	keyless atomic.Bool
 	// snapshotSent is set once the machine has been sent its directory on this connection, at
 	// revision snapshotRev.
 	snapshotSent atomic.Bool
@@ -192,6 +224,9 @@ type hostConn struct {
 	// dialled under ids with sc.DialBit, and the ones dialled to it under ids from nextID.
 	links  map[uint32]*link
 	nextID uint32
+	// dialing counts the dials whose target is still being looked for or that are carried over
+	// the mesh (connectLink), and listing the github.list requests under way.
+	dialing, listing atomic.Int32
 }
 
 // safeHello is the part of host.hello the control plane keeps. Hostname, user and home are
@@ -201,6 +236,18 @@ type safeHello struct {
 	Arch         string `json:"arch"`
 	AgentVersion string `json:"agentVersion"`
 	Protocol     int64  `json:"protocol"`
+	// Capabilities are what the agent says it can do. The relay acts on clearedCapability.
+	Capabilities []string `json:"capabilities"`
+}
+
+// clearedCapability is listed by an agent that reports when a pending request is answered or
+// goes away (host.lifecycle with attention "cleared").
+const clearedCapability = "host.lifecycle.cleared"
+
+// clears reports whether the machine's agent says when a request needs nobody any more.
+func (h *hostConn) clears() bool {
+	hello := h.hello.Load()
+	return hello != nil && slices.Contains(hello.Capabilities, clearedCapability)
 }
 
 // clientWire is where a client's frames are written: its websocket, or the mesh stream to the
@@ -254,7 +301,7 @@ func (s *Server) spend(ctx context.Context, t string) (ticket, bool) {
 	if err != nil || !ok {
 		return ticket{}, false
 	}
-	return ticket{owner: owner, clientType: clientType}, true
+	return ticket{owner: owner, clientType: clientType, app: clientType != ticketOutside}, true
 }
 
 // Observe records what the relay could see in one forwarded frame.
@@ -330,6 +377,9 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		dev = &Device{ID: id, Owner: owner}
 	}
 	switch {
+	case errors.Is(err, ErrTooManyDevices):
+		http.Error(w, "this account has as many machines as it may", http.StatusForbidden)
+		return
 	case err != nil:
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
@@ -561,8 +611,32 @@ func (s *Server) note(h *hostConn, n ConnNote) {
 	}
 }
 
+// proven reports whether h is the connection that speaks for its device: the one this process
+// holds for it, with its key proved (host.prove). One still waiting to prove its key may be
+// refused, and one that never proves it may be another machine with the device's id and a
+// token of the account, so neither is told the device's wakes or handed anything of the
+// account's.
+//
+// An agent from before host.prove cannot prove a key. It still speaks for a device that has
+// never proved one (keyless), as it did before there was anything to prove. Once a device has
+// proved a key, a connection that says it cannot is not believed.
+func (s *Server) proven(h *hostConn) bool {
+	s.mu.Lock()
+	registered := s.hosts[h.id] == h
+	s.mu.Unlock()
+	if !registered {
+		return false
+	}
+	p := h.proof.Load()
+	return p == proofOK || (p == proofUnsupported && h.keyless.Load())
+}
+
+// errNotProven answers a request that needs a proven connection.
+var errNotProven = wire.Errorf(403, "this connection has not proved its machine's key yet; if it stays this way, update Outpost on the machine")
+
 // hostControl answers the host's own cleartext JSON-RPC: hello, its key, wakes, ping and auth,
-// nothing else.
+// nothing else. The account's GitHub token and listings and the device's wakes are for a
+// proven connection only.
 func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	var msg wire.Message
 	if json.Unmarshal(data, &msg) != nil || msg.JSONRPC != wire.Version {
@@ -586,14 +660,23 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 			s.note(h, ConnNote{Key: &p.PublicKey})
 		}
 	case wire.MethodHostWakeReady:
-		h.wakesEnabled = true
+		h.wakesEnabled.Store(true)
 		s.deliverWakes(h)
-	case wire.MethodHostWakeSet, wire.MethodHostWakeClear:
-		s.changeWake(h, &msg)
-	case wire.MethodGithubToken:
-		s.githubToken(h, &msg)
-	case wire.MethodGithubList:
-		s.githubList(h, &msg)
+	case wire.MethodHostWakeSet, wire.MethodHostWakeClear, wire.MethodGithubToken, wire.MethodGithubList:
+		if !s.proven(h) {
+			if msg.IsRequest() {
+				h.reply(wire.NewError(msg.ID, errNotProven))
+			}
+			return true
+		}
+		switch msg.Method {
+		case wire.MethodGithubToken:
+			s.githubToken(h, &msg)
+		case wire.MethodGithubList:
+			s.githubList(h, &msg)
+		default:
+			s.changeWake(h, &msg)
+		}
 	case wire.MethodHostLifecycle:
 		s.queuePush(h, &msg)
 	case wire.MethodHostNotifyOperator:
@@ -746,7 +829,7 @@ func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
 	// One answer for "no such host" and "not your host", so ids cannot be probed.
 	gone := func() { http.Error(w, "host is not connected", http.StatusNotFound) }
 	id := q.Get("host")
-	clientType := classifyClient(r, pass.clientType)
+	clientType := pass.client(r)
 	// The machine may move between the look and the attempt: look once more.
 	for attempt := 0; ; attempt++ {
 		route, err := s.Devices.Route(r.Context(), id)

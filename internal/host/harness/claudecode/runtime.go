@@ -5,12 +5,10 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,7 +97,8 @@ func (a *Adapter) environment() []string {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "CLAUDE_CODE_ENTRYPOINT=sdk-py")
+	// On Windows, nothing named without a path is looked for in the session's folder first.
+	return hostenv.Harness(append(out, "CLAUDE_CODE_ENTRYPOINT=sdk-py"))
 }
 
 func lookup(env []string, name string) string {
@@ -516,15 +515,9 @@ func (rt *runtime) control(request map[string]any, timeout time.Duration) (*Cont
 }
 
 func (rt *runtime) prompt(in session.TurnInput, priority string) error {
-	var images []map[string]any
-	for _, path := range in.Images {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("reading an attached image: %w", err)
-		}
-		images = append(images,
-			map[string]any{"type": "text", "text": "Attached image saved at: " + path},
-			map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": http.DetectContentType(data), "data": base64.StdEncoding.EncodeToString(data)}})
+	images, err := readImages(in.Images)
+	if err != nil {
+		return err
 	}
 	id := in.MessageID
 	if !uuidRE.MatchString(id) {

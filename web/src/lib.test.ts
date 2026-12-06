@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ARM_MS, armAfter, linkTarget } from './lib'
+import { ARM_MS, armAfter, contentLink, linkTarget } from './lib'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -34,6 +34,31 @@ describe('linkTarget', () => {
   })
   it('refuses anything that is not a web address', () => {
     for (const s of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'ftp://example.com/', 'vscode://x', 'mailto:a@example.com', 'example.com', '', '//example.com', null, undefined, 42, {}]) expect(linkTarget(s), String(s)).toBeNull()
+  })
+})
+
+describe('contentLink', () => {
+  const here = 'https://outpost.example/sessions/abc?tab=1'
+  it('opens another site in a tab of its own, however it is written', () => {
+    expect(contentLink('https://evil.example/x', here)).toEqual({ href: 'https://evil.example/x', external: true })
+    expect(contentLink('//evil.example/x', here)).toEqual({ href: 'https://evil.example/x', external: true })
+    expect(contentLink('/\\evil.example/x', here)).toEqual({ href: 'https://evil.example/x', external: true })
+    expect(contentLink('http://outpost.example/', here)?.external).toBe(true)
+    expect(contentLink('https://outpost.example:8443/', here)?.external).toBe(true)
+    expect(contentLink('mailto:a@example.com', here)?.external).toBe(true)
+  })
+  it('makes no link of an address on this app’s own origin', () => {
+    for (const s of ['/preferences', 'preferences', '../machines', './x', '?tab=2', 'https://outpost.example/preferences#device-security', '//outpost.example/x', 'HTTPS://OUTPOST.EXAMPLE/x', ' /preferences'])
+      expect(contentLink(s, here), s).toBeNull()
+    // The desktop app's window is an address on this computer.
+    expect(contentLink('/preferences', 'http://127.0.0.1:47615/sessions/abc')).toBeNull()
+    expect(contentLink('http://127.0.0.1:47615/desktop/open', 'http://127.0.0.1:47615/sessions/abc')).toBeNull()
+  })
+  it('keeps a place on this page', () => {
+    expect(contentLink('#user-content-fn-1', here)).toEqual({ href: '#user-content-fn-1', external: false })
+  })
+  it('makes no link of anything else', () => {
+    for (const s of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'vscode://x', 'blob:https://outpost.example/1', '', '  ', 'https://', null, undefined, 42]) expect(contentLink(s, here), String(s)).toBeNull()
   })
 })
 

@@ -24,7 +24,7 @@ After adding an MCP server, skill, or plugin on the machine, choose **Reload har
 
 Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
 
-Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
+Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches, and is given it only once it has proved its key. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
 
 It is behind a feature flag: set `OUTPOST_FEATURE_GITHUB=true` on the server to show it. To offer it on your own server, also create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Then set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot work out its public address from the request. The app asks for the `repo` scope, so it can clone private repositories.
 
@@ -140,6 +140,14 @@ reports as a [presence lease](docs/contract.md#presence-leases). Set
 `OUTPOST_FEATURE_PRESENCE_ONLY=true` once the web and desktop clients that report leases are
 out: until then an open browser tab or desktop app holds alerts back as well, whether or not
 anyone is looking at it.
+
+While someone is using an app, an approval or question waits 10 seconds for the app to say it
+showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,
+the phone is alerted. A request that was seen alerts the phone once if it is still not
+answered when the person stops using Outpost, or 15 minutes after it was seen. An answer in
+between takes the alert back. A note an agent sends itself (`notify_operator`) follows the
+[same rules](docs/contract.md#notes-from-an-agent), and a relay without Apple push accepts
+one while an app is in use.
 
 A question push carries a generic `aps.alert`, `attention: "question"`, and an optional opaque
 `sessionId`. Open the session or Activity and read the pending question over the encrypted channel.

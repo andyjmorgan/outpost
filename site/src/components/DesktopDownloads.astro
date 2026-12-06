@@ -62,6 +62,7 @@ const packageNames: Record<string, string> = {
         <p class:list={['platform-signing', { verified: signed }]}>
           {signed ? <BadgeCheck size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}{note}
         </p>
+        {name === 'Linux' && <p class="platform-note">On Ubuntu, choose DEB. <a href="/docs/desktop/#linux">Check AppImage support.</a></p>}
         <noscript>
           <ul class="platform-fallback">
             {downloads.map(({ label, url }) => <li><a href={url}>{packageNames[label] ?? label}</a></li>)}

@@ -427,13 +427,27 @@ func (s *Server) renewGitHub(ctx context.Context, owner, token string) (*GitHubA
 	})
 }
 
-// Listing is also available to the MCP service forwarding a user token. Each listing only
-// writes a response after its upstream reads complete, so a 401 can retry the whole listing.
+// Listing is also available to the MCP service forwarding a user token, while the account
+// allows Outpost MCP: any client's token is taken here, so without that a client the person
+// signed in to for something else could list their private repositories with MCP off. The
+// account's own app lists whatever the setting. Each listing only writes a response after its
+// upstream reads complete, so a 401 can retry the whole listing.
 func (s *Server) githubListing(list func(http.ResponseWriter, *http.Request, string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		owner, ok := s.relayClient(w, r)
+		owner, app, ok := s.relayCaller(w, r)
 		if !ok {
 			return
+		}
+		if !app {
+			saved, err := s.savedPreferences(r.Context(), owner)
+			if err != nil {
+				http.Error(w, "storage error", http.StatusInternalServerError)
+				return
+			}
+			if saved["mcp"] != true {
+				http.Error(w, "Outpost MCP is off for this account", http.StatusForbidden)
+				return
+			}
 		}
 		if s.GitHub == nil || s.githubStore() == nil {
 			http.Error(w, "GitHub is not set up on this server", http.StatusNotImplemented)
@@ -667,7 +681,14 @@ func (s *Server) githubList(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
 		return
 	}
+	// Each waits on GitHub: a machine has only so many under way at once.
+	if h.listing.Add(1) > hostLists {
+		h.listing.Add(-1)
+		h.reply(wire.NewError(msg.ID, wire.Errorf(429, "too many GitHub requests at once; try again in a moment")))
+		return
+	}
 	go func() {
+		defer h.listing.Add(-1)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?"+q.Encode(), nil)

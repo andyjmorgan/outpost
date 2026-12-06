@@ -12,6 +12,7 @@ import { createServer } from 'node:net'
 import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
+import { checkActivityFilters } from './activity-filters.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -196,6 +197,7 @@ for (const engine of engines) {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
   try {
+    if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -210,6 +212,7 @@ for (const engine of engines) {
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+      ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
       await page.getByLabel('New branch').fill('feature/slow')
       await page.getByLabel('First prompt').fill('survive the disconnect')
       await page.getByLabel('Permissions').selectOption('ask')
@@ -300,7 +303,7 @@ for (const engine of engines) {
     {
       // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
       const first = await presenceSaid('active')
-      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && first.notices === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
       const hide = (hidden) => page.evaluate((h) => {
         if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
         else delete document.visibilityState
@@ -733,7 +736,7 @@ for (const engine of engines) {
     const fixedActions = await allow.evaluate(button => {
       const card = button.closest('[data-shape="request"]')
       const command = card.querySelector('pre')
-      const body = command.parentElement
+      const body = command.closest('.overflow-y-auto')
       const extra = command.appendChild(document.createTextNode('\nline'.repeat(150)))
       const before = button.getBoundingClientRect()
       body.scrollTop = body.scrollHeight
@@ -827,6 +830,9 @@ for (const engine of engines) {
     ok('y in the message box is just a letter', (await page.locator('form textarea').last().inputValue()) === 'y' && (await pinnedCard.count()) === 1)
     await page.locator('form textarea').last().fill('')
     await page.locator('form textarea').last().evaluate((e) => e.blur())
+    // A request that has only just appeared ignores an approving press for a moment (a card
+    // can land under a finger, or a key): the test waits it out, as a person does by reading.
+    await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).and(page.locator(':enabled')).waitFor()
     await page.keyboard.press('y')
     await page.locator('[data-pinned-request]').waitFor({ state: 'detached' })
     await page.locator('[data-session-status="idle"]').waitFor()
@@ -909,6 +915,14 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     await page.waitForTimeout(500)
     ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    ok('and the tab is titled plainly', (await page.title()) === 'Outpost', await page.title())
+    // What the page tells the server it showed the person (src/outpost/alerts.ts).
+    const seenSaid = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'POST' || new URL(req.url()).pathname !== '/api/v1/alerts/seen') return
+      const res = await req.response().catch(() => null)
+      seenSaid.push({ ...req.postDataJSON(), status: res?.status() })
+    })
     const afar = await (await browser.newContext()).newPage()
     await afar.goto(waitingUrl)
     await afar.getByPlaceholder('Message Claude…').fill('from afar')
@@ -916,6 +930,10 @@ for (const engine of engines) {
     const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
     await waitToast.waitFor({ timeout: 15000 })
     ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && !seenSaid.length; ) await page.waitForTimeout(50)
+    ok('and the server is told the person was shown it, so the phone stays quiet',
+      seenSaid.length === 1 && seenSaid[0].status === 204 && waitingUrl.endsWith('/' + seenSaid[0].session) && !!seenSaid[0].host && /^req_[0-9a-f]{32}$/.test(seenSaid[0].request ?? ''),
+      JSON.stringify(seenSaid))
     const strip = page.locator('[data-needs-you]')
     await strip.waitFor()
     await page.waitForTimeout(600)
@@ -923,13 +941,39 @@ for (const engine of engines) {
     const stripBox = await strip.boundingBox()
     const toastBox = await waitToast.boundingBox()
     ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
+    ok('and the tab says how many are waiting, for when it is behind another', (await page.title()) === '(1) Outpost', await page.title())
     await strip.click()
     await page.waitForURL(waitingUrl)
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
     ok('and opens the session, its request pinned', (await strip.count()) === 0)
     await waitToast.waitFor({ state: 'detached' })
+    ok('the session on screen still counts in the tab', (await page.title()) === '(1) Outpost', await page.title())
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
+    await page.waitForFunction(() => document.title === 'Outpost', null, { timeout: 5000 }).catch(() => {})
+    ok('answered, the tab is titled plainly again', (await page.title()) === 'Outpost', await page.title())
+
+    // The agent tells the person something itself (the notify_operator tool, called here as a
+    // session's own command would): it shows in the app they are using, and the server is told.
+    const tell = (kind, message) => `$ python3 ${join(root, 'web/tests/notify-operator.py')} ${join(home, 'cli.log')} ${kind} "${message}"`
+    for (const [kind, message] of [['info', 'Backup finished'], ['steer', 'Come and look']]) {
+      const before = seenSaid.length
+      await page.getByPlaceholder('Message Claude…').fill(tell(kind, message))
+      await page.keyboard.press('Enter')
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+      const notice = page.locator('[data-sonner-toast]', { hasText: message })
+      await notice.waitFor({ timeout: 15000 })
+      await page.locator('[data-session-status="idle"]').waitFor()
+      // The session is on screen, so its request to run the command is said to be seen too.
+      const said = () => seenSaid.slice(before).filter((x) => !x.request)
+      for (const deadline = Date.now() + 5000; Date.now() < deadline && !said().length; ) await page.waitForTimeout(50)
+      ok(`a note the agent sends (${kind}) shows in the app in use, and the server is told it was seen`,
+        said().length === 1 && said()[0].status === 204 && waitingUrl.endsWith('/' + said()[0].session), JSON.stringify(seenSaid.slice(before)))
+      if (kind === 'steer' && shots) {
+        await page.waitForTimeout(600)
+        await shot('5i-operator-notice')
+      }
+    }
     await afar.context().close()
 
     // A question survives the machine restarting: the session still needs you, listed as such,
@@ -982,7 +1026,8 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
-    await page.getByLabel('New branch').fill('claude/e2e-' + engine)
+    ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
+    await page.getByLabel('New branch').fill('outpost/e2e-' + engine)
     const source = page.getByLabel('Start from', { exact: true })
     ok('main defaults to its published tip', await source.inputValue() === 'published origin/main')
     const firstPrompt = page.getByRole('textbox', { name: 'First prompt' })
@@ -990,7 +1035,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByText('Couldn’t fetch origin/main').waitFor()
     await page.getByRole('button', { name: 'Use local main' }).click()
-    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'claude/e2e-' + engine)
+    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'outpost/e2e-' + engine)
     await firstPrompt.fill('')
     await source.selectOption('published origin/main')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -1002,7 +1047,7 @@ for (const engine of engines) {
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
-    await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    await page.getByTestId('branch-chip').getByText('outpost/e2e-' + engine).waitFor()
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
@@ -1016,7 +1061,7 @@ for (const engine of engines) {
     await detailsTab.click()
     await detailsHint.waitFor({ state: 'hidden' })
     const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
-    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    await workspace.getByText('outpost/e2e-' + engine, { exact: true }).waitFor()
     ok('details start with the machine, working path, branch and main checkout',
       await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
       && await workspace.getByText(hostname(), { exact: true }).isVisible()
@@ -1574,7 +1619,7 @@ for (const engine of engines) {
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/claude/e2e-' + engine).length > 0)
+    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')
@@ -1663,13 +1708,15 @@ for (const engine of engines) {
     // The machine proved its key on connecting, so its level (View) is in effect.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().waitFor()
     ok('Preferences shows the level the machine proved its key for', await levels.getByText(/Waiting for machine|Update Outpost here|Key changed/).count() === 0)
+    // Machines are vouched for to each other from here; with one machine there is nobody to vouch for.
+    ok('nothing waits to be applied with a single machine', await page.getByTestId('machines-waiting').count() === 0)
     // Raising a level is in a danger zone, and asks first with what it lets the machine do.
     await levels.getByRole('button', { name: /^Access for .*: View$/ }).first().click()
     await page.getByRole('menu').getByText('Danger zone').waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-menu.png`), animations: 'disabled' })
     await page.getByRole('menuitem', { name: /^Steer/ }).click()
     const ask = page.getByRole('dialog')
-    await ask.getByText(/including unsupervised full-access ones/).waitFor()
+    await ask.getByText(/full-access ones included, open terminals/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-level-confirm.png`), animations: 'disabled' })
     await ask.getByRole('button', { name: 'Set to Steer' }).click()
     await levels.getByRole('button', { name: /^Access for .*: Steer$/ }).first().waitFor()

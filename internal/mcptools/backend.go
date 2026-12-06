@@ -74,7 +74,7 @@ var errUnsupported = errors.New("not available here")
 type Tools struct {
 	b Backend
 	// NotifyOperator queues a push through this machine's authenticated relay connection.
-	NotifyOperator func(context.Context, *string) error
+	NotifyOperator func(ctx context.Context, message *string, kind string) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL string
 	// Version is the serving program's version.

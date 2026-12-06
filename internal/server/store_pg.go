@@ -161,6 +161,18 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 		if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1 AND owner = $2 FOR UPDATE`, d.ID, d.Owner).Scan(&oldName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if oldName == nil {
+			// A new machine for this account. Two enrolled in the same instant may both be
+			// counted before either is stored, so the bound can be passed by a few: it is there
+			// to stop thousands.
+			var n int64
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM devices WHERE owner = $1`, d.Owner).Scan(&n); err != nil {
+				return err
+			}
+			if n >= maxDevices {
+				return ErrTooManyDevices
+			}
+		}
 		// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
 		tag, err := tx.Exec(ctx, `
 		INSERT INTO devices (id, owner, os, arch, agent_version, name) VALUES ($1, $2, $3, $4, $5, $6)

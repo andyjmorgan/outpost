@@ -267,7 +267,7 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		for name, got := range map[string]bool{
 			"device": d != nil, "pin": pin != "", "wakes": len(wakes) > 0,
 			"preferences": len(prefs) > 0, "shapes": len(shapes) > 0, "github": a != nil,
-			"push": push, "presence": present, "ticket": ticket, "lease": leased,
+			"push": push, "presence": present, "ticket": ticket, "lease": leased.Held,
 		} {
 			if got != exists {
 				t.Errorf("%s for %s: got %t, want %t", name, o, got, exists)

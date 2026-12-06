@@ -129,7 +129,7 @@ final class Auth {
         case google, github, microsoft, apple
         var id: String { rawValue }
 
-        static let offered: [Provider] = [.google, .github, .microsoft]
+        static let offered: [Provider] = [.google, .github, .microsoft, .apple]
     }
 
     func signIn(with provider: Provider? = nil) async {

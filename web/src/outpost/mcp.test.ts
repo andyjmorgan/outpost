@@ -121,11 +121,34 @@ describe('applyMcp', () => {
     await applyMcp('h2', m.conn, want)
     expect(m.sent()).toEqual([{ enabled: true, steer: true, fullAccess: true, revision: 9 }])
   })
+  it('sends a newer off to a machine that says off, and not one it already took', async () => {
+    const none = settingOf({ defaultMode: 'ask', mcp: false, mcpRevision: 10 })
+    const behind = machine(holds(off, { revision: 9 }))
+    await applyMcp('h5', behind.conn, none, (has) => rank(none) < rank(has))
+    expect(behind.sent()).toEqual([{ enabled: false, steer: false, fullAccess: false, revision: 10 }])
+    const level = machine(holds(off, { revision: 10 }))
+    await applyMcp('h6', level.conn, none, (has) => rank(none) < rank(has))
+    expect(level.sent()).toEqual([])
+  })
   it('takes access away from a machine that holds more', async () => {
     const m = machine(holds(steer))
     const none = settingOf({ defaultMode: 'ask', mcp: false, mcpRevision: 10 })
     await applyMcp('h3', m.conn, none, (has) => rank(none) < rank(has))
     expect(m.sent()).toEqual([{ enabled: false, steer: false, fullAccess: false, revision: 10 }])
+  })
+  it('takes it away under a count the machine will not drop, when the server’s is behind', async () => {
+    // The machine drops a setting older than the last it took (here 50).
+    const m = machine(holds(steer, { revision: 50 }))
+    const none = settingOf({ defaultMode: 'ask', mcp: false, mcpRevision: 3 })
+    await applyMcp('h4', m.conn, none, (has) => rank(none) < rank(has))
+    const down = settingOf({ defaultMode: 'ask', mcp: true, mcpSteer: false })
+    await applyMcp('h4', m.conn, down)
+    expect(m.sent()).toEqual([{ enabled: false, steer: false, fullAccess: false, revision: 50 }, { enabled: true, steer: false, fullAccess: false, revision: 50 }])
+  })
+  it('gives more only under the server’s own count', async () => {
+    const m = machine(holds(view, { revision: 50 }))
+    await applyMcp('h5', m.conn, want)
+    expect(m.sent()).toEqual([{ enabled: true, steer: true, fullAccess: true, revision: 9 }])
   })
 })
 
@@ -135,5 +158,13 @@ describe('describeState', () => {
     expect(describeState(holds(view))).toEqual({ text: 'Read only', tone: 'ok' })
     expect(describeState(holds(off))).toEqual({ text: 'Off' })
     expect(describeState(holds(off, { configured: false }))).toEqual({ text: 'No MCP service set up', tone: 'bad' })
+  })
+  it('flags a machine that holds more than the setting', () => {
+    expect(describeState(holds(steer), view)).toEqual({ text: 'Still read and steer', tone: 'bad' })
+    expect(describeState(holds(steer), off)).toEqual({ text: 'Still read and steer', tone: 'bad' })
+    expect(describeState(holds(view), off)).toEqual({ text: 'Still read only', tone: 'bad' })
+    expect(describeState(holds(view), view)).toEqual({ text: 'Read only', tone: 'ok' })
+    expect(describeState(holds(view), steer)).toEqual({ text: 'Read only', tone: 'ok' })
+    expect(describeState(holds(off), off)).toEqual({ text: 'Off' })
   })
 })

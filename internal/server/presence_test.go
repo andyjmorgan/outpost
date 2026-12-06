@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +22,14 @@ const (
 	otherClient = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
 )
 
+// lease is what a client from before "seen" sends; leaseSeen what one sends that says which
+// requests it shows.
 func lease(client, kind, state string) string {
 	return `{"client":"` + client + `","kind":"` + kind + `","state":"` + state + `"}`
+}
+
+func leaseSeen(client, kind, state string) string {
+	return `{"client":"` + client + `","kind":"` + kind + `","state":"` + state + `","seen":true}`
 }
 
 func TestLeaseStore(t *testing.T) {
@@ -35,11 +42,11 @@ func checkLeaseStore(t *testing.T, store DeviceStore) {
 	owner, other := "lease-"+randomHex(5), "lease-"+randomHex(5)
 	held := func(o, state string) bool {
 		t.Helper()
-		ok, err := store.LeaseHeld(ctx, o, state)
+		l, err := store.LeaseHeld(ctx, o, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return l.Held
 	}
 	set := func(client, kind, state string, ttl time.Duration) {
 		t.Helper()
@@ -68,6 +75,34 @@ func checkLeaseStore(t *testing.T, store DeviceStore) {
 		t.Fatal("giving up one client's lease touched the other's")
 	}
 	if err := store.DropLease(ctx, other, otherClient); err != nil {
+		t.Fatal(err)
+	}
+	// Whether every client in a state says what it shows: one that does not is enough.
+	allSeen := func(state string) bool {
+		t.Helper()
+		l, err := store.LeaseHeld(ctx, owner, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l.Notices {
+			t.Fatal("no client here shows notices")
+		}
+		return l.Seen
+	}
+	if allSeen(PresenceActive) || allSeen(PresenceNearby) {
+		t.Fatal("a client that does not say what it shows, or none at all, counted as saying")
+	}
+	if err := store.SetLease(ctx, Lease{Owner: owner, Client: otherClient, Kind: "web", State: PresenceActive, Seen: true}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if !allSeen(PresenceActive) {
+		t.Fatal("the one client in use says what it shows")
+	}
+	set(leaseClient, "desktop", PresenceActive, time.Minute)
+	if allSeen(PresenceActive) {
+		t.Fatal("a second client in use does not say what it shows")
+	}
+	if err := store.DropLease(ctx, owner, leaseClient); err != nil {
 		t.Fatal(err)
 	}
 	if !held(owner, PresenceActive) {
@@ -101,11 +136,11 @@ func TestPresenceEndpoint(t *testing.T) {
 	}
 	held := func(owner, state string) bool {
 		t.Helper()
-		ok, err := store.LeaseHeld(t.Context(), owner, state)
+		l, err := store.LeaseHeld(t.Context(), owner, state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return l.Held
 	}
 	// A machine's token, or none, cannot say a person is here.
 	for _, token := range []string{"", "host:alice"} {
@@ -180,9 +215,17 @@ func machineAt(s *Server, owner string, clients ...string) *hostConn {
 	return h
 }
 
-// pushing reports whether a question from the account's machine would be sent to its phone.
+// pushing reports whether a question from the account's machine would be sent to its phone at
+// once.
 func pushing(s *Server, h *hostConn) bool {
-	return s.needsPush(h, pushAlert{attention: wire.AttentionQuestion})
+	return s.routePush(h, pushAlert{attention: wire.AttentionQuestion}) == pushNow
+}
+
+// waiting reports whether a question would wait for an app to say it was seen, and a session
+// that only finished would be left to the app.
+func waiting(s *Server, h *hostConn) bool {
+	return s.routePush(h, pushAlert{attention: wire.AttentionQuestion}) == pushHold &&
+		s.routePush(h, pushAlert{attention: wire.AttentionCompleted}) == pushNo
 }
 
 func TestPresenceDecidesThePush(t *testing.T) {
@@ -208,7 +251,7 @@ func TestPresenceDecidesThePush(t *testing.T) {
 			}
 			set := func(owner, client, kind, state string) {
 				t.Helper()
-				if err := store.SetLease(ctx, Lease{Owner: owner, Client: client, Kind: kind, State: state}, time.Minute); err != nil {
+				if err := store.SetLease(ctx, Lease{Owner: owner, Client: client, Kind: kind, State: state, Seen: true}, time.Minute); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -227,15 +270,16 @@ func TestPresenceDecidesThePush(t *testing.T) {
 				t.Fatal("a socket that is no app held the push back")
 			}
 			sockets("ios")
-			if pushing(s, h) {
+			if s.routePush(h, pushAlert{attention: wire.AttentionQuestion}) != pushNo {
 				t.Fatal("the iOS app on screen was pushed to")
 			}
 			// Someone using an app, whatever sockets it has (the desktop app reaching only the
-			// agent beside it has none here): no push.
+			// agent beside it has none here): a question waits to be seen, and a session that
+			// finished is theirs to find.
 			sockets()
 			set("alice", leaseClient, "desktop", PresenceActive)
-			if pushing(s, h) {
-				t.Fatal("pushed while someone is using an app")
+			if !waiting(s, h) {
+				t.Fatal("someone is using an app, and a question did not wait for them")
 			}
 			// At the computer but not in Outpost is not in Outpost.
 			set("alice", leaseClient, "desktop", PresenceNearby)
@@ -249,9 +293,21 @@ func TestPresenceDecidesThePush(t *testing.T) {
 			}
 			// One client away and another in use: in use.
 			set("alice", otherClient, "web", PresenceActive)
-			if pushing(s, h) {
-				t.Fatal("pushed while a second client is in use")
+			if !waiting(s, h) {
+				t.Fatal("a second client is in use, and a question did not wait for it")
 			}
+			// A client from before it could say what it shows (a desktop build not yet updated)
+			// is taken at its word that the person sees everything there: nothing waits, and
+			// nothing is pushed, as before. One such client in use is enough.
+			if err := store.SetLease(ctx, Lease{Owner: "alice", Client: leaseClient, Kind: "desktop", State: PresenceActive}, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionApproval, wire.AttentionCompleted} {
+				if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
+					t.Fatalf("an older client in use: %s routed %d", kind, route)
+				}
+			}
+			set("alice", leaseClient, "desktop", PresenceNearby)
 			if err := store.DropLease(ctx, "alice", otherClient); err != nil {
 				t.Fatal(err)
 			}
@@ -260,7 +316,7 @@ func TestPresenceDecidesThePush(t *testing.T) {
 			}
 			// An operator's alert has no kind and always goes to the phone.
 			set("alice", leaseClient, "web", PresenceActive)
-			if !s.needsPush(h, pushAlert{}) {
+			if s.routePush(h, pushAlert{}) != pushNow {
 				t.Fatal("an operator alert was held back")
 			}
 		})
@@ -275,20 +331,33 @@ func TestExpiredLeasePushes(t *testing.T) {
 	h := machineAt(s, "alice", "browser")
 	// The app crashed, the laptop slept, the network went: its socket may linger, its lease
 	// does not.
-	if err := store.SetLease(t.Context(), Lease{Owner: "alice", Client: leaseClient, Kind: "web", State: PresenceActive}, 200*time.Millisecond); err != nil {
+	if err := store.SetLease(t.Context(), Lease{Owner: "alice", Client: leaseClient, Kind: "web", State: PresenceActive, Seen: true}, 200*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	if pushing(s, h) {
-		t.Fatal("pushed while the lease stood")
+	if !waiting(s, h) {
+		t.Fatal("the lease stood, and a question did not wait")
 	}
 	waitFor(t, "the push once the lease ran out", func() bool { return pushing(s, h) })
+}
+
+// flakyLeases is a store that stops answering about leases once broken is set.
+type flakyLeases struct {
+	*MemoryStore
+	broken atomic.Bool
+}
+
+func (f *flakyLeases) LeaseHeld(ctx context.Context, owner, state string) (Leased, error) {
+	if f.broken.Load() {
+		return Leased{}, errors.New("the store is unreachable")
+	}
+	return f.MemoryStore.LeaseHeld(ctx, owner, state)
 }
 
 // brokenLeases is a store that cannot answer about leases.
 type brokenLeases struct{ *MemoryStore }
 
-func (brokenLeases) LeaseHeld(context.Context, string, string) (bool, error) {
-	return false, errors.New("the store is unreachable")
+func (brokenLeases) LeaseHeld(context.Context, string, string) (Leased, error) {
+	return Leased{}, errors.New("the store is unreachable")
 }
 
 func TestPushWhenTheStoreCannotSay(t *testing.T) {
@@ -412,6 +481,7 @@ func TestAnIdleSocketNoLongerHoldsAlertsBack(t *testing.T) {
 	if code, _ := h.do("PUT", path, "web:alice", lease(leaseClient, "desktop", "active")); code != 204 {
 		t.Fatal(code)
 	}
+	// A build of the app from before it said what it shows: taken at its word, as before.
 	question()
 	pushed(false, "someone using the app")
 	if code, _ := h.do("PUT", path, "web:alice", lease(leaseClient, "desktop", "away")); code != 204 {

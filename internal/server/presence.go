@@ -42,6 +42,20 @@ type Lease struct {
 	// Kind is "web", "desktop" or "ios".
 	Kind  string
 	State string
+	// Seen: the client tells the server which requests it showed the person (alerts.go). One
+	// from before that is taken at its word that whoever is using it sees everything.
+	Seen bool
+	// Notices: the client shows operator notices (operator.notice). One from before that
+	// shows none, so an operator alert goes to the phone whoever is using it.
+	Notices bool
+}
+
+// Leased is what the clients of an account holding a lease in one state have in common.
+type Leased struct {
+	// Held: at least one client holds an unexpired lease in the state.
+	Held bool
+	// Seen and Notices: every such client says so (Lease.Seen, Lease.Notices).
+	Seen, Notices bool
 }
 
 // putPresence takes a client's lease. The time it runs out is counted from when it arrived
@@ -58,9 +72,11 @@ func (s *Server) putPresence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Client string `json:"client"`
-		Kind   string `json:"kind"`
-		State  string `json:"state"`
+		Client  string `json:"client"`
+		Kind    string `json:"kind"`
+		State   string `json:"state"`
+		Seen    bool   `json:"seen"`
+		Notices bool   `json:"notices"`
 	}
 	// Fields this server does not know are let through: a newer client must not lose its lease
 	// to an older server.
@@ -68,7 +84,7 @@ func (s *Server) putPresence(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid presence", http.StatusBadRequest)
 		return
 	}
-	l := Lease{Owner: owner, Client: strings.ToLower(body.Client), Kind: body.Kind, State: body.State}
+	l := Lease{Owner: owner, Client: strings.ToLower(body.Client), Kind: body.Kind, State: body.State, Seen: body.Seen, Notices: body.Notices}
 	switch {
 	case !uuidPattern.MatchString(l.Client):
 		http.Error(w, "client must be a UUID", http.StatusBadRequest)

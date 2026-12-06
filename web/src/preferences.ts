@@ -109,6 +109,33 @@ export function loadPreferences(): Promise<void> {
 
 export const getPreferences = () => current
 
+const SHAPES = 'outpost-shapes-confirmed:'
+
+/**
+ * Whether outlines are shared from this browser: the account's setting, where a person turned
+ * it on in this browser. The server saying it is on is not enough to send it anything; the
+ * server saying it is off always is.
+ */
+export function sharesShapes(p: Preferences = current): boolean {
+  if (p.shapeTelemetry !== true) return false
+  try {
+    const sub = accountSubject()
+    return !!sub && localStorage.getItem(SHAPES + sub) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** Records that a person turned sharing on, or off, here. Only ever called from their own click. */
+export function confirmShapes(on: boolean) {
+  try {
+    const sub = accountSubject()
+    if (sub) localStorage.setItem(SHAPES + sub, on ? '1' : '')
+  } catch {
+    // No storage here: nothing is shared from this browser.
+  }
+}
+
 /**
  * The mode something new starts in, asked right now: the account's default once it has been
  * read, and until then the one last read for it here, or the one that asks.

@@ -36,6 +36,9 @@ type Hub struct {
 	Refuse atomic.Int64
 	// Trace, when set, sees every message in both directions ("<-" from the agent, "->" to it).
 	Trace func(dir string, msg *wire.Message)
+	// Answer, when set, answers a request from the agent that the hub has no answer of its
+	// own for (nil: method not found, as without it).
+	Answer func(msg *wire.Message) *wire.Message
 
 	server *http.Server
 	ln     net.Listener
@@ -238,6 +241,12 @@ func (h *Host) handle(msg *wire.Message) {
 		}
 	default:
 		if msg.IsRequest() {
+			if answer := h.hub.Answer; answer != nil {
+				if resp := answer(msg); resp != nil {
+					_ = h.send(resp)
+					return
+				}
+			}
 			_ = h.send(wire.NewError(msg.ID, wire.Errorf(wire.CodeMethodNotFound, "hub: method not found: %s", msg.Method)))
 			return
 		}

@@ -113,10 +113,12 @@ const (
 	MethodHostMetrics = "host.metrics"
 	// MethodHostKey: The machine's Noise static public key, sent after host.hello on every connection, for clients to open an encrypted channel with (they pin it on first use).
 	MethodHostKey = "host.key"
-	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine.
+	// MethodHostLifecycle: A live attention signal for Apple push, sent only after the relay enables it in host.ping. Session content stays on the machine. cleared takes an alert back: it shares the seq of the change that caused it and is not ordered by it.
 	MethodHostLifecycle = "host.lifecycle"
-	// MethodHostNotifyOperator: Queue an Apple push for the enrolled host's operator. An attributed caller may supply a short lock-screen message. Success means queued.
+	// MethodHostNotifyOperator: Alert the enrolled host's operator. An attributed caller may supply a short lock-screen message. kind steer (the default) is for an agent that is blocked on the owner; info is a status report. The relay leaves the phone alone while a client of the account that shows notices is in use: a steer alert then waits to be seen, as a request does, and an info alert is left to the app. Success means a phone was queued, or a client of the account is there to show it; 404 when there is neither.
 	MethodHostNotifyOperator = "host.notifyOperator"
+	// MethodOperatorNotice: A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.
+	MethodOperatorNotice = "operator.notice"
 	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
 	MethodHostWakeReady = "host.wake.ready"
 	// MethodHostWakeSet: Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.
@@ -280,6 +282,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostKey, Direction: "agent", Notification: true},
 	{Name: MethodHostLifecycle, Direction: "agent", Notification: true},
 	{Name: MethodHostNotifyOperator, Direction: "agent", Notification: false},
+	{Name: MethodOperatorNotice, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeReady, Direction: "agent", Notification: true},
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},

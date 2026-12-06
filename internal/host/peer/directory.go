@@ -177,7 +177,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 			continue
 		}
 		seen[s.DeviceID] = true
-		st.Siblings = append(st.Siblings, Sibling{DeviceID: s.DeviceID, Name: s.Name, NoisePub: hex.EncodeToString(pub), Level: string(s.Level)})
+		st.Siblings = append(st.Siblings, Sibling{DeviceID: s.DeviceID, Name: s.Name, NoisePub: hex.EncodeToString(pub), Level: machineLevel(string(s.Level))})
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -201,7 +201,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 }
 
 func knownLevel(l string) bool {
-	return l == string(wire.MachineLevelView) || l == string(wire.MachineLevelSteer) || l == string(wire.MachineLevelTerminal)
+	return machineLevel(l) != ""
 }
 
 func (d *Directory) save(st *directoryState) error {
@@ -367,7 +367,7 @@ func CanWake(store *Store, dir *Directory) func(stored string) bool {
 				return false
 			}
 			s := dir.SiblingByID(c.ID)
-			return s != nil && (s.Level == string(wire.MachineLevelSteer) || s.Level == string(wire.MachineLevelTerminal))
+			return s != nil && levelRank(s.Level) >= 2
 		}
 		rec := store.Lookup(c.ID)
 		return rec != nil && rec.Has(ScopeSteer) && rec.Active(time.Now())

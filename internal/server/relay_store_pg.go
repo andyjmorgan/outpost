@@ -48,6 +48,19 @@ CREATE UNLOGGED TABLE IF NOT EXISTS relay_leases (
 	state   text NOT NULL,
 	expires timestamptz NOT NULL,
 	PRIMARY KEY (owner, client)
+);
+ALTER TABLE relay_leases ADD COLUMN IF NOT EXISTS seen boolean NOT NULL DEFAULT false;
+ALTER TABLE relay_leases ADD COLUMN IF NOT EXISTS notices boolean NOT NULL DEFAULT false;
+-- Requests the person was shown and has not answered (alerts.go). Unlogged for the reason
+-- leases are: a row lasts 15 minutes at most.
+CREATE UNLOGGED TABLE IF NOT EXISTS relay_kept_alerts (
+	owner     text NOT NULL,
+	host      text NOT NULL,
+	session   text NOT NULL,
+	request   text NOT NULL,
+	attention text NOT NULL,
+	seen_at   timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (owner, host, session, request)
 );`
 
 // podLive is the SQL for "the process holding this device's socket is running".
@@ -59,6 +72,12 @@ func podLive() string {
 func notify(ctx context.Context, tx pgx.Tx, e Event) error {
 	payload, _ := json.Marshal(e)
 	_, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, relayChannel, string(payload))
+	return err
+}
+
+func (p *PostgresStore) Tell(ctx context.Context, e Event) error {
+	payload, _ := json.Marshal(e)
+	_, err := p.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, relayChannel, string(payload))
 	return err
 }
 
@@ -310,9 +329,9 @@ func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error)
 
 func (p *PostgresStore) SetLease(ctx context.Context, l Lease, ttl time.Duration) error {
 	return p.withActiveAccount(ctx, l.Owner, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, expires) VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))
-			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, expires = EXCLUDED.expires`,
-			l.Owner, l.Client, l.Kind, l.State, seconds(ttl))
+		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, seen, notices, expires) VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))
+			ON CONFLICT (owner, client) DO UPDATE SET kind = EXCLUDED.kind, state = EXCLUDED.state, seen = EXCLUDED.seen, notices = EXCLUDED.notices, expires = EXCLUDED.expires`,
+			l.Owner, l.Client, l.Kind, l.State, l.Seen, l.Notices, seconds(ttl))
 		return err
 	})
 }
@@ -322,10 +341,45 @@ func (p *PostgresStore) DropLease(ctx context.Context, owner, client string) err
 	return err
 }
 
-func (p *PostgresStore) LeaseHeld(ctx context.Context, owner, state string) (bool, error) {
-	var ok bool
-	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_leases WHERE owner = $1 AND state = $2 AND expires > now())`, owner, state).Scan(&ok)
-	return ok, err
+func (p *PostgresStore) LeaseHeld(ctx context.Context, owner, state string) (l Leased, err error) {
+	err = p.pool.QueryRow(ctx, `SELECT count(*) > 0, coalesce(bool_and(seen), false), coalesce(bool_and(notices), false) FROM relay_leases
+		WHERE owner = $1 AND state = $2 AND expires > now()`, owner, state).Scan(&l.Held, &l.Seen, &l.Notices)
+	return l, err
+}
+
+func (p *PostgresStore) KeepAlert(ctx context.Context, a KeptAlert) error {
+	return p.withActiveAccount(ctx, a.Owner, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO relay_kept_alerts (owner, host, session, request, attention) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT DO NOTHING`, a.Owner, a.Host, a.Session, a.Request, a.Attention)
+		return err
+	})
+}
+
+func (p *PostgresStore) ClearAlert(ctx context.Context, a KeptAlert) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM relay_kept_alerts WHERE owner = $1 AND host = $2 AND session = $3 AND request = $4`,
+		a.Owner, a.Host, a.Session, a.Request)
+	return tag.RowsAffected() > 0, err
+}
+
+func (p *PostgresStore) DueAlerts(ctx context.Context, after time.Duration) ([]DueAlert, error) {
+	rows, err := p.pool.Query(ctx, `DELETE FROM relay_kept_alerts k
+		WHERE k.seen_at <= now() - make_interval(secs => $1)
+		   OR NOT EXISTS (SELECT 1 FROM relay_leases l WHERE l.owner = k.owner AND l.state = $2 AND l.expires > now())
+		RETURNING k.owner, k.host, k.session, k.request, k.attention, k.seen_at <= now() - make_interval(secs => $1)`,
+		seconds(after), PresenceActive)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var due []DueAlert
+	for rows.Next() {
+		var d DueAlert
+		if err := rows.Scan(&d.Owner, &d.Host, &d.Session, &d.Request, &d.Attention, &d.Late); err != nil {
+			return nil, err
+		}
+		due = append(due, d)
+	}
+	return due, rows.Err()
 }
 
 func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {

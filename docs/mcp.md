@@ -43,7 +43,10 @@ a machine's files, so this is how a client finds a folder; any full path can sti
 
 For GitHub, connect the account under **Preferences → Integrations**, then use
 `github_repos_list { query? }` to find repositories and `github_branches_list { repo }` to find
-source branches. These read-only tools need **Allow MCP**, but no machine connection or steering.
+source branches. These read-only tools need **Allow MCP**, but no machine connection or steering. The Outpost
+server checks the setting too: its GitHub listings answer a client other than the Outpost app
+with `403` while **Allow MCP** is off, so a token issued to some other client cannot list
+repositories around this service.
 `query` is a case-insensitive substring of `owner/name`, at most 100 bytes. Without it, the tool
 returns up to 100 recently pushed repositories; with it, up to 50 matches. Discovery uses only
 repositories the connected account owns, collaborates on, or accesses through organization
@@ -126,7 +129,7 @@ starts and the default Ask permission mode keep their behavior.
 
 A named agent receives the Outpost MCP endpoint and its own machine and session IDs when its harness opens. The hosted service uses `https://mcp.agentoutpost.app/mcp`. A self-hosted machine can set `OUTPOST_MCP_URL` to its Outpost MCP endpoint. Each harness uses its normal OAuth sign-in, which gives it the account's one MCP key.
 
-To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending; each is delivered as
+To wake again, call `agent_wake` with the home machine ID, permanent session ID, an absolute time and a message saying what to do then, and end the turn. An agent may have up to 32 wakes pending, and a machine 1024 across all its agents; each is delivered as
 
 ```
 <outpost-notification>
@@ -173,9 +176,11 @@ the same way on every machine:
 
 - **Only a trusted browser turns it on.** The Preferences setting is stored with the account, but
   storing it grants nothing. A browser the machine already trusts, holding `admin`, calls
-  `mcp.set` on each machine it can reach when the setting changes, and on a machine as soon as the
-  browser is trusted there (a newly enrolled one, say), with no prompt. Opening Preferences applies
-  it again to any online machine that differs, such as one that was offline at the time.
+  `mcp.set` on each machine it can reach when you change the setting there. What the stored
+  setting says is, by itself, only enough to take access away: every connection narrows a machine
+  that holds more, such as one that was offline at the time. A browser gives a machine more only
+  up to the level you chose in that browser (a newly enrolled machine takes it as the browser is
+  trusted there); past that, Preferences shows the machine with Apply.
 - **The machine fetches the key itself.** On `mcp.set` the machine asks its own configured MCP
   service (`OUTPOST_MCP_URL`, `https://mcp.agentoutpost.app/mcp` for the hosted service)
   for its owner's public key, over TLS (`GET /mcp/key?account=<sub>`). The browser never carries a
@@ -195,7 +200,10 @@ the same way on every machine:
 - **Ordered.** The server gives the setting a new `mcpRevision` on each change (clients cannot
   set it), and `mcp.set` carries it: a machine refuses a revision older than the last it took, so
   a browser holding a stale setting cannot undo a newer one. Off is always sent, and a change of
-  scope goes ahead with the key already held when the key service cannot be reached.
+  scope goes ahead with the key already held when the key service cannot be reached. A browser
+  taking access away sends the higher of the setting's revision and the machine's own, so a
+  stale or rewound count cannot keep access on; Preferences flags a machine that still holds more
+  than the setting.
 - **The service checks the setting too.** Before each tool, the service reads the setting
   (`GET /api/v1/mcp-access`, read-only, with the person's own token) to answer plainly. Machines
   enforce it regardless.
@@ -223,7 +231,8 @@ Answered by the channel itself (`internal/host/peer/grants.go`), browser keys wi
 | Call | Does |
 |---|---|
 | `mcp.set { enabled, steer, fullAccess?, revision }` | Turn the owner's MCP key on (fetching it from the machine's MCP service), re-scope it, or forget it. `steer` adds `terminal`; `fullAccess` is not read. Answers the machine's state. |
-| `grants.list` | The delegated keys, and `mcp { enabled, steer, fullAccess, revision, clientId, configured }`. `fullAccess` equals `steer`. |
+| `grants.list` | The delegated keys, `mcp { enabled, steer, fullAccess, revision, clientId, configured }` and `machines`, the other machines confirmed to this one. `fullAccess` equals `steer`. |
+| `machines.set { machines: [{ deviceId, noisePub, level }] }` | Replace the list of other machines this one may act on and be acted on by: each one's device id, key (hex) and level. Answers the list. A machine with the capability `machines.set` takes it. |
 
 ## Configuration
 
@@ -247,21 +256,40 @@ Regular chats and named agents using Claude Code, Codex or Gemini reach Outpost 
 to a per-user socket (0600). Only processes under a session the agent started may connect; any
 other caller is refused and logged (`outpost-local: refused a caller`). Calls on the machine itself
 are always allowed, full-access sessions included, whatever the outside-app switches above say.
+What the server allows is not what the calling session may do unasked: that follows the session's
+permission mode. A session in full access calls every tool without a prompt. In any other mode
+Claude Code asks through its permission prompt, and Codex is configured to ask before each tool
+that acts (`session_start`, `session_send`, `session_answer`, `session_stop`, `session_complete`
+and the `agent_*` tools) while the tools that read, and `notify_operator`, stay unasked; the same
+holds for the public `outpost` entry a named agent may also have. So a session started to ask
+first cannot start another in full access, or answer another session's request, by itself.
 Outpost supplies the local server alongside the harness's own MCP configuration. Sessions pick
 up changes to the machine switch on their next idle turn. To create a named Gemini agent in the
 web app, choose **Agents → Add → Gemini** and select **Full access**.
 
-A named agent can call `notify_operator {"message":"Nightly backup finished. All checks passed."}`
-over stdio. The optional message is a single line of up to 200 Unicode code points. Choose
-text suitable for a lock screen. The relay and Apple receive exactly that text. Omit it for
-“Your Outpost agent needs your attention.” The host identifies the calling session and the
-relay adds the enrolled machine ID, so tapping opens the sending conversation. A generic
-ping while that session is waiting also links directly to the pending request.
+An agent can call `notify_operator {"kind":"info","message":"Nightly backup finished. All checks passed."}`
+over stdio.
 
-The relay needs `OUTPOST_FEATURE_APNS=true` and a registered iOS installation. Each registered
-installation on the host owner's account receives explicit alerts even with a browser open.
-The installation's `kinds` filter applies to automatic session alerts. The tool returns when
-the relay queues the push and reports an error if no device is registered.
+- `kind` is `steer` (the default: the agent needs the person) or `info` (something to know).
+- The optional `message` is a single line of up to 200 Unicode code points. Choose text
+  suitable for a lock screen: the relay and Apple receive exactly that text. Omit it for
+  “Your Outpost agent needs your attention.”
+- The host identifies the calling session and the relay adds the enrolled machine ID, so
+  opening the note opens the sending conversation. A generic ping while that session is
+  waiting also links directly to the pending request.
+
+Where the note shows depends on where the person is: a toast in an Outpost app they are
+using, a system notification from the desktop app when they are at the computer but not in
+Outpost (`steer` only), and otherwise the phone. A `steer` note shown in an app goes to the
+phone too unless the app reports it was seen within 10 seconds; an `info` note shown in an
+app goes nowhere else. The full rules are in
+[the contract](contract.md#notes-from-an-agent).
+
+The tool returns once the note has somewhere to go, and reports an error ("nobody to
+notify") when no phone is registered and nobody is using Outpost. Phones need
+`OUTPOST_FEATURE_APNS=true` on the relay and a registered iOS installation; each registered
+installation on the host owner's account receives explicit notes. The installation's `kinds`
+filter applies to automatic session alerts only.
 
 Calls about the account's other machines go machine to machine: an encrypted channel (Noise IK,
 bound to both device ids) through the relay, which checks both machines are proven and the
@@ -270,13 +298,30 @@ machine's level, set under Preferences → Device security, is what its agents m
 
 | Level | The machine's agents can, on your other machines |
 |---|---|
-| View (default) | List and read sessions, folders and status. |
-| Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, and use the agent tools. What those sessions reach is reachable too. |
-| Terminal (danger zone) | Also open terminals, run processes and read and write files and git. |
+| View | List and read sessions, folders and status. |
+| Steer (danger zone) | Also start, send to, answer and stop sessions, including unsupervised full-access ones, use the agent tools, open terminals, run processes and read and write files and git. |
+
+There are two levels, as for the MCP key: a machine that may steer can start a full-access
+session, which is as much as a terminal. A level saved as Terminal before is shown as Steer. The
+relay still sends it to machines under its old name, because an agent from before the change
+gives a machine at Steer no terminals or files; a current agent reads both names as Steer.
+
+The relay only carries the list. A machine acts on what the list says about another only after
+a browser you are signed in on has confirmed that machine to it over the encrypted channel
+(`machines.set`): its device id, its key and its level. The machine then uses the lower of the
+two levels, and only while the relay's list names the same key. So the relay can lower a level
+or drop a machine, and cannot add one, raise a level or swap a key. A new machine has no access
+to the others, and they have none to it, until you confirm it in a browser under Preferences →
+Device security. A browser applies a lower level or a removal on its own, on every connection,
+and vouches only by the key it pinned itself. It adds a machine, raises a level or takes a new
+key only when you say so in that browser: by choosing a level there, or with Apply beside the
+machines that are waiting. A machine that holds nothing of another (one enrolled later, say)
+takes what you chose in that browser as it connects.
 
 Changing a level closes that machine's open channels; the next call is judged at the new level.
-Sessions it already started keep running. A machine whose key changes (a reinstall) goes back to
-View. The relay keeps no history of machine-to-machine calls or refusals.
+Sessions it already started keep running. A machine whose key changes (a reinstall) has no
+access until you confirm it again. The relay keeps no history of machine-to-machine calls or
+refusals.
 
 Two server switches turn this off for every machine in its next directory snapshot:
 `OUTPOST_LOCAL_MCP=off` (named agents go back to the public entry only) and

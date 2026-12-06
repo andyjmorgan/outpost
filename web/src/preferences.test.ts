@@ -140,3 +140,32 @@ describe('the mode something new starts in', () => {
     expect(p.startMode()).toBe('ask')
   })
 })
+
+describe('sharing outlines of messages', () => {
+  it('is off when only the server says it is on', async () => {
+    api.mockResolvedValue(Response.json({ shapeTelemetry: true }))
+    const p = await fresh()
+    await p.loadPreferences()
+    expect(p.getPreferences().shapeTelemetry).toBe(true)
+    expect(p.sharesShapes()).toBe(false)
+  })
+  it('is on once a person turned it on in this browser, for this account', async () => {
+    api.mockResolvedValue(Response.json({ shapeTelemetry: true }))
+    const p = await fresh()
+    await p.loadPreferences()
+    p.confirmShapes(true)
+    expect(p.sharesShapes()).toBe(true)
+    subject = 'bob'
+    expect(p.sharesShapes()).toBe(false)
+  })
+  it('is off whenever the server says so, and once turned off here', async () => {
+    api.mockResolvedValue(Response.json({ shapeTelemetry: false }))
+    const p = await fresh()
+    await p.loadPreferences()
+    p.confirmShapes(true)
+    expect(p.sharesShapes()).toBe(false)
+    expect(p.sharesShapes({ defaultMode: 'ask', shapeTelemetry: true })).toBe(true)
+    p.confirmShapes(false)
+    expect(p.sharesShapes({ defaultMode: 'ask', shapeTelemetry: true })).toBe(false)
+  })
+})

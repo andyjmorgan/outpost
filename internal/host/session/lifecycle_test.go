@@ -42,7 +42,7 @@ func TestCommittedQuestionSignals(t *testing.T) {
 			if p.Attention != kind || p.SessionID == nil || *p.SessionID != id || strings.Contains(string(b), "PRIVATE") || p.Seq <= lastSeq {
 				t.Fatalf("signal %s", b)
 			}
-			if kind == wire.AttentionQuestion && wire.Val(p.RequestID, "") != sess.PendingRequest.ID ||
+			if (kind == wire.AttentionQuestion || kind == wire.AttentionCleared) && wire.Val(p.RequestID, "") != sess.PendingRequest.ID ||
 				kind == wire.AttentionCompleted && p.RequestID != nil {
 				t.Fatalf("wrong request link: %s", b)
 			}
@@ -58,10 +58,52 @@ func TestCommittedQuestionSignals(t *testing.T) {
 	// A repeated session.updated while the request is pending must not re-alert.
 	r.must(r.cmd(id, "session.rename", map[string]any{"title": "PRIVATE renamed"}))
 	r.must(r.cmd(id, "request.answer", map[string]any{"requestId": sess.PendingRequest.ID, "answers": map[string][]string{"q": {"PRIVATE answer"}}}))
+	// Answered: the alert for it can be taken back.
+	want(wire.AttentionCleared)
 	r.untilCalls(2)
 	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
 	want(wire.AttentionCompleted)
 	if r.svc.PendingPushRequest(ctx, id) != nil {
 		t.Fatal("generic ping still links an answered request")
+	}
+}
+
+// A request that goes away is taken back, whatever follows it: another request at once, or
+// the session's removal.
+func TestClearedSignals(t *testing.T) {
+	const sid, other = "ses_9da6c920-0d50-4fc6-8d01-dee465e4f184", "my own session name"
+	const first, second = "req_0123456789abcdef0123456789abcdef", "req_fedcba9876543210fedcba9876543210"
+	state := func(req string) json.RawMessage {
+		st := lifecycleState{Status: StatusRunning}
+		if req != "" {
+			st.PendingRequest = &PendingRef{ID: req, Kind: "command"}
+		}
+		b, _ := json.Marshal(st)
+		return b
+	}
+	sub := &Subscriber{C: make(chan Event, 16)}
+	sub.C <- Event{Seq: 1, Type: "session.updated", SessionID: sid, Entity: state(first)}
+	// Still the same request: nothing to say.
+	sub.C <- Event{Seq: 2, Type: "session.updated", SessionID: sid, Entity: state(first)}
+	// Answered, and the agent asks for something else in the same step.
+	sub.C <- Event{Seq: 3, Type: "session.updated", SessionID: sid, Entity: state(second)}
+	sub.C <- Event{Seq: 4, Type: EventSessionRemoved, SessionID: sid}
+	// A session the relay is told nothing of by name has nothing to take back either.
+	sub.C <- Event{Seq: 5, Type: "session.updated", SessionID: other, Entity: state(first)}
+	sub.C <- Event{Seq: 6, Type: "session.updated", SessionID: other, Entity: state("")}
+	close(sub.C)
+	var got []string
+	(&Service{}).followLifecycle(t.Context(), sub, 0, map[string]lifecycleState{}, func(p wire.HostLifecycleParams) {
+		got = append(got, string(p.Attention)+" "+wire.Val(p.RequestID, "-")+" "+wire.Val(p.SessionID, "-")+" "+strings.Repeat("i", int(p.Seq)))
+	})
+	want := []string{
+		"approval " + first + " " + sid + " i",
+		"cleared " + first + " " + sid + " iii",
+		"approval " + second + " " + sid + " iii",
+		"cleared " + second + " " + sid + " iiii",
+		"approval - - iiiii",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("sent:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

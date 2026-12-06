@@ -305,7 +305,11 @@ func (s *Server) dial(ctx context.Context, u user, h relayHost) (*client.Conn, s
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	opts := client.Options{Server: s.cfg.Outpost, Token: u.Token, HostID: h.ID, HostKey: hostKey, Static: key, Pattern: "KK"}
+	// The tools only make calls. Anyone may enrol a machine, and this service holds every
+	// account's connections, so it keeps nothing a machine sends unasked (CallsOnly) and
+	// reassembles one message at a time, as a machine sends them.
+	opts := client.Options{Server: s.cfg.Outpost, Token: u.Token, HostID: h.ID, HostKey: hostKey, Static: key, Pattern: "KK",
+		CallsOnly: true, MaxPartial: 1}
 	c, err := client.Dial(ctx, opts)
 	var ce *client.CloseError
 	if errors.As(err, &ce) && (ce.Reason == sc.ReasonUnknownClient || ce.Reason == sc.ReasonGrantExpired || ce.Reason == sc.ReasonRevoked) {

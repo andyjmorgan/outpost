@@ -51,7 +51,7 @@ func TestEveryMethodAndCommandHasASiblingClass(t *testing.T) {
 	}
 	// Admin never reaches another machine.
 	for m := range peer.SiblingNever {
-		if peer.SiblingAllows("terminal", m, "") {
+		if peer.SiblingAllows("steer", m, "") {
 			t.Errorf("%s is allowed", m)
 		}
 	}
@@ -64,8 +64,9 @@ func TestEveryMethodAndCommandHasASiblingClass(t *testing.T) {
 
 func TestEachLevelIsAFixedCaller(t *testing.T) {
 	for level, want := range map[string][]string{
-		"view":     {peer.ScopeView},
-		"steer":    {peer.ScopeView, peer.ScopeSteer, peer.ScopeTerminal},
+		"view":  {peer.ScopeView},
+		"steer": {peer.ScopeView, peer.ScopeSteer, peer.ScopeFiles, peer.ScopeTerminal},
+		// The old third level is steer under its old name.
 		"terminal": {peer.ScopeView, peer.ScopeSteer, peer.ScopeFiles, peer.ScopeTerminal},
 		"":         nil,
 	} {
@@ -77,10 +78,16 @@ func TestEachLevelIsAFixedCaller(t *testing.T) {
 			t.Errorf("stored as %q", s)
 		}
 	}
-	if !peer.SiblingAllows("steer", wire.MethodCommand, "session.start") || peer.SiblingAllows("steer", wire.MethodCommand, "session.delete") ||
+	if !peer.SiblingAllows("steer", wire.MethodCommand, "session.start") || !peer.SiblingAllows("steer", wire.MethodCommand, "session.delete") ||
 		!peer.SiblingAllows("steer", wire.MethodCommand, session.ReloadCapability) || peer.SiblingAllows("view", wire.MethodCommand, session.ReloadCapability) ||
-		peer.SiblingAllows("view", wire.MethodCommand, "turn.send") || peer.SiblingAllows("terminal", wire.MethodCommand, "made.up") {
+		peer.SiblingAllows("view", wire.MethodCommand, "turn.send") || peer.SiblingAllows("steer", wire.MethodCommand, "made.up") {
 		t.Fatal("command kinds")
+	}
+	// There are two levels: steer reaches terminals and files, and view neither.
+	for _, m := range []string{wire.MethodTerminalOpen, wire.MethodFilesWrite, wire.MethodGitDiff} {
+		if !peer.SiblingAllows("steer", m, "") || !peer.SiblingAllows("terminal", m, "") || peer.SiblingAllows("view", m, "") {
+			t.Errorf("%s: steer and its old name reach it, view does not", m)
+		}
 	}
 }
 

@@ -17,7 +17,7 @@ Traffic is measured at the server. An inbound message counts when read, an outbo
 
 ## Native iOS clients
 
-Send the following header on `POST /api/v1/ws-ticket` or on the WebSocket upgrade to `/api/v1/clients/connect`. The ticket carries its category through redemption. An explicit type on the upgrade takes precedence.
+Send the following header on `POST /api/v1/ws-ticket` or on the WebSocket upgrade to `/api/v1/clients/connect`. The ticket carries its category through redemption. An explicit type on the upgrade takes precedence. Only a ticket bought with the Outpost app's own sign-in (the web client's token, which the web, desktop and iOS apps use) carries a category: a socket opened with any other token of the account, such as the one the MCP service forwards, is always Other, whatever header it sends.
 
 ```http
 X-Outpost-Client: ios
@@ -29,7 +29,7 @@ In Swift, set the header on the `URLRequest` before passing it to `URLSession`.
 request.setValue("ios", forHTTPHeaderField: "X-Outpost-Client")
 ```
 
-The web app sends `X-Outpost-Client: browser`, including in Safari on iOS. Older clients with a browser user agent fall back to Browser. All other unlabelled clients fall back to Other. The category is self-reported and grants no permissions. Only the client category appears in the exported metrics.
+The web app sends `X-Outpost-Client: browser`, including in Safari on iOS. Older clients with a browser user agent fall back to Browser. All other unlabelled clients fall back to Other. The category is self-reported by the Outpost app and grants no permissions. It does decide whether an open socket holds a phone alert back, which is why no other client may claim one. Only the client category appears in the exported metrics.
 
 ## Datadog
 
@@ -75,6 +75,8 @@ When the relay runs as more than one process ([relay-ha.md](relay-ha.md)), every
 | `outpost.relay.drain.machines` | Counter | `outcome` | Machines on a process when it was told to stop: `moved` in time, or `closed` at the end. |
 | `outpost.relay.drain.clients` | Counter | `outcome` | The same for clients whose machine is at another process. |
 | `outpost.relay.draining` | Gauge | None | 1 once the process has been told to stop, else 0. |
+| `outpost.relay.alerts.held` | Counter | `outcome` | Alerts that waited for an app to say the person saw them ([contract.md](contract.md#alerts-seen-in-an-app)). `seen`: an app said so, and the phone was left alone. `unseen`: none did in 10 seconds, and the phone was alerted. `answered`: the request was answered while it waited, and nothing was sent. `flushed`: sent because the process was stopping. `unseen` close to `seen` means clients are in use but not reporting: look for a client that can't reach the machine, or `NOTIFY` not crossing between processes. |
+| `outpost.relay.alerts.kept` | Counter | `outcome` | Alerts an app said were seen, kept until the request was answered. `answered`: it was, and the phone was left alone. `left`: everyone stopped using Outpost first, and the phone was alerted. `late`: still not answered 15 minutes after it was seen, and the phone was alerted. |
 | `outpost.relay.recheck.corrections` | Counter | `kind` | What the 15 second check had to put right because no event had: `fenced`, `revoked` or `directory`. Steadily above zero means events are being lost. |
 | `outpost.relay.events.listens` | Counter | None | Times the PostgreSQL event listener started. More than one per process means its connection dropped. |
 

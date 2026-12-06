@@ -124,14 +124,17 @@ func (t *Table) machines(in []wire.TrustedMachine) ([]Machine, error) {
 			return nil, fmt.Errorf("invalid machine %q", m.DeviceID)
 		}
 		seen[m.DeviceID] = true
-		out = append(out, Machine{DeviceID: m.DeviceID, NoisePub: hex.EncodeToString(pub), Level: string(m.Level)})
+		out = append(out, Machine{DeviceID: m.DeviceID, NoisePub: hex.EncodeToString(pub), Level: machineLevel(string(m.Level))})
 	}
 	return out, nil
 }
 
 // setMachines takes the machines a browser vouches for: kept in the store, handed to the
-// directory, and the channels of every machine whose entry changed closed.
+// directory, and the channels of every machine whose entry changed closed. One list at a time,
+// so what is kept and what the directory acts on are the same list.
 func (t *Table) setMachines(list []Machine, by string) error {
+	t.machinesMu.Lock()
+	defer t.machinesMu.Unlock()
 	if err := t.Store.SetMachines(list); err != nil {
 		return err
 	}

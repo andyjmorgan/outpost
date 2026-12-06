@@ -32,7 +32,11 @@ The installers are unsigned. If SmartScreen warns about the package from the lin
 
 Install the DEB or RPM for your processor with your distribution’s package manager. Choose amd64 for Intel or AMD, or Arm64 for a 64-bit Arm system.
 
-The x86_64 AppImage is another option for Intel and AMD systems. Make it executable before opening it. Linux packages are unsigned and use GTK 4 and WebKitGTK 6.0.
+On Ubuntu, choose the DEB. Ubuntu 24.04 and later restrict the user namespaces that WebKitGTK needs for its sandbox. The package installs an app-specific AppArmor profile to allow them, while preserving administrator changes.
+
+The x86_64 AppImage is an option for Intel and AMD systems without that restriction. Make it executable before opening it. It does not start on Ubuntu 24.04 or later while the restriction is enabled; use the DEB there. Keep the system security settings and WebKitGTK sandbox enabled.
+
+Linux packages are unsigned and use GTK 4 and WebKitGTK 6.0.
 
 ## Sign in and choose a machine
 
@@ -56,7 +60,13 @@ This is not a fully offline mode. The app still needs the server’s machine lis
 
 Closing the window keeps Outpost in the system tray, or the menu bar on macOS. Choose **Quit Outpost** there to exit. Opening the app again brings its existing window forward.
 
-Your host agents keep running when you close or quit the app. The desktop app does not yet send native attention notifications.
+Your host agents keep running when you close or quit the app. While Outpost stays in the tray, it can send system notifications for approvals and questions when you are using the computer. Quitting the app stops its notifications.
+
+## Get notified on this computer
+
+Allow Outpost notifications in your operating system. **Preferences → Notifications → Notify me on this computer** controls them for this computer and is on by default.
+
+Select an alert to open its session, then review and answer the request. You may also receive a phone alert: a desktop system notification does not yet keep the phone quiet. See [when desktop and phone alerts appear](/docs/notifications/) for activity rules and Linux support.
 
 ## Update the app
 

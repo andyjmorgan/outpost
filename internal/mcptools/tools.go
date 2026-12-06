@@ -109,7 +109,10 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		extend(srv)
 	}
 	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
-		Description: "Send a one-way push that opens this agent's conversation. Supply a short lock-screen-safe status update, such as a job result, or omit message for the generic alert. The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued."}, s.notifyOperator)
+		Description: "Send the user a one-way alert that opens this agent's conversation. Supply a short lock-screen-safe message, or omit message for the generic alert. " +
+			"kind says how much it should interrupt: steer (the default) when you are blocked and need the user to decide or act; info for a status report, such as a job result. " +
+			"A steer alert reaches the user wherever they are: in the Outpost app if they are using it, otherwise as a notification on their computer or phone. An info alert is shown in the app if they are using it, and otherwise sent to the phone. " +
+			"The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued; fails when the user has no phone registered and is not using Outpost."}, s.notifyOperator)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -171,7 +174,14 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 
 type notifyOperatorInput struct {
 	Message *string `json:"message,omitempty" jsonschema:"optional lock-screen message of 1 to 200 Unicode characters"`
+	Kind    string  `json:"kind,omitempty" jsonschema:"steer (the default): you need the user to decide or act. info: a status report that needs no answer"`
 }
+
+// The kinds of operator alert. Steer interrupts; info does not.
+const (
+	NoticeSteer = "steer"
+	NoticeInfo  = "info"
+)
 
 func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in notifyOperatorInput) (*mcp.CallToolResult, any, error) {
 	if s.NotifyOperator == nil {
@@ -180,7 +190,15 @@ func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in n
 	if err := wire.ValidatePushMessage(in.Message); err != nil {
 		return nil, nil, err
 	}
-	if err := s.NotifyOperator(ctx, in.Message); err != nil {
+	// Left out, it is steer: a caller that says nothing is never quietly made less urgent.
+	kind := in.Kind
+	if kind == "" {
+		kind = NoticeSteer
+	}
+	if kind != NoticeSteer && kind != NoticeInfo {
+		return nil, nil, errors.New("kind must be steer or info")
+	}
+	if err := s.NotifyOperator(ctx, in.Message, kind); err != nil {
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil
@@ -232,12 +250,22 @@ type Machines struct {
 // its handshake cannot hold back the others' answers.
 const perHost = 15 * time.Second
 
-// each runs fn on every host concurrently, in order of the hosts.
+// hostsAtOnce is how many machines one tool call works with at a time. Each is a connection and
+// what its machine sends on it, and anyone may enrol machines, so a call over an account with
+// many does not open them all at once.
+const hostsAtOnce = 8
+
+// each runs fn on every host, hostsAtOnce at a time, in order of the hosts.
 func each[T any](hosts []relayHost, fn func(relayHost) T) []T {
 	out := make([]T, len(hosts))
+	room := make(chan struct{}, hostsAtOnce)
 	var wg sync.WaitGroup
 	for i, h := range hosts {
-		wg.Go(func() { out[i] = fn(h) })
+		room <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-room }()
+			out[i] = fn(h)
+		})
 	}
 	wg.Wait()
 	return out

@@ -73,6 +73,10 @@ func (f Fence) Resolve(p string, allowOutside bool) (string, error) {
 		p = filepath.Join(f.Home, p)
 	}
 	p = filepath.Clean(p)
+	// Before anything looks at the disk: a path on another machine is fetched by looking.
+	if f.remote(p) {
+		return "", elsewhere(p)
+	}
 	if err := f.guard(p); err != nil {
 		return "", err
 	}
@@ -98,11 +102,58 @@ func (f Fence) guard(p string) error {
 	}
 	real := realish(p)
 	for _, d := range f.protected {
-		if within(d.path, p) || within(d.real, p) || within(d.path, real) || within(d.real, real) || sameAsAncestor(d.real, real) {
+		if within(d.path, p) || within(d.real, p) || within(d.path, real) || within(d.real, real) {
 			return protected(p)
 		}
 	}
+	// By identity last, and with the directories above the path looked up once for all of the
+	// protected ones: most of those do not exist (another system's, or an app not installed).
+	var above []os.FileInfo
+	for _, d := range f.protected {
+		want, err := os.Stat(d.real)
+		if err != nil {
+			continue
+		}
+		if above == nil {
+			above = ancestors(real)
+		}
+		for _, st := range above {
+			if os.SameFile(st, want) {
+				return protected(p)
+			}
+		}
+	}
 	return nil
+}
+
+// ancestors are dir and every directory above it that exists.
+func ancestors(dir string) []os.FileInfo {
+	out := []os.FileInfo{}
+	for cur := dir; ; cur = filepath.Dir(cur) {
+		if st, err := os.Stat(cur); err == nil {
+			out = append(out, st)
+		}
+		if parent := filepath.Dir(cur); parent == cur {
+			return out
+		}
+	}
+}
+
+// driveRooted reports whether p, a Windows path, starts at a drive letter (C:\ or C:/) and so
+// names a disk of this machine. Everything else that is absolute there is a UNC path
+// (\\server\share, which Windows fetches from that server, signing in to it as the user) or a
+// device path (\\?\, \\.\, \??\), which reaches the same places under another spelling.
+func driveRooted(p string) bool {
+	if len(p) < 3 || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
+		return false
+	}
+	return ('a' <= p[0] && p[0] <= 'z') || ('A' <= p[0] && p[0] <= 'Z')
+}
+
+// elsewhere answers a path that is not on a disk of this machine.
+func elsewhere(p string) error {
+	return &wire.Error{Code: wire.CodeBadParams, Message: "path is not on a drive of this machine: " + p,
+		Data: map[string]string{"reason": "notLocal", "path": p}}
 }
 
 // Encloses refuses p when a protected directory lies inside it, so removing p would remove

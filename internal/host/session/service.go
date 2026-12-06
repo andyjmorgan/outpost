@@ -73,6 +73,9 @@ type Service struct {
 	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
 	// the folder as given.
 	Folder func(path string) (string, error)
+	// Attachment checks a file a message names as an image, before the message is recorded
+	// (AttachmentCheck). Nil takes every path.
+	Attachment func(path string) error
 	// MoreFolders adds folders sessions outside the store worked in (the legacy list) to
 	// sessions.folders. Nil adds none.
 	MoreFolders func() []FolderUse
@@ -107,7 +110,7 @@ type live struct {
 	keys          map[string]string // harness item key -> item id
 	agentRevision string
 	effort        string // the reasoning effort the open runtime was started with
-	localMCP      string // the outpost-local command line the open runtime was started with
+	localMCP      string // how Outpost's MCP servers were configured for the open runtime
 	effects       *queue // carried out one at a time, in order
 	ended         int    // turn ends seen from rt (TurnInput.TurnsEnded)
 }
@@ -364,8 +367,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			Delivery  string   `json:"delivery"`
 		}
 		_ = json.Unmarshal(cmd.Args, &a)
-		if len(a.Images) > 0 && !may.Paths {
-			return 0, errNoPaths
+		if err := s.attach(a.Images, may); err != nil {
+			return 0, err
 		}
 		if strings.TrimSpace(a.Text) == "" && len(a.Images) == 0 {
 			return 0, errf("invalid", "a message needs text or an image")
@@ -406,8 +409,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		if json.Unmarshal(cmd.Args, &a) != nil || a.ItemID == "" || (cmd.Op == "subagent.send" && strings.TrimSpace(a.Text) == "" && len(a.Images) == 0) {
 			return 0, errf("invalid", "%s needs a child item and send needs text or an image", cmd.Op)
 		}
-		if len(a.Images) > 0 && !may.Paths {
-			return 0, errNoPaths
+		if err := s.attach(a.Images, may); err != nil {
+			return 0, err
 		}
 		item, err := s.store.Item(ctx, a.ItemID)
 		if err != nil {
@@ -545,6 +548,25 @@ var (
 	errNoPaths      = errf("forbidden", "attaching files from the machine by path needs the files scope this key lacks")
 )
 
+// attach judges the files a command names as images: the caller must hold the files scope, and
+// each path must pass the machine's check (Service.Attachment).
+func (s *Service) attach(paths []string, may Allowed) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if !may.Paths {
+		return errNoPaths
+	}
+	if s.Attachment != nil {
+		for _, p := range paths {
+			if err := s.Attachment(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func validMode(m string) bool {
 	return m == ModeAsk || m == ModeAcceptEdits || m == ModeAuto || m == ModeFullAccess
 }
@@ -635,8 +657,8 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	if a.Mode == ModeFullAccess && !may.FullAccess {
 		return 0, errNoFullAccess
 	}
-	if len(a.Images) > 0 && !may.Paths {
-		return 0, errNoPaths
+	if err := s.attach(a.Images, may); err != nil {
+		return 0, err
 	}
 	if a.SessionID == "" {
 		a.SessionID = cmp.Or(cmd.SessionID, newID("ses"))
@@ -1140,19 +1162,25 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		sess.MCPURL = s.MCPURL
 	}
 	localKey := strings.Join(append([]string{sess.MCPURL}, sess.LocalMCP...), "\x00")
+	caps := adapter.Capabilities()
+	if caps.ApprovalsAtStart && localKey != "" && sess.Mode == ModeFullAccess {
+		// How Outpost's tools are configured for the process also says whether it may call
+		// them all without asking, which only a session in full access may.
+		localKey += "\x00" + ModeFullAccess
+	}
 	if l.rt != nil {
-		if revision == l.agentRevision && localKey == l.localMCP && (!adapter.Capabilities().EffortAtStart || l.effort == effort) {
+		if revision == l.agentRevision && localKey == l.localMCP && (!caps.EffortAtStart || l.effort == effort) {
 			return l.rt, nil
 		}
 		// Replacing the process ends whatever it is doing: a turn, a question or approval it is
-		// waiting on, a task in the background. The new effort waits for a turn that starts
-		// with the process idle.
+		// waiting on, a task in the background. The new effort, or the new side of full access,
+		// waits for a turn that starts with the process idle.
 		busy := (sess.ActiveTurnID != nil && *sess.ActiveTurnID != forTurn) || sess.PendingRequest != nil || len(sess.BackgroundTasks) > 0
 		if forTurn == "" || busy {
 			return l.rt, nil
 		}
-		// The effort was changed since this process started and it cannot take the change, so
-		// it is replaced. The conversation is resumed by the new one; nothing the old one says
+		// What the process was started with has changed and it cannot take the change, so it
+		// is replaced. The conversation is resumed by the new one; nothing the old one says
 		// from here on is listened to.
 		if err := l.stopRuntime(); err != nil {
 			return nil, err
