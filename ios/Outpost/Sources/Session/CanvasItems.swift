@@ -56,6 +56,8 @@ struct CanvasItemView: View {
             NoticeView(item: item)
         case "compaction":
             CompactionView(item: item)
+        case "conversation_reset":
+            ResetView(item: item)
         case "link": LoginLinkCard(item: item, model: model)
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
@@ -752,6 +754,31 @@ struct CompactionView: View {
         .accessibilityLabel(item.status == "running" ? "Compacting the conversation, working"
                             : item.status == "completed" ? "Earlier turns summarised" + (sizes.map { ", " + $0.dropFirst(2) } ?? "")
                             : "The conversation was not compacted")
+    }
+}
+
+/// The agent started a new conversation in this session (Claude's /clear); what came before stays above.
+struct ResetView: View {
+    let item: SessionItem
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let trigger = item.text("trigger") ?? ""
+        HStack(spacing: 12) {
+            Rectangle().fill(c.border).frame(height: 1)
+            OPIcon.symbol("arrow.counterclockwise").view(size: 14)
+            HStack(spacing: 8) {
+                Text("Conversation cleared")
+                if !trigger.isEmpty { Text("· " + trigger).opFont(.mono) }
+            }
+            .lineLimit(1)
+            .fixedSize()
+            Rectangle().fill(c.border).frame(height: 1)
+        }
+        .opFont(.footnote)
+        .foregroundStyle(c.faintForeground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Conversation cleared")
     }
 }
 

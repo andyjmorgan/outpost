@@ -30,7 +30,8 @@ struct NavigationContent: View {
     @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
 
     private var sessions: [ActivityRow] {
-        Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
+        let open = app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }
+        return inDrawer ? Array(open.prefix(10)) : open
     }
 
     private static let pinnedAgents = 5
