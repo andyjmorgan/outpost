@@ -280,7 +280,8 @@ over stdio.
 
 Where the note shows depends on where the person is: a toast in an Outpost app they are
 using, a system notification from the desktop app when they are at the computer but not in
-Outpost (`steer` only), and otherwise the phone. A `steer` note shown in an app goes to the
+Outpost (`steer` only; the phone follows if it is not opened within 20 seconds), and
+otherwise the phone. A `steer` note shown in an app goes to the
 phone too unless the app reports it was seen within 10 seconds; an `info` note shown in an
 app goes nowhere else. The full rules are in
 [the contract](contract.md#notes-from-an-agent).

@@ -8,6 +8,10 @@
 // after the server last heard, so a window that crashes, sleeps or goes offline stops counting
 // without saying anything.
 //
+// The desktop app has a state between the two, `nearby`: nobody is in Outpost, but someone is
+// at the computer, where the app shows a system notification for a request. The server then
+// gives them a moment to open it before it alerts the phone.
+//
 // In the desktop app the window's own word is not taken for whether it is showing or focused:
 // a web view hidden to the tray may go on saying it is visible. The app knows for certain and
 // says (desktopEnv).
@@ -97,7 +101,7 @@ export function trackPresence(env: PresenceEnv): Presence {
   }
 }
 
-export type PresenceState = 'active' | 'away'
+export type PresenceState = 'active' | 'nearby' | 'away'
 
 /** What the reporter needs around it, so a test can stand in for it. */
 export interface ReportEnv {
@@ -105,68 +109,101 @@ export interface ReportEnv {
   supported(): Promise<boolean | undefined>
   /** Tells the server; resolves once it has answered, rejects when it could not be told. */
   send(state: PresenceState): Promise<void>
+  /**
+   * Whether someone is at this computer and would be shown a system notification, asked while
+   * the window is not in use. Only the desktop app can say; absent, a window is active or away.
+   */
+  nearby?(): Promise<boolean>
   /** Calls fn when the network comes back; returns how to stop. */
   onOnline(fn: () => void): () => void
   setInterval(fn: () => void, ms: number): unknown
   clearInterval(t: unknown): void
 }
 
+/** A running report of this window's presence. */
+export interface Reporter {
+  stop(): void
+  /**
+   * Resolves once the server has been told everything there was to tell so far. What says a
+   * request was seen waits for it: the server only believes that of a window it knows is in use.
+   */
+  settled(): Promise<void>
+}
+
 /**
  * Keeps the server told of this window's presence: on every change, and every RENEW_MS while
- * active. An away window says so once and then nothing. Returns how to stop.
+ * active or nearby. An away window says so once and then nothing.
  */
-export function reportPresence(presence: Presence, env: ReportEnv): () => void {
+export function reportPresence(presence: Presence, env: ReportEnv): Reporter {
   let supported: boolean | undefined
   let want: PresenceState | undefined
-  let sending = false
+  let sending: Promise<void> | undefined
   let renewal: unknown
   let stopped = false
+  // What a window not in use last said: nearby is said again each time, away once.
+  let idle: PresenceState | undefined
 
   // One report at a time, in order: an `active` still on its way must not land after the
   // `away` that follows it and leave a lease standing. Only the latest state is sent.
   const flush = async () => {
-    if (sending) return
-    sending = true
-    try {
-      while (want && !stopped) {
-        if (supported === undefined) supported = await env.supported().catch(() => undefined)
-        // An older server: nothing to report to, now or later. One that could not be asked is
-        // asked again at the next renewal.
-        if (!supported) break
-        const state = want
-        want = undefined
-        // A report that fails is not retried here. An active one is sent again at the next
-        // renewal; an away one is not needed, because the lease it would end runs out.
-        await env.send(state).catch(() => {})
-      }
-    } finally {
-      sending = false
+    while (want && !stopped) {
+      if (supported === undefined) supported = await env.supported().catch(() => undefined)
+      // An older server: nothing to report to, now or later. One that could not be asked is
+      // asked again at the next renewal.
+      if (!supported) break
+      const state = want
+      want = undefined
+      // A report that fails is not retried here. An active or nearby one is sent again at the
+      // next renewal; an away one is not needed, because the lease it would end runs out.
+      await env.send(state).catch(() => {})
     }
   }
   const say = (state: PresenceState) => {
     if (supported === false) return
     want = state
-    void flush()
+    sending ??= flush().finally(() => (sending = undefined))
+  }
+  // Not in use: asks whether someone is at the computer all the same. That changes with no
+  // event to say so (they stop typing, the screen locks), so it is asked again each renewal.
+  const look = async () => {
+    const near = await env.nearby!().catch(() => false)
+    if (stopped || presence.active()) return
+    const next = near ? 'nearby' : 'away'
+    if (next === 'nearby' || idle !== 'away') say(next)
+    idle = next
   }
   const renew = () => {
     // Works it out again first: after a sleep the idle time may have passed with no timer
     // having fired. If that changes it, the change is reported below, not a renewal.
     if (presence.check()) say('active')
+    else if (env.nearby) void look()
   }
   const follow = (active: boolean) => {
     env.clearInterval(renewal)
-    renewal = active ? env.setInterval(renew, RENEW_MS) : undefined
-    say(active ? 'active' : 'away')
+    renewal = active || env.nearby ? env.setInterval(renew, RENEW_MS) : undefined
+    idle = undefined
+    if (active) say('active')
+    else if (env.nearby) void look()
+    else say('away')
   }
   const unchange = presence.onChange(follow)
   const unonline = env.onOnline(renew)
-  // A window that opens away has no lease to give up.
   if (presence.active()) follow(true)
-  return () => {
-    stopped = true
-    env.clearInterval(renewal)
-    unchange()
-    unonline()
+  else if (env.nearby) {
+    // A window that opens away has no lease to give up, but may have someone beside it.
+    follow(false)
+    idle = 'away'
+  }
+  return {
+    stop() {
+      stopped = true
+      env.clearInterval(renewal)
+      unchange()
+      unonline()
+    },
+    settled: async () => {
+      while (sending) await sending
+    },
   }
 }
 
@@ -272,10 +309,11 @@ export function clientId(store: Pick<Storage, 'getItem' | 'setItem'> | undefined
   return id
 }
 
-function serverEnv(): ReportEnv {
+function serverEnv(nearby?: () => Promise<boolean>): ReportEnv {
   const kind = isDesktop ? 'desktop' : 'web'
   const client = clientId(isDesktop ? localStorage : sessionStorage)
   return {
+    nearby: isDesktop ? nearby : undefined,
     supported: async () => (await features())?.presence === true,
     async send(state) {
       // Signing out hides the page on its way to the identity provider, and asking for a token
@@ -309,11 +347,19 @@ export function presence(): Presence {
   return (page ??= trackPresence(isDesktop ? desktopEnv(pageEnv(), { ask: desktopWindow, listen: onDesktopWindow }) : pageEnv()))
 }
 
-let reporting = false
+let reporter: Reporter | undefined
 
-/** Starts telling the server of this page's presence. Call once the person is signed in. */
-export function startPresence() {
-  if (reporting || typeof document === 'undefined') return
-  reporting = true
-  reportPresence(presence(), serverEnv())
+/**
+ * Starts telling the server of this page's presence. Call once the person is signed in. In
+ * the desktop app, `nearby` says whether someone is at the computer and would be shown a
+ * system notification (session/desktopNotice.ts).
+ */
+export function startPresence(nearby?: () => Promise<boolean>) {
+  if (reporter || typeof document === 'undefined') return
+  reporter = reportPresence(presence(), serverEnv(nearby))
+}
+
+/** Resolves once the server knows this page's presence as it is now (Reporter.settled). */
+export function presenceSettled(): Promise<void> {
+  return reporter?.settled() ?? Promise.resolve()
 }

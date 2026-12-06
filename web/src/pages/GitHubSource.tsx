@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Lock } from "lucide-react";
-import { Pick, Row } from "../components/SettingsList";
+import { FilterPick, Row } from "../components/SettingsList";
 import { GitHubIcon } from "../components/GitHubIcon";
 import { GitHubConnectionError, githubBranches, githubRepos, type GitHubRepo } from "../outpost/github";
 
@@ -147,7 +147,7 @@ export function GitHubSource({
           hint={branchError ? <span className="text-danger">{branchError}</span> : undefined}
         >
           {list ? (
-            <Pick
+            <FilterPick
               label="Branch"
               mono
               value={value.base}

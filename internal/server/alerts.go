@@ -33,6 +33,9 @@ import (
 var (
 	// holdFor is how long an alert waits to be seen.
 	holdFor = 10 * time.Second
+	// nearbyFor is how long an alert waits when nobody is in an app but someone is at a
+	// computer where the desktop app notifies: time to notice the notification and click it.
+	nearbyFor = 20 * time.Second
 	// seenKept is how long a "seen" is remembered when it arrives before its alert: the app
 	// hears of a request over its own channel, which can be quicker than the machine's word
 	// to the relay.
@@ -119,7 +122,7 @@ func steer(a pushAlert) bool {
 // hold keeps a for an app to say it was seen, and alerts the phones of owner if none does in
 // time. It reports false when it cannot hold it, and the caller must send it now. With keep,
 // the machine reports when the request is answered, so a seen alert is kept until then.
-func (s *Server) hold(owner string, a pushAlert, keep bool) bool {
+func (s *Server) hold(owner string, a pushAlert, keep bool, wait time.Duration) bool {
 	if a.hostID == "" || a.sessionID == nil {
 		// Nothing an app could name it by.
 		return false
@@ -161,7 +164,7 @@ func (s *Server) hold(owner string, a pushAlert, keep bool) bool {
 		h.held = map[alertKey]*heldAlert{}
 	}
 	held := &heldAlert{alert: a, keep: keep}
-	held.timer = time.AfterFunc(holdFor, func() { s.unseen(key, held) })
+	held.timer = time.AfterFunc(wait, func() { s.unseen(key, held) })
 	h.held[key] = held
 	return true
 }

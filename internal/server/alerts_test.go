@@ -370,7 +370,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 		t.Fatalf("counted %d flushed", n)
 	}
 	// And holds nothing after: what arrives while it stops goes straight to the phone.
-	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}, false) {
+	if r.s.hold("alice", pushAlert{attention: wire.AttentionApproval, hostID: "machine", sessionID: new(alertSession)}, false, holdFor) {
 		t.Fatal("a stopping process held an alert")
 	}
 }
@@ -378,7 +378,7 @@ func TestStoppingSendsHeldAlerts(t *testing.T) {
 // An alert with nothing an app could name it by cannot wait for one.
 func TestAnAlertWithNoSessionIsNotHeld(t *testing.T) {
 	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
-	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}, false) {
+	if s.hold("alice", pushAlert{attention: wire.AttentionApproval}, false, holdFor) {
 		t.Fatal("held an alert no app could say it saw")
 	}
 }
@@ -403,7 +403,7 @@ func TestSeenAtAnotherProcess(t *testing.T) {
 	if route := c.s[0].routePush(c.conn(0, "box"), alert); route != pushHold {
 		t.Fatalf("a lease taken at the other process: route %d", route)
 	}
-	if !c.s[0].hold("alice", alert, false) || holding() != 1 {
+	if !c.s[0].hold("alice", alert, false, holdFor) || holding() != 1 {
 		t.Fatal("the alert was not held")
 	}
 	// Word of another session changes nothing.
@@ -858,4 +858,109 @@ func TestAnOperatorAlertWithoutAPhone(t *testing.T) {
 	if got := r.operator(info); !strings.Contains(got, "nobody to notify") {
 		t.Fatalf("an info alert with nobody in an app: %s", got)
 	}
+}
+
+// atComputer puts alice at a computer where the desktop app is open but not in use (nearby),
+// in the app (active), or away from it.
+func (r *alertRig) atComputer(state string) {
+	r.t.Helper()
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "desktop", state)); code != 204 {
+		r.t.Fatal(code)
+	}
+}
+
+// Nobody is in Outpost, but someone is at a computer where the desktop app notifies. A request
+// waits for them to open the notification, longer than it waits for an app in use.
+func TestSomeoneAtTheComputer(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &nearbyFor, 500*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.atComputer("nearby")
+	// Nobody opened it: the phone has it after the wait.
+	began := time.Now()
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.quiet(250*time.Millisecond, "while the notification is up")
+	r.pushed("nobody opened the notification")
+	if waited := time.Since(began); waited < nearbyFor {
+		t.Fatalf("alerted after %s", waited)
+	}
+	// They click it: the window comes forward, the session opens, and the app says so.
+	r.alert(wire.AttentionQuestion, alertSession, "req_11111111111111111111111111111111")
+	r.atComputer("active")
+	r.seen("web:alice", alertSession, "req_11111111111111111111111111111111")
+	r.quiet(2*nearbyFor, "they opened the notification")
+	// Coming to the app without opening that session is not seeing it.
+	r.atComputer("nearby")
+	r.alert(wire.AttentionApproval, otherSession, "req_22222222222222222222222222222222")
+	r.atComputer("active")
+	r.pushed("in the app, but never at that session")
+	// Word that it was seen from an app nobody is in counts for nothing.
+	r.atComputer("nearby")
+	r.alert(wire.AttentionApproval, alertSession, "req_33333333333333333333333333333333")
+	r.seen("web:alice", alertSession, "req_33333333333333333333333333333333")
+	r.pushed("seen by an app nobody is using")
+	// Nothing shows a session that finished or failed there, so those do not wait.
+	r.alert(wire.AttentionFailed, alertSession, "")
+	if r.holding() != 0 {
+		t.Fatal("a failed session waited for a notification that is never shown")
+	}
+	r.pushed("a failed session with nobody in an app")
+}
+
+// A browser tab cannot be nearby, and a desktop app from before it told what it showed is not
+// waited for.
+func TestNearbyThatHoldsNothing(t *testing.T) {
+	tune(t, &nearbyFor, time.Minute)
+	r := newAlertRig(t, &MemoryStore{})
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", leaseNotices(leaseClient, "web", "nearby")); code != 400 {
+		t.Fatalf("a browser said nearby: %d", code)
+	}
+	if code, _ := r.h.do("PUT", "/api/v1/presence", "web:alice", lease(leaseClient, "desktop", "nearby")); code != 204 {
+		t.Fatal(code)
+	}
+	r.alert(wire.AttentionApproval, alertSession, alertRequest)
+	r.pushed("a desktop app that does not say what it shows")
+	if r.holding() != 0 {
+		t.Fatal("held for a client that never says seen")
+	}
+}
+
+// A note that needs the person waits for the desktop notification the same way. One that only
+// informs has nowhere to show outside an app, and goes to the phone.
+func TestAnOperatorAlertAtTheComputer(t *testing.T) {
+	tune(t, &holdFor, time.Minute)
+	tune(t, &nearbyFor, 400*time.Millisecond)
+	r := newAlertRig(t, &MemoryStore{})
+	r.s.LocalMCP = true
+	r.atComputer("nearby")
+	steer := fmt.Sprintf(`{"sessionId":%q,"message":"Blocked: which branch?","kind":"steer"}`, alertSession)
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.quiet(200*time.Millisecond, "while the notification is up")
+	if got := r.pushed("nobody opened it"); !strings.Contains(got, "Blocked: which branch?") {
+		t.Fatalf("pushed %s", got)
+	}
+	if got := r.operator(steer); !accepted(got) {
+		t.Fatal(got)
+	}
+	r.atComputer("active")
+	r.seen("web:alice", alertSession, "")
+	r.quiet(2*nearbyFor, "they opened it")
+	r.atComputer("nearby")
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"Nightly job finished.","kind":"info"}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("an info note waited for a notification that is never shown")
+	}
+	r.pushed("an info note with nobody in an app")
+	// From an agent that tells no app, nothing is shown on the computer either.
+	if got := r.operator(fmt.Sprintf(`{"sessionId":%q,"message":"From an older agent."}`, alertSession)); !accepted(got) {
+		t.Fatal(got)
+	}
+	if r.holding() != 0 {
+		t.Fatal("a note no app was told of waited for one")
+	}
+	r.pushed("an older agent")
 }

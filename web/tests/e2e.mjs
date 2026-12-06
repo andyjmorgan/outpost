@@ -976,6 +976,110 @@ for (const engine of engines) {
     }
     await afar.context().close()
 
+    // The desktop app, stood in for: the page is told it is one (the meta tag the app adds),
+    // and what it asks of the app's shell (/desktop/) is answered here. In the tray with
+    // someone at the computer it tells the server so, shows a system notification for a
+    // request, and says the request was seen only once a click has brought its window forward.
+    {
+      const shell = { window: { visible: true, focused: true, idleSeconds: 5, locked: false, notifications: true }, events: [], notified: [], attention: [] }
+      const desk = await (await browser.newContext()).newPage()
+      // Added as the page is parsed, before its scripts run. (Answering the page itself from
+      // here would make Chromium refuse its sockets to this computer.)
+      await desk.addInitScript(() => {
+        const mark = () => {
+          if (!document.head) return false
+          const meta = document.createElement('meta')
+          meta.name = 'outpost-desktop'
+          meta.content = '1'
+          document.head.appendChild(meta)
+          return true
+        }
+        if (!mark()) new MutationObserver((_, o) => mark() && o.disconnect()).observe(document, { childList: true, subtree: true })
+      })
+      await desk.route(
+        (url) => url.origin === base && url.pathname.startsWith('/desktop/'),
+        async (route) => {
+          const req = route.request()
+          const path = new URL(req.url()).pathname
+          const json = (v) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
+          if (path === '/desktop/window') return json(shell.window)
+          if (path === '/desktop/notifications') return json({ allowed: true })
+          if (path === '/desktop/events') {
+            // The app holds this open; here each answer carries what happened since the last.
+            await new Promise((r) => setTimeout(r, 150))
+            return route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: shell.events.splice(0).map((e) => JSON.stringify(e) + '\n').join('') })
+          }
+          if (path === '/desktop/notify') {
+            if (req.method() === 'POST') shell.notified.push(req.postDataJSON())
+            return route.fulfill({ status: 204 })
+          }
+          if (path === '/desktop/attention') {
+            shell.attention.push(req.postDataJSON().waiting)
+            return route.fulfill({ status: 204 })
+          }
+          return route.fulfill({ status: 404 })
+        },
+      )
+      // What this window tells the server, in the order the server answered.
+      const told = []
+      desk.on('requestfinished', async (req) => {
+        const path = new URL(req.url()).pathname
+        if (path !== '/api/v1/presence' && path !== '/api/v1/alerts/seen') return
+        const res = await req.response().catch(() => null)
+        told.push({ path, ...req.postDataJSON(), status: res?.status() })
+      })
+      const toldOf = async (what, from = 0) => {
+        for (const deadline = Date.now() + 10000; Date.now() < deadline && !told.slice(from).some(what); ) await desk.waitForTimeout(50)
+        return told.slice(from).find(what)
+      }
+      const windowIs = (w) => {
+        Object.assign(shell.window, w)
+        shell.events.push({ window: { ...shell.window } })
+      }
+      await desk.goto(base + '/activity')
+      await desk.locator('[data-current-sessions] a').first().waitFor()
+      const inUse = await toldOf((t) => t.state === 'active')
+      ok('the desktop app in use says so, as a desktop', inUse?.status === 204 && inUse.kind === 'desktop' && inUse.seen === true && inUse.notices === true, JSON.stringify(told))
+
+      let from = told.length
+      windowIs({ visible: false, focused: false })
+      const near = await toldOf((t) => t.state === 'nearby', from)
+      ok('closed to the tray with someone at the computer, it says nearby', near?.status === 204 && near.client === inUse?.client && !told.slice(from).some((t) => t.state === 'away'), JSON.stringify(told.slice(from)))
+
+      from = told.length
+      await page.getByPlaceholder('Message Claude…').fill('from the tray')
+      await page.keyboard.press('Enter')
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+      for (const deadline = Date.now() + 10000; Date.now() < deadline && !shell.notified.length; ) await desk.waitForTimeout(50)
+      const sessionPath = new URL(waitingUrl).pathname
+      ok('a request raises a system notification that opens its session', shell.notified.length === 1 && shell.notified[0].path === sessionPath && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
+      for (const deadline = Date.now() + 5000; Date.now() < deadline && shell.attention.at(-1) !== 1; ) await desk.waitForTimeout(50)
+      ok('and marks the tray icon', shell.attention.at(-1) === 1, JSON.stringify(shell.attention))
+      await desk.waitForTimeout(500)
+      ok('nothing says it was seen while the window is in the tray', !told.slice(from).some((t) => t.path === '/api/v1/alerts/seen'), JSON.stringify(told.slice(from)))
+
+      // The click: the app brings the window forward and says which session to open.
+      from = told.length
+      windowIs({ visible: true, focused: true })
+      shell.events.push({ open: shell.notified[0].path })
+      const seenIt = await toldOf((t) => t.path === '/api/v1/alerts/seen', from)
+      const since = told.slice(from)
+      const active = since.findIndex((t) => t.state === 'active' && t.status === 204)
+      ok('the click opens the session', new URL(desk.url()).pathname === sessionPath, desk.url())
+      ok('and the server is told it was seen, after it was told the window is in use',
+        seenIt?.status === 204 && /^req_[0-9a-f]{32}$/.test(seenIt.request ?? '') && sessionPath.endsWith('/' + seenIt.session) && active >= 0 && active < since.indexOf(seenIt),
+        JSON.stringify(since))
+
+      // Nobody has touched the computer for a while: the window in the tray is away.
+      from = told.length
+      windowIs({ visible: false, focused: false, idleSeconds: 600 })
+      const gone = await toldOf((t) => t.state === 'away', from)
+      ok('in the tray with nobody at the computer, it says away', gone?.status === 204 && !told.slice(from).some((t) => t.state === 'nearby'), JSON.stringify(told.slice(from)))
+      await desk.context().close()
+      await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).click()
+      await page.locator('[data-session-status="idle"]').waitFor()
+    }
+
     // A question survives the machine restarting: the session still needs you, listed as such,
     // and the answer goes in as a message to the resumed conversation.
     await page.getByPlaceholder('Message Claude…').fill('ask')

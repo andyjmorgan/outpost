@@ -16,7 +16,7 @@ import { toast } from 'sonner'
 import { useActivity, type ActivityRow } from './activity'
 import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
 import { notifyNearby } from './desktopNotice'
-import { alertSeen } from '../outpost/alerts'
+import { alertSeen, alertSeenOnArrival } from '../outpost/alerts'
 import { presence } from '../outpost/presence'
 import { onOperatorNotice } from './activity'
 import { showOperatorNotice } from './operatorNotice'
@@ -51,6 +51,22 @@ export function NeedsYou() {
   const noticed = useRef(new Map<string, string>())
   const openNow = useRef(open)
   openNow.current = open
+  const rowsNow = useRef(rows)
+  rowsNow.current = rows
+  // Tells the server the person was shown a request, once per request, so it leaves the phone
+  // alone. `arriving`: the request is on screen in a window they may be on their way to (the
+  // session is the one open, and the window is in the tray or was just brought forward).
+  const tellSeen = (r: ActivityRow, state: string, arriving: boolean) => {
+    const key = keyOf(r)
+    if (toldServer.current.has(state + key)) return
+    toldServer.current.add(state + key)
+    const request = r.session.pendingRequest?.id
+    const still = () => seen.current?.get(key) === state
+    void (arriving ? alertSeenOnArrival(r.hostId, r.session.id, request, still) : alertSeen(r.hostId, r.session.id, request)).then((said) => {
+      // Nobody was here to see it. It may be said yet, if they open the session.
+      if (!said) toldServer.current.delete(state + key)
+    })
+  }
   useEffect(() => {
     if (!loaded) return
     const before = seen.current
@@ -85,10 +101,7 @@ export function NeedsYou() {
         shown = true
       }
       // Shown just now: if someone is here to see it, the server leaves the phone alone.
-      if (shown && !toldServer.current.has(state + key)) {
-        toldServer.current.add(state + key)
-        void alertSeen(r.hostId, s.id, s.pendingRequest?.id)
-      }
+      if (shown) tellSeen(r, state, key === openNow.current)
       // The session on screen gets no toast, but its window may be in the tray, so it is not
       // left out here: nothing is shown while the app is in use.
       if (isDesktop && !toldNearby.current.has(state + key)) {
@@ -108,6 +121,14 @@ export function NeedsYou() {
   useEffect(() => {
     if (open) toast.dismiss(toastId(open))
   }, [open])
+  // And puts its request on screen, however they came to it: the strip, a toast, or a system
+  // notification, whose click brings the window forward a moment after.
+  useEffect(() => {
+    if (!open || !loaded) return
+    const r = rowsNow.current.find((x) => keyOf(x) === open)
+    const state = seen.current?.get(open)
+    if (r && state && needsYou(r.session) && !r.session.archivedAt) tellSeen(r, state, true)
+  }, [open, loaded])
   // What is waiting, counted where it shows without Outpost in front: the tab's title, and the
   // tray icon. The session on screen counts: the window may be behind another, or in the tray.
   const waitingCount = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt).length
@@ -116,9 +137,9 @@ export function NeedsYou() {
   }, [loaded, waitingCount])
   // Signed out, nothing is waiting on this page.
   useEffect(() => () => showAttention(0), [])
-  // A notice a session's agent sent the person itself (notify_operator).
-  const rowsNow = useRef(rows)
-  rowsNow.current = rows
+  // A notice a session's agent sent the person itself (notify_operator). One shown as a system
+  // notification is kept by the path its click opens: the click is the person seeing it.
+  const noted = useRef(new Map<string, { hostId: string; sessionId: string; requestId?: string }>())
   useEffect(
     () =>
       onOperatorNotice((n) => {
@@ -138,13 +159,29 @@ export function NeedsYou() {
               action: path ? { label: 'Open', onClick: () => navigate(path) } : undefined,
             }),
           seen: (hostId, sessionId, requestId) => void alertSeen(hostId, sessionId, requestId),
-          nearby: (notice) => void notifyNearby(notice),
+          nearby: (notice, n) =>
+            void notifyNearby(notice).then((up) => {
+              if (up && n.sessionId) noted.current.set(notice.path, { hostId: n.hostId, sessionId: n.sessionId, requestId: n.requestId })
+            }),
         })
       }),
     [navigate],
   )
   // A click on a system notification brings the window forward and comes here for the session.
-  useEffect(() => (isDesktop ? onDesktopOpen((path) => navigate(path)) : undefined), [navigate])
+  useEffect(
+    () =>
+      isDesktop
+        ? onDesktopOpen((path) => {
+            const note = noted.current.get(path)
+            if (note) {
+              noted.current.delete(path)
+              void alertSeenOnArrival(note.hostId, note.sessionId, note.requestId, () => true)
+            }
+            navigate(path)
+          })
+        : undefined,
+    [navigate],
+  )
 
   const first = waiting[0]
   // Toasts drop below the strip rather than cover it.

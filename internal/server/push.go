@@ -103,6 +103,9 @@ const (
 	pushNow
 	// pushHold: someone is using an app; wait for it to say they saw this (alerts.go).
 	pushHold
+	// pushHoldNearby: nobody is using an app, but someone is at a computer where the desktop
+	// app shows a system notification; wait, longer, for them to open it.
+	pushHoldNearby
 )
 
 // A person using an app sees lifecycle events there, so the phone is left alone. Explicit
@@ -151,7 +154,14 @@ func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	}
 	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
 	switch {
-	case err != nil || !active.Held:
+	case err != nil:
+		return pushNow
+	case !active.Held:
+		// At the computer, not in Outpost: the desktop app raises a system notification for a
+		// request that needs a decision. Anything else has nowhere to show, and goes now.
+		if nearby, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceNearby); steer(alert) && err == nil && nearby.Held && nearby.Seen {
+			return pushHoldNearby
+		}
 		return pushNow
 	// A client in use that does not say what it shows is taken at its word, as a socket is.
 	case steer(alert) && active.Seen:
@@ -198,7 +208,11 @@ func (s *Server) queuePush(h *hostConn, msg *wire.Message) {
 	case pushNo:
 		return
 	case pushHold:
-		if s.hold(h.owner, alert, h.clears()) {
+		if s.hold(h.owner, alert, h.clears(), holdFor) {
+			return
+		}
+	case pushHoldNearby:
+		if s.hold(h.owner, alert, h.clears(), nearbyFor) {
 			return
 		}
 	}
@@ -270,8 +284,8 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		}
 	}
 	// Whether someone is using an app that shows the notice. When the store cannot say, nobody is.
-	active, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceActive)
-	shown := told && err == nil && active.Held && active.Notices
+	active, activeErr := s.Devices.LeaseHeld(ctx, h.owner, PresenceActive)
+	shown := told && activeErr == nil && active.Held && active.Notices
 	switch {
 	case shown && info:
 		done()
@@ -279,17 +293,30 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	case shown && !phones:
 		done()
 		return
-	case shown && active.Seen && s.hold(h.owner, alert, false):
+	case shown && active.Seen && s.hold(h.owner, alert, false, holdFor):
 		done()
 		return
 	}
+	// At the computer but not in Outpost: the desktop app shows a system notification, for a
+	// note that needs them.
+	var nearby Leased
+	if told && !info {
+		if l, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); err == nil && l.Notices {
+			nearby = l
+		}
+	}
 	if !phones {
-		// At the computer but not in Outpost: the desktop app shows a system notification.
-		if nearby, err := s.Devices.LeaseHeld(ctx, h.owner, PresenceNearby); told && !info && err == nil && nearby.Held && nearby.Notices {
+		if nearby.Held {
 			done()
 			return
 		}
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost")))
+		return
+	}
+	// The phone waits for them to open the notification, as for a request (routePush). Not
+	// when the store could not say whether someone is in an app.
+	if activeErr == nil && !active.Held && nearby.Held && nearby.Seen && s.hold(h.owner, alert, false, nearbyFor) {
+		done()
 		return
 	}
 	// An agent that pings about the request it is already waiting on: the request's own alert

@@ -6,7 +6,8 @@
 // Only for requests that need a decision (an approval, a question). A session that finished or
 // failed is in the list when they look.
 //
-// The phone is alerted as before: showing this holds nothing back.
+// The app's lease says the same thing to the server (`nearby`, outpost/presence.ts), which then
+// waits 20 seconds for the notification to be opened before it alerts the phone.
 
 import { allowDesktopNotices, desktopWindow, isDesktop, showDesktopNotice, type DesktopNotice, type DesktopWindow } from '../desktop'
 import { presence } from '../outpost/presence'
@@ -41,6 +42,15 @@ export function setDesktopNotices(on: boolean) {
  */
 export function nearby(w: DesktopWindow | null): boolean {
   return !!w && !w.locked && w.notifications && typeof w.idleSeconds === 'number' && w.idleSeconds < NEARBY_SECONDS
+}
+
+/**
+ * Whether this computer would show a notification now: someone is at it, and notifications are
+ * switched on here. What the app's lease says while its window is not in use
+ * (outpost/presence.ts), so the server waits for the notification only where one is shown.
+ */
+export async function atComputer(): Promise<boolean> {
+  return isDesktop && desktopNoticesOn() && nearby(await desktopWindow())
 }
 
 /** What showing one needs around it, so a test can stand in for it. */
