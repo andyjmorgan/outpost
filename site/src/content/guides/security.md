@@ -48,7 +48,7 @@ To route alerts, the relay receives temporary app activity and confirmation that
 
 Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text.
 
-Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay and Apple receive that text. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
+Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay receives that text, and Apple does too when the note is sent to a phone. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
 
 ## Delete your account
 

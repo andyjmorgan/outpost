@@ -87,7 +87,7 @@ Tap an alert to open its conversation or pending request. Opening an approval al
 
 The phone can stay quiet while you use Outpost elsewhere. Updated web and desktop apps report whether they displayed a question or approval; otherwise, the phone gets an alert after a short wait. An open iOS connection still suppresses automatic session alerts. See [how Outpost routes notifications](/docs/notifications/) for the timing and older-client limits.
 
-A named agent can use `notify_operator` to send you a status alert. An explicit alert reaches registered installations even while a browser is open. It may include a short message of up to 200 characters, which the relay and Apple receive for the lock screen. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
+A named agent can use `notify_operator` to send you a note. While you use Outpost in a browser or the desktop app, the note appears there and your phone can stay quiet; otherwise it reaches your registered installations. See [how notes from an agent are routed](/docs/notifications/#ask-an-agent-to-notify-you). A note may include a short message of up to 200 characters, which the relay receives, and Apple too when the note is sent to a phone. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
 
 <span id="native-client-protocol"></span>
 

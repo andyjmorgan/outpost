@@ -47,9 +47,22 @@ If an app crashes, sleeps or loses its network, its active status expires within
 
 ## Ask an agent to notify you
 
-Ask a named agent to send you a push notification when it needs attention. It can use `notify_operator` to reach registered iPhone and iPad installations even while you use another app or browser. These explicit alerts do not use the automatic routing rules above.
+Ask a named agent to tell you when it needs attention or when a job is done. It sends a note with `notify_operator` and chooses one of two kinds: a note that needs you (`steer`, the default) or a note for your information (`info`). Outpost shows the note where you are:
 
-The agent can include up to 200 characters. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of that text.
+| You are | A note that needs you | A note for your information |
+| --- | --- | --- |
+| using Outpost | An alert in the app. Your phone is alerted only if no app reports displaying it within 10 seconds. | An alert in the app. Your phone stays quiet. |
+| away from Outpost | Your phone is alerted. | Your phone is alerted. |
+
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later.
+
+Three limits apply:
+
+- the machine needs host agent v0.1.382 or later; a note from an older agent alerts your phone wherever you are
+- an app that has not been reloaded or updated since notes were added displays none, so your phone is alerted
+- the alert types you select on your phone apply to automatic session alerts only; a registered phone receives notes of both kinds
+
+The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
 
 ## What notification routing shares
 
