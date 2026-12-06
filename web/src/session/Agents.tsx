@@ -7,7 +7,7 @@ import { type Ctx } from './controls'
 import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
 import type { useSessionWork } from './sessionWork'
-import { clock, endedOnOlderHost, taskView, type TaskOutput } from './backgroundTasks'
+import { clock, endedOnOlderHost, taskView, type TaskOutput } from './backgroundTaskModel'
 import { BackgroundTasksView, type StopResult } from './BackgroundTasks'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the

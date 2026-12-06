@@ -4,7 +4,7 @@ import { ArrowDown, ArrowLeft, RotateCcw, SquareTerminal } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { Button } from '../ui/components/button'
 import { BackgroundTasksView } from '../session/BackgroundTasks'
-import type { TaskView } from '../session/backgroundTasks'
+import type { TaskView } from '../session/backgroundTaskModel'
 import { backgroundTaskSamples, type TaskSample } from './backgroundTaskSamples'
 
 function fresh(): { tasks: TaskView[]; output: Map<string, { lines: string[]; truncated: boolean; next?: string[] }> } {

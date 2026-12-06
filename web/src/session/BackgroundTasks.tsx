@@ -6,7 +6,7 @@ import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
 import { cn, DESKTOP, useMedia } from '../lib'
-import { elapsed, outputLines, outputPollDelay, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTasks'
+import { elapsed, outputLines, outputPollDelay, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTaskModel'
 
 // Background commands beside the conversation: a list of what runs and what ended, and one
 // task's details: its command, folder, status, time, exit code when known, and the output the

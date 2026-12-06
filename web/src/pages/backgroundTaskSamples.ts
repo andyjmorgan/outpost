@@ -1,4 +1,4 @@
-import type { TaskView } from '../session/backgroundTasks'
+import type { TaskView } from '../session/backgroundTaskModel'
 
 // Sample background commands for the gallery, drawn with the same components as a session.
 // Times are relative to when the gallery opens. Gemini is a compatibility example only:

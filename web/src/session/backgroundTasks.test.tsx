@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { BackgroundTask, Item } from '../outpost/sessions'
-import { elapsed, endedOnOlderHost, outputLines, outputPollDelay, taskStatus, taskView, type TaskStatus, type TaskView } from './backgroundTasks'
+import { elapsed, endedOnOlderHost, outputLines, outputPollDelay, taskStatus, taskView, type TaskStatus, type TaskView } from './backgroundTaskModel'
 import { TaskDetails, TaskList, TaskStatusLabel } from './BackgroundTasks'
 
 const command: BackgroundTask = { id: 'b1', kind: 'command', title: 'Build image', startedAt: '2026-12-06T10:00:00Z', output: 'step 9/9' }
