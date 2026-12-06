@@ -11,6 +11,7 @@ struct NewSessionSheet: View {
     @State private var path = NavigationPath()
     @State private var promptFocused = false
     @State private var dictation = Dictation()
+    @State private var keyboardUp = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,12 +31,14 @@ struct NewSessionSheet: View {
                         }
                     }
                     .padding(16)
-                    .frame(minHeight: geo.size.height, alignment: .top)
+                    .frame(minHeight: keyboardUp ? nil : geo.size.height, alignment: .top)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
                 .onChange(of: promptFocused) { _, focused in
                     guard focused else { return }
                     Task {
@@ -532,7 +535,7 @@ struct NewSessionSheet: View {
                 .id("promptBar")
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)
+            .frame(minHeight: 140, maxHeight: .infinity, alignment: .top)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(promptFocused ? c.accent : c.border, radius: OPRadius.md)
             .contentShape(Rectangle())
