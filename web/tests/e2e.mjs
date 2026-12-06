@@ -1415,7 +1415,8 @@ for (const engine of engines) {
     // Details ask for output only while they can be seen. data-fetches counts the answers.
     const errorsBefore = errors.length
     await jobsPane.getByRole('button', { name: 'Inspect go test ./...' }).click()
-    const sideDetail = jobsPane.getByTestId('task-detail')
+    // By CSS, not role: the tab's panel is still found while it is hidden.
+    const sideDetail = side.locator('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')
     await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
     const fetches = async () => Number(await sideDetail.getAttribute('data-fetches'))
     const shownFrom = await fetches()
@@ -1427,7 +1428,7 @@ for (const engine of engines) {
     await page.waitForTimeout(5500)
     ok('details on a hidden tab ask for nothing', (await fetches()) === hiddenFrom && !(await sideDetail.isVisible()))
     await jobsTab.click()
-    await page.waitForFunction((n) => Number(document.querySelector('[data-testid="task-detail"]')?.getAttribute('data-fetches')) > n, hiddenFrom, { timeout: 3000 })
+    await page.waitForFunction((n) => Number(document.querySelector('[role="tabpanel"][aria-label="Background jobs"] [data-testid="task-detail"]')?.getAttribute('data-fetches')) > n, hiddenFrom, { timeout: 3000 })
     await sideDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
     ok('details shown again ask at once and still show their output', true)
     const sideBack = sideDetail.getByRole('button', { name: 'All tasks' })
