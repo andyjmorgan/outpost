@@ -83,6 +83,8 @@ final class NewSessionModel {
     private var geminiCatalog: [CatalogModel] = []
     private var geminiMode = ""
     private var otherMode = "full-access"
+    /// Gemini runs only in Full access; it starts there only when that is the preferred mode, otherwise it asks.
+    private var geminiDefault: String { defaultMode == "full-access" ? "full-access" : "" }
     var mode: String {
         get { harness == .gemini ? geminiMode : otherMode }
         set {
@@ -146,7 +148,10 @@ final class NewSessionModel {
         defaultModels = Dictionary(uniqueKeysWithValues: Harness.allCases.compactMap { h in
             prefs.defaultModel(for: h.rawValue).map { (h.rawValue, $0) }
         })
-        if !preferencesLoaded { otherMode = defaultMode }
+        if !preferencesLoaded {
+            otherMode = defaultMode
+            geminiMode = geminiDefault
+        }
         preferencesLoaded = true
     }
 
@@ -293,7 +298,7 @@ final class NewSessionModel {
         guard installed(h) else { return }
         let was = harness
         picked = Choice(harness: h, profile: profile)
-        if was != h { geminiMode = "" }
+        if was != h { geminiMode = geminiDefault }
         if h == .gemini { return }
         let allowed = modes(h)
         if was == .gemini { mode = defaultMode }
