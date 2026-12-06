@@ -39,6 +39,9 @@ public struct RelayHost: Codable, Equatable, Sendable {
     /// Where the level stands: waiting, update, changed or applied.
     public var access: String? = nil
 
+    /// Two levels now: an older relay's terminal is steer, which includes it.
+    public var steers: Bool { level == "steer" || level == "terminal" }
+
     /// A machine listed online without a key is treated as offline.
     public var dialableKey: Data? {
         guard online, let hostKey else { return nil }
@@ -219,7 +222,7 @@ public actor RelayAPI {
 
     public func setLevel(_ hostId: String, to level: String) async throws {
         let id = hostId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? hostId
-        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level]))
+        _ = try await request("PUT", "api/v1/devices/\(id)/level", body: try JSONEncoder().encode(["level": level == "terminal" ? "steer" : level]))
     }
 
     public func removeDevice(_ hostId: String) async throws {

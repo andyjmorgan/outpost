@@ -292,7 +292,7 @@ private struct DeviceSecuritySection: View {
     }
 
     private func row(_ host: RelayHost) -> some View {
-        let level = MachineLevel(rawValue: host.level ?? "") ?? .view
+        let level: MachineLevel = host.steers ? .steer : .view
         let note = host.access.flatMap(MachineLevel.note)
         return HStack(spacing: 10) {
             Circle().fill(host.online ? c.success : c.faintForeground.opacity(0.5)).frame(width: 6, height: 6)
@@ -303,9 +303,7 @@ private struct DeviceSecuritySection: View {
                 Menu {
                     Button { choose(host, .view, from: level) } label: { Text("View"); Text(MachineLevel.view.hint) }
                     Section("Danger zone") {
-                        ForEach([MachineLevel.steer, .terminal], id: \.self) { l in
-                            Button { choose(host, l, from: level) } label: { Text(l.name); Text(l.hint) }
-                        }
+                        Button { choose(host, .steer, from: level) } label: { Text(MachineLevel.steer.name); Text(MachineLevel.steer.hint) }
                     }
                 } label: {
                     HStack(spacing: 3) {
@@ -344,7 +342,7 @@ private struct DeviceSecuritySection: View {
 }
 
 enum MachineLevel: String, CaseIterable {
-    case view, steer, terminal
+    case view, steer
 
     var name: String { rawValue.capitalized }
     var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
@@ -352,16 +350,14 @@ enum MachineLevel: String, CaseIterable {
     var hint: String {
         switch self {
         case .view: "Read sessions, folders and status"
-        case .steer: "Start and drive sessions"
-        case .terminal: "Terminals and files too"
+        case .steer: "Drive sessions, terminals and files"
         }
     }
 
     var danger: String? {
         switch self {
         case .view: nil
-        case .steer: "This machine's agents can start and drive sessions on your other machines, including unsupervised full-access ones, and anything those sessions can reach."
-        case .terminal: "This machine's agents can also open terminals and read and write files on your other machines."
+        case .steer: "This machine's agents can drive sessions, open terminals and read and write files on your other machines."
         }
     }
 

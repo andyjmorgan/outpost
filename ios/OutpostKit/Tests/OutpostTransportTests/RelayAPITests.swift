@@ -86,7 +86,25 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
 @Test func machineLevelsDecode() throws {
     let host = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h1","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"steer","access":"changed"}"#.utf8))
     #expect(host.level == "steer")
+    #expect(host.steers)
     #expect(host.access == "changed")
+    let terminal = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h3","enrolledAt":"2026-12-01T00:00:00Z","online":true,"level":"terminal"}"#.utf8))
+    #expect(terminal.steers)
     let plain = try JSONDecoder().decode(RelayHost.self, from: Data(#"{"hostId":"h2","enrolledAt":"2026-12-01T00:00:00Z","online":false}"#.utf8))
     #expect(plain.level == nil)
+    #expect(!plain.steers)
+}
+
+@Test func aTerminalLevelIsSentAsSteer() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [Recorder.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    try await api.setLevel("lvl-host", to: "terminal")
+    let put = try #require(Recorder.seen.last { $0.url?.path == "/api/v1/devices/lvl-host/level" })
+    let stream = try #require(put.httpBodyStream)
+    stream.open()
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 512)
+    while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: 512); if n <= 0 { break }; data.append(buffer, count: n) }
+    #expect(try JSONSerialization.jsonObject(with: data) as? [String: String] == ["level": "steer"])
 }
