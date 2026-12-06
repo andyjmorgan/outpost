@@ -33,6 +33,7 @@ jobs:
   #   server:       what goes into the server image and the agents: Go code other than
   #                 outpost-web's, the module, the wire contract, Dockerfile
   #   web_image:    what goes into the web image: the client, outpost-web, Dockerfile.web
+  #   ios:          the iOS app or its package
   changes:
     name: Changes
     runs-on: ubuntu-latest
@@ -41,6 +42,7 @@ jobs:
       web: ${{ steps.filter.outputs.web }}
       server: ${{ steps.filter.outputs.server }}
       web_image: ${{ steps.filter.outputs.web_image }}
+      ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,8 +64,9 @@ jobs:
           web=$(has '^(web/|wire/)')
           server=$(printf '%s\n' "$files" | grep -vE '^(cmd/outpost-web/|internal/webapp/)' | grep -qE '^(cmd/|internal/|go\.(mod|sum)$|wire/|Dockerfile$|\.dockerignore$)' && echo true || echo false)
           web_image=$(has '^(web/|wire/|cmd/outpost-web/|internal/webapp/|Dockerfile\.web$|\.dockerignore$)')
-          if [ "$all" = true ]; then go=true web=true server=true web_image=true; fi
-          for k in go web server web_image; do eval "echo $k=\$$k"; done | tee -a "$GITHUB_OUTPUT"
+          ios=$(has '^ios/')
+          if [ "$all" = true ]; then go=true web=true server=true web_image=true ios=true; fi
+          for k in go web server web_image ios; do eval "echo $k=\$$k"; done | tee -a "$GITHUB_OUTPUT"
 
   go:
     name: Go (fmt, vet, test)
@@ -310,6 +313,29 @@ jobs:
         run: OUTPOST_E2E_MUX=1 node web/tests/e2e.mjs chromium
       - name: Cancel and resume a worktree with the browser closed
         run: OUTPOST_CHECKOUT_TEST=short node web/tests/e2e.mjs chromium
+
+  # The iOS app. Its package (wire, transport, model) builds and runs its tests on macOS with
+  # no simulator. The app itself is then built for the simulator, unsigned, from the project
+  # xcodegen makes of ios/project.yml. Nothing is archived or shipped from here.
+  ios:
+    name: iOS (package tests, app build)
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    # Advisory until it has gone green once; nothing waits for it.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: ios/OutpostKit
+        run: swift test
+      - name: Build the app for the simulator
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild build -quiet -project Outpost.xcodeproj -scheme Outpost \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
   release:
     name: Release
