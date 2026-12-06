@@ -9,7 +9,7 @@ import { LoginPage } from './pages/LoginPage'
 import { initAuth } from './auth'
 import { watchForUpdates } from './staleBuild'
 import { startPresence } from './outpost/presence'
-import { startDesktopNotices } from './session/desktopNotice'
+import { atComputer, startDesktopNotices } from './session/desktopNotice'
 
 watchForUpdates()
 
@@ -21,7 +21,7 @@ initAuth().then(
     if (returnTo) history.replaceState(null, '', returnTo)
     // Phone alerts are held back only while someone is using an app, so say when this one is.
     if (signedIn) {
-      startPresence()
+      startPresence(atComputer)
       startDesktopNotices()
     }
     root.render(

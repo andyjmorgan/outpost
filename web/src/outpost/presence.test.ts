@@ -433,7 +433,7 @@ describe('presence lease', () => {
   it('stops when told to', async () => {
     const page = fakePage()
     const server = fakeServer(page)
-    const stop = reportPresence(trackPresence(page.env), server.env)
+    const { stop } = reportPresence(trackPresence(page.env), server.env)
     await settle()
     stop()
     page.advance(4 * RENEW_MS)
@@ -464,5 +464,135 @@ describe('client id', () => {
     }
     expect(clientId(refused)).toMatch(/^[0-9a-f-]{36}$/)
     expect(clientId(undefined)).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('resolves settled once the server has been told', async () => {
+    const page = fakePage()
+    const server = fakeServer(page)
+    server.hold = true
+    const reporter = reportPresence(trackPresence(page.env), server.env)
+    let told = false
+    void reporter.settled().then(() => (told = true))
+    await settle()
+    expect(server.sent).toEqual(['active'])
+    expect(told).toBe(false)
+    server.release()
+    await settle()
+    expect(told).toBe(true)
+    // With nothing on its way it resolves at once.
+    told = false
+    void reporter.settled().then(() => (told = true))
+    await settle()
+    expect(told).toBe(true)
+  })
+})
+
+// The desktop app: between in use and away, someone may be at the computer.
+describe('presence lease in the desktop app', () => {
+  const desktop = (near: boolean) => {
+    const page = fakePage()
+    const server = fakeServer(page)
+    const state = { near, asked: 0, fail: false }
+    server.env.nearby = async () => {
+      state.asked++
+      if (state.fail) throw new Error('the app did not answer')
+      return state.near
+    }
+    return { page, server, state }
+  }
+
+  it('says nearby while the window is not in use and someone is at the computer, and renews it', async () => {
+    const { page, server, state } = desktop(true)
+    reportPresence(trackPresence(page.env), server.env)
+    await settle()
+    expect(server.sent).toEqual(['active'])
+    page.show(false)
+    await settle()
+    expect(server.sent).toEqual(['active', 'nearby'])
+    page.advance(RENEW_MS)
+    await settle()
+    expect(server.sent).toEqual(['active', 'nearby', 'nearby'])
+    // They stop typing, or the screen locks: away, said once.
+    state.near = false
+    page.advance(RENEW_MS)
+    await settle()
+    page.advance(3 * RENEW_MS)
+    await settle()
+    expect(server.sent).toEqual(['active', 'nearby', 'nearby', 'away'])
+    // Back at the keyboard, still not in Outpost.
+    state.near = true
+    page.advance(RENEW_MS)
+    await settle()
+    expect(server.sent).toEqual(['active', 'nearby', 'nearby', 'away', 'nearby'])
+    // In the window again.
+    page.show(true)
+    await settle()
+    expect(server.sent[server.sent.length - 1]).toBe('active')
+  })
+
+  it('says away when the window goes out of use with nobody at the computer', async () => {
+    const { page, server } = desktop(false)
+    reportPresence(trackPresence(page.env), server.env)
+    await settle()
+    page.show(false)
+    await settle()
+    page.advance(3 * RENEW_MS)
+    await settle()
+    expect(server.sent).toEqual(['active', 'away'])
+  })
+
+  it('opens in the tray: nothing to give up, but says nearby if someone is there', async () => {
+    const away = desktop(false)
+    away.page.show(false)
+    reportPresence(trackPresence(away.page.env), away.server.env)
+    await settle()
+    away.page.advance(2 * RENEW_MS)
+    await settle()
+    expect(away.server.sent).toEqual([])
+    expect(away.state.asked).toBe(3)
+
+    const near = desktop(true)
+    near.page.show(false)
+    reportPresence(trackPresence(near.page.env), near.server.env)
+    await settle()
+    expect(near.server.sent).toEqual(['nearby'])
+  })
+
+  it('takes an app that cannot answer for nobody there', async () => {
+    const { page, server, state } = desktop(true)
+    state.fail = true
+    reportPresence(trackPresence(page.env), server.env)
+    await settle()
+    page.show(false)
+    await settle()
+    expect(server.sent).toEqual(['active', 'away'])
+  })
+
+  it('does not say nearby over a window that came back into use meanwhile', async () => {
+    const { page, server } = desktop(true)
+    let answer = (_: boolean) => {}
+    server.env.nearby = () => new Promise<boolean>((resolve) => (answer = resolve))
+    reportPresence(trackPresence(page.env), server.env)
+    await settle()
+    page.show(false)
+    await settle()
+    page.show(true)
+    await settle()
+    answer(true)
+    await settle()
+    expect(server.sent).toEqual(['active', 'active'])
+  })
+
+  it('stops asking when told to', async () => {
+    const { page, server, state } = desktop(true)
+    page.show(false)
+    const { stop } = reportPresence(trackPresence(page.env), server.env)
+    await settle()
+    stop()
+    const asked = state.asked
+    page.advance(4 * RENEW_MS)
+    await settle()
+    expect(state.asked).toBe(asked)
+    expect(server.sent).toEqual(['nearby'])
   })
 })
