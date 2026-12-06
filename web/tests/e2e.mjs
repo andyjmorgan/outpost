@@ -74,6 +74,12 @@ esac
 env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
+// OUTPOST_E2E_MUX=1 runs everything over API v2: the browser reaches its machines on one socket
+// (docs/relay-mux.md), which the server serves only with the client_mux feature on.
+const mux = !!process.env.OUTPOST_E2E_MUX
+// The socket a browser reaches its machines on. Both versions: a page that cannot open the
+// shared socket tries one of the old kind.
+const clientSocket = /\/api\/v[12]\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
 if (checkoutTest) {
   const shims = join(home, 'shims')
@@ -97,7 +103,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', ...(mux ? { OUTPOST_FEATURE_CLIENT_MUX: 'true' } : {}) }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -682,7 +688,7 @@ for (const engine of engines) {
     // closed and new sockets are refused until `down` is lifted.
     const gate = { cut: null, down: false }
     const flaky = await browser.newContext({ viewport: { width: 390, height: 844 } })
-    await flaky.routeWebSocket(/\/api\/v1\/clients\/connect/, (ws) => {
+    await flaky.routeWebSocket(clientSocket, (ws) => {
       if (gate.down) return ws.close()
       const server = ws.connectToServer()
       ws.onMessage((m) => {
@@ -2481,7 +2487,7 @@ for (const engine of engines) {
       const paths = new Set()
       let dialled = 0
       const drained = await browser.newContext({ viewport: { width: 1280, height: 800 } })
-      await drained.routeWebSocket(/\/api\/v1\/clients\/connect/, (ws) => {
+      await drained.routeWebSocket(clientSocket, (ws) => {
         dialled++
         const server = ws.connectToServer()
         const path = { ws, server }
@@ -2512,6 +2518,12 @@ for (const engine of engines) {
       }, { href, rows })
       const before = dialled
       for (const { ws, server } of [...paths]) {
+        // On the shared socket the relay says it is stopping and the page moves by itself; on
+        // a socket per machine the relay closes each path.
+        if (mux) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'relay.relocate', params: { withinSeconds: 30 } }))
+          continue
+        }
         ws.send(Buffer.concat([Buffer.from([4]), Buffer.from('relay_moved')]))
         server.close()
         ws.close()
@@ -2521,6 +2533,7 @@ for (const engine of engines) {
       const flicker = await dp.evaluate(() => (cancelAnimationFrame(window.__look), [...new Set(window.__flicker)]))
       ok('a server restart that moves the path leaves the sidebar agents and sessions in place, unannounced',
         dialled > before && flicker.length === 0 && await agentLink.isVisible(), `${dialled - before} new paths; ${flicker.join(', ')}`)
+      if (mux) ok('the page keeps one socket for its machines, and one again after the move', before === 1 && dialled === 2 && paths.size === 1, `${before} before, ${dialled} after, ${paths.size} open`)
       await drained.close()
     }
     // A shutdown between the profile commit and file publication is repaired at startup.

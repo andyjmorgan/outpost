@@ -22,6 +22,8 @@ const RECORD_HEADER = 5
 const MAX_MESSAGE = 32 << 20
 const MAX_PARTIAL = 16
 const STREAM_CHUNK = 64 * 1024
+// The most bytes in flight on a stream past the machine's last stream.ack (wire.StreamWindow).
+const STREAM_WINDOW = 1024 * 1024
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -74,6 +76,60 @@ export class RpcError extends Error {
   }
 }
 
+/**
+ * What a channel's frames travel on: a socket of its own (API v1, or the desktop app's bridge),
+ * or one channel of the socket this browser shares between its machines (API v2, relay.ts).
+ * A frame is [kind][payload] either way.
+ */
+export interface Wire {
+  send(frame: Uint8Array): void
+  /** The next frame, in order; null once the wire has ended without a close frame. */
+  next(): Promise<Uint8Array | null>
+  close(): void
+}
+
+/** A socket that carries one channel. Resolves once it is open. */
+function socketWire(url: string): Promise<Wire> {
+  const ws = new WebSocket(url)
+  ws.binaryType = 'arraybuffer'
+  // Frames are queued so none is lost between the handshake and the transport loop.
+  const queue: Uint8Array[] = []
+  let wake: (() => void) | null = null
+  let socketClosed = false
+  ws.onmessage = (ev) => {
+    queue.push(new Uint8Array(ev.data as ArrayBuffer))
+    wake?.()
+  }
+  const wire: Wire = {
+    send: (frame) => ws.send(frame as BufferSource),
+    async next() {
+      while (queue.length === 0) {
+        if (socketClosed) return null
+        await new Promise<void>((r) => (wake = r))
+        wake = null
+      }
+      return queue.shift()!
+    },
+    close: () => ws.close(),
+  }
+  return new Promise<Wire>((resolve, reject) => {
+    ws.onopen = () => {
+      ws.onclose = () => {
+        socketClosed = true
+        wake?.()
+      }
+      resolve(wire)
+    }
+    ws.onerror = () => reject(new ChannelClosed('host_offline'))
+    // Some browsers close a refused socket without an error event; without this the dial
+    // would wait for ever.
+    ws.onclose = () => {
+      socketClosed = true
+      reject(new ChannelClosed('host_offline'))
+    }
+  })
+}
+
 export interface OpenOptions {
   hostId: string
   hostKey: Uint8Array
@@ -86,6 +142,8 @@ export interface OpenOptions {
    * not the relay. The channel is the same one, handshake and all; only the path differs.
    */
   local?: boolean
+  /** A channel already dialled on the shared socket (API v2). Wins over ticket and local. */
+  wire?: Wire
   /** Base ws(s) URL of the server; defaults to this page's origin. */
   server?: string
 }
@@ -105,9 +163,12 @@ export class HostConnection {
   private early = new Map<number, { chunks: Uint8Array[]; ended: boolean; error?: string }>()
   private listeners = new Map<string, Set<(params: any) => void>>()
   private closeListeners = new Set<(reason: string) => void>()
+  // Streams this side writes: what the machine has acknowledged, what has been sent, and what
+  // waits for the window to open.
+  private outbound = new Map<number, { acked: number; sent: number; end: number; waiting: Uint8Array[] }>()
 
   private constructor(
-    private ws: WebSocket,
+    private wire: Wire,
     private tx: CipherState,
     private rx: CipherState,
   ) {}
@@ -115,49 +176,20 @@ export class HostConnection {
   static async open(o: OpenOptions): Promise<HostConnection> {
     const started = performance.now()
     const clientId = await clientIdOf(o.identity.pub)
-    const base = o.server ?? location.origin.replace(/^http/, 'ws')
-    const ws = new WebSocket(
-      o.local
-        ? `${base}/desktop/host`
-        : `${base}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
-    )
-    ws.binaryType = 'arraybuffer'
-
-    // Frames are queued so none is lost between the handshake and the transport loop.
-    const queue: Uint8Array[] = []
-    let wake: (() => void) | null = null
-    let socketClosed = false
-    ws.onmessage = (ev) => {
-      queue.push(new Uint8Array(ev.data as ArrayBuffer))
-      wake?.()
-    }
-    const next = async (): Promise<Uint8Array | null> => {
-      while (queue.length === 0) {
-        if (socketClosed) return null
-        await new Promise<void>((r) => (wake = r))
-        wake = null
-      }
-      return queue.shift()!
-    }
+    const base = () => o.server ?? location.origin.replace(/^http/, 'ws')
+    const wire =
+      o.wire ??
+      (await socketWire(
+        o.local
+          ? `${base()}/desktop/host`
+          : `${base()}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
+      ))
+    const next = () => wire.next()
     const frame = (kind: number, payload: Uint8Array) => {
       const b = new Uint8Array(1 + payload.length)
       b[0] = kind
       b.set(payload, 1)
-      ws.send(b)
-    }
-    await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => resolve()
-      ws.onerror = () => reject(new ChannelClosed('host_offline'))
-      // Some browsers close a refused socket without an error event; without this the dial
-      // would wait for ever.
-      ws.onclose = () => {
-        socketClosed = true
-        reject(new ChannelClosed('host_offline'))
-      }
-    })
-    ws.onclose = () => {
-      socketClosed = true
-      wake?.()
+      wire.send(b)
     }
     try {
       const hs = await initiate({ pattern: o.pattern, s: o.identity, rs: o.hostKey, prologue: prologue(o.pattern, o.hostId, clientId) })
@@ -174,12 +206,12 @@ export class HostConnection {
         // The far end is not the host this browser pinned.
         throw new ChannelClosed('host_key_mismatch')
       }
-      const c = new HostConnection(ws, keys.tx, keys.rx)
+      const c = new HostConnection(wire, keys.tx, keys.rx)
       c.handshakeMs = performance.now() - started
       void c.pump(next)
       return c
     } catch (e) {
-      ws.close()
+      wire.close()
       throw e
     }
   }
@@ -245,6 +277,7 @@ export class HostConnection {
       case 'stream.error': {
         const sink = this.streams.get(m.params.channel)
         const error = m.method === 'stream.error' ? String(m.params.message ?? 'stream failed') : undefined
+        this.outbound.delete(m.params.channel)
         if (sink) {
           if (error !== undefined) sink.onError?.(error)
           sink.onEnd()
@@ -255,8 +288,14 @@ export class HostConnection {
         }
         return
       }
-      case 'stream.ack':
+      case 'stream.ack': {
+        const o = this.outbound.get(m.params.channel)
+        if (o && m.params.offset > o.acked) {
+          o.acked = m.params.offset
+          this.flushStream(m.params.channel, o)
+        }
         return
+      }
     }
     this.listeners.get(m.method)?.forEach((fn) => fn(m.params))
   }
@@ -271,7 +310,8 @@ export class HostConnection {
   private fail(reason: string) {
     if (this.closedReason !== null) return
     this.closedReason = reason
-    this.ws.close()
+    this.wire.close()
+    this.outbound.clear()
     for (const p of this.pending.values()) p.reject(new ChannelClosed(reason))
     this.pending.clear()
     for (const s of this.streams.values()) s.onEnd()
@@ -294,7 +334,7 @@ export class HostConnection {
       const f = new Uint8Array(1 + ct.length)
       f[0] = KIND_TRANSPORT
       f.set(ct, 1)
-      this.ws.send(f)
+      this.wire.send(f)
     }
   }
 
@@ -342,13 +382,26 @@ export class HostConnection {
     return () => this.streams.delete(channel)
   }
 
-  /** Send bytes on one of the host's inbound streams (stdin) starting at `offset`. */
+  /**
+   * Send bytes on one of the host's inbound streams (stdin) starting at `offset`. Returns the
+   * offset for the next write at once; the bytes go out as the machine acknowledges earlier
+   * ones, never more than 1 MiB ahead, so a large paste cannot overrun the machine or the relay.
+   */
   writeStream(channel: number, offset: number, bytes: Uint8Array): number {
-    for (let off = 0; off < bytes.length; off += STREAM_CHUNK) {
-      const part = bytes.subarray(off, off + STREAM_CHUNK)
-      this.notify('stream.data', { channel, offset: offset + off, data: toBase64(part) })
+    let o = this.outbound.get(channel)
+    if (!o || o.end !== offset) this.outbound.set(channel, (o = { acked: offset, sent: offset, end: offset, waiting: [] }))
+    for (let off = 0; off < bytes.length; off += STREAM_CHUNK) o.waiting.push(bytes.slice(off, off + STREAM_CHUNK))
+    o.end += bytes.length
+    this.flushStream(channel, o)
+    return o.end
+  }
+
+  private flushStream(channel: number, o: { acked: number; sent: number; waiting: Uint8Array[] }) {
+    while (o.waiting.length > 0 && o.sent + o.waiting[0].length - o.acked <= STREAM_WINDOW) {
+      const part = o.waiting.shift()!
+      this.notify('stream.data', { channel, offset: o.sent, data: toBase64(part) })
+      o.sent += part.length
     }
-    return offset + bytes.length
   }
 
   /** Listens for a notification from the host; fn gets its params. */
@@ -367,7 +420,7 @@ export class HostConnection {
 
   close() {
     try {
-      this.ws.send(Uint8Array.of(KIND_CLOSE))
+      this.wire.send(Uint8Array.of(KIND_CLOSE))
     } catch {
       // already closed
     }
