@@ -368,7 +368,11 @@ type runtime struct {
 	// asked to stop, those whose end was passed on, and how far into each one's output (by
 	// process and item) has been.
 	terminalOf     map[string]string
-	stopping       map[string]bool
+	stopping       map[string]bool // asked to stop, no answer yet
+	stopped        map[string]bool // stopped, as Codex said
+	held           map[string]session.AdapterEvent
+	unlisted       map[string]session.AdapterEvent
+	unlistedOrder  []string
 	ended          map[string]endedTerminal
 	outputAt       map[string]int
 	outputDone     map[string]bool

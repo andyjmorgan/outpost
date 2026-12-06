@@ -245,6 +245,7 @@ for line in sys.stdin:
         if text == 'Review the agent cards':
             terminals = [{'command':'go test ./...', 'itemId':'test-process', 'processId':'test-terminal', 'cwd':os.getcwd()}]
             note('item/started', threadId=thread, turnId=turn, item={'type':'commandExecution','id':'test-process','command':'go test ./...','status':'inProgress'})
+            note('item/commandExecution/outputDelta', threadId=thread, turnId=turn, itemId='test-process', delta='--- PASS: TestBackgroundTasks (0.41s)\n')
             for child, title in [('child-history','check_completed_cards'),('child-counts','trace_tool_counts')]:
                 def event(method, **params):
                     note(method, threadId=child, **params)

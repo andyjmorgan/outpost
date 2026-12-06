@@ -83,6 +83,7 @@ func (rt *runtime) publishTerminals(listed []listedTerminal) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	var tasks []session.BackgroundTask
+	var early []session.AdapterEvent // its command's item completed before it was first listed
 	for _, t := range listed {
 		if t.ProcessID == "" {
 			continue
@@ -95,6 +96,10 @@ func (rt *runtime) publishTerminals(listed []listedTerminal) {
 		}
 		if _, ok := rt.terminalOf[t.ItemID]; !ok {
 			rt.tr.WatchOutput(t.ItemID)
+			if ev, ok := rt.unlisted[t.ItemID]; ok {
+				delete(rt.unlisted, t.ItemID)
+				early = append(early, ev)
+			}
 		}
 		rt.terminalOf[t.ItemID] = t.ProcessID
 		for _, prev := range rt.terminals {
@@ -119,6 +124,9 @@ func (rt *runtime) publishTerminals(listed []listedTerminal) {
 		rt.out.Send(session.AdapterEvent{Kind: session.EventTasks, Tasks: slices.Clone(tasks)})
 	}
 	rt.terminals = tasks
+	for _, ev := range early {
+		rt.terminalEndedLocked(ev)
+	}
 	for _, t := range tasks {
 		if out := rt.terminalOutput(t.ID, t.Key, false); out != nil {
 			rt.out.Send(*out)
@@ -133,41 +141,58 @@ func (rt *runtime) StopTask(id string) error {
 	var item string
 	if i >= 0 {
 		item = rt.terminals[i].Key
-		if rt.stopping == nil {
-			rt.stopping = map[string]bool{}
-		}
-		rt.stopping[id] = true
+		rt.askStop(id)
 	}
 	rt.mu.Unlock()
 	if i < 0 {
 		return errors.New("this background terminal is no longer running")
 	}
 	res, err := rt.call("thread/backgroundTerminals/terminate", map[string]string{"threadId": thread, "processId": id}, 30*time.Second)
-	if err != nil {
-		rt.mu.Lock()
-		delete(rt.stopping, id)
-		rt.mu.Unlock()
-		return err
-	}
 	var done struct {
 		Terminated *bool `json:"terminated"`
 	}
-	_ = json.Unmarshal(res.Result, &done)
-	rt.mu.Lock()
-	stopped := done.Terminated == nil || *done.Terminated
-	if stopped {
-		// Stopped on request: that is how it ended, whatever its exit code says.
-		rt.terminalEnd(id, item, session.TaskStopped, nil, nil)
-	} else {
-		// Not stopped (it had already ended, or Codex refused): how it ends is its own.
-		delete(rt.stopping, id)
+	if err == nil {
+		_ = json.Unmarshal(res.Result, &done)
 	}
-	rt.mu.Unlock()
+	stopped := err == nil && (done.Terminated == nil || *done.Terminated)
+	rt.stopAnswered(id, item, stopped)
 	rt.refreshTerminals()
+	if err != nil {
+		return err
+	}
 	if !stopped {
 		return errors.New("Codex did not stop this terminal")
 	}
 	return nil
+}
+
+func (rt *runtime) askStop(id string) {
+	if rt.stopping == nil {
+		rt.stopping, rt.stopped, rt.held = map[string]bool{}, map[string]bool{}, map[string]session.AdapterEvent{}
+	}
+	rt.stopping[id] = true
+}
+
+// stopAnswered takes in Codex's answer to a stop, and the command's last word if it came while
+// Codex was being asked.
+func (rt *runtime) stopAnswered(id, item string, stopped bool) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	delete(rt.stopping, id)
+	held, wasHeld := rt.held[id]
+	delete(rt.held, id)
+	if stopped {
+		// Stopped on request: that is how it ended, whatever its exit code says, and a last
+		// word that came while Codex was asked brings its code and output to the stop.
+		rt.stopped[id] = true
+		if wasHeld {
+			rt.terminalEndedLocked(held)
+		}
+		rt.terminalEnd(id, item, session.TaskStopped, nil, nil)
+	} else if wasHeld {
+		// Not stopped (it had already ended, or Codex refused): how it ends is its own.
+		rt.terminalEndedLocked(held)
+	}
 }
 
 // terminalEnded passes on how a background terminal ended, when ev (an item event) is its
@@ -175,6 +200,15 @@ func (rt *runtime) StopTask(id string) error {
 // an exit code may only have handed its terminal back, and says nothing. It returns what it
 // sent.
 func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.terminalEndedLocked(ev)
+}
+
+// unlistedKeep is how many command completions are kept for terminals not yet listed.
+const unlistedKeep = 32
+
+func (rt *runtime) terminalEndedLocked(ev session.AdapterEvent) []session.AdapterEvent {
 	if ev.Kind != session.EventItem || ev.Item == nil || ev.Item.ParentKey != "" || ev.Item.Type != "command" {
 		return nil
 	}
@@ -184,20 +218,36 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 		Truncated bool    `json:"outputTruncated"`
 	}
 	_ = json.Unmarshal(ev.Item.Body, &body)
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	id := rt.terminalOf[ev.Item.Key]
 	if id == "" {
+		if ev.Item.Status != session.ItemRunning {
+			// Perhaps a terminal's, completing before a poll first lists it: kept for that.
+			if rt.unlisted == nil {
+				rt.unlisted = map[string]session.AdapterEvent{}
+			}
+			rt.unlisted[ev.Item.Key] = ev
+			rt.unlistedOrder = append(rt.unlistedOrder, ev.Item.Key)
+			for len(rt.unlistedOrder) > unlistedKeep {
+				delete(rt.unlisted, rt.unlistedOrder[0])
+				rt.unlistedOrder = rt.unlistedOrder[1:]
+			}
+		}
 		return nil
 	}
 	status := ""
 	switch {
-	case rt.stopping[id] && (ev.Item.Status == session.ItemCompleted || ev.Item.Status == session.ItemFailed || ev.Item.Status == session.ItemInterrupted):
+	case rt.stopped[id] && (ev.Item.Status == session.ItemCompleted || ev.Item.Status == session.ItemFailed || ev.Item.Status == session.ItemInterrupted):
 		status = session.TaskStopped
 	case ev.Item.Status == session.ItemFailed:
 		status = session.TaskFailed
 	case ev.Item.Status == session.ItemCompleted && body.ExitCode != nil:
 		status = session.TaskCompleted // a non-zero code makes it a failure, where it is recorded
+	}
+	if status != "" && rt.stopping[id] {
+		// Asked to stop and not yet told whether it did: whether this end is the stop's waits
+		// for Codex's answer.
+		rt.held[id] = ev
+		return nil
 	}
 	// The completed item has its output. Codex's aggregate is all of it, including what it
 	// returned to the agent when the terminal was handed back and never streamed, so it
@@ -217,10 +267,12 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 			latest = &session.TaskOutput{ID: id, Text: text, Skipped: skipped, Replace: whole}
 		}
 		delete(rt.outputAt, key)
-	} else if status != "" && body.Output != nil && rt.tr.text[ev.Item.Key] == nil {
-		// Not watched (its item was never listed as a terminal's before it ended): its card's
-		// output, which the item completing has made the only copy left.
+	} else if ev.Item.Status != session.ItemRunning && body.Output != nil {
+		// Not watched (its item completed before it was listed as a terminal's): its card's
+		// output, which the item completing made the only copy of what came before. Anything
+		// streamed since is new.
 		latest = &session.TaskOutput{ID: id, Text: *body.Output, Skipped: body.Truncated, Replace: true}
+		delete(rt.outputAt, key)
 	}
 	if status == "" {
 		// Only handed back: the terminal runs on, and the item may complete again.

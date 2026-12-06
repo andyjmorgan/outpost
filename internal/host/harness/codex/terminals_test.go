@@ -158,11 +158,10 @@ func TestATerminalIsListedBeforeItsOutput(t *testing.T) {
 func TestAStoppedTerminalStillGetsItsLastWord(t *testing.T) {
 	rt := rig(t)
 	rt.publishTerminals([]listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}})
-	rt.stopping = map[string]bool{"p1": true}
-	rt.mu.Lock()
-	_, end := ends(rt.terminalEnd("p1", "item-1", session.TaskStopped, nil, nil))
-	rt.mu.Unlock()
-	if end == nil || end.Status != session.TaskStopped || end.ExitCode != nil {
+	taskEvents(rt)
+	rt.askStop("p1")
+	rt.stopAnswered("p1", "item-1", true)
+	if _, end := ends(taskEvents(rt)); end == nil || end.Status != session.TaskStopped || end.ExitCode != nil {
 		t.Fatalf("the acknowledged stop: %+v", end)
 	}
 	out, end := ends(rt.take(completed("item-1", "failed", ptr("serving\nterminated\n"), ptr(143))))
@@ -357,5 +356,70 @@ func TestAStoppedTerminalTakesEachLaterFactOnce(t *testing.T) {
 	}
 	if again := rt.terminalEnd("p1", "i", session.TaskStopped, ptr(143), nil); len(again) != 0 {
 		t.Fatalf("a repeat: %+v", again)
+	}
+}
+
+// A command whose item completes before a poll first lists its terminal is not lost: when the
+// terminal is listed its output and, if it ended, its end follow the list.
+func TestACompletionBeforeTheFirstPollIsKept(t *testing.T) {
+	rt := rig(t)
+	rt.take(delta("item-1", "booting\n"))
+	rt.take(completed("item-1", "completed", ptr("booting\nready\n"), nil)) // handed back
+	rt.take(delta("item-1", "request 1\n"))
+	rt.publishTerminals([]listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}})
+	rt.take(completed("item-2", "failed", ptr("boom\n"), ptr(2))) // ended before it was ever listed
+	rt.publishTerminals([]listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}, {Command: "make", ItemID: "item-2", ProcessID: "p2"}})
+	var steps []string
+	for _, e := range taskEvents(rt) {
+		switch e.Kind {
+		case session.EventTasks:
+			steps = append(steps, fmt.Sprintf("tasks %d", len(e.Tasks)))
+		case session.EventTaskOutput:
+			steps = append(steps, fmt.Sprintf("%s output %q replace=%v", e.TaskOutput.ID, e.TaskOutput.Text, e.TaskOutput.Replace))
+		case session.EventTaskEnded:
+			steps = append(steps, fmt.Sprintf("%s ended %s %d", e.TaskEnd.ID, e.TaskEnd.Status, *e.TaskEnd.ExitCode))
+		}
+	}
+	want := []string{
+		"tasks 1",
+		`p1 output "booting\nready\n" replace=true`,
+		`p1 output "request 1\n" replace=false`,
+		"tasks 2",
+		`p2 output "boom\n" replace=true`,
+		"p2 ended failed 2",
+	}
+	if !slices.Equal(steps, want) {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(steps, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// While Codex is being asked to stop a terminal, its command's end waits for the answer: a
+// refusal leaves the command's own outcome, and a stop takes the code and output it brought.
+func TestAnEndWhileAStopIsAskedWaitsForTheAnswer(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		rt := rig(t)
+		rt.publishTerminals([]listedTerminal{{Command: "npm run dev", ItemID: "item-1", ProcessID: "p1"}})
+		rt.askStop("p1")
+		if got := rt.take(completed("item-1", "failed", ptr("bye\n"), ptr(1))); len(got) != 0 {
+			t.Fatalf("ended before the answer: %+v", got)
+		}
+		rt.stopAnswered("p1", "item-1", stopped)
+		var ends []session.TaskEnd
+		var out string
+		for _, e := range taskEvents(rt) {
+			switch e.Kind {
+			case session.EventTaskEnded:
+				ends = append(ends, *e.TaskEnd)
+			case session.EventTaskOutput:
+				out += e.TaskOutput.Text
+			}
+		}
+		want := session.TaskFailed
+		if stopped {
+			want = session.TaskStopped
+		}
+		if len(ends) != 1 || ends[0].Status != want || ends[0].ExitCode == nil || *ends[0].ExitCode != 1 || out != "bye\n" {
+			t.Fatalf("stopped=%v: ends %+v, output %q", stopped, ends, out)
+		}
 	}
 }

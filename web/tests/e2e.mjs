@@ -1477,10 +1477,23 @@ for (const engine of engines) {
     await terminalDetail.getByText('Stopped', { exact: true }).waitFor()
     ok('a stopped background terminal says it was stopped, with no exit code it never had',
       await terminalDetail.getByText(/^Exit /).count() === 0 && await terminalDetail.getByRole('button', { name: 'Stop go test ./...' }).count() === 0)
+    await terminalDetail.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
     await terminalDetail.getByRole('button', { name: 'All tasks' }).click()
     const tasksNav = page.getByRole('navigation', { name: 'Background tasks' })
     await tasksNav.getByText('Recent', { exact: false }).waitFor()
     ok('a stopped task stays under Recent', await tasksNav.getByRole('button', { name: 'Inspect go test ./...' }).isVisible())
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    // A finished task and the output the machine kept outlast a reload: they are the session's,
+    // not the page's.
+    await page.reload()
+    await page.getByTestId('agents-pill').getByRole('button', { name: /background tasks? running/ }).click()
+    await page.getByRole('tab', { name: /Background tasks/ }).click()
+    await page.getByRole('navigation', { name: 'Background tasks' }).getByRole('button', { name: 'Inspect go test ./...' }).click()
+    const reloaded = page.getByTestId('task-detail')
+    await reloaded.getByTestId('task-log').getByText('--- PASS: TestBackgroundTasks (0.41s)').waitFor()
+    ok('after a reload a stopped task still says so, with the output that was kept',
+      await reloaded.getByText('Stopped', { exact: true }).isVisible() && await reloaded.getByText(/^Exit /).count() === 0)
+    await reloaded.getByRole('button', { name: 'All tasks' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     await quiet(false)
     await page.setViewportSize({ width: 1280, height: 800 })
