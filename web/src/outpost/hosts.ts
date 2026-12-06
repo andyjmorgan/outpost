@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
 import { ChannelClosed, HostConnection, RpcError, unhex, type Wire } from './connection'
 import { localHostKey } from '../desktop'
-import { loadIdentity, pinHost, pinnedHosts, unpinHost, type PinnedHost } from './keystore'
+import { loadIdentity, pinHost, pinnedHosts, unpinHost, type Identity, type PinnedHost } from './keystore'
 import { applyMachines, confirmedMachines, levelOf, others, settle } from './machines'
 import { checkRelay, relayWire } from './relay'
 import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
@@ -211,8 +211,8 @@ async function dial(hostId: string): Promise<HostConnection> {
 async function openChannel(
   hostId: string,
   hostKeyHex: string,
-  identity: Awaited<ReturnType<typeof loadIdentity>>,
-  known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
+  identity: Identity,
+  known: PinnedHost | undefined,
   name: string | undefined,
   path: () => Promise<{ ticket: string } | { local: true } | { wire: Wire }>,
   account: { relay: RelayHost[]; pinned: PinnedHost[] },

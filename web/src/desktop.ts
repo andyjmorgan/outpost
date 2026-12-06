@@ -33,7 +33,7 @@ export async function openExternal(url: string): Promise<void> {
 }
 
 /** What the app knows about itself and the host agent beside it. */
-export interface DesktopSelf {
+interface DesktopSelf {
   version: string
   os: string
   arch: string
@@ -70,7 +70,7 @@ export async function localHostKey(hostId: string): Promise<string | undefined> 
 let self: Promise<DesktopSelf | null> | null = null
 
 /** Asks the app about itself, once. Null outside the desktop app or when it cannot answer. */
-export function desktopSelf(): Promise<DesktopSelf | null> {
+function desktopSelf(): Promise<DesktopSelf | null> {
   if (!isDesktop) return Promise.resolve(null)
   return (self ??= fetch('/desktop/self', { headers: HEADER, cache: 'no-store' })
     .then((r) => (r.ok ? (r.json() as Promise<DesktopSelf>) : null))

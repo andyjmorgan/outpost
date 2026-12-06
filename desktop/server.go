@@ -446,11 +446,8 @@ func (s *server) config(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Outpost's sign-in could not be read: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	h := w.Header()
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Type", "application/json")
-	h.Set("X-Content-Type-Options", "nosniff")
-	_ = json.NewEncoder(w).Encode(cfg)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(w, cfg)
 }
 
 func (s *server) signInConfig(ctx context.Context) (*signInConfig, error) {

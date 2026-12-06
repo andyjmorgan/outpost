@@ -1,5 +1,5 @@
 ; Outpost desktop installer for Windows: a per-user install, no administrator rights.
-; makensis -DVERSION=1.2.3 -DARCH=amd64 -DBINARY=path\to\outpost-desktop.exe -DOUTFILE=out.exe installer.nsi
+; makensis -DVERSION=1.2.3 -DBINARY=path\to\outpost-desktop.exe -DOUTFILE=out.exe installer.nsi
 Unicode true
 !include "MUI2.nsh"
 

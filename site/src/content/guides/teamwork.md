@@ -57,7 +57,7 @@ These are choices, not fixed roles. Use the provider and machine that suit each 
 
 In each standing prompt, describe the job, project folder, permitted actions and completion condition. For a reviewer, that might mean reporting findings without editing files. For a writer, it might mean a documentation PR with checked links.
 
-Agents receive Outpost's local tools automatically. To let the planner reach other machines, set its home machine's level to **Steer** under **Preferences → Device security**. Apply the same setting to other agents' home machines if they need to send cross-machine follow-ups. See [local tool access](/docs/mcp/#use-the-local-tools-inside-outpost) for the scope of each level.
+Agents receive Outpost's local tools automatically. To let the planner reach other machines, set its home machine's level to **Steer** under **Preferences → Device security** and confirm the machine there. Apply the same setting to other agents' home machines if they need to send cross-machine follow-ups. See [local tool access](/docs/mcp/#use-the-local-tools-inside-outpost) for the scope of each level.
 
 ## Plan before sending assignments
 

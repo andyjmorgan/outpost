@@ -23,7 +23,7 @@ import (
 
 // Error is a command or query refused, with a code a client can act on.
 type Error struct {
-	Code    string // invalid | not_found | conflict | forbidden | unavailable
+	Code    string // invalid | not_found | conflict | forbidden | unavailable | agent_error
 	Message string
 	// Resolution is set on a conflict over a request someone else already answered.
 	Resolution *Resolution
@@ -291,9 +291,6 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 	return s.ExecuteAs(ctx, cmd, Everything)
 }
 
-// ExecuteAs carries out a command for a caller allowed only what may says. The same command id
-// again returns the first result and does nothing, so a client can safely retry after a
-// dropped connection; a retry is not judged again, since what it asked for is already done.
 // CommandOps are every kind of command ExecuteAs carries out; any other is refused. Callers
 // that allow some kinds and not others (another machine's level) place each of these.
 var CommandOps = []string{
@@ -302,6 +299,9 @@ var CommandOps = []string{
 	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry",
 }
 
+// ExecuteAs carries out a command for a caller allowed only what may says. The same command id
+// again returns the first result and does nothing, so a client can safely retry after a
+// dropped connection; a retry is not judged again, since what it asked for is already done.
 func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int64, error) {
 	if cmd.ID == "" || cmd.Op == "" {
 		return 0, errf("invalid", "a command needs an id and an op")
@@ -771,9 +771,9 @@ func (s *Service) effectFor(w *Write, sessionID, kind string, payload any, run f
 			_ = s.store.FinishEffect(context.Background(), id, EffectCancelled)
 			return
 		}
-		status := "done"
+		status := EffectDone
 		if err := run(id); err != nil {
-			status = "failed"
+			status = EffectFailed
 			s.Logf("session %s: %s failed: %v", sessionID, kind, err)
 		}
 		_ = s.store.FinishEffect(context.Background(), id, status)
@@ -790,23 +790,7 @@ func (s *Service) hasParkedParentQuestion(ctx context.Context, sess *Session, w 
 	if sess.PendingRequest == nil {
 		return false, nil
 	}
-	pending, err := s.pendingAfter(ctx, sess.ID, w)
-	if err != nil {
-		return false, err
-	}
-	for _, r := range pending {
-		if r.Answer != AnswerMessage {
-			continue
-		}
-		item, err := s.store.Item(ctx, r.ItemID)
-		if err != nil {
-			return false, err
-		}
-		if item == nil || item.ParentItemID == nil {
-			return true, nil
-		}
-	}
-	return false, nil
+	return s.parentAsked(ctx, sess.ID, w)
 }
 
 // A message from the composer answers open parent questions that take a message.
@@ -1105,12 +1089,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 
 // withIntent is a user message's body with its delivery intent changed.
 func withIntent(raw json.RawMessage, intent string) json.RawMessage {
-	var b map[string]any
-	if json.Unmarshal(raw, &b) != nil || b == nil {
-		b = map[string]any{}
-	}
-	b["intent"] = intent
-	return body(b)
+	return withField(raw, "intent", intent)
 }
 
 // steerFailed deals with a message the harness did not add to the running turn, so it is never
@@ -1819,9 +1798,6 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 
 	case EventTasks:
 		tasks := ev.Tasks
-		if tasks == nil {
-			tasks = []BackgroundTask{}
-		}
 		for i := range tasks {
 			if tasks[i].Key == "" {
 				continue

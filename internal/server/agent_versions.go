@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -135,10 +136,8 @@ func (p *PostgresStore) FindDevice(ctx context.Context, ref string) (string, err
 }
 
 func oneDevice(ref string, ids []string) (string, error) {
-	for _, id := range ids {
-		if id == ref {
-			return id, nil
-		}
+	if slices.Contains(ids, ref) {
+		return ref, nil
 	}
 	switch len(ids) {
 	case 0:

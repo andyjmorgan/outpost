@@ -31,10 +31,8 @@ type Adapter struct {
 	// Binary is the CLI (default "claude", found on the environment's PATH).
 	Binary string
 	// Env is the environment sessions run in (the user's login environment).
-	Env func() []string
-	// ClaudeHome is where the CLI keeps transcripts (default ~/.claude).
-	ClaudeHome string
-	Logf       func(format string, args ...any)
+	Env  func() []string
+	Logf func(format string, args ...any)
 	// Spawn, when set, is asked before each session process starts: it returns extra environment
 	// for the child, a function to tell once the pid is known, and one to call when it is gone.
 	// It is how a sign-in link the CLI opens is tied to its session.
@@ -113,10 +111,7 @@ func lookup(env []string, name string) string {
 // hasTranscript reports whether the CLI has written this session down. It writes the
 // transcript on the first prompt, and --resume fails without one.
 func (a *Adapter) hasTranscript(env []string, id string) bool {
-	home := a.ClaudeHome
-	if home == "" {
-		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
-	}
+	home := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	return len(matches) > 0
 }
@@ -125,10 +120,7 @@ func (a *Adapter) hasTranscript(env []string, id string) bool {
 // session and writes it in the transcript (an "ai-title" line), not on the stream, so it is
 // read from there. "" when there is none yet.
 func (a *Adapter) transcriptTitle(env []string, id string) string {
-	home := a.ClaudeHome
-	if home == "" {
-		home = cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
-	}
+	home := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	if len(matches) == 0 {
 		return ""
@@ -342,7 +334,7 @@ type runtime struct {
 	done      chan struct{}
 
 	wmu sync.Mutex // one line at a time on stdin
-	// outMu is held while a command's output file is read, and guards read: how far into each
+	// outMu is held while a command's output file is read, and guards outputAt: how far into each
 	// file (by task id) its output has been passed on.
 	outMu      sync.Mutex
 	outputAt   map[string]int64

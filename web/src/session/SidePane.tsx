@@ -95,8 +95,6 @@ export function SidePane({
 }) {
   const tabs = TABS.filter((t) => available.includes(t.id))
   const tab = available.includes(pane.tab) ? pane.tab : 'details'
-  // Tabs already opened stay mounted, so a folder browsed, a diff unfolded or a shell is still there.
-  // A pane that starts folded mounts nothing until a tab is opened: no shell is started unasked.
   // How wide the page around the pane is, so the conversation always keeps its room.
   const self = useRef<HTMLElement>(null)
   // Unknown until measured, and nothing is mounted before then: a tab remembered as open must
@@ -118,6 +116,8 @@ export function SidePane({
     if (around !== null) told.current?.(fits)
   }, [fits, around])
   const open = active && pane.open && fits
+  // Tabs already opened stay mounted, so a folder browsed, a diff unfolded or a shell is still there.
+  // A pane that starts folded mounts nothing until a tab is opened: no shell is started unasked.
   const [seen, setSeen] = useState<Set<PaneTab>>(() => new Set())
   if (open && !seen.has(tab)) setSeen(new Set([...seen, tab]))
   // While dragging, the width follows the pointer without being written down each pixel.

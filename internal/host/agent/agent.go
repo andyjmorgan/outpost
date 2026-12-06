@@ -164,8 +164,7 @@ func New(opts Options) *Agent {
 	if opts.StateDir != "" {
 		stateDir = filepath.Join(opts.StateDir, "claude")
 	}
-	// No legacy registry: Outpost never adopts another product's session state.
-	a.Sessions = registry.Open(stateDir, claudeHome, "")
+	a.Sessions = registry.Open(stateDir, claudeHome)
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
 	a.startSessions(ctx, opts, f)
 	// A client can ask for a CLI to be updated; host.info then reports the new version.
@@ -265,19 +264,16 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.MCPURL = opts.MCPURL
 	svc.Folder = session.FolderCheck(&f)
 	svc.Attachment = session.AttachmentCheck(&f)
-	if legacy := a.Sessions; legacy != nil {
-		svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
-	}
+	legacy := a.Sessions
+	svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
 	registerDefinitions(a.Router, dir, opts.Home, svc)
-	if a.git != nil {
-		svc.Repository = a.git.Repository
-		svc.Worktree = a.git.NewWorktree
-		svc.Prepare = a.git.PrepareWorktree
-		svc.DiscardPreparation = a.git.DiscardPreparation
-		svc.PrepareGitHub = a.git.PrepareGitHub
-		svc.GitHubFolder = a.git.GitHubFolder
-		svc.DiscardGitHub = a.git.DiscardGitHub
-	}
+	svc.Repository = a.git.Repository
+	svc.Worktree = a.git.NewWorktree
+	svc.Prepare = a.git.PrepareWorktree
+	svc.DiscardPreparation = a.git.DiscardPreparation
+	svc.PrepareGitHub = a.git.PrepareGitHub
+	svc.GitHubFolder = a.git.GitHubFolder
+	svc.DiscardGitHub = a.git.DiscardGitHub
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
@@ -334,9 +330,7 @@ const GitHubCapability = "session.github"
 // SetGitHubToken gives the agent the way to ask the control plane for the account's GitHub
 // token. Set before the first connection, so the first hello carries GitHubCapability.
 func (a *Agent) SetGitHubToken(f func(ctx context.Context, repo string) (string, error)) {
-	if a.git != nil {
-		a.git.GitHubToken = f
-	}
+	a.git.GitHubToken = f
 }
 
 // Capabilities lists what a client may send this agent over its channel: every routed method,
@@ -344,7 +338,7 @@ func (a *Agent) SetGitHubToken(f func(ctx context.Context, repo string) (string,
 // stream.* notifications, and feature flags.
 func (a *Agent) Capabilities() []string {
 	methods := a.Router.Methods()
-	if a.git != nil && a.git.GitHubToken != nil && a.Sessions2 != nil {
+	if a.git.GitHubToken != nil && a.Sessions2 != nil {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {

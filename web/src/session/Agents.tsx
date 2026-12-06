@@ -8,7 +8,7 @@ import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
 import type { useSessionWork } from './sessionWork'
 import { clock, endedOnOlderHost, taskView, type TaskOutput } from './backgroundTaskModel'
-import { BackgroundTasksView, type StopResult } from './BackgroundTasks'
+import { BackgroundTasksView, useNow, type StopResult } from './BackgroundTasks'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
@@ -21,10 +21,6 @@ function short(t: BackgroundTask): string {
   const title = t.title || 'Background task'
   const words = title.trim().split(/\s+/)
   return words.slice(0, words[0] === 'npm' || words[0] === 'go' || words[0] === 'make' ? 2 : 1).join(' ')
-}
-
-function taskTitle(task: BackgroundTask) {
-  return task.title || (task.kind === 'subagent' ? 'Sub-agent' : 'Background task')
 }
 
 export function Agents({
@@ -51,15 +47,9 @@ export function Agents({
   visible?: boolean
 }) {
   const [open, setOpen] = useState<WorkTab | null>(null)
-  const [now, setNow] = useState(() => Date.now())
   const { items, agents, linked, tasks, working, agentCount, agentsWithoutCards, recent, ended } = work
   const ticking = visible && (tasks.length > 0 || recent.length > 0)
-  useEffect(() => {
-    if (!ticking) return
-    setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [ticking])
+  const now = useNow(ticking)
   const running = useMemo(() => tasks.map((t) => taskView(t, harness)), [tasks, harness])
   const finished = useMemo(
     () => [
@@ -90,7 +80,7 @@ export function Agents({
     return () => clearTimeout(t)
   }, [failedNow])
   const agentFailure = recent.find((e) => e.task.kind === 'subagent' && items.find((i) => i.id === e.task.itemId)?.status === 'failed' && now - e.at < 8000)
-  const failure = failedNow ?? (agentFailure ? { title: taskTitle(agentFailure.task), kind: 'subagent' } : null)
+  const failure = failedNow ?? (agentFailure ? { title: agentFailure.task.title || 'Sub-agent', kind: 'subagent' } : null)
   if (!panel && agentCount === 0 && tasks.length === 0 && recent.length === 0 && finished.length === 0) return null
   const shown = panel ?? open
   const recentAgents = recent.filter(

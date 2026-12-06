@@ -1,4 +1,3 @@
-import { chatPath } from '../outpost/sessions'
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, Funnel, MessageSquare, Server } from "lucide-react";
@@ -8,7 +7,7 @@ import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { cn } from "../lib";
 import { toast } from "sonner";
-import { command, refusal } from "../outpost/sessions";
+import { chatPath, command, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
 import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";

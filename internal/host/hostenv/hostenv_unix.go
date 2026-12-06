@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -31,7 +32,12 @@ func executable(_ []string, candidate string) string {
 }
 
 // installed finds nothing on Unix: a tool is on PATH or it is not there.
-func installed(_ []string, _ string) string { return "" }
+func installed(string) string { return "" }
+
+// Volatile names a login shell sets for itself that a child must not inherit from it.
+var volatile = map[string]bool{"_": true, "PWD": true, "OLDPWD": true, "SHLVL": true, "PS1": true}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func loginShellEnv() []string {
 	shell := os.Getenv("SHELL")
@@ -46,7 +52,6 @@ func loginShellEnv() []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, "-l", "-c", "env -0")
-	cmd.Stdin = nil
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
