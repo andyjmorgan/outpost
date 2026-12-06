@@ -154,6 +154,15 @@ public actor RelayAPI {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
     }
 
+    /// Says whether someone is using this app, as a lease the server keeps for 45 seconds
+    /// (PresenceReporter). `client` names this install. Away gives the lease up.
+    public func putPresence(client: UUID, active: Bool) async throws {
+        struct Body: Encodable { let client: String; let kind: String; let state: String }
+        let body = try JSONEncoder().encode(Body(client: client.uuidString.lowercased(), kind: "ios",
+                                                 state: active ? "active" : "away"))
+        _ = try await request("PUT", "api/v1/presence", timeout: 6, body: body)
+    }
+
     /// Registers, or refreshes, this install's APNs token for the signed-in account.
     public func registerPush(installation: UUID, token: String, environment: String, kinds: [String]? = nil) async throws {
         struct Body: Encodable { let token: String; let environment: String; let kinds: [String]? }

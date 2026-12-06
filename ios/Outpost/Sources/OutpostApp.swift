@@ -63,6 +63,7 @@ enum Startup {
                          account: { auth.state == .dev ? "dev" : auth.subject })
             }
             auth.willSignOut = {
+                await AppPresence.shared.signOut()
                 await PushNotifications.shared.signOut(relay: account.app.transport.relay)
                 await account.restart()
             }

@@ -21,3 +21,14 @@ import OutpostWire
     #expect(state.pinnedRequest(linkedTo: tap.requestId) == nil)
     #expect(state.pinnedRequest(linkedTo: nil)?.id == "r1")
 }
+
+@Test func onlyANoteFromAnAgentShowsOverTheOpenApp() {
+    // What a session asks is shown in place.
+    #expect(!NotificationTap.showsOverApp(["hostId": "h", "sessionId": "s", "attention": "approval", "requestId": "r1"]))
+    #expect(!NotificationTap.showsOverApp(["hostId": "h", "sessionId": "s", "attention": "completed"]))
+    // So is the request a generic ping points at.
+    #expect(!NotificationTap.showsOverApp(["hostId": "h", "sessionId": "s", "requestId": "r1"]))
+    // A note in the agent's own words is shown nowhere else.
+    #expect(NotificationTap.showsOverApp(["hostId": "h", "sessionId": "s"]))
+    #expect(NotificationTap.showsOverApp([:]))
+}
