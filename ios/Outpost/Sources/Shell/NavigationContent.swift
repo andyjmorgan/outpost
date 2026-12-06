@@ -30,7 +30,8 @@ struct NavigationContent: View {
     @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
 
     private var sessions: [ActivityRow] {
-        Array(app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }.prefix(10))
+        let open = app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }
+        return inDrawer ? Array(open.prefix(10)) : open
     }
 
     private static let pinnedAgents = 5
@@ -50,12 +51,12 @@ struct NavigationContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
+            if !favorites.isEmpty {
                 VStack(alignment: rail ? .center : .leading, spacing: 4) {
-                    if rail, !favorites.isEmpty {
+                    if rail {
                         VStack(spacing: 1) { ForEach(favorites) { sessionRow($0) } }
                         Rectangle().fill(c.border).frame(width: 24, height: 1).padding(.vertical, 4)
-                    } else if !favorites.isEmpty {
+                    } else {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
                                 FavoriteAgentTile(row: row, active: litSession == row.id) {
@@ -72,11 +73,19 @@ struct NavigationContent: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     }
-                    destinationRow(.activity, badge: app.badge(agents: false))
-                    VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
                 }
-                .padding(.vertical, 8)
+                .padding(.top, 8)
                 .padding(.horizontal, rail ? 8 : 16)
+                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            }
+            destinationRow(.activity, badge: app.badge(agents: false))
+                .padding(.top, 8)
+                .padding(.horizontal, rail ? 8 : 16)
+                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            ScrollView {
+                VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
+                    .padding(.bottom, 8)
+                    .padding(.horizontal, rail ? 8 : 16)
             }
             .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
             .accessibilityLabel("Main")
@@ -159,12 +168,14 @@ struct NavigationContent: View {
                     let active = navigation.selection == destination && litSession == nil && !terminalShown
                     Button { go(destination) } label: {
                         destination.icon.view(size: OPSize.icon)
+                            .overlay(alignment: .topTrailing) { if destination == .machines, machineDown { downDot } }
                             .foregroundStyle(active ? c.foreground : c.mutedForeground)
                             .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(destination.title)
+                    .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
@@ -206,6 +217,15 @@ struct NavigationContent: View {
         .padding(.horizontal, rail ? 8 : 16)
         .padding(.vertical, 8)
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private var machineDown: Bool {
+        guard let m = app.activity.machines else { return false }
+        return m.total > m.online || m.unreachable > 0
+    }
+
+    private var downDot: some View {
+        Circle().fill(c.danger).frame(width: 6, height: 6).offset(x: 4, y: -3)
     }
 
     private func go(_ destination: Destination) {
@@ -310,6 +330,7 @@ struct NavigationContent: View {
                 destination.icon.view(size: OPSize.icon)
                     .overlay(alignment: .topTrailing) {
                         if rail, badge > 0 { Circle().fill(c.warning).frame(width: 6, height: 6).offset(x: 4, y: -3) }
+                        if destination == .machines, machineDown { downDot }
                     }
                 if !rail {
                     Text(destination.title).opFont(.bodyMedium)
@@ -332,6 +353,7 @@ struct NavigationContent: View {
         .hoverEffect(.highlight)
         .help(rail ? destination.title : "")
         .accessibilityLabel(destination.title)
+        .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
         .overlay(alignment: .trailing) {
             if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
                 Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }

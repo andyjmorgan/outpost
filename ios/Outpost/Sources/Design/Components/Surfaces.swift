@@ -343,6 +343,7 @@ enum OPMarkSize {
 }
 
 /// Three dots that breathe in turn: a 1.4 s loop each, 0.2 s apart. Static under Reduce Motion.
+/// Phase animations run in the render server, so the app isn't redrawn every frame while a session works.
 struct OPPulseDots: View {
     var dot: CGFloat = 4
     var color: Color?
@@ -350,28 +351,42 @@ struct OPPulseDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: dot * 0.75) {
-                ForEach(0..<3) { i in
-                    let v = reduceMotion ? 1 : Self.value(at: t - Double(i) * 0.2)
-                    Circle()
-                        .fill(color ?? c.accent)
-                        .frame(width: dot, height: dot)
-                        .scaleEffect(0.8 + 0.4 * v)
-                        .opacity(reduceMotion ? 1 : 0.3 + 0.7 * v)
+        HStack(spacing: dot * 0.75) {
+            ForEach(0..<3) { i in
+                PulseDot(size: dot, color: color ?? c.accent, delay: Double(i) * 0.2, still: reduceMotion)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("working")
+    }
+}
+
+private struct PulseDot: View {
+    let size: CGFloat
+    let color: Color
+    let delay: Double
+    let still: Bool
+    @State private var started = false
+
+    private enum Phase: CaseIterable { case rest, peak, fall, hold }
+
+    var body: some View {
+        let circle = Circle().fill(color).frame(width: size, height: size)
+        if still || !started {
+            circle.scaleEffect(still ? 1 : 0.8).opacity(still ? 1 : 0.3)
+                .task { try? await Task.sleep(for: .seconds(delay)); started = true }
+        } else {
+            circle.phaseAnimator(Phase.allCases) { view, phase in
+                view.scaleEffect(phase == .peak ? 1.2 : 0.8).opacity(phase == .peak ? 1 : 0.3)
+            } animation: { phase in
+                switch phase {
+                case .peak: .linear(duration: 0.56)
+                case .fall: .linear(duration: 0.56)
+                case .hold: .linear(duration: 0.28)
+                case .rest: nil
                 }
             }
         }
-        .accessibilityLabel("working")
-    }
-
-    /// 0 at rest, 1 at the peak at 40% of the loop, back to rest from 80%.
-    static func value(at t: Double) -> Double {
-        let phase = (t.truncatingRemainder(dividingBy: 1.4) + 1.4).truncatingRemainder(dividingBy: 1.4) / 1.4
-        if phase <= 0.4 { return phase / 0.4 }
-        if phase <= 0.8 { return 1 - (phase - 0.4) / 0.4 }
-        return 0
     }
 }
 

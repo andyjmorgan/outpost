@@ -111,10 +111,10 @@ const (
 // A person using an app sees lifecycle events there, so the phone is left alone. Explicit
 // operator alerts always go to the phone.
 //
-// Someone is using an app when an app's socket is open (the iOS app's, and until
-// FeaturePresenceOnly a browser's too), or when a client of the account holds an active lease
-// (presence.go). The socket may be to a machine held by another process, so when none is open
-// here the store is asked whether any process vouches for one.
+// Someone is using an app when a client of the account holds an active lease (presence.go).
+// Until FeaturePresenceOnly an app's open socket counts too. The socket may be to a machine
+// held by another process, so when none is open here the store is asked whether any process
+// vouches for one.
 //
 // A lease says someone is there, not that they saw this alert. A request that needs a decision
 // is therefore held until an app says it was seen, when every client in use is one that says
@@ -136,21 +136,24 @@ func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	if alert.attention == "" {
 		return pushNow
 	}
-	browsers := !s.Features.On(FeaturePresenceOnly)
-	for _, h := range mine {
-		if h.hasApp(browsers) {
-			return pushNo
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	// When the store cannot say, send: an extra notification is better than a missed one.
-	present, err := s.Devices.Present(ctx, host.owner)
-	if err != nil {
-		return pushNow
-	}
-	if present {
-		return pushNo
+	// Until leases decide alone, an app's open socket counts as someone using it, here or at
+	// another process.
+	if !s.Features.On(FeaturePresenceOnly) {
+		for _, h := range mine {
+			if h.hasApp() {
+				return pushNo
+			}
+		}
+		// When the store cannot say, send: an extra notification is better than a missed one.
+		present, err := s.Devices.Present(ctx, host.owner)
+		if err != nil {
+			return pushNow
+		}
+		if present {
+			return pushNo
+		}
 	}
 	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
 	switch {

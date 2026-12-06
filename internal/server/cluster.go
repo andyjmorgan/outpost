@@ -136,15 +136,17 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// appOwners are the accounts with an app's socket attached to a machine held here, of the
-// kinds that count (hasApp).
+// appOwners are the accounts with an app's socket attached to a machine held here (hasApp).
+// With FeaturePresenceOnly no socket counts, so there are none.
 func (s *Server) appOwners() []string {
-	browsers := !s.Features.On(FeaturePresenceOnly)
+	if s.Features.On(FeaturePresenceOnly) {
+		return []string{}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	seen := map[string]bool{}
 	for _, h := range s.hosts {
-		if !seen[h.owner] && h.hasApp(browsers) {
+		if !seen[h.owner] && h.hasApp() {
 			seen[h.owner] = true
 		}
 	}
@@ -156,15 +158,16 @@ func (s *Server) appOwners() []string {
 	return out
 }
 
-// hasApp reports whether an app has a socket open to this machine. The iOS app's always
-// counts: the system closes it soon after the app leaves the screen. A browser's (a tab, or
-// the desktop app) counts only when browsers is set, since it stays open in the background
-// and in the tray (FeaturePresenceOnly).
-func (h *hostConn) hasApp(browsers bool) bool {
+// hasApp reports whether an app has a socket open to this machine: the iOS app, a browser tab
+// or the desktop app. It is how the relay took someone to be using an app before clients said
+// so themselves, and counts for nothing once FeaturePresenceOnly is on. An open socket shows
+// little: a tab keeps one in the background, the desktop app in the tray, and the iOS app for
+// as long as the system lets it after it leaves the screen.
+func (h *hostConn) hasApp() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, c := range h.clients {
-		if c.clientType == "ios" || (browsers && c.clientType == "browser") {
+		if c.clientType == "ios" || c.clientType == "browser" {
 			return true
 		}
 	}

@@ -458,6 +458,7 @@ struct AgentsSheet: View {
     var preview = false
     var panel: SideTab?
     @State private var tab: SideTab
+    @State private var opened: OpenedTask?
     @Environment(\.op) private var c
 
     init(work: SessionWork, childrenOf: @escaping (SessionItem) -> [SessionItem], model: SessionScreenModel,
@@ -476,6 +477,11 @@ struct AgentsSheet: View {
         if panel != nil {
             ScrollView { lists.padding(12) }
                 .background(c.background)
+                .sheet(item: $opened) { open in
+                    NavigationStack { detail(open) }
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                }
         } else {
             NavigationStack {
                 ScrollView {
@@ -493,6 +499,7 @@ struct AgentsSheet: View {
                 .background(c.background)
                 .navigationTitle("Agents")
                 .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(item: $opened) { detail($0) }
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -515,13 +522,21 @@ struct AgentsSheet: View {
                 }
             } else {
                 if work.tasks.isEmpty && work.recentTasks.isEmpty { empty("Nothing is running in the background.") }
-                ForEach(work.tasks, id: \.id) { TaskRow(task: $0, model: model, preview: preview) }
+                ForEach(work.tasks, id: \.id) { task in
+                    TaskRow(task: task, model: model, preview: preview) { opened = OpenedTask(task: task, ended: nil) }
+                }
                 if !work.recentTasks.isEmpty {
                     finishedHeader
-                    ForEach(work.recentTasks, id: \.task.id) { EndedTaskRow(ended: $0, outcome: work.outcome($0.task)) }
+                    ForEach(work.recentTasks, id: \.task.id) { ended in
+                        EndedTaskRow(ended: ended, outcome: work.outcome(ended.task)) { opened = OpenedTask(task: ended.task, ended: ended.at) }
+                    }
                 }
             }
         }
+    }
+
+    private func detail(_ open: OpenedTask) -> some View {
+        TaskDetail(task: model.session?.backgroundTasks.first { $0.id == open.task.id } ?? open.task, model: model, ended: open.ended)
     }
 
     private var finishedHeader: some View {
@@ -535,9 +550,16 @@ struct AgentsSheet: View {
     }
 }
 
+private struct OpenedTask: Identifiable, Hashable {
+    let task: SessionBackgroundTask
+    let ended: Date?
+    var id: String { task.id }
+}
+
 private struct EndedTaskRow: View {
     let ended: EndedTask
     let outcome: ItemStatus
+    let open: () -> Void
     @Environment(\.op) private var c
 
     var body: some View {
@@ -569,7 +591,11 @@ private struct EndedTaskRow: View {
         .padding(10)
         .opBorder(c.border, radius: OPRadius.md)
         .opacity(0.8)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows its output")
     }
 }
 
@@ -577,6 +603,8 @@ private struct TaskRow: View {
     let task: SessionBackgroundTask
     let model: SessionScreenModel
     let preview: Bool
+    let open: () -> Void
+    @State private var stopping = false
     @Environment(\.op) private var c
 
     var body: some View {
@@ -597,13 +625,24 @@ private struct TaskRow: View {
                     Text(String(output)).opFont(.monoSmall).foregroundStyle(c.faintForeground).lineLimit(1)
                 }
             }
-            if model.canSteer || preview {
-                StopSquare(label: "Stop \(task.title)") { if !preview { Task { await model.stopTask(task.id) } } }
+            if (model.canSteer || preview), task.canStop ?? true {
+                if stopping {
+                    ProgressView().controlSize(.small).frame(width: 24, height: 24).accessibilityLabel("Stopping")
+                } else {
+                    StopSquare(label: "Stop \(task.title)") {
+                        guard !preview else { return }
+                        stopping = true
+                        Task { await model.stopTask(task.id); stopping = false }
+                    }
+                }
             }
         }
         .padding(10)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .accessibilityAction(named: "Show output", open)
     }
 }
 

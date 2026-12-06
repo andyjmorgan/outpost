@@ -59,6 +59,7 @@ struct RootShell: View {
             if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            AppPresence.shared.set(active: phase == .active, relay: app.transport.relay)
             if phase == .active {
                 app.resume()
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }
@@ -223,6 +224,7 @@ private struct NeedsYouStrip: ViewModifier {
                     .padding(.horizontal, regular ? 20 : 12)
                     .frame(maxWidth: .infinity, minHeight: 32)
                     .background(c.warning.opacity(0.10))
+                    .background(c.background)
                     .overlay(alignment: .bottom) { Rectangle().fill(c.warning.opacity(0.20)).frame(height: 1) }
                     .contentShape(Rectangle())
                 }
@@ -307,8 +309,10 @@ struct AccountSection: View {
                 try await app.transport.relay.deleteAccount()
                 app.preferences.clear()
                 await auth.signOut(remote: false)
-            } catch let status as RelayStatusError where status.status == 404 || status.status == 405 {
+            } catch let status as RelayStatusError where [404, 405, 503].contains(status.status) {
                 app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "This server cannot delete accounts yet."))
+            } catch let status as RelayStatusError where status.status == 409 {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "Reconnect GitHub in Preferences, then try again."))
             } catch {
                 app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "The account was not deleted. Try again."))
             }

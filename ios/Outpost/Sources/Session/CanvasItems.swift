@@ -56,6 +56,8 @@ struct CanvasItemView: View {
             NoticeView(item: item)
         case "compaction":
             CompactionView(item: item)
+        case "conversation_reset":
+            ResetView(item: item)
         case "link": LoginLinkCard(item: item, model: model)
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
@@ -484,12 +486,12 @@ struct StepRow<Detail: View>: View {
                     }
                     Text(verbatim: summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
                     StateWord(status: item.status.rawValue)
                     if hasDetail {
                         OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
+                    Spacer(minLength: 0)
                 }
                 .padding(.vertical, 4)
                 .padding(.horizontal, 6)
@@ -535,6 +537,7 @@ struct StateWord: View {
     let status: String
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     @State private var spin = false
 
     static func word(_ status: String) -> String? {
@@ -557,6 +560,8 @@ struct StateWord: View {
                 .rotationEffect(.degrees(spin ? 360 : 0))
                 .onAppear { if !reduceMotion { withAnimation(OPMotion.spin) { spin = true } } }
                 .accessibilityLabel("Running")
+        case "failed" where !withoutColor:
+            EmptyView()
         case "waiting", "failed", "interrupted", "declined", "blocked":
             Text(Self.word(status) ?? "").opFont(.footnoteStrong)
                 .foregroundStyle(status == "waiting" ? c.warning : status == "failed" || status == "blocked" ? c.danger : c.mutedForeground)
@@ -749,6 +754,31 @@ struct CompactionView: View {
         .accessibilityLabel(item.status == "running" ? "Compacting the conversation, working"
                             : item.status == "completed" ? "Earlier turns summarised" + (sizes.map { ", " + $0.dropFirst(2) } ?? "")
                             : "The conversation was not compacted")
+    }
+}
+
+/// The agent started a new conversation in this session (Claude's /clear); what came before stays above.
+struct ResetView: View {
+    let item: SessionItem
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let trigger = item.text("trigger") ?? ""
+        HStack(spacing: 12) {
+            Rectangle().fill(c.border).frame(height: 1)
+            OPIcon.symbol("arrow.counterclockwise").view(size: 14)
+            HStack(spacing: 8) {
+                Text("Conversation cleared")
+                if !trigger.isEmpty { Text("· " + trigger).opFont(.mono) }
+            }
+            .lineLimit(1)
+            .fixedSize()
+            Rectangle().fill(c.border).frame(height: 1)
+        }
+        .opFont(.footnote)
+        .foregroundStyle(c.faintForeground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Conversation cleared")
     }
 }
 

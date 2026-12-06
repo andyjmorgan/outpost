@@ -136,7 +136,7 @@ final class AppModel {
         activity.rows.filter { $0.session.needsYou && ($0.session.agent != nil) == agents }.count
     }
 
-    /// Raises "Needs you" only on an observed transition to a waiting state not toasted before in this run.
+    /// A haptic, and the push prompt, on an observed transition to a waiting state not seen before in this run.
     func noticeTransitions(open: (hostId: String, sessionId: String)?, navigation: AppNavigation) {
         guard activity.loaded else { return }
         var next: [String: String] = [:]
@@ -145,18 +145,10 @@ final class AppModel {
             let state = row.session.status == "waiting"
                 ? "waiting\n\(row.session.pendingRequest?.id ?? row.session.updatedAt)" : row.session.status.rawValue
             next[key] = state
-            let toastId = "needs-you\n\(key)"
             let isOpen = row.hostId == open?.hostId && row.session.id == open?.sessionId
-            if row.session.status != "waiting" || isOpen {
-                toasts.dismiss(toastId)
-                continue
-            }
+            if row.session.status != "waiting" || isOpen { continue }
             guard let previous = seenStates[key], previous != state, row.session.archivedAt == nil,
                   toasted.insert(key + "\n" + state).inserted else { continue }
-            let hostId = row.hostId, sessionId = row.session.id, agent = row.session.agent != nil
-            toasts.show(OPToast(id: toastId, kind: .needsYou, title: row.title, description: "Needs you · \(row.machine)",
-                                actionLabel: "Open", action: { navigation.open(hostId: hostId, session: sessionId, agent: agent) },
-                                duration: .seconds(8)))
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             Task { await PushNotifications.shared.askIfNeeded() }
         }

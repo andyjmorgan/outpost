@@ -85,6 +85,24 @@ describe('task details', () => {
     expect(html.indexOf('Recent')).toBeLessThan(html.indexOf('Tests'))
     expect(html.indexOf('Dev server')).toBeLessThan(html.indexOf('Recent'))
   })
+
+  it('offers Stop on a running row the harness can stop alone, and nowhere else', () => {
+    const list = (canSteer = true) =>
+      renderToStaticMarkup(
+        <TaskList
+          running={[view({ id: 'a', title: 'Dev server' }), view({ id: 'g', title: 'Gemini build', canStop: false })]}
+          finished={[view({ id: 'b', title: 'Tests', status: 'completed' })]}
+          onSelect={() => {}}
+          onStop={() => {}}
+          canSteer={canSteer}
+        />,
+      )
+    expect(list()).toMatch(/<button[^>]*aria-label="Stop Dev server"(?![^>]*disabled)/)
+    expect(list()).not.toContain('Stop Gemini build')
+    expect(list()).not.toContain('Stop Tests')
+    expect(list(false)).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Stop Dev server"/)
+    expect(renderToStaticMarkup(<TaskList running={[view({ id: 'a', title: 'Dev server' })]} finished={[]} onSelect={() => {}} />)).not.toContain('Stop Dev server')
+  })
 })
 
 describe('when output is asked for', () => {

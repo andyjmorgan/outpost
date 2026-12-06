@@ -10,10 +10,17 @@ struct NewSessionSheet: View {
     @State private var source: ImageSource?
     @State private var path = NavigationPath()
     @State private var promptFocused = false
+    @State private var dictation = Dictation()
+    @State private var scrollFrame = CGRect.zero
+    @State private var keyboardTop: CGFloat?
+
+    private var keyboardOverlap: CGFloat {
+        guard let keyboardTop else { return 0 }
+        return max(0, scrollFrame.maxY - keyboardTop)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -22,20 +29,26 @@ struct NewSessionSheet: View {
                         }
                         rows.disabled(model.locked)
                         promptBlock.disabled(model.locked).padding(.top, 16)
-                            .frame(maxHeight: .infinity, alignment: .top)
                         if let error = model.linkError { callout(error, danger: true).padding(.top, 12) }
                         if let error = model.startError {
                             callout(error, danger: true).padding(.top, 12).id("startError")
                         }
                     }
                     .padding(16)
-                    .frame(minHeight: geo.size.height, alignment: .top)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // The sheet's scroll view doesn't move out of the keyboard's way by itself here.
+                .contentMargins(.bottom, keyboardOverlap, for: .scrollContent)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollFrame = $0 }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardTop = nil }
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
-            }
+                .onChange(of: promptFocused) { _, focused in if focused { reveal(proxy) } }
+                .onChange(of: model.fromGitHub) { if promptFocused { reveal(proxy) } }
             }
             .background(c.background)
             .navigationTitle("New session")
@@ -43,10 +56,10 @@ struct NewSessionSheet: View {
             .toolbar { toolbar }
             .navigationDestination(for: String.self) { page in
                 if page == "branches" {
-                    BranchPicker(branches: model.githubBranches ?? [], chosen: model.githubBase) { branch in
-                        model.githubBase = branch
-                        path.removeLast()
-                    }
+                    BranchPicker(options: (model.githubBranches ?? []).map { ($0, $0) }, chosen: model.githubBase,
+                                 pinnedNote: "Default") { model.githubBase = $0; path.removeLast() }
+                } else if page == "local-branches" {
+                    BranchPicker(options: model.sources, chosen: model.source) { model.source = $0; path.removeLast() }
                 } else if page == "github" {
                     GitHubRepoPicker(model: model) { repo in
                         model.choose(repo: repo)
@@ -100,7 +113,16 @@ struct NewSessionSheet: View {
         }
     }
 
+    private func reveal(_ proxy: ScrollViewProxy) {
+        Task {
+            // After the keyboard, or the rows that just appeared, have taken their room.
+            try? await Task.sleep(for: .milliseconds(350))
+            withAnimation { proxy.scrollTo("prompt", anchor: .bottom) }
+        }
+    }
+
     private func create() {
+        dictation.stop()
         Task {
             if let created = await model.create() {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -418,15 +440,17 @@ struct NewSessionSheet: View {
             }
             hairline
             line("Start from", hint: model.source.hasPrefix("published ") ? "Fetches the latest on Create" : "Uses this machine's commit") {
-                Menu {
-                    Picker("Start from", selection: $model.source) {
-                        ForEach(model.sources, id: \.value) { Text($0.label).tag($0.value) }
+                Button { path.append("local-branches") } label: {
+                    HStack(spacing: 4) {
+                        Text(model.sources.first { $0.value == model.source }?.label ?? "—").opFont(.monoSmall)
+                            .foregroundStyle(c.foreground).lineLimit(1).truncationMode(.middle)
+                        OPIcon.chevronRight.view(size: 11).foregroundStyle(c.faintForeground)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    menuValue(model.sources.first { $0.value == model.source }?.label ?? "—", mono: true)
+                    .contentShape(Rectangle().inset(by: -8))
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Start from")
+                .accessibilityValue(model.sources.first { $0.value == model.source }?.label ?? "")
             }
         }
     }
@@ -482,42 +506,49 @@ struct NewSessionSheet: View {
                 .scrollIndicators(.hidden)
                 .accessibilityLabel("Attached images")
             }
-            HStack(alignment: .top, spacing: 8) {
+            VStack(spacing: 4) {
                 PromptField(text: $model.prompt, focused: $promptFocused, placeholder: "First prompt", font: .footnote,
                             lines: nil, submit: .onCommandReturn { if model.canCreate { create() } },
                             onImages: model.canAttach ? { images in
                                 for (data, type) in images { Task { await model.attach(data, type: type) } }
                             } : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                VStack(spacing: 12) {
+                    .frame(minHeight: 140)
+                HStack(spacing: 4) {
                     Menu {
                         ForEach(ImageSource.available) { s in
                             Button { source = s } label: { Label(s.label, systemImage: s.symbol) }
                         }
                     } label: {
-                        Image(systemName: "photo.badge.plus").font(.system(size: 13)).foregroundStyle(c.mutedForeground)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle().inset(by: -10))
+                        OPIcon.plus.view(size: 14).foregroundStyle(c.mutedForeground)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle().inset(by: -8))
                     }
                     .disabled(!model.canAttach)
                     .opacity(model.canAttach ? 1 : 0.5)
-                    .accessibilityLabel("Attach an image")
+                    .accessibilityLabel("Add an attachment")
+                    Spacer(minLength: 0)
                     if promptFocused {
                         Button { promptFocused = false } label: {
                             Image(systemName: "keyboard.chevron.compact.down").font(.system(size: 13))
                                 .foregroundStyle(c.mutedForeground)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle().inset(by: -10))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle().inset(by: -8))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Hide keyboard")
                     }
+                    DictationButton(text: $model.prompt, dictation: dictation)
+                        .disabled(model.busy)
                 }
+                .padding(.horizontal, -4)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: 96, maxHeight: .infinity, alignment: .top)
+            .frame(minHeight: 200, alignment: .top)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(promptFocused ? c.accent : c.border, radius: OPRadius.md)
+            .padding(.bottom, 8)
+            .id("prompt")
             .contentShape(Rectangle())
             .onTapGesture { promptFocused = true }
             if model.imageFailed {
@@ -579,3 +610,4 @@ extension PermissionMode {
         }
     }
 }
+

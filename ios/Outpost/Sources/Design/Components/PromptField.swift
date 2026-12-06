@@ -80,6 +80,8 @@ struct PromptField: UIViewRepresentable {
         view.placeholderStyle = placeholderStyle
         view.lineHeight = lineHeight
         view.typingAttributes = attributes
+        // A clear (after Send) wins over the keyboard's unconfirmed suggestion.
+        if text.isEmpty, view.markedTextRange != nil { view.unmarkText() }
         if view.markedTextRange == nil, view.text != text || styleChanged {
             let selection = view.selectedRange
             view.attributedText = NSAttributedString(string: text, attributes: attributes)

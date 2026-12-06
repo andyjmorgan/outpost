@@ -10,6 +10,8 @@ struct ActivityScreen: View {
     @State private var foldedRaw = "complete"
     @State private var highlighted: String?
     @State private var listWidth: CGFloat = 0
+    @State private var filter = ActivityFilter()
+    @State private var filtering = false
     @FocusState private var listFocused: Bool
 
     enum Group: String, CaseIterable {
@@ -55,9 +57,16 @@ struct ActivityScreen: View {
         PageScroll {
             if regular {
                 OPPageHeader(title: "Activity") {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
-                        .opStyle(.accentOutline, size: .small).disabled(online == 0)
-                        .accessibilityLabel("New session")
+                    HStack(spacing: 8) {
+                        Button { filtering = true } label: {
+                            Label(filter.isEmpty ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease")
+                        }
+                        .opStyle(filter.isEmpty ? .outline : .accentOutline, size: .small)
+                        .disabled(!app.activity.loaded)
+                        Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
+                            .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                            .accessibilityLabel("New session")
+                    }
                 }
             }
             if let m = app.activity.machines, m.total > 0, m.online == 0 {
@@ -69,17 +78,18 @@ struct ActivityScreen: View {
                     }
                 }
             }
-            if let m = app.activity.machines, m.unreachable > 0 {
-                OPCallout(tone: .warning) {
-                    Text(m.unreachable == 1 ? "1 machine isn't reachable right now." : "\(m.unreachable) machines aren't reachable right now.")
-                }
-            }
             if !app.activity.loaded {
                 Text("Loading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
             } else if app.activity.machines?.total == 0 {
                 OPListCard {
                     OPListEmpty(icon: .server, title: "Add a machine to get started") {
                         Button("Add") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                    }
+                }
+            } else if sessions.isEmpty, !filter.isEmpty {
+                OPListCard {
+                    OPListEmpty(icon: .activity, title: "No sessions match") {
+                        Button("Clear filters") { filter = ActivityFilter() }.opStyle(.outline, size: .small)
                     }
                 }
             } else if sessions.isEmpty {
@@ -105,8 +115,12 @@ struct ActivityScreen: View {
             }
         }
         .refreshable { await app.activity.load() }
+        .sheet(isPresented: $filtering) {
+            ActivityFilterSheet(rows: app.activity.rows, hosts: app.activity.hosts, applied: filter) { filter = $0 }
+        }
         .toolbar {
             if !regular {
+                ToolbarItem(placement: .primaryAction) { filterButton }
                 ToolbarItem(placement: .primaryAction) {
                     Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
                         .disabled(online == 0)
@@ -147,7 +161,26 @@ struct ActivityScreen: View {
     }
 
     /// Named agents have their own page; Activity is for plain sessions only.
-    private var sessions: [ActivityRow] { app.activity.rows.filter { $0.session.agent == nil } }
+    private var sessions: [ActivityRow] { filter.apply(app.activity.rows) }
+
+    private var filterButton: some View {
+        Button { filtering = true } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(filter.isEmpty ? c.foreground : c.accent)
+                .overlay(alignment: .topTrailing) {
+                    if !filter.isEmpty {
+                        Text("\(filter.count)").opFont(.caption2).monospacedDigit().foregroundStyle(c.background)
+                            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
+                            .background(c.accent, in: Capsule())
+                            .offset(x: 7, y: -6)
+                    }
+                }
+        }
+        .disabled(!app.activity.loaded)
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.isEmpty ? "" : "\(filter.count) on")
+    }
 
     private func section(_ group: Group, _ rows: [ActivityRow], now: Date) -> some View {
         let open = !folded.contains(group.rawValue)

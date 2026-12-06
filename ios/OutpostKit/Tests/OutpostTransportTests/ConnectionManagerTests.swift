@@ -203,16 +203,36 @@ struct ConnectionManagerTests {
         #expect(try await h.manager().fetchHosts().map(\.hostId) == ["h1"])
     }
 
-    @Test func aMachineThatStaysOfflineIsTriedFiveTimesThenGivenUp() async throws {
+    @Test func aMachineThatGoesOfflineWaitsQuietlyUntilItIsBack() async throws {
+        let h = Harness()
+        let m = h.manager()
+        var back = m.back.makeAsyncIterator()
+        let conn = try await m.connect("h1") as! FakeConnection
+        _ = await back.next()
+        h.hosts = [Harness.host(online: false)]
+        conn.end(.known(.hostGone))
+        var shown: [Toast] = []
+        for await event in m.toasts {
+            if case .show(let toast) = event { shown.append(toast) } else { break }
+        }
+        #expect(shown.isEmpty)
+        #expect(h.lock.withLock { h.opens.count } == 1)
+        #expect(!h.lock.withLock { h.waits }.contains { ConnectionManager.waits.contains($0) })
+
+        h.hosts = [Harness.host(online: true)]
+        await m.wake()
+        #expect(await back.next() == "h1")
+    }
+
+    @Test func aMachineThatStaysUnreachableIsTriedFiveTimesThenGivenUp() async throws {
         let h = Harness()
         let m = h.manager()
         let conn = try await m.connect("h1") as! FakeConnection
-        h.hosts = [Harness.host(online: false)]
+        h.lock.withLock { h.openResult = { _ in throw ChannelClosed(.error("timed out")) } }
         conn.end(.known(.hostGone))
         let seen = await toasts(m) { $0.action != nil }
         let gaveUp = try #require(seen.last)
         #expect(gaveUp.title == "Could not reconnect to studio")
-        #expect(gaveUp.trailing == "Offline")
         #expect(gaveUp.action == .retry(hostId: "h1"))
         #expect(gaveUp.duration == nil)
         #expect(seen.contains { $0.title == "Reconnecting to studio…" && $0.trailing == "Try 5 of 5" })
@@ -249,8 +269,8 @@ struct ConnectionManagerTests {
         #expect(waits.filter(ConnectionManager.quietWaits.contains) == ConnectionManager.quietWaits)
         #expect(!waits.contains(ConnectionManager.firstToastGrace))
 
-        h.hosts = [Harness.host(online: false)]
         let second = try await m.connect("h1") as! FakeConnection
+        h.lock.withLock { h.openResult = { _ in throw ChannelClosed(.error("timed out")) } }
         second.end(.known(.hostGone))
         let seen = await toasts(m) { $0.action != nil }
         #expect(!seen.contains { $0.title == "Reconnected to studio" })
@@ -260,7 +280,7 @@ struct ConnectionManagerTests {
         let h = Harness()
         let m = h.manager()
         let conn = try await m.connect("h1") as! FakeConnection
-        h.hosts = [Harness.host(online: false)]
+        h.lock.withLock { h.openResult = { _ in throw ChannelClosed(.error("timed out")) } }
         conn.end(.known(.relayMoved))
         let seen = await toasts(m) { $0.action != nil }
         #expect(seen.contains { $0.trailing == "Try 5 of 5" })

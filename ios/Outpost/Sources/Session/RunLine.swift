@@ -18,7 +18,8 @@ struct RunLine: View {
     var body: some View {
         let expanded = open.contains(key)
         VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            // A finished run's summary no longer changes, so only a live one ticks.
+            TimelineView(.periodic(from: .now, by: live ? 1 : 3600)) { context in
                 let summary = RunSummary(items, working: working, now: context.date)
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -31,6 +32,10 @@ struct RunLine: View {
                                 Text(summary.title).fontWeight(.medium).monospacedDigit()
                                     .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                                 Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
+                                ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
+                                          limit: 5, chip: 20)
+                                OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
+                                    .rotationEffect(.degrees(expanded ? 90 : 0))
                             }
                             .frame(minHeight: 18)
                             if model.workPhrases {
@@ -41,10 +46,6 @@ struct RunLine: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
-                                  limit: 5, chip: 28)
-                        OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
                     .opFont(.footnote)
                     .padding(.vertical, 4)

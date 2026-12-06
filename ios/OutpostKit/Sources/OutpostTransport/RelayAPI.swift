@@ -149,9 +149,25 @@ public actor RelayAPI {
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
+    /// A ticket for the API v2 socket (docs/relay-mux.md). The relay answers 404 while v2 is off.
+    public func ticketV2() async throws -> String {
+        struct Body: Decodable { let ticket: String }
+        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v2/ws-ticket",
+                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
+    }
+
     /// The server's feature switches; anything absent is off.
     public func features() async throws -> [String: Bool] {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
+    }
+
+    /// Says whether someone is using this app, as a lease the server keeps for 45 seconds
+    /// (PresenceReporter). `client` names this install. Away gives the lease up.
+    public func putPresence(client: UUID, active: Bool) async throws {
+        struct Body: Encodable { let client: String; let kind: String; let state: String }
+        let body = try JSONEncoder().encode(Body(client: client.uuidString.lowercased(), kind: "ios",
+                                                 state: active ? "active" : "away"))
+        _ = try await request("PUT", "api/v1/presence", timeout: 6, body: body)
     }
 
     /// Registers, or refreshes, this install's APNs token for the signed-in account.

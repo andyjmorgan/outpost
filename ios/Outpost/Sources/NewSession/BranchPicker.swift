@@ -1,73 +1,53 @@
 import SwiftUI
 
-/// "Start from": the repository's branches, its default pinned above the rest, narrowed by a filter.
 struct BranchPicker: View {
-    let branches: [String]
+    let options: [(value: String, label: String)]
     let chosen: String
+    var pinnedNote: String?
     let onChoose: (String) -> Void
     @Environment(\.op) private var c
     @State private var filter = ""
 
     var body: some View {
-        let (pinned, rest) = Self.split(branches, filter)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let pinned {
-                    row(pinned, note: "Default")
-                    Rectangle().fill(c.border).frame(height: 1).padding(.bottom, rest.isEmpty ? 0 : 12)
+        let shown = Self.matching(options, filter)
+        List {
+            ForEach(Array(shown.enumerated()), id: \.element.value) { index, option in
+                Button {
+                    onChoose(option.value)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(option.label).opFont(.monoSmall).foregroundStyle(c.foreground).lineLimit(1).truncationMode(.middle)
+                        if index == 0, option.value == options.first?.value, let pinnedNote {
+                            Text(pinnedNote).opFont(.caption).foregroundStyle(c.faintForeground)
+                        }
+                        Spacer(minLength: 8)
+                        if option.value == chosen { OPIcon.check.view(size: 12).foregroundStyle(c.accent) }
+                    }
+                    .contentShape(Rectangle())
                 }
-                ForEach(rest, id: \.self) { branch in
-                    row(branch, note: nil)
-                    Rectangle().fill(c.border).frame(height: 1)
-                }
-                if pinned == nil, rest.isEmpty {
-                    Text("None found").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.vertical, 12)
-                }
+                .buttonStyle(.plain)
+                .listRowBackground(c.background)
+                .listRowSeparatorTint(c.border)
+                .listRowSeparator(index == 0 ? .hidden : .automatic, edges: .top)
+                .accessibilityAddTraits(option.value == chosen ? .isSelected : [])
             }
-            .padding(.horizontal, 16)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { filterBar }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .background(c.background)
+        .scrollDismissesKeyboard(.interactively)
+        .overlay {
+            if shown.isEmpty { ContentUnavailableView.search(text: filter) }
+        }
+        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter branches")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .navigationTitle("Start from")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// The default branch (listed first by the server) when it matches, then the other matches.
-    nonisolated static func split(_ branches: [String], _ filter: String) -> (String?, [String]) {
+    nonisolated static func matching(_ options: [(value: String, label: String)], _ filter: String) -> [(value: String, label: String)] {
         let words = filter.lowercased().split(whereSeparator: \.isWhitespace)
-        let matches = { (branch: String) in words.allSatisfy { branch.lowercased().contains($0) } }
-        guard let first = branches.first else { return (nil, []) }
-        return (matches(first) ? first : nil, branches.dropFirst().filter(matches))
-    }
-
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12)).foregroundStyle(c.faintForeground)
-            TextField("", text: $filter, prompt: Text("Filter").foregroundStyle(c.faintForeground))
-                .opFont(.monoSmall).foregroundStyle(c.foreground)
-                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
-                .submitLabel(.done)
-                .accessibilityLabel("Filter branches")
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(c.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(c.border).frame(height: 1) }
-    }
-
-    private func row(_ branch: String, note: String?) -> some View {
-        let isChosen = branch == chosen
-        return Button { onChoose(branch) } label: {
-            HStack(spacing: 8) {
-                Text(branch).opFont(.monoSmall).foregroundStyle(c.foreground).lineLimit(1).truncationMode(.middle)
-                if let note { Text(note).opFont(.caption).foregroundStyle(c.faintForeground) }
-                Spacer(minLength: 8)
-                if isChosen { OPIcon.check.view(size: 12).foregroundStyle(c.accent) }
-            }
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        return options.filter { option in words.allSatisfy { option.label.lowercased().contains($0) } }
     }
 }
