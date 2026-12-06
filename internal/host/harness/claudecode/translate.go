@@ -1135,8 +1135,6 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent, par
 	return tl.event(session.ItemRunning)
 }
 
-var exitCodeRE = regexp.MustCompile(`\(exit code (\d+)\)`)
-
 // taskExitRE finds the exit code in a background command's summary, in either form the CLI
 // has used: "completed (exit code 1)" and "failed with exit code 3".
 var taskExitRE = regexp.MustCompile(`\bexit code (-?\d+)\b`)
@@ -1151,14 +1149,18 @@ func (tl *tool) finished(status, summary string) string {
 	case "tool":
 		delete(tl.body, "background")
 	}
-	switch status {
-	case "failed":
-		return session.ItemFailed
-	case "stopped", "killed", "cancelled":
-		return session.ItemInterrupted
+	failed := false
+	if m := taskExitRE.FindStringSubmatch(summary); m != nil && tl.kind == "command" {
+		if code, err := strconv.Atoi(m[1]); err == nil {
+			tl.body["exitCode"] = code
+			failed = code != 0 // "completed (exit code 1)": it ran to the end, and failed
+		}
 	}
-	if m := exitCodeRE.FindStringSubmatch(summary); m != nil && tl.kind == "command" && m[1] != "0" {
-		return session.ItemFailed // "completed (exit code 1)": it ran to the end, and failed
+	switch {
+	case status == "stopped" || status == "killed" || status == "cancelled":
+		return session.ItemInterrupted // stopped, whatever code the kill left
+	case status == "failed" || failed:
+		return session.ItemFailed
 	}
 	return session.ItemCompleted
 }

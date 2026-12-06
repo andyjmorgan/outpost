@@ -992,3 +992,37 @@ func TestComposerCommandUpdatesAndOutput(t *testing.T) {
 		t.Fatalf("assistant output repeated: %v", res.Events)
 	}
 }
+
+// Recorded from Claude Code 2.1.335 (a backgrounded command that printed and exited 3): its
+// notification says "failed with exit code 3", not "(exit code 3)". The card and the task
+// both take the code, and the task ends once, failed.
+func TestARecordedBackgroundFailureKeepsItsExitCode(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/background_failure_2.1.335.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := NewTranslator()
+	var card *session.ItemUpdate
+	var ends []session.TaskEnd
+	for _, line := range strings.Split(strings.TrimSpace(string(fixture)), "\n") {
+		for _, e := range tr.Line([]byte(line)).Events {
+			switch {
+			case e.Kind == session.EventItem && e.Item.Type == "command":
+				card = e.Item
+			case e.Kind == session.EventTaskEnded:
+				ends = append(ends, *e.TaskEnd)
+			}
+		}
+	}
+	if card == nil || card.Status != session.ItemFailed || field(card, "exitCode") != float64(3) {
+		t.Fatalf("the card: %+v", card)
+	}
+	last := ends[len(ends)-1]
+	if len(ends) != 2 || ends[0].Status != session.TaskFailed || ends[0].EndedAt == nil ||
+		last.Status != session.TaskFailed || last.ExitCode == nil || *last.ExitCode != 3 || last.Key != "tool:toolu_019KKbwozKB1AxQgQ2Y5CQCv" {
+		t.Fatalf("the ends: %+v", ends)
+	}
+	if file, ok := tr.EndedFile("bd3llc3qd"); !ok || !strings.HasSuffix(file, "/tasks/bd3llc3qd.output") {
+		t.Fatalf("the output file: %q %v", file, ok)
+	}
+}

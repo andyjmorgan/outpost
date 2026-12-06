@@ -2196,6 +2196,9 @@ for (const engine of engines) {
     await page.getByRole('tab', { name: /Background tasks/ }).click()
     await tasksPane.getByRole('button', { name: 'Inspect docker build -t outpost .' }).click()
     ok('a task that ended stays, saying how', /Failed[\s\S]*no space left on device/.test(await tasksPane.getByTestId('task-detail').innerText()))
+    // On a pane too narrow for both, the details replace the list until you go back.
+    const allTasks = tasksPane.getByRole('button', { name: 'All tasks' })
+    if (await allTasks.isVisible()) await allTasks.click()
     await tasksPane.getByRole('button', { name: 'Inspect npm run dev' }).click()
     await tasksPane.getByTestId('task-detail').getByRole('button', { name: 'Show in conversation' }).click()
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
