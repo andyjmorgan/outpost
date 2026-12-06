@@ -137,6 +137,13 @@ public actor RelayAPI {
         return try JSONDecoder().decode(ServerConfig.self, from: data)
     }
 
+    /// The feature switches, before sign-in: the relay serves them to anyone.
+    public static func features(server: URL) async throws -> [String: Bool] {
+        let (data, response) = try await URLSession.shared.data(from: server.appending(path: "api/v1/features"))
+        try check(response, data)
+        return try JSONDecoder().decode([String: Bool].self, from: data)
+    }
+
     public func hosts() async throws -> [RelayHost] {
         struct Body: Decodable { let hosts: [RelayHost] }
         let data = try await request("GET", "api/v1/hosts", timeout: 6)

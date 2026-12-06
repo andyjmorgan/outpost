@@ -103,11 +103,10 @@ public enum ToolIcons {
 public struct RankedTool: Sendable, Hashable {
     public var key: String
     public var count: Int
-    public var failed: Bool
     public var item: SessionItem
 }
 
-/// The three tools a run used most, most used first; a tie goes to the one used first. Failed once any call failed.
+/// The tools a run used most, most used first; a tie goes to the one used first.
 public func rankTools(_ items: [SessionItem], limit: Int = 3, keyOf: (SessionItem) -> String?) -> [RankedTool] {
     var seen: [String: Int] = [:]
     var out: [(tool: RankedTool, first: Int)] = []
@@ -119,11 +118,10 @@ public func rankTools(_ items: [SessionItem], limit: Int = 3, keyOf: (SessionIte
         } else {
             i = out.count
             seen[key] = i
-            out.append((RankedTool(key: key, count: 0, failed: false, item: item), n))
+            out.append((RankedTool(key: key, count: 0, item: item), n))
         }
         out[i].tool.count += 1
         out[i].tool.item = item
-        if item.status == "failed" { out[i].tool.failed = true }
     }
     return out.sorted { $0.tool.count != $1.tool.count ? $0.tool.count > $1.tool.count : $0.first < $1.first }
         .prefix(limit).map(\.tool)

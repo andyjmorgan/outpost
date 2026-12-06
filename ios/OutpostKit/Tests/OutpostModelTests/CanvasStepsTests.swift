@@ -83,10 +83,12 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
         #expect(StepText.latest([item("reasoning"), item("plan")]) == nil)
     }
 
-    @Test func marksAToolFailedOnceAnyOfItsCallsFailed() {
-        let ranked = rankTools([item("command", status: "failed"), item("command")], keyOf: keyOf)
-        #expect(ranked.first?.count == 2)
-        #expect(ranked.first?.failed == true)
+    @Test func ranksUpToFifteenToolsForAWideRun() {
+        let items = (0..<17).flatMap { n in Array(repeating: item("tool", ["name": .string("t\(n)")]), count: 17 - n) }
+        let ranked = rankTools(items, limit: 15, keyOf: { $0.body["name"]?.stringValue })
+        #expect(ranked.count == 15)
+        #expect(ranked.first?.key == "t0" && ranked.first?.count == 17)
+        #expect(ranked.last?.key == "t14")
     }
 }
 
