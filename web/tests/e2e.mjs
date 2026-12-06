@@ -2360,7 +2360,7 @@ for (const engine of engines) {
     // The request was taken but the task still runs (here it never stops): Stop is offered
     // again, and the task is not called stopped until the machine says so.
     await page.waitForFunction(() => {
-      const b = document.querySelector('[data-testid="background-tasks"] [aria-label="Stop npm run dev"]')
+      const b = document.querySelector('[data-testid="background-tasks"] [data-testid="task-detail"] [aria-label="Stop npm run dev"]')
       return b && !b.disabled && b.textContent.trim() === 'Stop'
     })
     ok('a stop that was taken but left the task running can be tried again', await devDetail.getByText('Running', { exact: true }).isVisible()
@@ -2369,6 +2369,19 @@ for (const engine of engines) {
     await stopDev.click()
     const again = await page.getByTestId('gallery-answer').innerText()
     ok('trying again asks again', again.includes('stop: bg1') && again !== asked, `${asked} → ${again}`)
+    // Each running row has its own Stop, for that task only, without opening its details.
+    const backToList = tasksPane.getByRole('button', { name: 'All tasks' })
+    if (await backToList.isVisible()) await backToList.click()
+    const tasksList = tasksPane.getByRole('navigation', { name: 'Background tasks' })
+    const rowStop = tasksList.getByRole('button', { name: 'Stop docker build -t outpost .' })
+    await rowStop.click()
+    const rowAnswer = await page.getByTestId('gallery-answer').innerText()
+    ok('a running row stops only its own task', rowAnswer.includes('stop: bg2') && !rowAnswer.includes('bg1'), rowAnswer)
+    await page.waitForFunction(() => {
+      const b = [...document.querySelectorAll('[data-testid="background-tasks"] nav button')].find((el) => el.getAttribute('aria-label') === 'Stop docker build -t outpost .')
+      return b && !b.disabled
+    })
+    ok('a row’s Stop is offered again while its task still runs', await tasksList.getByRole('button', { name: 'Inspect docker build -t outpost .' }).isVisible())
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
     // A task that ends stays under Recent, saying how; a task takes you to its card.
     await page.getByRole('button', { name: 'Fail the build' }).click()

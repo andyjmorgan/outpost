@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ArrowDown, ArrowLeft, Check, ChevronRight, CircleAlert, Copy, Download, Folder, MessageSquare, Square } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Check, CircleAlert, Copy, Download, Folder, MessageSquare, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
@@ -119,6 +119,31 @@ function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput
   return out
 }
 
+/**
+ * Asking to stop one task. The request settling means it was taken (or refused), not that the
+ * task has stopped: that is its status, from the machine. A task still running after is offered
+ * again. The session page toasts its own refusals.
+ */
+function useStop(task: TaskView, onStop?: (id: string) => StopResult) {
+  const [stopping, setStopping] = useState(false)
+  useEffect(() => setStopping(false), [task.status])
+  const stop = () => {
+    if (!onStop) return
+    setStopping(true)
+    const ask = async () => {
+      try {
+        await onStop(task.id)
+      } catch {
+        toast.error(`Could not stop ${task.title}.`)
+      } finally {
+        setStopping(false)
+      }
+    }
+    void ask()
+  }
+  return { stopping, stop }
+}
+
 const ERROR_LINE = /\bERROR\b|\bError:|\bFAIL(ED)?\b|\bpanic:/
 const OK_LINE = /✓|^ok\s|\bPASS\b/
 
@@ -148,7 +173,7 @@ export function TaskDetails({
   const lines = outputLines(out.text)
   const [following, setFollowing] = useState(true)
   const [copied, setCopied] = useState(false)
-  const [stopping, setStopping] = useState(false)
+  const { stopping, stop } = useStop(task, onStop)
   const log = useRef<HTMLDivElement>(null)
   // Kept output is bounded, so new lines can arrive as old ones drop off and the count stays
   // the same: follow the text itself. Scrolling up (or the toggle) pauses until asked again.
@@ -160,7 +185,6 @@ export function TaskDetails({
     const timer = setTimeout(() => setCopied(false), 2000)
     return () => clearTimeout(timer)
   }, [copied])
-  useEffect(() => setStopping(false), [task.status])
   const plain = lines.join('\n')
   const copy = async () => {
     try {
@@ -213,22 +237,7 @@ export function TaskDetails({
               disabled={!task.canStop || !canSteer || stopping}
               aria-describedby={stopNote ? `stop-note-${task.id}` : undefined}
               className="shrink-0 text-danger hover:text-danger"
-              onClick={() => {
-                setStopping(true)
-                // The request settling means it was taken (or refused), not that the task has
-                // stopped: that is its status, from the machine. A task still running after is
-                // offered again. The session page toasts its own refusals.
-                const ask = async () => {
-                  try {
-                    await onStop(task.id)
-                  } catch {
-                    toast.error(`Could not stop ${task.title}.`)
-                  } finally {
-                    setStopping(false)
-                  }
-                }
-                void ask()
-              }}
+              onClick={stop}
               aria-label={`Stop ${task.title}`}
             >
               <Square className="size-3 fill-current" /> {stopping ? 'Stopping…' : 'Stop'}
@@ -348,12 +357,16 @@ export function TaskList({
   finished,
   selected,
   onSelect,
+  onStop,
+  canSteer = true,
   label = 'Background tasks',
 }: {
   running: TaskView[]
   finished: TaskView[]
   selected?: string
   onSelect: (id: string, opener: HTMLButtonElement) => void
+  onStop?: (id: string) => StopResult
+  canSteer?: boolean
   label?: string
 }) {
   const now = useNow(running.length > 0)
@@ -373,35 +386,64 @@ export function TaskList({
             </div>
             <ul className="space-y-0.5 px-2">
               {group.tasks.map((t) => (
-                <li key={t.id}>
+                <li
+                  key={t.id}
+                  className={cn(
+                    'relative rounded-lg border',
+                    selected === t.id ? 'border-border bg-card' : 'border-transparent hover:bg-elevated',
+                  )}
+                >
                   <button
                     type="button"
                     aria-label={`Inspect ${t.title}`}
                     aria-current={selected === t.id ? 'true' : undefined}
                     onClick={(e) => onSelect(t.id, e.currentTarget)}
-                    className={cn(
-                      'group flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2.5 text-left',
-                      selected === t.id ? 'border-border bg-card' : 'border-transparent hover:bg-elevated',
-                    )}
+                    className="flex w-full min-w-0 cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2.5 text-left"
                   >
                     <span className="mt-0.5">
                       <ProviderMark harness={t.harness} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium">{t.title}</span>
+                      <span className={cn('block truncate text-[13px] font-medium', stoppable(t) && onStop && 'pr-6')}>{t.title}</span>
                       <span className="mt-1.5 flex items-center justify-between gap-2">
                         <TaskStatusLabel status={t.status} />
                         <span className="shrink-0 font-mono text-[10px] text-faint-foreground">{elapsed(t, now)}</span>
                       </span>
                     </span>
-                    <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-faint-foreground @3xl:hidden" />
                   </button>
+                  {stoppable(t) && onStop && (
+                    <span className="absolute top-1.5 right-1.5">
+                      <RowStop task={t} onStop={onStop} canSteer={canSteer} />
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
           </div>
         ))}
     </nav>
+  )
+}
+
+/** Stop beside a running task's row: only that task, as in its details. */
+function stoppable(t: TaskView) {
+  return t.status === 'running' && t.canStop
+}
+
+function RowStop({ task, onStop, canSteer }: { task: TaskView; onStop: (id: string) => StopResult; canSteer: boolean }) {
+  const { stopping, stop } = useStop(task, onStop)
+  return (
+    <Button
+      variant="ghost"
+      size="iconSm"
+      disabled={!canSteer || stopping}
+      aria-label={`Stop ${task.title}`}
+      title={stopping ? 'Stopping…' : 'Stop'}
+      className="shrink-0 text-danger hover:text-danger"
+      onClick={stop}
+    >
+      <Square className="size-3 fill-current" />
+    </Button>
   )
 }
 
@@ -451,7 +493,7 @@ export function BackgroundTasksView({
       <div className={cn('grid min-h-0 flex-1 overflow-hidden', shown && '@3xl:grid-cols-[250px_minmax(0,1fr)]')}>
         <div className={cn('min-h-0 min-w-0 flex-col overflow-y-auto bg-sidebar @3xl:flex @3xl:border-r @3xl:border-border', desktop && task ? 'hidden' : 'flex')}>
           {header}
-          <TaskList running={running} finished={finished} selected={desktop ? shown?.id : undefined} onSelect={(id, el) => ((opener.current = el), setSelected(id))} />
+          <TaskList running={running} finished={finished} selected={desktop ? shown?.id : undefined} onSelect={(id, el) => ((opener.current = el), setSelected(id))} onStop={onStop} canSteer={canSteer} />
         </div>
         {desktop && shown && <div className={cn('min-h-0 min-w-0 flex-col @3xl:flex', task ? 'flex' : 'hidden')}>{details(shown, true)}</div>}
       </div>
