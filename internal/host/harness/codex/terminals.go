@@ -145,7 +145,7 @@ func (rt *runtime) StopTask(id string) error {
 	_ = json.Unmarshal(res.Result, &done)
 	if done.Terminated == nil || *done.Terminated {
 		// Stopped on request: that is how it ended, whatever its exit code says.
-		for _, e := range rt.terminalEnd(id, item, session.TaskStopped, nil) {
+		for _, e := range rt.terminalEnd(id, item, session.TaskStopped, nil, nil) {
 			rt.out.Send(e)
 		}
 	}
@@ -161,7 +161,9 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 		return nil
 	}
 	var body struct {
-		ExitCode *int `json:"exitCode"`
+		ExitCode  *int    `json:"exitCode"`
+		Output    *string `json:"output"`
+		Truncated bool    `json:"outputTruncated"`
 	}
 	_ = json.Unmarshal(ev.Item.Body, &body)
 	rt.mu.Lock()
@@ -183,11 +185,17 @@ func (rt *runtime) terminalEnded(ev session.AdapterEvent) []session.AdapterEvent
 	if status == "" {
 		return nil
 	}
-	return rt.terminalEnd(id, ev.Item.Key, status, body.ExitCode)
+	if ev.Item.Status == session.ItemRunning || body.Output == nil {
+		return rt.terminalEnd(id, ev.Item.Key, status, body.ExitCode, nil)
+	}
+	// The completed item has all of its output Codex kept, including what it returned to the
+	// agent before the terminal was handed back and never streamed.
+	final := &session.TaskOutput{ID: id, Text: *body.Output, Skipped: body.Truncated, Replace: true}
+	return rt.terminalEnd(id, ev.Item.Key, status, body.ExitCode, final)
 }
 
 // terminalEnd is the last of a terminal's output and the word that it ended, once.
-func (rt *runtime) terminalEnd(id, item, status string, code *int) []session.AdapterEvent {
+func (rt *runtime) terminalEnd(id, item, status string, code *int, final *session.TaskOutput) []session.AdapterEvent {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.ended[id+"\x00"+item] {
@@ -198,7 +206,9 @@ func (rt *runtime) terminalEnd(id, item, status string, code *int) []session.Ada
 	}
 	rt.ended[id+"\x00"+item] = true
 	var out []session.AdapterEvent
-	if o := rt.terminalOutput(id, item, true); o != nil {
+	if o := rt.terminalOutput(id, item, true); final != nil {
+		out = append(out, session.AdapterEvent{Kind: session.EventTaskOutput, TaskOutput: final})
+	} else if o != nil {
 		out = append(out, *o)
 	}
 	return append(out, session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: &session.TaskEnd{ID: id, Key: item, Status: status, ExitCode: code}})

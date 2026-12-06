@@ -179,4 +179,12 @@ func TestRetainedOutputIsBoundedAndHonest(t *testing.T) {
 	if out, _ := r.store.TaskOutput(r.ctx, "s", "u"); !out.Truncated || out.Text != "tail\nmore\n" {
 		t.Fatalf("skipped output: %+v", out)
 	}
+
+	// The harness's complete final output replaces what was pieced together.
+	if err := r.store.AppendTaskOutput(r.ctx, "s", TaskOutput{ID: "u", Text: "all\nof it\n", Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := r.store.TaskOutput(r.ctx, "s", "u"); out.Truncated || out.Text != "all\nof it\n" {
+		t.Fatalf("replaced output: %+v", out)
+	}
 }

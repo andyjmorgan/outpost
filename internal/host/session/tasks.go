@@ -218,6 +218,9 @@ func (s *Store) AppendTaskOutput(ctx context.Context, sessionID string, out Task
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if out.Replace {
+		text, truncated = "", false
+	}
 	if out.Skipped {
 		truncated = true
 	}

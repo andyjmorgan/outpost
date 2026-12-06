@@ -434,7 +434,11 @@ function SessionPage() {
   const ctxWindow = session?.contextUsage?.window
   const usage = useMemo(() => lastContext(sessionId, ctxUsed !== undefined && ctxWindow !== undefined ? { used: ctxUsed, window: ctxWindow } : null), [sessionId, ctxUsed, ctxWindow])
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
-  const work = useSessionWork(items, session?.backgroundTasks ?? undefined)
+  const work = useSessionWork(items, session?.backgroundTasks ?? undefined, session?.recentTasks)
+  // A background command's kept output, from a machine that keeps it.
+  const keepsOutput = !!conn && host.status === 'ready' && !!host.info.host.capabilities?.includes('session.taskOutput')
+  const loadOutput = useCallback((taskId: string) => conn!.call('session.taskOutput', { sessionId, taskId }), [conn, sessionId])
+  const taskProps = { harness: session?.harness ?? 'claude', loadOutput: keepsOutput ? loadOutput : undefined } as const
   const setup = useLingeringSetup(session?.preparation)
 
   // Until the worktree exists there is nothing to message, browse or diff: the setup card holds the canvas.
@@ -647,6 +651,7 @@ function SessionPage() {
         </div>
       </div>
         {!desktop && <Agents
+          {...taskProps}
           work={work}
           canSteer={canSteer}
           onStop={(taskId) => run('task.stop', { taskId })}
@@ -784,7 +789,7 @@ function SessionPage() {
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
-            : tab === 'agents' && desktop && child ? child : <Agents panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
+            : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}

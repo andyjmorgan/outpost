@@ -584,8 +584,9 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				if l.ToolUseID != "" {
 					end.Key = "tool:" + l.ToolUseID
 				}
-				// "Background command "x" completed (exit code 1)": the only place the code is.
-				if m := exitCodeRE.FindStringSubmatch(l.Summary); m != nil && agent == nil {
+				// "Background command "x" completed (exit code 1)", or "failed with exit code 3":
+				// the only place the code is.
+				if m := taskExitRE.FindStringSubmatch(l.Summary); m != nil && agent == nil {
 					if code, err := strconv.Atoi(m[1]); err == nil {
 						end.ExitCode = &code
 					}
@@ -1135,6 +1136,10 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent, par
 }
 
 var exitCodeRE = regexp.MustCompile(`\(exit code (\d+)\)`)
+
+// taskExitRE finds the exit code in a background command's summary, in either form the CLI
+// has used: "completed (exit code 1)" and "failed with exit code 3".
+var taskExitRE = regexp.MustCompile(`\bexit code (-?\d+)\b`)
 
 // finished is the status a task that ran in the background ended with, from its notification.
 // A command keeps its background flag (it says how it was run); on other cards the flag only

@@ -4,14 +4,18 @@ import type { BackgroundTask, Item } from '../outpost/sessions'
 const EMPTY: BackgroundTask[] = []
 const ENDED_FOR = 60_000
 
-/** Remember finished jobs and task-only agents even while their panel is closed. */
-export function useSessionWork(items: Item[], background: BackgroundTask[] = EMPTY) {
+/**
+ * Remember task-only agents for a while after they end, even while their panel is closed. Ended
+ * commands are the host's to keep (recentTasks); an older host sends no status, and its ended
+ * commands are remembered here the same way, for as long.
+ */
+export function useSessionWork(items: Item[], background: BackgroundTask[] = EMPTY, ended: BackgroundTask[] = EMPTY) {
   const work = useMemo(() => sessionWork(items, background), [items, background])
   const before = useRef(background)
   const [recent, setRecent] = useState<{ task: BackgroundTask; at: number }[]>([])
   useEffect(() => {
     const active = new Set(background.map((task) => task.id))
-    const gone = before.current.filter((task) => !active.has(task.id))
+    const gone = before.current.filter((task) => !active.has(task.id) && (task.kind === 'subagent' || !task.status))
     before.current = background
     setRecent((previous) => {
       if (!gone.length && !previous.some(({ task }) => active.has(task.id))) return previous
@@ -26,7 +30,7 @@ export function useSessionWork(items: Item[], background: BackgroundTask[] = EMP
     }, oldest.at + ENDED_FOR - Date.now())
     return () => clearTimeout(timer)
   }, [recent])
-  return { ...work, recent }
+  return { ...work, recent, ended }
 }
 
 /** Claude can report the same agent in the conversation and the background task list. */

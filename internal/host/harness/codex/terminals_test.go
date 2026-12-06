@@ -53,6 +53,23 @@ func TestBackgroundTerminalOutputAndEnd(t *testing.T) {
 		t.Fatalf("a foreground command is not a task: %+v", got)
 	}
 
+	// A completed item carries all of its output, also what was never streamed (Codex returns
+	// a command's first output to the agent when it hands the terminal back): it replaces
+	// what was kept, and says when Codex cut it.
+	rt.terminalOf["item-3"] = "p3"
+	rt.tr.builder("item-3").WriteString("line 2\n")
+	rt.terminalOutput("p3", "item-3", false)
+	full, _ := json.Marshal(map[string]any{"exitCode": 3, "output": "line 1\nline 2\nerr\n", "outputTruncated": false})
+	var final *session.TaskOutput
+	for _, e := range rt.terminalEnded(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "item-3", Type: "command", Status: session.ItemFailed, Body: full}}) {
+		if e.Kind == session.EventTaskOutput {
+			final = e.TaskOutput
+		}
+	}
+	if final == nil || !final.Replace || final.Skipped || final.Text != "line 1\nline 2\nerr\n" {
+		t.Fatalf("final output: %+v", final)
+	}
+
 	// Asked to stop: stopped, whatever code the kill left.
 	rt.stopping = map[string]bool{"p2": true}
 	killed := 143

@@ -130,6 +130,11 @@ func TestBackgroundCommandEndsAsTheCLISaid(t *testing.T) {
 		t.Fatalf("the ended command's file is handed over once: %q", file)
 	}
 
+	// As Claude Code 2.1.335 words a failure.
+	if ends := taskEnds(tr.Line([]byte(`{"type":"system","subtype":"task_notification","task_id":"b3","tool_use_id":"toolu_c","status":"failed","summary":"Background command \"Smoke loop\" failed with exit code 3"}`)).Events); len(ends) != 1 || ends[0].Status != session.TaskFailed || ends[0].ExitCode == nil || *ends[0].ExitCode != 3 {
+		t.Fatalf("failed with an exit code: %+v", ends)
+	}
+
 	// A killed one is stopped, and a running patch is not an end.
 	if ends := taskEnds(tr.Line([]byte(`{"type":"system","subtype":"task_updated","task_id":"b2","patch":{"status":"running"}}`)).Events); len(ends) != 0 {
 		t.Fatalf("a running patch: %+v", ends)

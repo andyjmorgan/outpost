@@ -1,24 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { Square, SquareTerminal, Users } from 'lucide-react'
-import type { BackgroundTask, Item } from '../outpost/sessions'
+import { SquareTerminal, Users } from 'lucide-react'
+import type { BackgroundTask, Harness } from '../outpost/sessions'
 import { cn } from '../lib'
-import { Button } from '../ui/components/button'
 import { type Ctx } from './controls'
 import { SubagentCard, taskCard } from './SubagentCard'
 import { revealItem } from './Conversation'
 import type { useSessionWork } from './sessionWork'
+import { clock, endedOnOlderHost, taskView, type TaskOutput } from './backgroundTasks'
+import { BackgroundTasksView } from './BackgroundTasks'
 
 // Everything a session has going on beside its main thread: the sub-agents it started and the
 // tasks it left running in the background. A small pill floats over the conversation while
 // there is any; it opens a panel that lists them, with what each is doing and a way to stop it.
-
-function clock(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`
-}
 
 type WorkTab = 'agents' | 'jobs'
 
@@ -33,31 +27,6 @@ function taskTitle(task: BackgroundTask) {
   return task.title || (task.kind === 'subagent' ? 'Sub-agent' : 'Background task')
 }
 
-/** A task's row: a button to its card when the card is known. */
-function TaskRow({ task, onGo, children }: { task: BackgroundTask; onGo?: (t: BackgroundTask) => void; children: React.ReactNode }) {
-  if (!task.itemId || !onGo) return <span className="flex min-w-0 flex-1 items-center gap-2.5">{children}</span>
-  return (
-    <button
-      type="button"
-      onClick={() => onGo(task)}
-      aria-label={`Show ${task.title || 'the task'} in the conversation`}
-      className="-my-2 -ml-4 flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-4 text-left hover:opacity-80"
-    >
-      {children}
-    </button>
-  )
-}
-
-const STATE: Record<string, { word: string; tone: string; dot: string }> = {
-  running: { word: 'Working', tone: 'text-info', dot: 'bg-info animate-pulse' },
-  waiting: { word: 'Waiting', tone: 'text-warning', dot: 'bg-warning' },
-  completed: { word: 'Done', tone: 'text-muted-foreground', dot: 'bg-success' },
-  failed: { word: 'Failed', tone: 'text-danger', dot: 'bg-danger' },
-  interrupted: { word: 'Stopped', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
-  declined: { word: 'Denied', tone: 'text-muted-foreground', dot: 'bg-faint-foreground' },
-  blocked: { word: 'Blocked', tone: 'text-danger', dot: 'bg-danger' },
-}
-
 export function Agents({
   work,
   canSteer,
@@ -65,10 +34,16 @@ export function Agents({
   ctx,
   panel,
   visible = true,
+  harness,
+  loadOutput,
 }: {
   work: ReturnType<typeof useSessionWork>
   canSteer: boolean
   onStop: (taskId: string) => void
+  /** The session's harness, which ran its background commands. */
+  harness: Harness
+  /** A task's kept output (session.taskOutput), when the machine keeps it. */
+  loadOutput?: (taskId: string) => Promise<TaskOutput>
   /** How the sub-agent's own steps are drawn (requests, images, answering). */
   ctx: Ctx
   /** A desktop panel shows only its own list. On phones the pill opens either list in a sheet. */
@@ -77,7 +52,7 @@ export function Agents({
 }) {
   const [open, setOpen] = useState<WorkTab | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const { items, agents, linked, tasks, working, agentCount, agentsWithoutCards, recent } = work
+  const { items, agents, linked, tasks, working, agentCount, agentsWithoutCards, recent, ended } = work
   const ticking = visible && (tasks.length > 0 || recent.length > 0)
   useEffect(() => {
     if (!ticking) return
@@ -85,43 +60,60 @@ export function Agents({
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [ticking])
-  const outcome = (t: BackgroundTask) => {
-    const card = t.itemId ? items.find((i) => i.id === t.itemId) : undefined
-    return card?.status === 'running' || !card ? 'completed' : card.status
-  }
-  // A failure stays on the pill for a few seconds, so it is noticed with the panel shut.
-  const failure = recent.find((e) => outcome(e.task) === 'failed' && now - e.at < 8000)
-  if (!panel && agentCount === 0 && tasks.length === 0 && recent.length === 0) return null
+  const running = useMemo(() => tasks.map((t) => taskView(t, harness)), [tasks, harness])
+  const finished = useMemo(
+    () => [
+      ...ended.filter((t) => t.kind !== 'subagent').map((t) => taskView(t, harness)),
+      ...recent
+        .filter(({ task }) => task.kind !== 'subagent')
+        .map(({ task }) => endedOnOlderHost(task, harness, items.find((i) => i.id === task.itemId))),
+    ],
+    [ended, recent, items, harness],
+  )
+  // A failure stays on the pill for a few seconds, so it is noticed with the panel shut: one
+  // that failed while the session was open, not one it already had.
+  const failedSeen = useRef<Set<string> | null>(null)
+  const [failedNow, setFailedNow] = useState<{ title: string; kind: string } | null>(null)
+  useEffect(() => {
+    const failed = finished.filter((t) => t.status === 'failed').map((t) => t.id)
+    if (failedSeen.current === null) {
+      failedSeen.current = new Set(failed)
+      return
+    }
+    const fresh = finished.find((t) => t.status === 'failed' && !failedSeen.current!.has(t.id))
+    failed.forEach((id) => failedSeen.current!.add(id))
+    if (fresh) setFailedNow({ title: fresh.title, kind: 'command' })
+  }, [finished])
+  useEffect(() => {
+    if (!failedNow) return
+    const t = setTimeout(() => setFailedNow(null), 8000)
+    return () => clearTimeout(t)
+  }, [failedNow])
+  const agentFailure = recent.find((e) => e.task.kind === 'subagent' && items.find((i) => i.id === e.task.itemId)?.status === 'failed' && now - e.at < 8000)
+  const failure = failedNow ?? (agentFailure ? { title: taskTitle(agentFailure.task), kind: 'subagent' } : null)
+  if (!panel && agentCount === 0 && tasks.length === 0 && recent.length === 0 && finished.length === 0) return null
   const shown = panel ?? open
-  const shownTasks = shown === 'agents' ? agentsWithoutCards : tasks
   const recentAgents = recent.filter(
     ({ task }) => task.kind === 'subagent' && !agents.some((a) => a.id === task.itemId || a.body?.agentId === task.id),
   )
-  const recentTasks = recent.filter(({ task }) => task.kind !== 'subagent')
-  const shownRecent = shown === 'agents' ? recentAgents : recentTasks
   const totalAgents = agentCount + recentAgents.length
   const since = (t: BackgroundTask) => {
     const at = Date.parse(t.startedAt ?? '')
     return Number.isFinite(at) ? clock(now - at) : ''
   }
-  const go = (t: BackgroundTask) => {
-    if (!t.itemId) return
+  const reveal = (itemId: string) => {
     setOpen(null)
-    revealItem(t.itemId)
+    revealItem(itemId)
   }
-
-  const stopButton = (t: BackgroundTask) => (
-    <Button
-      variant="ghost"
-      size="iconSm"
-      aria-label={`Stop ${taskTitle(t)}`}
-      title="Stop"
-      disabled={!canSteer}
-      onClick={() => onStop(t.id)}
-      className="shrink-0"
-    >
-      <Square className="fill-current" />
-    </Button>
+  const jobs = (
+    <BackgroundTasksView
+      running={running}
+      finished={finished}
+      load={loadOutput}
+      onStop={onStop}
+      onReveal={reveal}
+      canSteer={canSteer}
+    />
   )
 
   const openAgent = () => {
@@ -154,83 +146,39 @@ export function Agents({
           </button>
         ))}
       </div>}
+      {shown === 'jobs' ? (
+        <div role={panel ? undefined : 'tabpanel'} className="flex min-h-24 flex-1 flex-col overflow-hidden">{jobs}</div>
+      ) : (
       <ul role={panel ? undefined : 'tabpanel'} className="min-h-24 flex-1 divide-y divide-border overflow-y-auto">
-        {shown === 'agents' && totalAgents === 0 && (
+        {totalAgents === 0 && (
           <li className="px-4 py-6 text-center text-xs text-muted-foreground">No sub-agents in this session.</li>
         )}
-        {shown === 'jobs' && tasks.length === 0 && shownRecent.length === 0 && (
-          <li className="px-4 py-6 text-center text-xs text-muted-foreground">Nothing is running in the background.</li>
-        )}
-        {shown === 'agents' &&
-          agents.map((a) => (
-            <li key={a.id} className="p-2">
-              <SubagentCard
-                item={a}
-                steps={ctx.children(a.id)}
-                task={linked.get(a.id)}
-                onOpen={openAgent}
-                onStop={canSteer && linked.has(a.id) ? () => onStop(linked.get(a.id)!.id) : undefined}
-              />
-            </li>
-          ))}
-        {shownTasks.map((t) =>
-          t.kind === 'subagent' ? (
-            <li key={t.id} className="p-2">
-              <SubagentCard item={taskCard(t)} steps={[]} task={t} onOpen={openAgent} onStop={canSteer ? () => onStop(t.id) : undefined} />
-            </li>
-          ) : (
-            <li key={t.id} className="flex items-center gap-2.5 px-4 py-2">
-              <TaskRow task={t} onGo={go}>
-                <span className="size-1.5 shrink-0 rounded-full bg-info" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-xs">{taskTitle(t)}</span>
-                  <span className="block truncate font-mono text-[11px] text-muted-foreground">{t.output}</span>
-                </span>
-                <span className="font-mono text-[11px] text-faint-foreground">{since(t)}</span>
-              </TaskRow>
-              {stopButton(t)}
-            </li>
-          ),
-        )}
-        {shownRecent.length > 0 && (
+        {agents.map((a) => (
+          <li key={a.id} className="p-2">
+            <SubagentCard
+              item={a}
+              steps={ctx.children(a.id)}
+              task={linked.get(a.id)}
+              onOpen={openAgent}
+              onStop={canSteer && linked.has(a.id) ? () => onStop(linked.get(a.id)!.id) : undefined}
+            />
+          </li>
+        ))}
+        {agentsWithoutCards.map((t) => (
+          <li key={t.id} className="p-2">
+            <SubagentCard item={taskCard(t)} steps={[]} task={t} onOpen={openAgent} onStop={canSteer ? () => onStop(t.id) : undefined} />
+          </li>
+        ))}
+        {recentAgents.length > 0 && (
           <li className="px-4 pb-1 pt-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-faint-foreground">Just finished</li>
         )}
-        {shownRecent.map(({ task: t, at }) => {
-          if (t.kind === 'subagent')
-            return (
-              <li key={t.id} data-testid="task-ended" className="p-2">
-                <SubagentCard item={taskCard(t, at)} steps={[]} onOpen={openAgent} />
-              </li>
-            )
-          const st = STATE[outcome(t)] ?? STATE.completed
-          const result = t.output
-          return (
-            <li key={'ended-' + t.id} data-testid="task-ended" className="flex items-center gap-2.5 px-4 py-2 opacity-80">
-              <TaskRow task={t} onGo={go}>
-                <span className={cn('size-1.5 shrink-0 rounded-full', st.dot)} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline gap-2 text-[13px]">
-                    <span className={cn('truncate font-medium', t.kind !== 'subagent' && 'font-mono text-xs')}>{taskTitle(t)}</span>
-                    <span className={cn('shrink-0 text-[11px]', st.tone)}>{st.word}</span>
-                  </span>
-                  {result && (
-                    <span
-                      className={cn(
-                        'block truncate text-[11.5px] leading-4',
-                        outcome(t) === 'failed' ? 'text-danger' : 'text-muted-foreground',
-                        t.kind !== 'subagent' && 'font-mono text-[11px]',
-                      )}
-                    >
-                      {result}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 font-mono text-[11px] text-faint-foreground">{clock(now - at)} ago</span>
-              </TaskRow>
-            </li>
-          )
-        })}
+        {recentAgents.map(({ task: t, at }) => (
+          <li key={t.id} data-testid="task-ended" className="p-2">
+            <SubagentCard item={taskCard(t, at)} steps={[]} onOpen={openAgent} />
+          </li>
+        ))}
       </ul>
+      )}
     </>
   )
   if (panel) return list
@@ -256,16 +204,16 @@ export function Agents({
         {failure ? (
           <button
             type="button"
-            aria-label={`${taskTitle(failure.task)} failed`}
-            onClick={() => setOpen(failure.task.kind === 'subagent' ? 'agents' : 'jobs')}
+            aria-label={`${failure.title} failed`}
+            onClick={() => setOpen(failure.kind === 'subagent' ? 'agents' : 'jobs')}
             className="flex max-w-56 cursor-pointer items-center gap-1.5 px-2.5 text-danger hover:text-danger-strong"
           >
-            {failure.task.kind === 'subagent' ? (
+            {failure.kind === 'subagent' ? (
               <Users className="size-3.5 shrink-0" />
             ) : (
               <SquareTerminal className="size-3.5 shrink-0" />
             )}
-            <span className="truncate">{taskTitle(failure.task)}</span>
+            <span className="truncate">{failure.title}</span>
             <span className="shrink-0">failed</span>
           </button>
         ) : tasks.length === 1 ? (
@@ -279,7 +227,7 @@ export function Agents({
             <span className="truncate">{short(tasks[0])}</span>
             {since(tasks[0]) && <span className="shrink-0 font-mono text-foreground">{since(tasks[0])}</span>}
           </button>
-        ) : tasks.length > 0 || (totalAgents === 0 && recentTasks.length > 0) ? (
+        ) : tasks.length > 0 || finished.length > 0 ? (
           <button
             type="button"
             aria-label={`${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`}

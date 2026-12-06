@@ -186,6 +186,8 @@ type TaskOutput struct {
 	Text string
 	// Skipped: output was left out before Text (the source kept only its end).
 	Skipped bool
+	// Replace: Text is the whole of what is known of the output, in place of what was kept.
+	Replace bool
 }
 
 // ItemUpdate is an item as the harness now has it. Key is the harness's own id for it: the same
