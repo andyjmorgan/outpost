@@ -1,10 +1,8 @@
 // The one socket this browser shares between its machines (API v2, docs/relay-mux.md). Each
-// machine is reached on a channel of it; a channel carries exactly the frames a v1 socket did,
-// so HostConnection runs on either. The relay serves v2 only with the client_mux feature on:
-// without it relayWire answers null and the caller opens a v1 socket as before.
+// machine is reached on a channel of it, and a channel carries the frames HostConnection speaks.
+// When no socket can be had, a dial fails as host_offline and the caller's recovery tries again.
 
 import { api } from '../auth'
-import { featureOn } from '../features'
 import { ChannelClosed, type Wire } from './connection'
 
 const KIND_CLOSE = 4
@@ -55,8 +53,6 @@ interface Socket {
 }
 
 let current: Promise<Socket> | undefined
-// The server said it does not serve v2 (404), whatever the feature list claimed.
-let unserved = false
 
 const closeFrame = (reason: string) => {
   const r = enc.encode(reason)
@@ -144,9 +140,11 @@ function onText(s: Socket, text: string) {
   }
 }
 
-async function ticket(): Promise<string | null> {
+/** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
+async function ticket(): Promise<string> {
   const res = await api('/api/v2/ws-ticket', { method: 'POST', headers: { 'X-Outpost-Client': 'browser' } })
-  if (res.status === 404) return null
+  // No relay behind the server to take the socket, or one that is not up yet.
+  if (res.status === 404) throw new ChannelClosed('host_offline')
   if (!res.ok) throw new ChannelClosed(res.status === 401 ? 'signed_out' : 'server_error')
   return (await res.json()).ticket
 }
@@ -184,45 +182,25 @@ function attempt(url: string): Promise<Socket | null> {
   })
 }
 
-async function openSocket(): Promise<Socket | null> {
+async function openSocket(): Promise<Socket> {
   const base = location.origin.replace(/^http/, 'ws')
   for (const wait of timing.retry) {
     if (wait) await new Promise((r) => setTimeout(r, wait))
     // A browser cannot tell a spent ticket (401) from a process that is restarting (503), so
     // each try has a ticket of its own.
     const t = await ticket()
-    if (t === null) return null
     const s = await attempt(`${base}/api/v2/clients/connect?ticket=${encodeURIComponent(t)}`)
     if (s) return s
   }
-  throw new NoSocket()
+  // Every try failed. The machines are out of reach for now; recovery dials again later.
+  throw new ChannelClosed('host_offline')
 }
 
-/** No v2 socket could be opened, though the server issued tickets for one. */
-class NoSocket extends Error {}
-
-/** The socket, or null when there is none to be had and a v1 socket should be tried. */
-async function usable(): Promise<Socket | null> {
-  try {
-    return await socket()
-  } catch (e) {
-    // While the feature is being switched on, a server that has it can issue the ticket and
-    // one that has not can be sent the upgrade. A v1 socket still works at either.
-    if (e instanceof NoSocket) return null
-    throw e
-  }
-}
-
-function socket(): Promise<Socket | null> {
+function socket(): Promise<Socket> {
   if (current) return current
-  const opening = openSocket().then(
+  const opening: Promise<Socket> = openSocket().then(
     (s) => {
-      if (!s) {
-        unserved = true
-        if (current === opening) current = undefined
-        return null
-      }
-      promises.set(s, opening as Promise<Socket>)
+      promises.set(s, opening)
       // It can have been retired already: relay.relocate straight after relay.hello.
       if (s.retired && current === opening) current = undefined
       return s
@@ -232,7 +210,7 @@ function socket(): Promise<Socket | null> {
       throw e
     },
   )
-  current = opening as Promise<Socket>
+  current = opening
   return opening
 }
 
@@ -257,20 +235,17 @@ function check(s: Socket) {
  * can look open long after it stopped carrying anything.
  */
 export function checkRelay() {
-  void current?.then((s) => s && check(s), () => {})
+  void current?.then((s) => check(s), () => {})
 }
 
 /**
- * Dials a machine on the shared socket, opening the socket first if there is none. Null when
- * the relay does not serve API v2: the caller uses a v1 socket.
+ * Dials a machine on the shared socket, opening the socket first if there is none. Fails as
+ * host_offline when no socket can be opened.
  */
-export async function relayWire(hostId: string): Promise<Wire | null> {
-  if (unserved || !(await featureOn('client_mux'))) return null
-  let s = await usable()
-  if (!s) return null
+export async function relayWire(hostId: string): Promise<Wire> {
+  let s = await socket()
   // Retired between being opened and being used: one more, and that one is new.
-  if (s.retired) s = await usable()
-  if (!s) return null
+  if (s.retired) s = await socket()
   if (s.retired) throw new ChannelClosed(MOVED)
 
   const sock = s
@@ -321,9 +296,8 @@ export async function relayWire(hostId: string): Promise<Wire | null> {
   }
 }
 
-/** Forgets the socket and what was learnt about the server. For tests. */
+/** Forgets the socket. For tests. */
 export function resetRelay() {
-  void current?.then((s) => s && retire(s, 'socket_closed'), () => {})
+  void current?.then((s) => retire(s, 'socket_closed'), () => {})
   current = undefined
-  unserved = false
 }

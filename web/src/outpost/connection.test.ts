@@ -55,7 +55,7 @@ describe('opening a connection', () => {
   }
   const dial = () => {
     QuietSocket.last = undefined
-    const opening = HostConnection.open({ hostId: 'h1', hostKey: key().pub, identity: key(), pattern: 'KK', ticket: 't', server: 'ws://relay.invalid' })
+    const opening = HostConnection.open({ hostId: 'h1', hostKey: key().pub, identity: key(), pattern: 'KK', local: true, server: 'ws://relay.invalid' })
     const settled = { error: undefined as unknown, done: false }
     opening.then(() => (settled.done = true), (e) => ((settled.error = e), (settled.done = true)))
     return { opening, settled }

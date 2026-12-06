@@ -50,6 +50,12 @@ export class HostConnection {
 }
 `
 
+// In place of outpost/relay.ts: the stand-in connection above needs no socket to the relay.
+const RELAY = `
+export const relayWire = async () => ({})
+export const checkRelay = () => {}
+`
+
 /**
  * A signed-in page (the server's dev mode) with the API and the machines stood in. features are
  * the server's switches; desktop is the machine the desktop app says it runs on, when the page
@@ -76,6 +82,7 @@ async function world(context, { prefs, machines, features = {}, desktop, control
     return { __error: 'method not found' }
   })
   await context.route('**/src/outpost/connection.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: CONNECTION }))
+  await context.route('**/src/outpost/relay.ts*', (route) => route.fulfill({ contentType: 'text/javascript', body: RELAY }))
   // The app's own copy of hosts.ts, for a check to connect with: a module imported from a
   // check is, in some browsers, a second copy that is not signed in.
   await context.route('**/src/main.tsx*', async (route) => {
@@ -95,7 +102,6 @@ async function world(context, { prefs, machines, features = {}, desktop, control
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (path === '/api/v1/config') return json({ dev: true })
     if (path === '/api/v1/features') return json(features)
-    if (path === '/api/v1/ws-ticket') return json({ ticket: 't' })
     if (path === '/api/v1/hosts') return json({ hosts: Object.entries(machines).map(([hostId, m]) => ({ hostId, name: m.name, online: m.online ?? true, hostKey: m.key ?? 'ab'.repeat(32), level: m.level })) })
     const level = /^\/api\/v1\/devices\/([^/]+)\/level$/.exec(path)
     if (level && req.method() === 'PUT') {

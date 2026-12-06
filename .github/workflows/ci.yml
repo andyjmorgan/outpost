@@ -306,8 +306,6 @@ jobs:
         working-directory: web
       # The tests start their own server and agent, with stand-in claude and codex CLIs.
       - run: node web/tests/e2e.mjs chromium
-      - name: The same over one socket for all machines (API v2)
-        run: OUTPOST_E2E_MUX=1 node web/tests/e2e.mjs chromium
       - name: Cancel and resume a worktree with the browser closed
         run: OUTPOST_CHECKOUT_TEST=short node web/tests/e2e.mjs chromium
 

@@ -3,11 +3,9 @@
 // useFeature("...").
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react'
 
-// client_mux: the relay serves API v2 (one socket for all machines, docs/relay-mux.md), and
-// this browser reaches its machines over it (outpost/relay.ts).
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-export type FeatureName = 'github' | 'machine_levels' | 'client_mux' | 'presence'
+export type FeatureName = 'github' | 'machine_levels' | 'presence'
 
 let flags: Record<string, boolean> = {}
 let loaded = false

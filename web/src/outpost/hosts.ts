@@ -150,13 +150,6 @@ async function readRelayHosts(): Promise<RelayHost[]> {
   return visible
 }
 
-/** A short-lived, single-use ticket for one socket, so the sign-in token never goes in a URL. */
-async function ticket(): Promise<string> {
-  const res = await api('/api/v1/ws-ticket', { method: 'POST', headers: { 'X-Outpost-Client': 'browser' } })
-  if (!res.ok) throw new ChannelClosed(res.status === 401 ? 'signed_out' : 'server_error')
-  return (await res.json()).ticket
-}
-
 const open = new Map<string, Promise<HostConnection>>()
 
 const connectionToastClasses = {
@@ -196,12 +189,8 @@ async function dial(hostId: string): Promise<HostConnection> {
     }
   }
   if (!listed.online || !listed.hostKey) throw new ChannelClosed('host_offline')
-  // Through the relay: a channel of the socket this browser shares between its machines where
-  // the relay serves that (API v2), and a socket of its own where it does not.
-  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => {
-    const wire = await relayWire(hostId)
-    return wire ? { wire } : { ticket: await ticket() }
-  }, { relay, pinned })
+  // Through the relay: a channel of the socket this browser shares between its machines.
+  return openChannel(hostId, listed.hostKey, identity, known, listed.name, async () => ({ wire: await relayWire(hostId) }), { relay, pinned })
 }
 
 /**
@@ -214,7 +203,7 @@ async function openChannel(
   identity: Awaited<ReturnType<typeof loadIdentity>>,
   known: Awaited<ReturnType<typeof pinnedHosts>>[number] | undefined,
   name: string | undefined,
-  path: () => Promise<{ ticket: string } | { local: true } | { wire: Wire }>,
+  path: () => Promise<{ local: true } | { wire: Wire }>,
   account: { relay: RelayHost[]; pinned: PinnedHost[] },
 ): Promise<HostConnection> {
   // The key was pinned on first contact. A different one now is either a reinstalled agent or

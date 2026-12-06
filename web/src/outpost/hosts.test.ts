@@ -5,6 +5,8 @@ import { HostConnection } from './connection'
 
 vi.mock('sonner', () => ({ toast: { loading: vi.fn(), success: vi.fn(), dismiss: vi.fn(), error: vi.fn() } }))
 vi.mock('../auth', () => ({ api: vi.fn(), IdentityError: class extends Error {} }))
+// HostConnection.open is stubbed below, so the channel it is handed is never used.
+vi.mock('./relay', () => ({ relayWire: async () => ({}), checkRelay: () => {} }))
 vi.mock('./keystore', () => ({
   loadIdentity: async () => ({}),
   pinnedHosts: async () => ['alpha', 'beta'].map((hostId) => ({ hostId, hostKey: 'aa' })),
@@ -25,7 +27,6 @@ it('gives a relay outage one toast and marks unreachable machines once retries f
   let alphaOnline = false
   vi.mocked(api).mockImplementation(async (path) => {
     if (gatewayDown) return new Response(null, { status: 502 })
-    if (path.endsWith('ws-ticket')) return Response.json({ ticket: 'ticket' })
     return Response.json({ hosts: [
       { hostId: 'alpha', name: 'Alpha', online: alphaOnline, hostKey: 'aa' },
       { hostId: 'beta', name: 'Beta', online: false, hostKey: 'aa' },
@@ -64,7 +65,6 @@ it('clears the unreachable mark once a machine comes back online or is removed',
   let alphaOnline = false
   let alphaListed = true
   vi.mocked(api).mockImplementation(async (path) => {
-    if (path.endsWith('ws-ticket')) return Response.json({ ticket: 'ticket' })
     return Response.json({
       hosts: alphaListed ? [{ hostId: 'alpha', name: 'Alpha', online: alphaOnline, hostKey: 'aa' }] : [],
     })
@@ -102,7 +102,6 @@ it('reopens a path the relay moved without a word, and speaks up only if that do
   const { connect, MOVED } = await import('./hosts')
   const { HostConnection: Conn, ChannelClosed } = await import('./connection')
   vi.mocked(api).mockImplementation(async (path) => {
-    if (path.endsWith('ws-ticket')) return Response.json({ ticket: 'ticket' })
     return Response.json({ hosts: [{ hostId: 'alpha', name: 'Alpha', online: true, hostKey: 'aa' }] })
   })
   const closers: ((reason: string) => void)[] = []
