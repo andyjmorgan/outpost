@@ -31,6 +31,8 @@ the iOS app and the agent, and what a deployment needs.
 
 Nothing changes in the HTTP API. `GET /api/v1/hosts` returns the same fields, and `online` is
 true whichever process holds the machine. A ticket from one process is good at any other, once.
+A client reaches its machines on one socket with a channel per machine; that socket, and what it
+does during a restart (`relay.relocate`), is in [relay-mux.md](relay-mux.md).
 
 ### One new close reason: `relay_moved`
 
@@ -38,14 +40,15 @@ The last frame on a client channel is `[kind = 4 close][reason]`. There is one n
 
 | Reason | Meaning | What the client does |
 |---|---|---|
-| `relay_moved` | This path is closing. The machine is still online. | Open a new connection at once: new ticket, new socket, new handshake. Show nothing. |
+| `relay_moved` | This path is closing. The machine is still online. | Dial the machine again at once and handshake again: on the same socket, or on a new one if the process the socket is at is stopping ([relay-mux.md](relay-mux.md#a-channels-life)). Show nothing. |
 | `host_gone` | The machine's socket has gone. Unchanged. | As today: mark it offline, retry with backoff. |
 
 `relay_moved` is sent in two cases:
 
 1. The machine moved to another process (its agent reconnected, or was asked to move for a
-   restart). The new connection reaches it at its new home.
-2. The process the client is connected to is restarting, and the machine is somewhere else.
+   restart). The new dial reaches it at its new home.
+2. The process the client's socket is at is restarting, and the client did not move its socket
+   in time. Each of its channels is told `relay_moved`, and then the socket is closed with 4411.
 
 A client should treat it as a reconnect it does not mention: no toast, no offline mark, no
 spinner unless the new connection takes longer than about a second. A request that was in
@@ -70,16 +73,18 @@ sequenceDiagram
     participant B as Process B
     participant M as Machine's agent
     Note over A: stops being sent new connections
+    A->>C: relay.relocate {withinSeconds: 30}
     A->>M: host.relocate {withinSeconds: 30}
+    C->>B: new ticket, second socket
     M->>B: second socket, proves its key
     Note over B: B now holds the machine
-    A->>C: close relay_moved
+    A->>C: close relay_moved (the channel on the first socket)
     A->>M: closes the first socket (4410)
-    C->>B: new ticket, new socket, new handshake
+    C->>B: dial and handshake on the second socket, then closes the first
     Note over C,M: sessions carry on, the machine was never offline
 ```
 
-The gap a client sees is its own reconnect: one ticket request and one handshake.
+The gap a client sees is its own reconnect: one ticket request and one handshake per machine.
 
 ## What the agent sees
 
@@ -152,5 +157,3 @@ of one stopping; a copy with a different key is still refused (1013).
   machines are listed offline for up to 20 seconds first.
 - A machine-to-machine channel open during a restart ends with `host_gone`; the caller dials
   again.
-- A v1 client needs one socket per machine. API v2 carries all of an account's machines on one
-  socket: see [relay-mux.md](relay-mux.md).

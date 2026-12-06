@@ -17,7 +17,7 @@ Traffic is measured at the server. An inbound message counts when read, an outbo
 
 ## Native iOS clients
 
-Send the following header on `POST /api/v1/ws-ticket` or on the WebSocket upgrade to `/api/v1/clients/connect`. The ticket carries its category through redemption. An explicit type on the upgrade takes precedence. Only a ticket bought with the Outpost app's own sign-in (the web client's token, which the web, desktop and iOS apps use) carries a category: a socket opened with any other token of the account, such as the one the MCP service forwards, is always Other, whatever header it sends.
+Send the following header on `POST /api/v2/ws-ticket` or on the WebSocket upgrade to `/api/v2/clients/connect` ([relay-mux.md](relay-mux.md)). The ticket carries its category through redemption. An explicit type on the upgrade takes precedence. Only a ticket bought with the Outpost app's own sign-in (the web client's token, which the web, desktop and iOS apps use) carries a category: a socket opened with any other token of the account, such as the one the MCP service forwards, is always Other, whatever header it sends.
 
 ```http
 X-Outpost-Client: ios
@@ -73,7 +73,7 @@ When the relay runs as more than one process ([relay-ha.md](relay-ha.md)), every
 | `outpost.relay.mesh.peers` | Gauge | None | Other processes this one holds a connection to. |
 | `outpost.relay.host.closes` | Counter | `reason` | Machine sockets the relay closed. `fenced`: a newer connection of the machine took over (every move counts one). `revoked`: the machine was removed. `restarting`: still here when a drain ran out of time. `silent`: said nothing for 75 seconds. `key_held`: refused, because a live connection holds the machine with another key. |
 | `outpost.relay.drain.machines` | Counter | `outcome` | Machines on a process when it was told to stop: `moved` in time, or `closed` at the end. |
-| `outpost.relay.drain.clients` | Counter | `outcome` | The same for clients whose machine is at another process. |
+| `outpost.relay.drain.clients` | Counter | `outcome` | The same for client sockets on the process, which are asked to move (`relay.relocate`): `moved` if the client closed it in time, `closed` if it was closed at the end. |
 | `outpost.relay.draining` | Gauge | None | 1 once the process has been told to stop, else 0. |
 | `outpost.relay.alerts.held` | Counter | `outcome` | Alerts that waited for an app to say the person saw them ([contract.md](contract.md#alerts-seen-in-an-app)). `seen`: an app said so, and the phone was left alone. `unseen`: none did in 10 seconds (20 when the wait was for a desktop notification), and the phone was alerted. `answered`: the request was answered while it waited, and nothing was sent. `flushed`: sent because the process was stopping. `unseen` close to `seen` means clients are in use but not reporting: look for a client that can't reach the machine, or `NOTIFY` not crossing between processes. |
 | `outpost.relay.alerts.kept` | Counter | `outcome` | Alerts an app said were seen, kept until the request was answered. `answered`: it was, and the phone was left alone. `left`: everyone stopped using Outpost first, and the phone was alerted. `late`: still not answered 15 minutes after it was seen, and the phone was alerted. |
@@ -84,6 +84,6 @@ The mesh series are counted at the process that opened the channel, so their sum
 
 What to watch during a restart: `drain.machines` with `outcome:closed` should be zero once every agent understands `host.relocate`; `host.closes` with `reason:fenced` should rise by the number of machines moved and then stop. `fenced` rising steadily with no restart is two copies of one enrolment taking a machine from each other.
 
-The series for clients on one socket (API v2), `outpost.relay.mux.*`, are described in [relay-mux.md](relay-mux.md#telemetry).
+The series for clients' sockets and their channels, `outpost.relay.mux.*`, are described in [relay-mux.md](relay-mux.md#telemetry).
 
 [Datadog Agent OTLP setup](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/) · [OTLP metric types in Datadog](https://docs.datadoghq.com/opentelemetry/reference/otlp_metric_types/)
