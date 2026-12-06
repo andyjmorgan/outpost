@@ -117,9 +117,10 @@ async function recentFolders(conn: HostConnection, info: HostInfo): Promise<stri
     )
     .slice(0, RECENT_FOLDERS);
 }
-const worktreePath = (repo: string, branch: string) =>
+export const defaultSessionBranch = (short: string) => `outpost/session-${short}`;
+export const worktreePath = (repo: string, branch: string) =>
   `${repo.replace(/\/+$/, "")}/${WORKTREES_DIR}/${branch.replace(/\/+$/, "").split("/").pop() || branch}`;
-const validBranch = (n: string) =>
+export const validBranch = (n: string) =>
   /^[A-Za-z0-9._/-]+$/.test(n) &&
   !n.startsWith("-") &&
   !n.startsWith("/") &&
@@ -505,7 +506,7 @@ export function NewSessionDialog({
   const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
-  const branch = worktreeName ?? `claude/session-${short}`;
+  const branch = worktreeName ?? defaultSessionBranch(short);
   const localBranch = repoHere?.current || repoHere?.branches[0] || "";
   const upstream = repoHere?.publishedMain;
   const published = upstream ? `published ${upstream}` : null;
