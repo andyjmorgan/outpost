@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { ArrowDown, ArrowLeft, Check, ChevronRight, CircleAlert, Copy, Download, Folder, MessageSquare, Square } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Check, CircleAlert, Copy, Download, Folder, MessageSquare, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
@@ -386,30 +386,36 @@ export function TaskList({
             </div>
             <ul className="space-y-0.5 px-2">
               {group.tasks.map((t) => (
-                <li key={t.id} className="flex items-center gap-1">
+                <li
+                  key={t.id}
+                  className={cn(
+                    'relative rounded-lg border',
+                    selected === t.id ? 'border-border bg-card' : 'border-transparent hover:bg-elevated',
+                  )}
+                >
                   <button
                     type="button"
                     aria-label={`Inspect ${t.title}`}
                     aria-current={selected === t.id ? 'true' : undefined}
                     onClick={(e) => onSelect(t.id, e.currentTarget)}
-                    className={cn(
-                      'group flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2.5 text-left',
-                      selected === t.id ? 'border-border bg-card' : 'border-transparent hover:bg-elevated',
-                    )}
+                    className="flex w-full min-w-0 cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2.5 text-left"
                   >
                     <span className="mt-0.5">
                       <ProviderMark harness={t.harness} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium">{t.title}</span>
+                      <span className={cn('block truncate text-[13px] font-medium', stoppable(t) && onStop && 'pr-6')}>{t.title}</span>
                       <span className="mt-1.5 flex items-center justify-between gap-2">
                         <TaskStatusLabel status={t.status} />
                         <span className="shrink-0 font-mono text-[10px] text-faint-foreground">{elapsed(t, now)}</span>
                       </span>
                     </span>
-                    <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-faint-foreground @3xl:hidden" />
                   </button>
-                  {t.status === 'running' && t.canStop && onStop && <RowStop task={t} onStop={onStop} canSteer={canSteer} />}
+                  {stoppable(t) && onStop && (
+                    <span className="absolute top-1.5 right-1.5">
+                      <RowStop task={t} onStop={onStop} canSteer={canSteer} />
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -420,6 +426,10 @@ export function TaskList({
 }
 
 /** Stop beside a running task's row: only that task, as in its details. */
+function stoppable(t: TaskView) {
+  return t.status === 'running' && t.canStop
+}
+
 function RowStop({ task, onStop, canSteer }: { task: TaskView; onStop: (id: string) => StopResult; canSteer: boolean }) {
   const { stopping, stop } = useStop(task, onStop)
   return (
