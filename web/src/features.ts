@@ -3,8 +3,8 @@
 // useFeature("...").
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react'
 
-// client_mux: the relay serves API v2 (one socket for all machines, docs/relay-mux.md). No
-// client code uses it yet.
+// client_mux: the relay serves API v2 (one socket for all machines, docs/relay-mux.md), and
+// this browser reaches its machines over it (outpost/relay.ts).
 export type FeatureName = 'github' | 'machine_levels' | 'client_mux'
 
 let flags: Record<string, boolean> = {}
@@ -25,6 +25,12 @@ function load() {
     .catch(() => {
       loading = undefined
     }))
+}
+
+/** Whether a flag is on, once the server has said. False when it cannot be asked. */
+export async function featureOn(name: FeatureName): Promise<boolean> {
+  await load()
+  return flags[name] === true
 }
 
 export function useFeature(name: FeatureName): boolean {
