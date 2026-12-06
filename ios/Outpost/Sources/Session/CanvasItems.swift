@@ -97,12 +97,19 @@ struct CommandStepView: View {
                 label: item.body["background"] == .bool(true) ? "Background command" : "Command",
                 summary: described.isEmpty ? StepText.firstLine(command) : described, mono: described.isEmpty, open: $open,
                 copies: [("Copy command", command)] + (output.isEmpty ? [] : [("Copy output", TerminalText.clean(output))])) {
+            CodeBlock(text: command, prompt: true, copyLabel: "Copy command")
             if let description = item.text("description"), !description.isEmpty {
                 Text(verbatim: description).opFont(.footnote).foregroundStyle(c.mutedForeground)
             }
-            TerminalTranscript(command: command, output: TerminalText.clean(output),
-                               exitCode: item.body["exitCode"]?.intValue, running: item.status == "running",
-                               truncated: item.body["outputTruncated"] == .bool(true))
+            if !output.isEmpty {
+                CodeBlock(text: TerminalText.clean(output), copyLabel: "Copy output", shares: true)
+            } else if item.status != "running" {
+                NoOutput()
+            }
+            if let line = StepText.exitLine(exitCode: item.body["exitCode"]?.intValue,
+                                            truncated: item.body["outputTruncated"] == .bool(true)) {
+                Text(line).opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         }
     }
 }
@@ -558,51 +565,6 @@ struct StateWord: View {
                 .foregroundStyle(status == "waiting" ? c.warning : status == "failed" || status == "blocked" ? c.danger : c.mutedForeground)
         default:
             EmptyView()
-        }
-    }
-}
-
-/// A command as a terminal shows it: the prompt line, what it printed, and how it ended.
-struct TerminalTranscript: View {
-    let command: String
-    let output: String
-    let exitCode: Int?
-    let running: Bool
-    let truncated: Bool
-    @Environment(\.op) private var c
-
-    var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 6) {
-                (Text("$ ").foregroundColor(c.accent) + Text(verbatim: command).foregroundColor(c.codeForeground))
-                if truncated { Text(verbatim: "…").foregroundStyle(c.faintForeground) }
-                if !output.isEmpty {
-                    Text(verbatim: output).foregroundStyle(c.mutedForeground)
-                } else if !running {
-                    Text("No output").foregroundStyle(c.faintForeground)
-                }
-                if running {
-                    Text(verbatim: "▍").foregroundStyle(c.faintForeground)
-                } else if let exitCode, exitCode != 0 {
-                    Text("exit \(exitCode)").foregroundStyle(c.danger)
-                }
-            }
-            .opFont(.monoCode)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 10).padding(.horizontal, 12)
-        }
-        .frame(maxHeight: 360)
-        .fixedSize(horizontal: false, vertical: true)
-        .defaultScrollAnchor(.bottom)
-        .background(c.code, in: RoundedRectangle(cornerRadius: OPRadius.sm))
-        .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border, lineWidth: 1))
-        .contextMenu {
-            Button("Copy Command", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
-            if !output.isEmpty {
-                Button("Copy Output", systemImage: "doc.on.doc") { UIPasteboard.general.string = output }
-                ShareLink(item: output)
-            }
         }
     }
 }
