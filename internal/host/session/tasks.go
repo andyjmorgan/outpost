@@ -258,6 +258,19 @@ func keepTail(text string, limit int) (string, bool) {
 	return text[cut:], true
 }
 
+// alignStart drops a partial first line (when a line starts soon after) and any bytes of a
+// character cut in two, from text that was cut at its start.
+func alignStart(text string) string {
+	if i := strings.IndexByte(text, '\n'); i >= 0 && i < 4096 && i+1 < len(text) {
+		return text[i+1:]
+	}
+	cut := 0
+	for cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut++
+	}
+	return text[cut:]
+}
+
 // ---- retained output ----
 
 // TaskOutputPage is what is kept of a background command's output.
@@ -280,10 +293,14 @@ func (s *Store) AppendTaskOutput(ctx context.Context, sessionID string, out Task
 	if out.Replace {
 		text, truncated = "", false
 	}
+	chunk := out.Text
 	if out.Skipped {
+		// Something before this chunk was left out, so it likely starts partway through a line
+		// (or a character): start it where a line starts, as keepTail would.
 		truncated = true
+		chunk = alignStart(chunk)
 	}
-	text, cut := keepTail(text+out.Text, TaskOutputKeep)
+	text, cut := keepTail(text+chunk, TaskOutputKeep)
 	if _, err = s.db.ExecContext(ctx, `INSERT INTO task_output (session_id, task_id, text, truncated, updated) VALUES (?,?,?,?,?)
 		ON CONFLICT(session_id, task_id) DO UPDATE SET text=excluded.text, truncated=excluded.truncated, updated=excluded.updated`,
 		sessionID, out.ID, text, truncated || cut, time.Now().UnixNano()); err != nil {

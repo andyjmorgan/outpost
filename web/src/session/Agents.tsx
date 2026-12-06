@@ -113,6 +113,7 @@ export function Agents({
       onStop={onStop}
       onReveal={reveal}
       canSteer={canSteer}
+      visible={visible}
     />
   )
 

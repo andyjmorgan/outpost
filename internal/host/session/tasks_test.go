@@ -180,6 +180,17 @@ func TestRetainedOutputIsBoundedAndHonest(t *testing.T) {
 		t.Fatalf("skipped output: %+v", out)
 	}
 
+	// A chunk the adapter already cut to size starts where a line (or at least a character)
+	// does, as what Outpost cuts itself does.
+	for in, want := range map[string]string{"é partial line\nnext\n"[1:]: "next\n", "é and no newline"[1:]: " and no newline"} {
+		if err := r.store.AppendTaskOutput(r.ctx, "s", TaskOutput{ID: "v", Text: in, Skipped: true, Replace: true}); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := r.store.TaskOutput(r.ctx, "s", "v"); !out.Truncated || out.Text != want || !utf8.ValidString(out.Text) {
+			t.Fatalf("cut chunk %q kept as %+v", in, out)
+		}
+	}
+
 	// The harness's complete final output replaces what was pieced together.
 	if err := r.store.AppendTaskOutput(r.ctx, "s", TaskOutput{ID: "u", Text: "all\nof it\n", Replace: true}); err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { ArrowDown, ArrowLeft, Check, ChevronRight, CircleAlert, Copy, Download, Folder, MessageSquare, Square } from 'lucide-react'
 import { toast } from 'sonner'
@@ -56,6 +56,17 @@ function useNow(on: boolean) {
 /** What asking to stop gives back; it settles when the request is taken or refused. */
 export type StopResult = void | boolean | Promise<boolean | void>
 
+function usePageVisible() {
+  return useSyncExternalStore(
+    (on) => {
+      document.addEventListener('visibilitychange', on)
+      return () => document.removeEventListener('visibilitychange', on)
+    },
+    () => document.visibilityState !== 'hidden',
+    () => true,
+  )
+}
+
 type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
 
 /**
@@ -63,11 +74,14 @@ type Loaded = TaskOutput & { state: 'loading' | 'ready' | 'error' | 'latest' }
  * runs, every five once it has ended (a harness can say a command ended before the last of its
  * output is in), and at once whenever its status or exit code changes.
  */
-function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput>): Loaded {
+function useTaskOutput(task: TaskView, load: ((id: string) => Promise<TaskOutput>) | undefined, shown: boolean): Loaded {
   const [out, setOut] = useState<Loaded>({ text: '', truncated: false, state: 'loading' })
   const running = task.status === 'running'
+  // Not asked for while nobody can see it (another tab, a folded pane, a hidden page); asked
+  // for at once when it can be seen again.
+  const active = shown && usePageVisible()
   useEffect(() => {
-    if (!load) return
+    if (!load || !active) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const tick = () =>
@@ -82,7 +96,7 @@ function useTaskOutput(task: TaskView, load?: (id: string) => Promise<TaskOutput
       live = false
       clearTimeout(timer)
     }
-  }, [task.id, task.status, task.exitCode, running, load])
+  }, [task.id, task.status, task.exitCode, running, load, active])
   // A host that keeps no output has only the latest line, which is never all of it.
   if (!load) return { text: task.latest ?? '', truncated: true, state: 'latest' }
   return out
@@ -98,6 +112,7 @@ export function TaskDetails({
   onStop,
   onReveal,
   canSteer = true,
+  shown = true,
   className,
 }: {
   task: TaskView
@@ -106,11 +121,13 @@ export function TaskDetails({
   onStop?: (id: string) => StopResult
   onReveal?: (itemId: string) => void
   canSteer?: boolean
+  /** Whether it can be seen: output is not asked for while it can't. */
+  shown?: boolean
   className?: string
 }) {
   const running = task.status === 'running'
   const now = useNow(running)
-  const out = useTaskOutput(task, load)
+  const out = useTaskOutput(task, load, shown)
   const lines = outputLines(out.text)
   const [following, setFollowing] = useState(true)
   const [copied, setCopied] = useState(false)
@@ -215,7 +232,7 @@ export function TaskDetails({
 
       <div className="shrink-0 px-4 pt-4 @3xl:px-5">
         {task.command && (
-          <div className="overflow-hidden rounded-md border border-border bg-code px-3 py-2.5">
+          <div className="max-h-32 overflow-y-auto rounded-md border border-border bg-code px-3 py-2.5" tabIndex={0} aria-label="Command">
             <code className="block whitespace-pre-wrap break-words text-xs leading-5 text-code-foreground [overflow-wrap:anywhere]">
               <span className="select-none text-faint-foreground">$ </span>
               {task.command}
@@ -377,6 +394,7 @@ export function BackgroundTasksView({
   onStop,
   onReveal,
   canSteer,
+  visible = true,
   header,
   className,
 }: {
@@ -386,6 +404,8 @@ export function BackgroundTasksView({
   onStop?: (id: string) => StopResult
   onReveal?: (itemId: string) => void
   canSteer: boolean
+  /** Whether the view can be seen (its pane may stay mounted while folded or on another tab). */
+  visible?: boolean
   header?: React.ReactNode
   className?: string
 }) {
@@ -397,7 +417,7 @@ export function BackgroundTasksView({
   const task = all.find((t) => t.id === selected) ?? null
   const shown = task ?? all[0] ?? null
   const details = (t: TaskView, back: boolean) => (
-    <TaskDetails key={t.id} task={t} load={load} onBack={back ? () => setSelected(null) : undefined} onStop={onStop} onReveal={onReveal} canSteer={canSteer} />
+    <TaskDetails key={t.id} task={t} load={load} onBack={back ? () => setSelected(null) : undefined} onStop={onStop} onReveal={onReveal} canSteer={canSteer} shown={visible} />
   )
   return (
     <div className={cn('@container flex min-h-0 flex-1 flex-col', className)} data-testid="background-tasks">
