@@ -1,5 +1,7 @@
 # Gemini in Outpost
 
+The [control mockups](controls/README.md) propose richer tool rows, diffs, plans and a revised Gemini mark. They include an interactive preview and phone/desktop screenshots for review; they do not change live sessions.
+
 The host adapter uses the personal Google sign-in in Antigravity CLI. Its wire ID is `antigravity`. Users see **Gemini**. The first release supports a session on the host's default Google login with explicitly selected Full access. The host rejects other permission modes and Plan before recording a new session. The usual terminal-scope check still applies.
 
 ## New session
