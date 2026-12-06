@@ -430,7 +430,7 @@ struct ComposerPanel: View {
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Text("Image").opFont(.footnote)
+                    Text("Attachment").opFont(.footnote)
                     Spacer(minLength: 8)
                     HStack(spacing: 4) {
                         Text("Add").opFont(.footnoteMedium)
