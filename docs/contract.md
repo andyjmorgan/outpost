@@ -782,7 +782,7 @@ PUT /api/v1/presence
 Authorization: Bearer <client access token>
 Content-Type: application/json
 
-{"client":"<uuid>","kind":"web","state":"active"}
+{"client":"<uuid>","kind":"web","state":"active","seen":true}
 ```
 
 | Field | Values |
@@ -790,6 +790,7 @@ Content-Type: application/json
 | `client` | A UUID the window or app installation makes up once and keeps. |
 | `kind` | `web`, `desktop` or `ios`. |
 | `state` | `active`: the window is showing and focused, and had input in the last 3 minutes. `nearby`: not active, but the person is at this computer (desktop app only; nothing reports it yet). `away`: anything else. |
+| `seen` | Optional. `true`: this client tells the relay which requests it showed the person ([below](#alerts-seen-in-an-app)). |
 
 The answer is 204. A lease runs out 45 seconds after the relay received it; the client's clock
 is never used. A client sends on every change of state, and every 15 seconds while `active`
@@ -808,16 +809,55 @@ away, so a client that crashes, sleeps or goes offline stops counting within 45 
 
 A lifecycle alert goes to the phone unless one of these holds:
 
-- a client of the account holds an `active` lease;
 - the iOS app has a channel open through the relay;
 - a browser or the desktop app has a channel open through the relay, and the relay doesn't
-  have `OUTPOST_FEATURE_PRESENCE_ONLY=true`.
+  have `OUTPOST_FEATURE_PRESENCE_ONLY=true`;
+- a client of the account holds an `active` lease. A request that needs a decision then
+  waits to be seen, as described next.
 
-The last one is how the relay decided before leases, and it stays until the clients that
+The second one is how the relay decided before leases, and it stays until the clients that
 report leases are out. With `presence_only` on, a client from before leases holds nothing
 back, so the phone gets every alert until that tab reloads or that app updates. When the
 relay can't read the leases, it sends the alert. An explicit `notify_operator` alert always
 goes to the phone.
+
+### Alerts seen in an app
+
+An `active` lease says someone is using an app, not that they saw this request: the app's
+channel to that machine may be down. So the relay holds an `approval` or `question` alert
+for 10 seconds, and the client that shows the request says so:
+
+```http
+POST /api/v1/alerts/seen
+Authorization: Bearer <client access token>
+Content-Type: application/json
+
+{"host":"<machine id>","session":"<session id>","request":"<request id>"}
+```
+
+The answer is 204, whether or not such an alert was held. `request` is optional; without it
+the word covers whatever the session is asking.
+
+- **Seen in time:** the phone is not alerted.
+- **Not seen in 10 seconds:** the phone is alerted, even if someone is still in the app.
+- A client sends it only when it is `active` and has put the request on screen: its toast,
+  or the session itself when that is the one open. The relay ignores it unless a client of
+  the account holds an `active` lease, so an app nobody is using can't quiet the phone.
+- It may arrive before the machine's own word of the request. The relay remembers it for
+  30 seconds.
+- `completed` and `failed` alerts are never held. While a client is `active` they stay off
+  the phone; otherwise they go at once.
+- The relay waits only when every client holding an `active` lease sent `"seen": true` with
+  it. A client from before this (it sends no `seen`) can't be waited for, so while one is
+  `active` the alert stays off the phone, as it did before.
+- The same request reported twice while it is held is one alert.
+- When in doubt the phone is alerted: the relay can't read the leases, word that the alert
+  was seen is lost between relay processes, the alert names no session, or the relay is
+  stopping. A relay that stops in an orderly way sends what it holds first. One that
+  crashes loses what it holds.
+
+The relay learns that a request it already knew of was seen, and nothing else: not which
+client saw it, and not what is on screen otherwise.
 
 ## 10. Models and limits
 

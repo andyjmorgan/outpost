@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/andyjmorgan/outpost/internal/webapp"
 )
@@ -27,6 +29,15 @@ type shell interface {
 	Navigate(path string)
 	// OpenExternal opens a URL in the system browser.
 	OpenExternal(url string) error
+	// Window is the window's state, and the person's at the computer, now.
+	Window() windowState
+	// AllowNotifications asks the system for leave to show notifications, where it wants
+	// asking, and reports whether the app has it.
+	AllowNotifications() bool
+	// Notify shows a system notification. A click on it brings the window to its path.
+	Notify(n notice) error
+	// Withdraw takes a notification back.
+	Withdraw(id string)
 }
 
 const (
@@ -60,8 +71,9 @@ const (
 //     for it: /desktop/callback, which the system browser is sent to, /desktop/enter, which
 //     the window is, and /desktop/host, a socket.
 //   - Those checks stop a browser, not a program: anything on the computer can send any header.
-//     So /desktop/self, /desktop/open and /desktop/host also need the launch key, a random
-//     value made at each start that only the window holds, as a cookie (see enter).
+//     So the app's own paths also need the launch key, a random value made at each start that
+//     only the window holds, as a cookie (see enter). All but the two that are how a browser
+//     or the window first arrives: /desktop/callback and /desktop/enter.
 //   - The Outpost server's answers are passed through with a content policy that lets them
 //     do nothing as a page, and without cookies either way (see newServer).
 type server struct {
@@ -74,6 +86,10 @@ type server struct {
 	self     func() desktopSelf
 	proxy    *httputil.ReverseProxy
 	http     *http.Client
+	hub      *hub // what the app tells the page as it happens (events.go)
+	// devServer says the app was built to work with another Outpost server than the real one
+	// (main.go, controlPlane). Only then may that server ask for no sign-in at all.
+	devServer bool
 
 	mu sync.Mutex
 	// signIns is the state of each sign-in the app sent the system browser to, and when.
@@ -105,7 +121,7 @@ func newServer(origin string, upstream, issuer *url.URL, key string, web fs.FS, 
 		return nil, errors.New("the identity provider must be an https address")
 	}
 	s := &server{origin: origin, upstream: upstream, issuer: issuer, key: key, client: webapp.HandlerFS(web, markIndex), shell: sh, self: self,
-		http: &http.Client{Timeout: 10 * time.Second}, signIns: map[string]time.Time{}}
+		http: &http.Client{Timeout: 10 * time.Second}, hub: newHub(), signIns: map[string]time.Time{}}
 	s.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
@@ -170,11 +186,25 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			self := s.self()
 			self.ControlPlane = s.upstream.Scheme + "://" + s.upstream.Host
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(self)
+			writeJSON(w, self)
 		case "/desktop/open":
 			s.open(w, r)
+		case "/desktop/window":
+			if r.Method != http.MethodGet {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			writeJSON(w, s.shell.Window())
+		case "/desktop/events":
+			s.events(w, r)
+		case "/desktop/notifications":
+			if r.Method != http.MethodPost {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			writeJSON(w, map[string]bool{"allowed": s.shell.AllowNotifications()})
+		case "/desktop/notify":
+			s.notify(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -215,6 +245,52 @@ func (s *server) hasKey(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// notify shows a system notification for the page (POST), or takes one back (DELETE ?id=).
+// The page decides when: for a session that needs the person, while they are at the computer
+// and not in Outpost. A click can only lead to a path of the client itself.
+func (s *server) notify(w http.ResponseWriter, r *http.Request) {
+	plain := func(v string, max int) bool {
+		return utf8.ValidString(v) && utf8.RuneCountInString(v) <= max && !strings.ContainsFunc(v, unicode.IsControl)
+	}
+	switch r.Method {
+	case http.MethodDelete:
+		id := r.URL.Query().Get("id")
+		if id == "" || !plain(id, 200) {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s.shell.Withdraw(id)
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodPost:
+		var n notice
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&n) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		n.Title, n.Body = strings.TrimSpace(n.Title), strings.TrimSpace(n.Body)
+		if n.ID == "" || !plain(n.ID, 200) || n.Title == "" || !plain(n.Title, 200) || !plain(n.Body, 300) || !localPath(n.Path) {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		switch err := s.shell.Notify(n); {
+		case errors.Is(err, errNoNotifications):
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case err != nil:
+			http.Error(w, "the notification could not be shown: "+err.Error(), http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 // callback is where the identity provider sends the system browser after sign-in. The answer
@@ -336,7 +412,8 @@ type signInConfig struct {
 // config answers /api/v1/config, which tells the client where to sign in. The addresses are
 // the identity provider's own, found by the Outpost server, so they are still asked of it. But
 // the app is built for one identity provider, and an answer that names another, or no sign-in
-// at all, is refused, not passed on.
+// at all, is refused, not passed on. A test build, made for another server, takes "no sign-in"
+// from it: that is what `outpost --dev` says.
 func (s *server) config(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -372,7 +449,10 @@ func (s *server) signInConfig(ctx context.Context) (*signInConfig, error) {
 		return nil, err
 	}
 	if cfg.Dev {
-		return nil, errors.New("the server asks for no sign-in")
+		if !s.devServer {
+			return nil, errors.New("the server asks for no sign-in")
+		}
+		return &signInConfig{Dev: true}, nil
 	}
 	if strings.TrimSuffix(cfg.Issuer, "/") != strings.TrimSuffix(s.issuer.String(), "/") {
 		return nil, errors.New("the server names an identity provider this app does not use")

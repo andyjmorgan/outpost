@@ -34,6 +34,8 @@ Open Outpost on the other device and sign in with the same account. Select the s
 
 At desktop width, you can also [open a terminal](/docs/terminal/). See [iPhone and iPad access](/docs/ios/) for Safari and native app notifications.
 
+A background browser tab does not keep your phone quiet. While you use the console, it reports when it displays an approval or question so Outpost can avoid a duplicate phone alert. See [when notifications reach each device](/docs/notifications/).
+
 ## Work in the session canvas
 
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).

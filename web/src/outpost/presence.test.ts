@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientId, IDLE_MS, RENEW_MS, reportPresence, trackPresence, type PresenceEnv, type PresenceState, type ReportEnv } from './presence'
+import { clientId, desktopEnv, IDLE_MS, RENEW_MS, reportPresence, trackPresence, type PresenceEnv, type PresenceState, type ReportEnv, type ShellEnv, type WindowWord } from './presence'
 
 // A page whose clock, visibility, focus and input the test drives. Timers and intervals fire
 // as the clock is advanced, unless the computer is asleep.
@@ -142,6 +142,123 @@ describe('presence', () => {
   })
 })
 
+// Lets promise chains run.
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+
+// The desktop app around the page: it answers when asked, and says when its window changes.
+function fakeShell(word: WindowWord | null) {
+  let listener = (_: WindowWord) => {}
+  const shell = {
+    word,
+    asked: 0,
+    env: undefined as unknown as ShellEnv,
+    /** The app's event: the window changed. */
+    say(w: WindowWord) {
+      shell.word = w
+      listener(w)
+    },
+  }
+  shell.env = {
+    ask: async () => {
+      shell.asked++
+      return shell.word
+    },
+    listen(fn) {
+      listener = fn
+      return () => {}
+    },
+  }
+  return shell
+}
+
+describe('presence in the desktop app', () => {
+  it('is away until the app has said its window is showing and focused', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: true })
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    // The web view says visible and focused, but only the app's word counts.
+    expect(p.active()).toBe(false)
+    await settle()
+    expect(p.active()).toBe(true)
+  })
+
+  it('is away while the app says hidden, whatever the web view says', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: true })
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    await settle()
+    // Closed to the tray. The web view goes on reporting visible and focused, and gets input.
+    shell.say({ visible: false, focused: false })
+    expect(p.active()).toBe(false)
+    page.input()
+    expect(p.active()).toBe(false)
+    shell.say({ visible: true, focused: true })
+    expect(p.active()).toBe(true)
+  })
+
+  it('is away while the window is showing behind another', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: false })
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    await settle()
+    expect(p.active()).toBe(false)
+  })
+
+  it('still goes away after three minutes without input in a focused window', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: true })
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    await settle()
+    page.advance(IDLE_MS)
+    await settle()
+    expect(p.active()).toBe(false)
+    page.input()
+    expect(p.active()).toBe(true)
+  })
+
+  it('asks the app again when the web view notices something, and every 15 seconds', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: true })
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    await settle()
+    expect(shell.asked).toBe(1)
+    // The app hid the window and its event was lost. The web view saw a blur.
+    shell.word = { visible: false, focused: false }
+    page.focus(false)
+    await settle()
+    expect(shell.asked).toBe(2)
+    expect(p.active()).toBe(false)
+    // Shown again, with nothing said at all: found at the next look.
+    shell.word = { visible: true, focused: true }
+    page.advance(RENEW_MS)
+    await settle()
+    expect(p.active()).toBe(true)
+  })
+
+  it('stays away when the app cannot answer', async () => {
+    const page = fakePage()
+    const shell = fakeShell(null)
+    const p = trackPresence(desktopEnv(page.env, shell.env))
+    await settle()
+    page.input()
+    expect(p.active()).toBe(false)
+  })
+
+  it('reports to the server from the app\'s word', async () => {
+    const page = fakePage()
+    const shell = fakeShell({ visible: true, focused: true })
+    const server = fakeServer(page)
+    reportPresence(trackPresence(desktopEnv(page.env, shell.env)), server.env)
+    await settle()
+    expect(server.sent).toEqual(['active'])
+    shell.say({ visible: false, focused: false })
+    await settle()
+    expect(server.sent).toEqual(['active', 'away'])
+  })
+})
+
 // A server that records what it is told. Reports settle when the test says.
 function fakeServer(page: ReturnType<typeof fakePage>) {
   const sent: PresenceState[] = []
@@ -180,10 +297,6 @@ function fakeServer(page: ReturnType<typeof fakePage>) {
   return server
 }
 
-// Lets promise chains run.
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve()
-}
 
 describe('presence lease', () => {
   it('says active at once, renews every 15 seconds, and says away once', async () => {

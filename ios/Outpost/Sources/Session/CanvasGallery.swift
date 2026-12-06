@@ -210,7 +210,7 @@ struct CanvasGallery: View {
                             quietFor: TimeInterval = 4, github: String? = nil) -> SessionPreparation {
         let now = Date()
         var json: [String: JSONValue] = [
-            "phase": .string(phase), "key": "k", "attempt": .string("a-\(phase)"), "branch": "claude/session-67d3d7",
+            "phase": .string(phase), "key": "k", "attempt": .string("a-\(phase)"), "branch": "outpost/session-67d3d7",
             "from": .string(from), "commit": "7e23269c1f",
             "startedAt": .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-64))),
             "reportedAt": .string(ISO8601DateFormatter().string(from: now.addingTimeInterval(-quietFor))),
@@ -235,7 +235,7 @@ struct CanvasGallery: View {
         ("finalizing", preparation("finalizing"), true),
         ("cancelled", preparation("cancelled"), true),
         ("fetch failed", preparation("failed", error: "Git could not fetch the branch. Check the connection and remote address.", fetchFailed: true), true),
-        ("failed", preparation("failed", from: "main", error: "branch claude/session-67d3d7 already exists"), true),
+        ("failed", preparation("failed", from: "main", error: "branch outpost/session-67d3d7 already exists"), true),
         ("worktree taken", preparation("failed", from: "main", error: "there is already a worktree at /home/me/outpost/.claude/worktrees/session-67d3d7; choose another branch name"), true),
     ]
 

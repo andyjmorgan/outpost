@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,13 +30,18 @@ import (
 // version is stamped at build time: -ldflags "-X main.version=v0.1.N".
 var version = "dev"
 
+// controlPlane is the Outpost server the app works with. A test build can be pointed at a
+// local one: -ldflags "-X main.controlPlane=http://127.0.0.1:8080". Only at build time, so
+// nothing on the computer can redirect an installed app.
+var controlPlane = config.DefaultControlPlane
+
+// issuer is the identity provider the app signs in with. It is built in beside the server,
+// not asked of it: the server must not be able to send the system browser, or a sign-in,
+// anywhere else. A test build can name its own, the same way:
+// -ldflags "-X main.issuer=https://auth.example/realms/test".
+var issuer = config.DefaultIssuer
+
 const (
-	// controlPlane is the Outpost server the app works with.
-	controlPlane = config.DefaultControlPlane
-	// issuer is the identity provider the app signs in with. It is built in beside the server,
-	// not asked of it: the server must not be able to send the system browser, or a sign-in,
-	// anywhere else.
-	issuer = config.DefaultIssuer
 	// loopbackPort is fixed: the window's storage, which holds this app's browser key and its
 	// sign-in, belongs to the origin, port included. The identity provider also has to know the
 	// address it may send the browser back to.
@@ -84,6 +90,7 @@ func run() error {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", loopbackPort)
 
 	var window *application.WebviewWindow
+	var sh *wailsShell
 	show := func() {
 		if window == nil {
 			return
@@ -91,6 +98,9 @@ func run() error {
 		window.Show()
 		window.UnMinimise()
 		window.Focus()
+		if sh != nil {
+			sh.announce()
+		}
 	}
 
 	app := application.New(application.Options{
@@ -120,11 +130,16 @@ func run() error {
 		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true, ProgramName: "outpost-desktop"},
 	})
 
-	sh := &wailsShell{app: app, origin: origin, show: show}
+	sh = &wailsShell{app: app, origin: origin, show: show}
+	sh.notes = newNotifier(sh.open)
+	app.RegisterService(application.NewService(sh.notes))
 	srv, err := newServer(origin, upstream, idp, key, web, sh, readSelf)
 	if err != nil {
 		return err
 	}
+	// Only a build made for another server than the real one takes "no sign-in" from it.
+	srv.devServer = controlPlane != config.DefaultControlPlane
+	sh.emit = srv.hub.publish
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", loopbackPort))
 	if err != nil {
 		return failToStart(app, fmt.Errorf("port %d on this computer is in use, and Outpost needs it: %w", loopbackPort, err))
@@ -162,7 +177,16 @@ func run() error {
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
 		e.Cancel()
+		sh.announce()
 	})
+	// The page is told whenever its window shows, hides, or gains or loses the keyboard: only
+	// the app knows that for certain (window.go).
+	for _, e := range []events.WindowEventType{
+		events.Common.WindowShow, events.Common.WindowHide, events.Common.WindowFocus, events.Common.WindowLostFocus,
+		events.Common.WindowMinimise, events.Common.WindowUnMinimise, events.Common.WindowRestore,
+	} {
+		window.OnWindowEvent(e, func(*application.WindowEvent) { sh.announce() })
+	}
 
 	tray := app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
@@ -218,7 +242,54 @@ type wailsShell struct {
 	window *application.WebviewWindow
 	origin string
 	show   func()
+	notes  *notifier
+	// emit sends an event to the page (events.go).
+	emit func(event)
+
+	mu        sync.Mutex
+	announcer *time.Timer
 }
+
+// Window asks the window and the system. It must not be called on the main thread: the
+// window's answers come from there.
+func (s *wailsShell) Window() windowState {
+	in := readInput()
+	if s.window == nil {
+		return in.state(false, false, s.notes.allowed(false))
+	}
+	visible := s.window.IsVisible() && !s.window.IsMinimised()
+	return in.state(visible, s.window.IsFocused(), s.notes.allowed(false))
+}
+
+// announce tells the page the window's state, shortly: off the caller's goroutine, which may
+// be the main thread's, and once the change has settled (a show is followed by a focus).
+func (s *wailsShell) announce() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.announcer != nil {
+		s.announcer.Stop()
+	}
+	s.announcer = time.AfterFunc(50*time.Millisecond, func() {
+		if s.window != nil && s.emit != nil {
+			now := s.Window()
+			s.emit(event{Window: &now})
+		}
+	})
+}
+
+// open brings the window forward and has the page go to a path of its own, without loading
+// the page again: a notification was clicked.
+func (s *wailsShell) open(path string) {
+	if s.window == nil || s.emit == nil {
+		return
+	}
+	s.show()
+	s.emit(event{Open: path})
+}
+
+func (s *wailsShell) AllowNotifications() bool { return s.notes.allowed(true) }
+func (s *wailsShell) Notify(n notice) error    { return s.notes.send(n) }
+func (s *wailsShell) Withdraw(id string)       { s.notes.withdraw(id) }
 
 func (s *wailsShell) Navigate(path string) {
 	if s.window == nil {

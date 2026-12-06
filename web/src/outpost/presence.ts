@@ -8,11 +8,15 @@
 // after the server last heard, so a window that crashes, sleeps or goes offline stops counting
 // without saying anything.
 //
+// In the desktop app the window's own word is not taken for whether it is showing or focused:
+// a web view hidden to the tray may go on saying it is visible. The app knows for certain and
+// says (desktopEnv).
+//
 // Machines are not told and take no part. The lease works the same whichever socket the client
 // uses, and for a machine the desktop app reaches without the relay.
 
 import { api, me } from '../auth'
-import { isDesktop } from '../desktop'
+import { desktopWindow, isDesktop, onDesktopWindow } from '../desktop'
 import { features } from '../features'
 
 /** How long without input before a showing, focused window counts as away. */
@@ -190,6 +194,61 @@ function pageEnv(): PresenceEnv {
   }
 }
 
+/** What the desktop app says of its window. */
+export interface WindowWord {
+  visible: boolean
+  focused: boolean
+}
+
+/** How the page hears from the desktop app, so a test can stand in for it. */
+export interface ShellEnv {
+  /** Asks the app now; null when it cannot answer. */
+  ask(): Promise<WindowWord | null>
+  /** Calls fn when the app says the window changed; returns how to stop. */
+  listen(fn: (w: WindowWord) => void): () => void
+}
+
+/**
+ * The page as the desktop app sees it: showing and focused only when the app says so, whatever
+ * the web view reports. Until the app has answered, the window counts as away, which leaves the
+ * phone alerted. Input is still the page's own.
+ *
+ * The app says when its window changes. In case that is missed, the page also asks whenever the
+ * web view notices something itself, and every RENEW_MS.
+ */
+export function desktopEnv(page: PresenceEnv, shell: ShellEnv): PresenceEnv {
+  let word: WindowWord | undefined
+  return {
+    ...page,
+    visible: () => word?.visible === true,
+    focused: () => word?.focused === true,
+    listen(onInput, onWindow) {
+      let stopped = false
+      const take = (w: WindowWord | null) => {
+        if (!w || stopped) return
+        const changed = !word || w.visible !== word.visible || w.focused !== word.focused
+        word = { visible: w.visible, focused: w.focused }
+        if (changed) onWindow()
+      }
+      const ask = () => void shell.ask().then(take, () => {})
+      const unpage = page.listen(onInput, ask)
+      const unshell = shell.listen(take)
+      let timer: unknown
+      const poll = () => {
+        ask()
+        timer = page.setTimer(poll, RENEW_MS)
+      }
+      poll()
+      return () => {
+        stopped = true
+        page.clearTimer(timer)
+        unpage()
+        unshell()
+      }
+    },
+  }
+}
+
 const CLIENT_KEY = 'outpost-presence-client'
 
 /**
@@ -225,7 +284,9 @@ function serverEnv(): ReportEnv {
       const res = await api('/api/v1/presence', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client, kind, state }),
+        // seen: this client tells the server which requests it showed (alerts.ts), so the
+        // server may wait for that word before it alerts the phone.
+        body: JSON.stringify({ client, kind, state, seen: true }),
         // Closing the tab hides it first, and that last `away` must outlive the page.
         keepalive: true,
       })
@@ -244,7 +305,7 @@ let page: Presence | undefined
 
 /** This page's presence, tracked from the first time it is asked for. */
 export function presence(): Presence {
-  return (page ??= trackPresence(pageEnv()))
+  return (page ??= trackPresence(isDesktop ? desktopEnv(pageEnv(), { ask: desktopWindow, listen: onDesktopWindow }) : pageEnv()))
 }
 
 let reporting = false

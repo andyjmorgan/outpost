@@ -210,6 +210,7 @@ for (const engine of engines) {
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
+      ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
       await page.getByLabel('New branch').fill('feature/slow')
       await page.getByLabel('First prompt').fill('survive the disconnect')
       await page.getByLabel('Permissions').selectOption('ask')
@@ -300,7 +301,7 @@ for (const engine of engines) {
     {
       // A window in use holds a lease; hidden, it gives the lease up at once; shown, it takes it again.
       const first = await presenceSaid('active')
-      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
+      ok('a window in use tells the server so', first?.status === 204 && first.kind === 'web' && first.seen === true && /^[0-9a-f-]{36}$/.test(first.client), JSON.stringify(presence))
       const hide = (hidden) => page.evaluate((h) => {
         if (h) Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
         else delete document.visibilityState
@@ -912,6 +913,13 @@ for (const engine of engines) {
     await page.locator('[data-current-sessions] a').first().waitFor()
     await page.waitForTimeout(500)
     ok('nothing needs you while nothing waits', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-sonner-toast]').count()) === 0)
+    // What the page tells the server it showed the person (src/outpost/alerts.ts).
+    const seenSaid = []
+    page.on('requestfinished', async (req) => {
+      if (req.method() !== 'POST' || new URL(req.url()).pathname !== '/api/v1/alerts/seen') return
+      const res = await req.response().catch(() => null)
+      seenSaid.push({ ...req.postDataJSON(), status: res?.status() })
+    })
     const afar = await (await browser.newContext()).newPage()
     await afar.goto(waitingUrl)
     await afar.getByPlaceholder('Message Claude…').fill('from afar')
@@ -919,6 +927,10 @@ for (const engine of engines) {
     const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
     await waitToast.waitFor({ timeout: 15000 })
     ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    for (const deadline = Date.now() + 5000; Date.now() < deadline && !seenSaid.length; ) await page.waitForTimeout(50)
+    ok('and the server is told the person was shown it, so the phone stays quiet',
+      seenSaid.length === 1 && seenSaid[0].status === 204 && waitingUrl.endsWith('/' + seenSaid[0].session) && !!seenSaid[0].host && /^req_[0-9a-f]{32}$/.test(seenSaid[0].request ?? ''),
+      JSON.stringify(seenSaid))
     const strip = page.locator('[data-needs-you]')
     await strip.waitFor()
     await page.waitForTimeout(600)
@@ -985,7 +997,8 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await page.getByRole('switch', { name: /Work in a new worktree/ }).click()
-    await page.getByLabel('New branch').fill('claude/e2e-' + engine)
+    ok('new worktree defaults to an outpost/ branch', /^outpost\/session-[0-9a-f]{6}$/.test(await page.getByLabel('New branch').inputValue()))
+    await page.getByLabel('New branch').fill('outpost/e2e-' + engine)
     const source = page.getByLabel('Start from', { exact: true })
     ok('main defaults to its published tip', await source.inputValue() === 'published origin/main')
     const firstPrompt = page.getByRole('textbox', { name: 'First prompt' })
@@ -993,7 +1006,7 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByText('Couldn’t fetch origin/main').waitFor()
     await page.getByRole('button', { name: 'Use local main' }).click()
-    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'claude/e2e-' + engine)
+    ok('local fallback keeps the draft for review', await source.inputValue() === 'main' && await firstPrompt.inputValue() === 'Keep this draft' && await page.getByLabel('New branch').inputValue() === 'outpost/e2e-' + engine)
     await firstPrompt.fill('')
     await source.selectOption('published origin/main')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -1005,7 +1018,7 @@ for (const engine of engines) {
     ok('a session started in a new git worktree', readdirSync(join(repo, '.claude/worktrees')).includes('e2e-' + engine))
 
     // Git in the title bar: the branch, and what is uncommitted with a panel to read it in.
-    await page.getByTestId('branch-chip').getByText('claude/e2e-' + engine).waitFor()
+    await page.getByTestId('branch-chip').getByText('outpost/e2e-' + engine).waitFor()
     // On a desktop the details, changes and files are tabs of a pane beside the conversation,
     // and the session menu keeps to what acts. A clean repository has no chip, but a tab.
     const side = page.getByTestId('side-pane')
@@ -1019,7 +1032,7 @@ for (const engine of engines) {
     await detailsTab.click()
     await detailsHint.waitFor({ state: 'hidden' })
     const workspace = side.locator('section').filter({ has: page.getByRole('heading', { name: 'Workspace' }) })
-    await workspace.getByText('claude/e2e-' + engine, { exact: true }).waitFor()
+    await workspace.getByText('outpost/e2e-' + engine, { exact: true }).waitFor()
     ok('details start with the machine, working path, branch and main checkout',
       await side.locator('section').first().getByRole('heading', { name: 'Workspace' }).isVisible()
       && await workspace.getByText(hostname(), { exact: true }).isVisible()
@@ -1577,7 +1590,7 @@ for (const engine of engines) {
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/claude/e2e-' + engine).length > 0)
+    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete straight from the list, and reopened from the Complete group.
     await page.goto(base + '/activity')

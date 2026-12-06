@@ -42,12 +42,16 @@ type Claim struct {
 // can be lost, so every process also checks what it holds on a timer (Server.recheck).
 type Event struct {
 	// Kind is EventClaim (a newer connection of device ID, at Gen), EventGone (device ID was
-	// removed), EventAccountGone (Owner was deleted), EventDirectory (Owner's directory changed)
-	// or EventResync (events may have been missed: check everything).
+	// removed), EventAccountGone (Owner was deleted), EventDirectory (Owner's directory changed),
+	// EventSeen (an app showed Owner an alert from device ID) or EventResync (events may have
+	// been missed: check everything).
 	Kind  string `json:"k"`
 	ID    string `json:"id,omitempty"`
 	Owner string `json:"o,omitempty"`
 	Gen   int64  `json:"g,omitempty"`
+	// Session and Request name the alert of an EventSeen.
+	Session string `json:"s,omitempty"`
+	Request string `json:"r,omitempty"`
 }
 
 const (
@@ -56,6 +60,7 @@ const (
 	EventGone        = "gone"
 	EventDirectory   = "dir"
 	EventResync      = "resync"
+	EventSeen        = "seen"
 )
 
 // Proof states of a device's current connection (devices.conn_proof).
@@ -131,17 +136,19 @@ type relayStore interface {
 
 	// SetLease records what one of owner's clients says of the person at it, for ttl from now
 	// by the store's clock; DropLease forgets it. LeaseHeld reports whether any of owner's
-	// clients holds an unexpired lease in state (presence.go).
+	// clients holds an unexpired lease in state (presence.go), and whether every client that
+	// does says which requests it shows (Lease.Seen).
 	SetLease(ctx context.Context, l Lease, ttl time.Duration) error
 	DropLease(ctx context.Context, owner, client string) error
-	LeaseHeld(ctx context.Context, owner, state string) (bool, error)
+	LeaseHeld(ctx context.Context, owner, state string) (held, allSeen bool, err error)
 
 	// UpdatePreferences reads owner's preferences, has change make the new document, and
 	// stores it, as one step no other change to them can come between.
 	UpdatePreferences(ctx context.Context, owner string, change func(old json.RawMessage) (json.RawMessage, error)) error
 
-	// Subscribe calls fn with each event until ctx ends.
+	// Subscribe calls fn with each event until ctx ends. Tell sends one to every process.
 	Subscribe(ctx context.Context, fn func(Event))
+	Tell(ctx context.Context, e Event) error
 }
 
 // ---- MemoryStore ----
@@ -173,6 +180,13 @@ func (m *MemoryStore) publish(e Event) {
 		default:
 		}
 	}
+}
+
+func (m *MemoryStore) Tell(_ context.Context, e Event) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.publish(e)
+	return nil
 }
 
 func (m *MemoryStore) Subscribe(ctx context.Context, fn func(Event)) {
@@ -419,6 +433,7 @@ func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
 
 type memLease struct {
 	kind, state string
+	seen        bool
 	expires     time.Time
 }
 
@@ -441,7 +456,7 @@ func (m *MemoryStore) SetLease(_ context.Context, l Lease, ttl time.Duration) er
 	if m.leases[l.Owner] == nil {
 		m.leases[l.Owner] = map[string]memLease{}
 	}
-	m.leases[l.Owner][l.Client] = memLease{l.Kind, l.State, now.Add(ttl)}
+	m.leases[l.Owner][l.Client] = memLease{l.Kind, l.State, l.Seen, now.Add(ttl)}
 	return nil
 }
 
@@ -452,16 +467,18 @@ func (m *MemoryStore) DropLease(_ context.Context, owner, client string) error {
 	return nil
 }
 
-func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (bool, error) {
+func (m *MemoryStore) LeaseHeld(_ context.Context, owner, state string) (held, allSeen bool, _ error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
+	allSeen = true
 	for _, l := range m.leases[owner] {
 		if l.state == state && l.expires.After(now) {
-			return true, nil
+			held = true
+			allSeen = allSeen && l.seen
 		}
 	}
-	return false, nil
+	return held, held && allSeen, nil
 }
 
 func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {

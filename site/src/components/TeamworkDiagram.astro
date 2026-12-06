@@ -60,7 +60,7 @@ const stages = [
     ];
     return <svg class={'teamwork-map '+layout} viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={`team-title-${layout} team-desc-${layout}`}>
       <title id={`team-title-${layout}`}>Independent proposals, a shared discussion, your decision</title>
-      <desc id={`team-desc-${layout}`}>Based on a real Outpost design session. Your expert forms a design table. A Claude Code chair and Codex on Host A, plus Gemini on Host B, write separate first proposals. The chair shares questions and findings. Codex simplifies its design and Gemini revises its alert fallback. A draft recommendation and open decisions return to you. These notification changes are a design example, not shipped features.</desc>
+      <desc id={`team-desc-${layout}`}>Based on a real Outpost design session. Your expert forms a design table. A Claude Code chair and Codex on Host A, plus Gemini on Host B, write separate first proposals. The chair shares questions and findings. Codex simplifies its design and Gemini revises its alert fallback. A draft recommendation and open decisions return to you. This animation shows the design discussion, not current notification routing.</desc>
       <g fill="none" class="team-routes">{routes.map(({kind,d}) => <g class={kind}><path class="route-track" d={d} /><path class="route-signal" pathLength="100" d={d} /><path class="reply-signal" pathLength="100" d={d} /></g>)}</g>
       <g class="team-node brief-node" transform={`translate(${mobile ? 16 : 24} ${mobile ? 16 : 24})`}>
         <rect width={mobile ? 328 : 260} height={mobile ? 138 : 112} rx="14" />
@@ -102,7 +102,7 @@ const stages = [
     {stages.map((stage, i) => <button type="button" data-stage={i} data-description={stage.detail} data-duration={stage.duration} aria-pressed={i === 4 ? 'true' : 'false'}><span aria-hidden="true">{i + 1}</span>{stage.label}</button>)}
   </div>
   <figcaption id="teamwork-caption">
-    <div><p data-stage-detail>Separate agents develop their own proposals, challenge the differences and return a design for your decision.</p><small>Simplified from a real design session. The alert changes shown are proposals.</small></div>
+    <div><p data-stage-detail>Separate agents develop their own proposals, challenge the differences and return a design for your decision.</p><small>Simplified from a real design session, before implementation.</small></div>
     <a href="/docs/teamwork/#run-a-design-table">Run a design table</a>
   </figcaption>
 </figure>

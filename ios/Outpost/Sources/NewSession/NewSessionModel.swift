@@ -95,7 +95,7 @@ final class NewSessionModel {
     private(set) var currentBranch: String?
     private(set) var sources: [(value: String, label: String)] = []
     var worktree = false
-    var branch = "claude/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
+    var branch = "outpost/session-" + String(UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(6))
     var source = ""
 
     private(set) var githubFeature = false

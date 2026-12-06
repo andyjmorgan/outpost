@@ -1,20 +1,20 @@
 {
-  "version": "v0.1.371",
-  "tag": "desktop-v0.1.371",
-  "releaseUrl": "https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.371",
+  "version": "v0.1.377",
+  "tag": "desktop-v0.1.377",
+  "releaseUrl": "https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.377",
   "releasesUrl": "https://github.com/andyjmorgan/outpost/releases?q=desktop",
-  "checksumsUrl": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/SHA256SUMS",
+  "checksumsUrl": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/SHA256SUMS",
   "platforms": [
     {
       "name": "macOS",
       "downloads": [
         {
           "label": "Universal DMG",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/Outpost-v0.1.371-macos-universal.dmg"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/Outpost-v0.1.377-macos-universal.dmg"
         },
         {
           "label": "Universal ZIP",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/Outpost-v0.1.371-macos-universal.zip"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/Outpost-v0.1.377-macos-universal.zip"
         }
       ]
     },
@@ -23,11 +23,11 @@
       "downloads": [
         {
           "label": "Intel / AMD installer",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/Outpost-v0.1.371-windows-amd64-setup.exe"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/Outpost-v0.1.377-windows-amd64-setup.exe"
         },
         {
           "label": "Arm64 installer",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/Outpost-v0.1.371-windows-arm64-setup.exe"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/Outpost-v0.1.377-windows-arm64-setup.exe"
         }
       ]
     },
@@ -36,23 +36,23 @@
       "downloads": [
         {
           "label": "DEB amd64",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/outpost-desktop-v0.1.371-linux-amd64.deb"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/outpost-desktop-v0.1.377-linux-amd64.deb"
         },
         {
           "label": "DEB Arm64",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/outpost-desktop-v0.1.371-linux-arm64.deb"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/outpost-desktop-v0.1.377-linux-arm64.deb"
         },
         {
           "label": "RPM amd64",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/outpost-desktop-v0.1.371-linux-amd64.rpm"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/outpost-desktop-v0.1.377-linux-amd64.rpm"
         },
         {
           "label": "RPM Arm64",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/outpost-desktop-v0.1.371-linux-arm64.rpm"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/outpost-desktop-v0.1.377-linux-arm64.rpm"
         },
         {
           "label": "AppImage x86_64",
-          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.371/Outpost-v0.1.371-linux-x86_64.AppImage"
+          "url": "https://github.com/andyjmorgan/outpost/releases/download/desktop-v0.1.377/Outpost-v0.1.377-linux-x86_64.AppImage"
         }
       ]
     }

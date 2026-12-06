@@ -21,6 +21,42 @@ type fakeShell struct {
 	navs     []string
 	opened   []string
 	openFail error
+
+	window     windowState
+	allowed    bool
+	asked      int
+	notices    []notice
+	withdrawn  []string
+	notifyFail error
+}
+
+func (f *fakeShell) Window() windowState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.window
+}
+
+func (f *fakeShell) AllowNotifications() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked++
+	return f.allowed
+}
+
+func (f *fakeShell) Notify(n notice) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.notifyFail != nil {
+		return f.notifyFail
+	}
+	f.notices = append(f.notices, n)
+	return nil
+}
+
+func (f *fakeShell) Withdraw(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.withdrawn = append(f.withdrawn, id)
 }
 
 func (f *fakeShell) Navigate(p string) {
@@ -448,6 +484,21 @@ func TestSignInConfigMustNameTheBuiltInIdentityProvider(t *testing.T) {
 		if w := do(s, "GET", "/api/v1/config", nil, nil); w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "evil.example") {
 			t.Errorf("%s: %d %q", name, w.Code, w.Body.String())
 		}
+	}
+	// A build made for another server takes "no sign-in" from it (`outpost --dev`), and nothing
+	// else it would not take from the real one.
+	s, _, _ = newTestWith(t, map[string]any{"dev": true, "issuer": "https://evil.example/realms/outpost"})
+	s.devServer = true
+	if w := do(s, "GET", "/api/v1/config", nil, nil); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"dev":true}` {
+		t.Errorf("a test build with no sign-in: %d %q", w.Code, w.Body.String())
+	}
+	other := goodConfig()
+	other["issuer"] = "https://evil.example/realms/outpost"
+	other["authorizationEndpoint"] = "https://evil.example/realms/outpost/protocol/openid-connect/auth"
+	s, _, _ = newTestWith(t, other)
+	s.devServer = true
+	if w := do(s, "GET", "/api/v1/config", nil, nil); w.Code != http.StatusBadGateway {
+		t.Errorf("a test build with another identity provider: %d", w.Code)
 	}
 	// An identity provider with no sign-out page is still one.
 	cfg := goodConfig()

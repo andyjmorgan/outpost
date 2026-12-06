@@ -1,6 +1,12 @@
 // Sessions waiting on you elsewhere: a strip at the top of every page, and a toast the moment
 // one starts waiting. The session open on screen is left out; its own request is held above
 // its composer.
+//
+// A request that comes up while you are using the app is reported to the server as seen
+// (outpost/alerts.ts), so your phone stays quiet.
+//
+// In the desktop app, one that starts waiting while you are at the computer but not in Outpost
+// also raises a system notification (desktopNotice.ts). Clicking it opens the session.
 
 import { chatPath, needsYou } from '../outpost/sessions'
 import { useEffect, useRef } from 'react'
@@ -8,10 +14,15 @@ import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { useActivity, type ActivityRow } from './activity'
+import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
+import { notifyNearby } from './desktopNotice'
+import { alertSeen } from '../outpost/alerts'
 
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
 const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
 const toastId = (key: string) => 'needs-you\n' + key
+// One system notification per session: a second request replaces the first.
+const noticeId = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
 /** The session on screen, as hostId + '\n' + sessionId. */
 function useOpenSession() {
@@ -30,6 +41,10 @@ export function NeedsYou() {
   // opened or a machine came into view, and once per request however often the session flips.
   const seen = useRef<Map<string, string> | null>(null)
   const told = useRef(new Set<string>())
+  const toldNearby = useRef(new Set<string>())
+  const toldServer = useRef(new Set<string>())
+  // The sessions with a system notification up, by key, to take back once answered.
+  const noticed = useRef(new Map<string, string>())
   const openNow = useRef(open)
   openNow.current = open
   useEffect(() => {
@@ -44,17 +59,44 @@ export function NeedsYou() {
       const was = before?.get(key)
       if (!needsYou(s)) {
         if (was?.startsWith('waiting')) toast.dismiss(toastId(key))
+        const up = noticed.current.get(key)
+        if (up) {
+          noticed.current.delete(key)
+          void withdrawDesktopNotice(up)
+        }
         continue
       }
-      if (was === undefined || was === state || told.current.has(state + key) || s.archivedAt || key === openNow.current) continue
-      told.current.add(state + key)
-      toast(r.title, {
-        id: toastId(key),
-        description: `Needs you · ${r.machine}`,
-        duration: 8000,
-        icon: <span aria-hidden className="size-2 animate-pulse rounded-full bg-warning" />,
-        action: { label: 'Open', onClick: () => navigate(pathOf(r)) },
-      })
+      if (was === undefined || was === state || s.archivedAt) continue
+      // The session on screen shows its own request, above its composer.
+      let shown = key === openNow.current
+      if (!shown && !told.current.has(state + key)) {
+        told.current.add(state + key)
+        toast(r.title, {
+          id: toastId(key),
+          description: `Needs you · ${r.machine}`,
+          duration: 8000,
+          icon: <span aria-hidden className="size-2 animate-pulse rounded-full bg-warning" />,
+          action: { label: 'Open', onClick: () => navigate(pathOf(r)) },
+        })
+        shown = true
+      }
+      // Shown just now: if someone is here to see it, the server leaves the phone alone.
+      if (shown && !toldServer.current.has(state + key)) {
+        toldServer.current.add(state + key)
+        void alertSeen(r.hostId, s.id, s.pendingRequest?.id)
+      }
+      // The session on screen gets no toast, but its window may be in the tray, so it is not
+      // left out here: nothing is shown while the app is in use.
+      if (isDesktop && !toldNearby.current.has(state + key)) {
+        toldNearby.current.add(state + key)
+        const id = noticeId(r)
+        void notifyNearby({ id, title: r.title, body: `Needs you · ${r.machine}`, path: pathOf(r) }).then((up) => {
+          if (!up) return
+          // Answered while the app was being asked: take it straight back.
+          if (seen.current?.get(key)?.startsWith('waiting')) noticed.current.set(key, id)
+          else void withdrawDesktopNotice(id)
+        })
+      }
     }
     seen.current = now
   }, [rows, loaded, navigate])
@@ -62,6 +104,8 @@ export function NeedsYou() {
   useEffect(() => {
     if (open) toast.dismiss(toastId(open))
   }, [open])
+  // A click on a system notification brings the window forward and comes here for the session.
+  useEffect(() => (isDesktop ? onDesktopOpen((path) => navigate(path)) : undefined), [navigate])
 
   const first = waiting[0]
   // Toasts drop below the strip rather than cover it.
