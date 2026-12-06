@@ -315,7 +315,11 @@ list, or the process exiting, is never taken as success; word that arrives after
 start it again. `exitCode` is present only when the harness reported one. `endedAt` is present only
 with that word: the harness's own time when it gives one (Claude Code), otherwise when the host
 received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
-completion with a non-zero exit code is `failed`. `cwd` is present
+completion with a non-zero exit code, or a later `failed` without one, is `failed`; a stop stands
+whatever code follows it. A task id is one task at a time: when the harness lists an id the session
+holds for a different item (Codex process ids can repeat after its app-server restarts), the older
+task and its kept output are let go, and a late end naming the older item does not touch the new
+one. `cwd` is present
 only when the harness says where the command runs (Codex does; Claude Code doesn't). `canStop` says
 `task.stop` stops that one task alone; the host refuses `task.stop` for a listed task without it.
 Older hosts send none of these fields: their tasks are running and stoppable.

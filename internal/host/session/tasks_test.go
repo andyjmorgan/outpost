@@ -244,3 +244,74 @@ func TestTaskTextInTheSessionIsBounded(t *testing.T) {
 		t.Fatalf("%d recent tasks, %d bytes, newest %v", len(sess.RecentTasks), size, sess.RecentTasks[0].ID)
 	}
 }
+
+// A harness that gives a new task an id it used before (a Codex process id after its
+// app-server restarted): the new task does not inherit the old one's log or details, and the
+// old one's late word does not end the new one.
+func TestAReusedTaskIDIsANewTask(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("reuse")
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "first", Type: "command", Status: ItemRunning, Body: body(map[string]string{"command": "make a"})}}
+	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "second", Type: "command", Status: ItemRunning, Body: body(map[string]string{"command": "make b"})}}
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "42", Key: "first", Kind: "command", Command: "make a", CanStop: true}}}
+	rt.events <- AdapterEvent{Kind: EventTaskOutput, TaskOutput: &TaskOutput{ID: "42", Text: "old log\n"}}
+	rt.events <- AdapterEvent{Kind: EventTaskEnded, TaskEnd: &TaskEnd{ID: "42", Key: "first", Status: TaskCompleted, ExitCode: ptr(0)}}
+	r.until(id, "the first one ended", func(s *Session) bool {
+		return recentTask(s, "42") != nil && recentTask(s, "42").Status == TaskCompleted
+	})
+
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "42", Key: "second", Kind: "command", Command: "make b", CanStop: true}}}
+	s := r.until(id, "the second one running", func(s *Session) bool { return len(s.BackgroundTasks) == 1 })
+	if s.BackgroundTasks[0].Command != "make b" || recentTask(s, "42") != nil {
+		t.Fatalf("running %+v, recent %+v", s.BackgroundTasks, s.RecentTasks)
+	}
+	if out, _ := r.svc.TaskOutput(r.ctx, id, "42"); out.Text != "" || out.Status != TaskRunning {
+		t.Fatalf("the new task inherited the old log: %+v", out)
+	}
+	// The old one's late word names its own item: the new one runs on.
+	rt.events <- AdapterEvent{Kind: EventTaskEnded, TaskEnd: &TaskEnd{ID: "42", Key: "first", Status: TaskFailed}}
+	rt.events <- AdapterEvent{Kind: EventTaskOutput, TaskOutput: &TaskOutput{ID: "42", Text: "new log\n"}}
+	deadline := time.After(5 * time.Second)
+	for {
+		if out, _ := r.svc.TaskOutput(r.ctx, id, "42"); out.Text == "new log\n" {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("the new task's output never arrived")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if s, _ := r.store.Session(r.ctx, id); len(s.BackgroundTasks) != 1 || s.BackgroundTasks[0].Status != TaskRunning || len(s.RecentTasks) != 0 {
+		t.Fatalf("after the old one's late word: running %+v, recent %+v", s.BackgroundTasks, s.RecentTasks)
+	}
+}
+
+// How a task ended is settled by the strongest word, whatever the order: a stop stands, and a
+// failure, by status or by exit code, outweighs a completion.
+func TestTheStrongestEndStands(t *testing.T) {
+	cases := []struct {
+		name string
+		ends []TaskEnd
+		want string
+		code *int
+	}{
+		{"completed then failed with no code", []TaskEnd{{Status: TaskCompleted}, {Status: TaskFailed}}, TaskFailed, nil},
+		{"failed then completed", []TaskEnd{{Status: TaskFailed}, {Status: TaskCompleted}}, TaskFailed, nil},
+		{"completed then a non-zero code", []TaskEnd{{Status: TaskCompleted}, {Status: TaskCompleted, ExitCode: ptr(2)}}, TaskFailed, ptr(2)},
+		{"completed with zero", []TaskEnd{{Status: TaskCompleted, ExitCode: ptr(0)}}, TaskCompleted, ptr(0)},
+		{"stopped then failed", []TaskEnd{{Status: TaskStopped}, {Status: TaskFailed, ExitCode: ptr(143)}}, TaskStopped, ptr(143)},
+		{"unknown then completed", []TaskEnd{{Status: TaskCompleted}}, TaskCompleted, nil},
+	}
+	for _, c := range cases {
+		task := BackgroundTask{ID: "t", Status: TaskUnknown}
+		for _, e := range c.ends {
+			task.applyEnd(e)
+		}
+		if task.Status != c.want || !same(task.ExitCode, c.code) {
+			t.Errorf("%s: %s, exit %v", c.name, task.Status, task.ExitCode)
+		}
+	}
+}

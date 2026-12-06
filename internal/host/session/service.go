@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -1871,6 +1872,12 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		// A task starting or ending is news; its progress only updates the list.
 		before := taskStates(sess)
+		if again := sess.reused(tasks); len(again) > 0 {
+			// The output kept under a reused id was the old task's.
+			if err := s.store.DropTaskOutput(ctx, sess.ID, slices.Collect(maps.Keys(again))); err != nil {
+				return err
+			}
+		}
 		sess.setRunning(tasks)
 		if taskStates(sess) == before {
 			w.Changes = append(w.Changes, sess)

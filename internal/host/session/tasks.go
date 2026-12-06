@@ -54,6 +54,14 @@ func (t BackgroundTask) size() int {
 // command no longer listed is retired as unknown, unless the harness has already said how it
 // ended; one it has said ended and still lists is not running again.
 func (sess *Session) setRunning(tasks []BackgroundTask) {
+	// A native id now naming another task (another item) is a new task: the old one, running or
+	// recent, is let go, so one id never stands for two tasks or two logs. The caller drops its
+	// output (reused).
+	if again := sess.reused(tasks); len(again) > 0 {
+		gone := func(t BackgroundTask) bool { return again[t.ID] != "" && t.ItemID != again[t.ID] }
+		sess.BackgroundTasks = slices.DeleteFunc(slices.Clone(sess.BackgroundTasks), gone)
+		sess.RecentTasks = slices.DeleteFunc(slices.Clone(sess.RecentTasks), gone)
+	}
 	running := make([]BackgroundTask, 0, len(tasks))
 	listed := map[string]bool{}
 	for _, t := range tasks {
@@ -74,6 +82,29 @@ func (sess *Session) setRunning(tasks []BackgroundTask) {
 		return listed[r.ID] && r.Status == TaskUnknown
 	})
 	sess.BackgroundTasks = running
+}
+
+// reused are the ids in tasks that the session holds for a different item: a harness that
+// gave a new task an id it used before. Only a known item on both sides tells; the value is the
+// new task's item.
+func (sess *Session) reused(tasks []BackgroundTask) map[string]string {
+	var again map[string]string
+	for _, t := range tasks {
+		if t.ItemID == "" {
+			continue
+		}
+		for _, list := range [][]BackgroundTask{sess.BackgroundTasks, sess.RecentTasks} {
+			for _, old := range list {
+				if old.ID == t.ID && old.ItemID != "" && old.ItemID != t.ItemID {
+					if again == nil {
+						again = map[string]string{}
+					}
+					again[t.ID] = t.ItemID
+				}
+			}
+		}
+	}
+	return again
 }
 
 // endTask records the harness's word that a task ended, on the running task or the recent one
@@ -143,13 +174,13 @@ func (sess *Session) recentTask(id, itemID string) int {
 	})
 }
 
-// applyEnd takes in the harness's word on how a task ended. The first outcome stands, except
-// that a completion with a non-zero exit code is a failure: Claude Code says a command that
-// ran to its end "completed", and gives its exit code only afterwards.
+// applyEnd takes in the harness's word on how a task ended. A stop stands; otherwise a failure
+// outweighs a completion, by a failed status or a non-zero exit code, whichever comes later:
+// Claude Code can say a command "completed" (it ran to its end) before it says it failed.
 func (t *BackgroundTask) applyEnd(end TaskEnd) {
 	switch end.Status {
 	case TaskCompleted, TaskFailed, TaskStopped:
-		if t.Status == "" || t.Status == TaskRunning || t.Status == TaskUnknown {
+		if t.Status == "" || t.Status == TaskRunning || t.Status == TaskUnknown || (t.Status == TaskCompleted && end.Status == TaskFailed) {
 			t.Status = end.Status
 		}
 	}
@@ -289,6 +320,16 @@ func (s *Store) boundTaskOutput(ctx context.Context, sessionID, current string) 
 	rows.Close()
 	for _, id := range drop {
 		if _, err := s.db.ExecContext(ctx, `UPDATE task_output SET text='', truncated=1 WHERE session_id=? AND task_id=?`, sessionID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DropTaskOutput forgets what was kept of the output of tasks by id.
+func (s *Store) DropTaskOutput(ctx context.Context, sessionID string, ids []string) error {
+	for _, id := range ids {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM task_output WHERE session_id=? AND task_id=?`, sessionID, id); err != nil {
 			return err
 		}
 	}
