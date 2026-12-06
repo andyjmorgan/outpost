@@ -1,11 +1,13 @@
 // How much an agent may do on its own. The same choices for every agent (docs/contract.md,
 // section 7); Codex has no separate planning mode.
 
+import type { Harness, SessionMode } from "@wire/hostWire";
+
 export interface Mode {
   id: string;
   label: string;
   hint: string;
-  mode: "ask" | "accept-edits" | "auto" | "full-access";
+  mode: SessionMode;
   plan?: boolean;
   yolo?: boolean;
 }
@@ -45,3 +47,33 @@ export const MODES: Mode[] = [
     hint: "Reads and plans. Changes nothing until you say so.",
   },
 ];
+
+/**
+ * The permission modes a harness offers on a machine. When the machine advertises a restricted
+ * permissionModes list (for instance an older host that only runs Gemini in full-access, or an
+ * older CLI without Auto), follow that list; Plan is available whenever a Gemini host supports Ask.
+ */
+export function modesForHarness(harness: Harness, permissionModes?: readonly SessionMode[]): Mode[] {
+  if (harness === "claude") return MODES;
+  if (harness === "codex") return MODES.filter((m) => !m.plan);
+  if (permissionModes?.length) {
+    const canPlan = permissionModes.includes("ask");
+    return MODES.filter((m) => (m.plan ? canPlan : permissionModes.includes(m.mode)));
+  }
+  return MODES;
+}
+
+/**
+ * Pick the active permission mode from a requested mode id (user selection or account default).
+ * Falls back safely without ever escalating a restricted choice into full-access.
+ */
+export function resolveMode(modes: readonly Mode[], requestedId: string): Mode | undefined {
+  const direct = modes.find((m) => m.id === requestedId);
+  if (direct) return direct;
+  const requested = MODES.find((m) => m.id === requestedId);
+  if (requested) {
+    const base = modes.find((m) => !m.plan && m.mode === requested.mode);
+    if (base) return base;
+  }
+  return modes.find((m) => m.id === "ask") ?? modes.find((m) => !m.yolo);
+}

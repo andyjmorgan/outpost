@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OutpostTransport
+import OutpostWire
 
 /// What the Activity store needs from the transport. `ConnectionManager` in the app.
 public protocol ActivityBackend: Sendable {
@@ -30,8 +31,9 @@ public struct ActivityHost: Equatable, Sendable {
     public var deleteAgents: Bool
     public var manageSchedules: Bool
     public var terminal: Bool
-    /// Gemini starts only in Full access for now, so a machine counts when it offers that.
+    /// Whether the machine offers Gemini (Antigravity ACP) and which permission modes it advertises.
     public var gemini = false
+    public var geminiModes: [SessionMode]? = nil
     public var favoriteAgents = false
 }
 
@@ -146,7 +148,8 @@ public final class ActivityStore {
                 deleteAgents: scopes.contains("admin") && capabilities.contains("agents.delete"),
                 manageSchedules: scopes.contains("steer") && capabilities.contains("agents.getSchedule"),
                 terminal: scopes.contains("terminal"),
-                gemini: info.host?.antigravity.map { !$0.version.isEmpty && ($0.permissionModes ?? []).contains(.fullAccess) } ?? false,
+                gemini: info.host?.antigravity.map { !$0.version.isEmpty && !($0.permissionModes ?? []).isEmpty } ?? false,
+                geminiModes: info.host?.antigravity?.permissionModes,
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite")
             )
             failed.remove(hostId)

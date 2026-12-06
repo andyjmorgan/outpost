@@ -417,7 +417,11 @@ func (a *Agent) Hello() wire.HostHelloParams {
 	if v := a.tools["agy"]; v != "" {
 		h.Antigravity = &wire.ToolVersion{Version: v}
 		if antigravity.SupportsACP(v) {
-			h.Antigravity.PermissionModes = []wire.SessionMode{wire.SessionModeFullAccess}
+			modes := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+			if antigravity.SupportsAuto(v) {
+				modes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+			}
+			h.Antigravity.PermissionModes = modes
 		}
 	}
 	if v := a.tools["python"]; v != "" {
