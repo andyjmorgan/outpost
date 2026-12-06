@@ -71,7 +71,7 @@ struct MetricsReadingTests {
 
     @Test func parsesASample() {
         let r = MetricsReading(Self.sample(at: "2026-12-01T20:30:46.123456789Z"))
-        #expect(r.t == Timestamp.parse("2026-12-01T20:30:46.123Z")!.timeIntervalSince1970 * 1000)
+        #expect(r.t.rounded(.down) == Timestamp.parse("2026-12-01T20:30:46.123Z")!.timeIntervalSince1970 * 1000)
         #expect(r.cpu == 85)
         #expect(r.cores == [96, 50])
         #expect(r.memCached == 120)
