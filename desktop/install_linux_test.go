@@ -34,3 +34,10 @@ func TestInstallFormatAppImage(t *testing.T) {
 		t.Error("took a relative APPIMAGE")
 	}
 }
+
+func TestInstallCommandQuotes(t *testing.T) {
+	got := installCommand("deb", "/home/a $(x) `y`/it's.deb")
+	if want := `sudo apt install '/home/a $(x) ` + "`y`" + `/it'\''s.deb'`; got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+}

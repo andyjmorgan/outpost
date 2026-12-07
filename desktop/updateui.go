@@ -73,13 +73,18 @@ func (ui *updateUI) check(asked bool) {
 	ui.mu.Lock()
 	ui.offered = o
 	first := ui.notified != o.Version()
-	ui.notified = o.Version()
 	ui.mu.Unlock()
 	ui.setItem("Update to "+o.Version()+"…", true)
-	if asked {
+	switch {
+	case asked:
 		ui.prompt(o)
-	} else if first {
-		_ = ui.notes.sendUpdate(o.Version())
+	case first:
+		// Counted only once shown: without permission yet, the next check tries again.
+		if ui.notes.sendUpdate(o.Version()) == nil {
+			ui.mu.Lock()
+			ui.notified = o.Version()
+			ui.mu.Unlock()
+		}
 	}
 }
 

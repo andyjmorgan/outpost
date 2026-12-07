@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -42,9 +43,14 @@ func installNote(format string) string {
 
 func installCommand(format, path string) string {
 	if format == "rpm" {
-		return "sudo dnf install " + strconv.Quote(path)
+		return "sudo dnf install " + shellQuote(path)
 	}
-	return "sudo apt install " + strconv.Quote(path)
+	return "sudo apt install " + shellQuote(path)
+}
+
+// shellQuote quotes s for a POSIX shell: nothing inside single quotes is expanded.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func installPackage(path string, o *offer) (message string, quit bool, err error) {
