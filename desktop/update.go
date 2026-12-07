@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/andyjmorgan/outpost/internal/desktoprelease"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 )
@@ -217,14 +219,11 @@ func (u *updater) download(ctx context.Context, o *offer) (string, error) {
 	return path, nil
 }
 
-// downloadDir is where packages are saved: the Downloads folder, where a person can find
-// them again and where Ubuntu's App Center, a snap, may read a .deb. Else the user's cache.
+// downloadDir is where packages are saved: the Downloads folder (on Linux the one
+// user-dirs.dirs names, which may be localized), where a person can find them again and where
+// Ubuntu's App Center, a snap, may read a .deb. Else the user's cache.
 func downloadDir() string {
-	if d := os.Getenv("XDG_DOWNLOAD_DIR"); d != "" && filepath.IsAbs(d) {
-		return d
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		d := filepath.Join(home, "Downloads")
+	if d := application.Path(application.PathDownload); d != "" && filepath.IsAbs(d) {
 		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
 			return d
 		}

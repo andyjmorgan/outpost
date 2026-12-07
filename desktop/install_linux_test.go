@@ -24,14 +24,26 @@ func TestReplaceFile(t *testing.T) {
 	}
 }
 
-func TestInstallFormatAppImage(t *testing.T) {
-	t.Setenv("APPIMAGE", "/home/me/Outpost.AppImage")
-	if f := installFormat(); f != "appimage" {
-		t.Errorf("installFormat = %q", f)
+func TestAppImage(t *testing.T) {
+	env := func(img, dir string) func(string) string {
+		return func(k string) string { return map[string]string{"APPIMAGE": img, "APPDIR": dir}[k] }
 	}
-	t.Setenv("APPIMAGE", "relative.AppImage")
-	if f := installFormat(); f == "appimage" {
+	own := env("/home/me/Outpost-v0.1.1-linux-x86_64.AppImage", "/tmp/.mount_Outpo1")
+	if !appImage("/tmp/.mount_Outpo1/usr/bin/outpost-desktop", own) {
+		t.Error("its own AppImage not seen")
+	}
+	// Started by another AppImage: the variables are that one's.
+	if appImage("/usr/bin/outpost-desktop", env("/home/me/Other.AppImage", "/tmp/.mount_Other")) {
+		t.Error("took another AppImage's APPIMAGE")
+	}
+	if appImage("/tmp/.mount_Outpo1/usr/bin/outpost-desktop", env("/home/me/Outpost.AppImage", "")) {
+		t.Error("took APPIMAGE with no APPDIR")
+	}
+	if appImage("/tmp/.mount_Outpo1/usr/bin/outpost-desktop", env("relative.AppImage", "/tmp/.mount_Outpo1")) {
 		t.Error("took a relative APPIMAGE")
+	}
+	if appImage("/tmp/.mount_Outpo10/usr/bin/outpost-desktop", own) {
+		t.Error("took a sibling of APPDIR")
 	}
 }
 

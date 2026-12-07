@@ -15,15 +15,15 @@ import (
 // so the package is opened in the system's software installer, with the command to install it
 // by hand. Any other copy (built from source, say) gets the download page.
 func installFormat() string {
-	if p := os.Getenv("APPIMAGE"); p != "" && filepath.IsAbs(p) {
-		return "appimage"
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return ""
+	}
+	if appImage(exe, os.Getenv) {
+		return "appimage"
 	}
 	if _, err := exec.LookPath("dpkg-query"); err == nil && exec.Command("dpkg-query", "-S", exe).Run() == nil {
 		return "deb"
@@ -32,6 +32,18 @@ func installFormat() string {
 		return "rpm"
 	}
 	return ""
+}
+
+// appImage reports whether this process runs from an AppImage of its own. APPIMAGE and APPDIR
+// are inherited by whatever another AppImage starts, so the running binary must be inside
+// APPDIR, the AppImage's mount, before APPIMAGE is taken as the file to replace.
+func appImage(exe string, getenv func(string) string) bool {
+	img, dir := getenv("APPIMAGE"), getenv("APPDIR")
+	if !filepath.IsAbs(img) || !filepath.IsAbs(dir) || !strings.HasSuffix(img, ".AppImage") {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(dir), exe)
+	return err == nil && rel != "." && !strings.HasPrefix(rel, "..")
 }
 
 func installNote(format string) string {
