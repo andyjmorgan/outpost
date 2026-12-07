@@ -2,6 +2,9 @@ package install
 
 import (
 	"encoding/xml"
+	"errors"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -28,6 +31,31 @@ func TestLaunchdPlistIsXML(t *testing.T) {
 	for _, want := range []string{"<string>" + LaunchdLabel + "</string>", "<string>run</string>", "https://a?b&amp;c", "<key>SuccessfulExit</key>"} {
 		if !strings.Contains(plist, want) {
 			t.Errorf("plist lacks %q", want)
+		}
+	}
+}
+
+func TestInstallWithoutUserSystemd(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemd only")
+	}
+	for _, tc := range []struct {
+		out string
+		err error
+	}{
+		{"Failed to connect to bus: Connection refused", errors.New("exit status 1")},
+		{"System has not been booted with systemd as init system (PID 1). Can't operate.", errors.New("exit status 1")},
+		{"", &exec.Error{Name: "systemctl", Err: exec.ErrNotFound}},
+	} {
+		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+		run := func(string, ...string) (string, error) { return tc.out, tc.err }
+		notes, err := Install(Spec{Binary: "/bin/true", Home: t.TempDir()}, true, run)
+		if err != nil {
+			t.Fatalf("%q: want a warning, not an error: %v", tc.out, err)
+		}
+		all := strings.Join(notes, "\n")
+		if !strings.Contains(all, "warning: systemd user services are unavailable") || !strings.Contains(all, "enable-linger") || !strings.Contains(all, "outpost-host run") {
+			t.Fatalf("%q: notes %q", tc.out, all)
 		}
 	}
 }
