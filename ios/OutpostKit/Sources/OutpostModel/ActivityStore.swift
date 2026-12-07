@@ -257,6 +257,59 @@ public final class ActivityStore {
 /// RFC 3339 timestamps with up to nanosecond fractions, as the host writes them.
 public enum Timestamp {
     public static func parse(_ text: String) -> Date? {
+        fast(text) ?? formatted(text)
+    }
+
+    // ISO8601DateFormatter loads ICU tables on every call, which starved typing.
+    static func fast(_ text: String) -> Date? {
+        var u = Array(text.utf8)[...]
+        func digits(_ n: Int) -> Int? {
+            guard u.count >= n else { return nil }
+            var v = 0
+            for c in u.prefix(n) {
+                guard c >= 48, c <= 57 else { return nil }
+                v = v * 10 + Int(c - 48)
+            }
+            u = u.dropFirst(n)
+            return v
+        }
+        func skip(_ c: UInt8) -> Bool {
+            guard u.first == c else { return false }
+            u = u.dropFirst()
+            return true
+        }
+        guard let year = digits(4), skip(45), let month = digits(2), skip(45), let day = digits(2),
+              skip(84), let hour = digits(2), skip(58), let minute = digits(2), skip(58), let second = digits(2),
+              (1...12).contains(month), (1...31).contains(day), hour < 24, minute < 60, second < 61 else { return nil }
+        var fraction = 0.0
+        if skip(46) {
+            var scale = 0.1, any = false
+            while let c = u.first, c >= 48, c <= 57 {
+                fraction += Double(c - 48) * scale
+                scale /= 10
+                any = true
+                u = u.dropFirst()
+            }
+            guard any else { return nil }
+        }
+        var offset = 0
+        if !skip(90) {
+            guard let sign = u.first, sign == 43 || sign == 45 else { return nil }
+            u = u.dropFirst()
+            guard let h = digits(2), skip(58), let m = digits(2) else { return nil }
+            offset = (h * 3600 + m * 60) * (sign == 45 ? -1 : 1)
+        }
+        guard u.isEmpty else { return nil }
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+        let seconds = days * 86400 + hour * 3600 + minute * 60 + second - offset
+        return Date(timeIntervalSince1970: Double(seconds) + fraction)
+    }
+
+    static func formatted(_ text: String) -> Date? {
         var s = text
         // ISO8601DateFormatter reads at most millisecond fractions; trim the rest.
         if let dot = s.firstIndex(of: "."), let end = s[dot...].firstIndex(where: { !$0.isNumber && $0 != "." }) {
