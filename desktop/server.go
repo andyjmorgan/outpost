@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"io/fs"
@@ -197,6 +198,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, self)
 		case "/desktop/open":
 			s.open(w, r)
+		case "/desktop/open-link":
+			s.openLink(w, r)
 		case "/desktop/window":
 			if r.Method != http.MethodGet {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -419,9 +422,9 @@ func (s *server) atIssuer(raw string) (*url.URL, bool) {
 	return u, true
 }
 
-// open sends the system browser to the identity provider, for sign-in and sign-out. Nothing
-// else: a script in the window must not be able to open arbitrary pages outside it. The
-// identity provider is the one built into the app, whatever the Outpost server says.
+// open sends the system browser to the identity provider, for sign-in and sign-out: only an
+// address opened here can bring a sign-in back to the window. The identity provider is the one
+// built into the app, whatever the Outpost server says. Other pages go through openLink.
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -455,6 +458,58 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		s.startSignIn(state)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// openLink sends the system browser to a web page a link in the window points at: a tool
+// server's sign-in, a pull request. The web view drops links that open a new window, so the
+// client sends them here. Like open, the address is written out afresh from its parts.
+func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	u, err := url.Parse(body.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Opaque != "" {
+		http.Error(w, "only a web page may be opened", http.StatusForbidden)
+		return
+	}
+	// The page's own escaping is kept (a%2Fb is not a/b, and a query need not be a form's), and
+	// anything else that could end an argument on a command line is escaped as well.
+	clean := u.Scheme + "://" + strings.ToLower(u.Host) + escapeRest(u.EscapedPath())
+	if u.RawQuery != "" {
+		clean += "?" + escapeRest(u.RawQuery)
+	}
+	if u.Fragment != "" {
+		clean += "#" + escapeRest(u.EscapedFragment())
+	}
+	if err := s.shell.OpenExternal(clean); err != nil {
+		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// escapeRest percent-encodes what is left unescaped in part of an address that a command line
+// could split on or quote with: spaces, quotes, control characters, and anything not ASCII.
+// What is already escaped stays as it is.
+func escapeRest(part string) string {
+	var b strings.Builder
+	for i := 0; i < len(part); i++ {
+		c := part[i]
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("\"'<>\\^`{|}", c) >= 0 {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // signInConfig is what the Outpost server's /api/v1/config says (internal/server, PublicConfig).

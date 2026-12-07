@@ -57,6 +57,13 @@ window (system web view)  ──  http://127.0.0.1:47615  ──  loopback serve
   app remembers the `state` of each sign-in it opened, for 10 minutes, and moves the window
   only for one of those, once. Anything else gets the same page and the window stays where it
   is. Signing out also ends the identity provider's session in the system browser.
+- **Links open in the system browser.** The web view opens no new windows, so a `target="_blank"`
+  link does nothing, and a link to another site would replace the client. In the app, the client
+  sends a click on either kind to `/desktop/open-link` instead (`openLinksOutside` in
+  `web/src/desktop.ts`), which opens any `http` or `https` address, written out afresh like
+  `/desktop/open`'s. A tool server's sign-in opens this way: it starts no Outpost sign-in, and
+  when it ends on a localhost address on another machine, that address is pasted back in the
+  session as in any browser.
 - **Knowing itself.** `/desktop/self` reads the host agent's `device.json` and `status.json` (the
   state directory from `internal/host/config`). The client marks that machine **This machine**,
   lists it first and picks it first for a new session. It also says which server the app works

@@ -373,6 +373,50 @@ func TestOpensAnAddressWrittenOutAfresh(t *testing.T) {
 	}
 }
 
+func openLinkURL(s *server, u string) int {
+	body, _ := json.Marshal(map[string]string{"url": u})
+	return do(s, "POST", "/desktop/open-link", strings.NewReader(string(body)), fromWindow).Code
+}
+
+// A link in the window opens in the system browser, written out afresh, and starts no sign-in.
+func TestOpensALinkInTheSystemBrowser(t *testing.T) {
+	s, sh, _ := newTest(t)
+	if c := openLinkURL(s, "https://GitHub.com/login/oauth/authorize?client_id=abc&state=s1&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback"); c != http.StatusNoContent {
+		t.Fatalf("a sign-in page: %d", c)
+	}
+	if c := openLinkURL(s, "https://github.com/o/r/blob/main/a \"b\".go#L10-L12"); c != http.StatusNoContent {
+		t.Fatalf("a page with a fragment: %d", c)
+	}
+	for _, u := range []string{"file:///etc/passwd", "javascript:alert(1)", "https://user@github.com/", "https:github.com/x", "mailto:a@b.example", "not a url", "https:///x"} {
+		if c := openLinkURL(s, u); c == http.StatusNoContent {
+			t.Fatalf("%s was opened", u)
+		}
+	}
+	// Its own escaping and a query that is not a form's are kept.
+	if c := openLinkURL(s, "https://example.com/items/a%2Fb?q=one;two&x=\"y z\"#/r/a%2Fb"); c != http.StatusNoContent {
+		t.Fatalf("an escaped page: %d", c)
+	}
+	if len(sh.opened) != 3 {
+		t.Fatalf("opened %v", sh.opened)
+	}
+	if got := sh.opened[0]; !strings.HasPrefix(got, "https://github.com/login/oauth/authorize?") || !strings.Contains(got, "redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback") {
+		t.Fatalf("opened %q", got)
+	}
+	if got := sh.opened[1]; strings.ContainsAny(got, "\" '<>^|") || !strings.HasSuffix(got, "#L10-L12") {
+		t.Fatalf("opened %q", got)
+	}
+	if got, want := sh.opened[2], "https://example.com/items/a%2Fb?q=one;two&x=%22y%20z%22#/r/a%2Fb"; got != want {
+		t.Fatalf("opened %q, want %q", got, want)
+	}
+	// Only the identity provider's pages bring a sign-in back to the window.
+	if s.finishSignIn("s1") {
+		t.Fatal("a link started a sign-in")
+	}
+	if c := do(s, "POST", "/desktop/open-link", strings.NewReader(`{"url":"https://github.com/"}`), map[string]string{"Origin": testOrigin}).Code; c != http.StatusForbidden {
+		t.Fatalf("without the key: %d", c)
+	}
+}
+
 func TestCallbackHandsTheAnswerToTheWindow(t *testing.T) {
 	s, sh, _ := newTest(t)
 	if c := openURL(s, testIssuer+"/protocol/openid-connect/auth?client_id=outpost&state=abc"); c != http.StatusNoContent {
