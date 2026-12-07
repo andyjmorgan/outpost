@@ -32,8 +32,8 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
   lock-screen message for Apple push (section 9).
 - The relay may run as several processes. What that adds to the wire (the `relay_moved` close reason,
   `host.relocate`, two close codes) is in [relay-ha.md](relay-ha.md).
-- A client may reach all its machines over one socket (API v2) where v1 took a socket per machine. The
-  contract for that socket is [relay-mux.md](relay-mux.md).
+- A client reaches all its machines over one socket to the relay, with a channel per machine (API v2).
+  The contract for that socket is [relay-mux.md](relay-mux.md).
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -1096,7 +1096,7 @@ Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push i
 preferences, reported shapes and sightings, wake timers, socket tickets, presence leases and
 enrolled machines.
 Machine removal closes live hosts (4403) and their client channels across the relay. The
-owner's multiplexed client sockets also close. Sessions and files stay on the machines.
+owner's client sockets also close. Sessions and files stay on the machines.
 Deleting the user in the issuing Keycloak realm invalidates online and offline refresh tokens.
 A repeat with a still-valid owner token is safe and returns 204, including when Keycloak
 reports that the user is already gone.

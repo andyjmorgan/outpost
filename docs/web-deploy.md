@@ -17,7 +17,7 @@ path at the Cloudflare tunnel:
 
 | Path | Served by |
 | --- | --- |
-| `/api/…`, including the sockets `/api/v1/hosts/connect` and `/api/v1/clients/connect`, the token exchange, the GitHub callback and `/api/v1/agent/latest` | server |
+| `/api/…`, including the sockets `/api/v1/hosts/connect` and `/api/v2/clients/connect`, the token exchange, the GitHub callback and `/api/v1/agent/latest` | server |
 | `/install.sh`, `/download/…` | server (the signed agent binaries of its release) |
 | everything else: `/`, the client's routes (`/grant`, `/preferences`, …), `/assets/…`, `/brand/…` | web |
 

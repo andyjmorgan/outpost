@@ -221,7 +221,8 @@ The service forwards the client's access token to the server for `GET /api/v1/ho
 `GET /api/v1/mcp-access`, `GET /api/v1/github/repos`, `GET /api/v1/github/branches` and the socket ticket, so the server must run with
 `OUTPOST_ACCEPT_OTHER_CLIENTS=true` (claude.ai registers its OAuth client on the fly, so its client
 id is not known in advance). Such tokens cannot change preferences. Host agents' tokens stay refused.
-Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists).
+Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists), each
+on a client socket of its own with one channel on it ([relay-mux.md](relay-mux.md)).
 
 ## Machine methods
 

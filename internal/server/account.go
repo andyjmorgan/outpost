@@ -96,7 +96,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Machine revocation ends its v1 clients and mesh channels. A v2 socket can also
+// Machine revocation ends its clients' channels and mesh channels. A client's socket can also
 // be open before its first machine or after its last, so close it by owner.
 func (s *Server) closeAccountSockets(owner string) {
 	s.mu.Lock()

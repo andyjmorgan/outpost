@@ -1,24 +1,31 @@
 # One socket per client (API v2)
 
-In API v1 a client opens one WebSocket per machine. In API v2 it opens one WebSocket to the
-relay and reaches each machine on a channel of it. This page is the contract for that socket.
-Web and iOS build against it.
+A client opens one WebSocket to the relay and reaches each of its machines on a channel of it.
+This page is the contract for that socket. The web app, the desktop app (which runs the web
+app), the iOS app and the Go client in `internal/client` (used by the MCP service and the
+tests) all build against it.
 
-API v2 is behind a switch while it is tried out: the relay serves it only with
-`OUTPOST_FEATURE_CLIENT_MUX=true`, and `/api/v1/features` then lists `client_mux`. With the
-switch off both v2 paths answer 404. A client checks the feature list before it uses v2, and
-falls back to v1 on a 404.
+It is the only way a client reaches a machine through the relay. API v1, which opened one
+WebSocket per machine (`POST /api/v1/ws-ticket`, then `GET /api/v1/clients/connect?host=`),
+has been removed: both paths answer 404. Nothing changed for machines or their agents.
 
-Both versions run side by side. A client moves to v2 when it is ready; v1 stays until no
-client uses it. Nothing changes for machines or their agents.
+`/api/v1/features` still lists `client_mux: true`, on every server, whatever
+`OUTPOST_FEATURE_CLIENT_MUX` says (it is ignored). Clients built while v2 was behind a switch
+check for that entry before they use v2, and without it would try the v1 paths. A new client
+does not need to check it.
 
-## What stays the same
+The desktop app also reaches the agent on the same computer directly, without the relay, at
+`/desktop/host`. That path carries one channel per WebSocket, with the frames below minus the
+channel number. It is not part of this contract.
 
-- The relay still cannot read a channel. The Noise handshake and every record after it are
-  between the client and the machine, exactly as in v1.
+## What a channel carries
+
+- The relay cannot read a channel. The Noise handshake and every record after it are between
+  the client and the machine.
 - `GET /api/v1/hosts` lists machines and says which are online.
-- A channel's frames are a v1 socket's frames. Code that speaks v1 on a socket speaks v2 on a
-  channel once the socket's read and write are replaced by the channel's.
+- A channel carries the open frame, the handshake and the encrypted records, each as
+  `[kind][payload]` after the channel number. The machine sees the same frames whichever path
+  the client came by.
 
 ## Opening the socket
 
@@ -27,8 +34,9 @@ POST /api/v2/ws-ticket                    -> {"ticket": "..."}
 GET  /api/v2/clients/connect?ticket=...   (WebSocket upgrade)
 ```
 
-The ticket endpoint is the v1 one under a new name: same request, same answer, single use,
-good at any relay process. Send `X-Outpost-Client: browser` or `ios` as in v1.
+The ticket is single use, short lived and good at any relay process. Buy it with the bearer
+token, so the token never goes in a URL. Send `X-Outpost-Client: browser` or `ios` on the
+ticket request or on the upgrade ([relay-telemetry.md](relay-telemetry.md)).
 
 | Answer to the upgrade | Meaning | Client |
 |---|---|---|
@@ -49,9 +57,9 @@ Binary messages carry channels:
 | Kind | Name | From | Payload |
 |---|---|---|---|
 | 5 | dial | client | `{"host": "<machine id>"}`. Opens the channel. |
-| 1 | open | client | As the first frame of a v1 socket. |
-| 2 | handshake | both | As v1. |
-| 3 | transport | both | As v1. |
+| 1 | open | client | `{"v": 1, "clientId": "...", "pattern": "IK" or "KK"}`, first after the dial. |
+| 2 | handshake | both | A Noise handshake message. |
+| 3 | transport | both | An encrypted record. |
 | 4 | close | both | A reason, as text. Ends the channel. |
 
 A frame is at most 1 MiB plus the four-byte channel number.
@@ -85,7 +93,7 @@ frame is a close frame with a reason.
 | Reason | Meaning | Client |
 |---|---|---|
 | `host_offline` | No such machine, not yours, or not connected. One answer for all three. | Mark it offline. Dial again when `/api/v1/hosts` says it is online. |
-| `host_gone` | The machine's socket went while the channel was open. | As v1: offline, retry with backoff. |
+| `host_gone` | The machine's socket went while the channel was open. | Mark it offline, retry with backoff. |
 | `relay_moved` | This path closed and the machine is still online. | Dial again at once, on a new channel or, during a move, on the new socket (below). Show nothing. |
 | `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, or 32 MiB across the socket. | Dial again. |
 | `relay_unavailable` | The relay could not look the machine up. | Dial again after a moment. |
@@ -93,7 +101,7 @@ frame is a close frame with a reason.
 | `protocol_error` | The dial frame could not be read. | A bug: do not retry. |
 
 Reasons that come from the machine itself (`unknown_client`, `not_trusted`, `revoked` and the
-rest) are unchanged from v1 and arrive the same way: a close frame on the channel.
+rest) arrive the same way: a close frame on the channel.
 
 `relay_moved` on a channel means only that channel's path moved: the machine connected at
 another relay process. Dial the machine again on a new channel number and handshake again; the
@@ -170,8 +178,8 @@ answered within 10. Browsers and URLSession answer these by themselves.
 - One slow machine does not stall the others at the relay: its channel is closed with
   `backpressure`. But all channels share one TCP connection, so a slow network slows all of
   them together.
-- In v1 a client sending faster than its machine reads was slowed by the socket. In v2 the
-  relay does not slow one channel for another's sake: past the limits above the channel is
+- The relay does not slow one channel for another's sake: a client sending faster than its
+  machine reads is not held back by the socket, and past the limits above the channel is
   closed. Anything that sends in bulk must pace itself by the machine's acknowledgements.
 - Losing the socket loses every channel at once. Reconnect the socket first, then dial the
   machines the screen needs first.
@@ -181,19 +189,18 @@ answered within 10. Browsers and URLSession answer these by themselves.
 
 ## What the web client does
 
-The web client uses v2 whenever the feature list has `client_mux` (`web/src/outpost/relay.ts`).
-A page asks once when it loads, so a page open before the switch was turned on stays on v1
-until it is reloaded. The desktop app still reaches the machine it runs on directly.
+The web client (`web/src/outpost/relay.ts`) reaches every machine this way, except that the
+desktop app reaches the machine it runs on directly (`/desktop/host`).
 
 - One socket, opened by the first machine a page needs, with one channel per machine.
 - On `relay.relocate`, on close code 4411, or after two dials of one machine in a row refused
   with `relay_moved`, it gives the socket up and ends each of its channels as `relay_moved`. Each
-  machine is then dialled on a new socket, quietly, as after a `relay_moved` on v1. It does not
-  hold the old channels open while the new ones handshake, so a request in flight at that
-  moment is lost as it is with any close.
+  machine is then dialled on a new socket, quietly. It does not hold the old channels open
+  while the new ones handshake, so a request in flight at that moment is lost as it is with
+  any close.
 - It cannot read the answer to a failed upgrade (a browser hides it), so each try at the socket
-  has a new ticket: three tries, then that dial uses a v1 socket. This covers the minutes in
-  which the switch is on at some relay processes and not yet at others.
+  has a new ticket: three tries. If none opens, or the ticket request answers 404, the dial
+  fails as `host_offline`, and the page tries the machine again with its usual backoff.
 - When the page returns from the background or the network comes back, and when a dial has had
   no answer for 8 seconds, it sends `relay.ping` and gives the socket up if there is no answer
   in 4 seconds. A machine that has not answered a dial in 30 seconds is taken for unreachable.
@@ -208,5 +215,5 @@ until it is reloaded. The desktop app still reaches the machine it runs on direc
 | `outpost.relay.mux.channels` | Gauge | None | Channels open on them. |
 | `outpost.relay.mux.dials` | Counter | `result` | Dials answered (`ok`) and refused (`failed`). |
 
-A v2 channel is counted as a client socket in `outpost.relay.client.connections`, at the
-process that holds its machine, exactly as a v1 socket is.
+A channel is counted as a client socket in `outpost.relay.client.connections`, at the
+process that holds its machine.

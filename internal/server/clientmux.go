@@ -16,15 +16,16 @@ import (
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
-// The client's one socket (API v2). A client opens a single socket to the relay and reaches
-// each of its machines on a channel of it, where API v1 took a socket per machine. The frames
-// of a channel are those of a v1 socket with the channel's number in front, the way a
-// machine's socket carries its clients:
+// The client's one socket (API v2), the only way a client reaches a machine through the relay.
+// A client opens a single socket to the relay and reaches each of its machines on a channel of
+// it. (API v1 took a socket per machine; it is gone.) A channel's frames carry the channel's
+// number in front, the way a machine's socket carries its clients:
 //
 //	[channel u32 big-endian][kind][payload]
 //
 // The client picks the number and opens the channel by naming the machine in a dial frame;
-// what follows on the channel is the v1 conversation, which the relay still cannot read. A
+// what follows on the channel is the open, the handshake and the records, which the relay
+// cannot read. A
 // close frame from either side ends the channel and leaves the socket open. Text messages
 // are JSON-RPC 2.0 between the client and the relay itself. docs/relay-mux.md is the contract.
 
@@ -84,6 +85,9 @@ type muxSocket struct {
 	serving    sync.WaitGroup
 	// replies are the relay's answers to the client's own requests, written by one goroutine.
 	replies chan *wire.Message
+	// tamper is ?tamper= on the socket, for tests (Server.TestHooks): every channel to a machine
+	// at this process is damaged as it says (clientConn.setTamper).
+	tamper string
 
 	mu    sync.Mutex
 	chans map[uint32]*muxChan
@@ -251,6 +255,9 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	m := &muxSocket{s: s, ws: ws, owner: pass.owner, clientType: pass.client(r), ctx: ctx, cancel: cancel,
 		chans: map[uint32]*muxChan{}, replies: make(chan *wire.Message, 8)}
+	if s.TestHooks {
+		m.tamper = r.URL.Query().Get("tamper")
+	}
 	s.mu.Lock()
 	if s.muxes == nil {
 		s.muxes = map[*muxSocket]struct{}{}
@@ -488,6 +495,9 @@ func (m *muxSocket) serve(c *muxChan, host string) {
 			if h := s.local(host, route.Gen); h != nil && h.owner == m.owner {
 				cc := newClientConn(s.traffic, m.clientType)
 				cc.wire = muxWire{c}
+				if m.tamper != "" {
+					cc.setTamper(m.tamper)
+				}
 				if ch, ok := h.attach(cc); ok {
 					c.mu.Lock()
 					c.cc = cc
