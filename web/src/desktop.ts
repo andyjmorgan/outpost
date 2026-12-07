@@ -18,6 +18,9 @@ export const isDesktop = typeof document !== 'undefined' && document.querySelect
 /** Where the identity provider returns the system browser to. The app passes it on. */
 export const DESKTOP_CALLBACK = '/desktop/callback'
 
+/** Where the identity provider returns the system browser to after signing out. The tab closes itself. */
+export const DESKTOP_SIGNED_OUT = '/desktop/signed-out'
+
 // The app refuses /desktop/ requests without this header: a web page elsewhere cannot set it
 // on a request here without a preflight the app never answers.
 const HEADER = { 'X-Outpost-Desktop': '1' }
