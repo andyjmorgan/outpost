@@ -35,6 +35,48 @@ export async function openExternal(url: string): Promise<void> {
   if (!res.ok) throw new Error(`the app answered ${res.status}`)
 }
 
+/** Opens a web page a link points at in the system browser. */
+export async function openLink(url: string): Promise<void> {
+  const res = await fetch('/desktop/open-link', {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  })
+  if (!res.ok) throw new Error(`the app answered ${res.status}`)
+}
+
+/**
+ * Where a link should open in the system browser, or null to leave it to the window: links to
+ * another site and links meant for a new window go out. The app's web view drops new windows
+ * (WKWebView opens none), and would load another site in place of the client.
+ */
+export function outsideLink(href: string, target: string, origin: string): string | null {
+  let u: URL
+  try {
+    u = new URL(href, origin)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  return u.origin !== origin || target === '_blank' ? u.href : null
+}
+
+/** In the desktop app, opens links to other sites and new windows in the system browser. */
+export function openLinksOutside(): void {
+  if (!isDesktop) return
+  const onClick = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button > 1) return
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+    if (!(a instanceof HTMLAnchorElement) || a.hasAttribute('download')) return
+    const url = outsideLink(a.href, a.target, location.origin)
+    if (!url) return
+    e.preventDefault()
+    void openLink(url).catch((err) => console.warn('opening a link:', err))
+  }
+  document.addEventListener('click', onClick)
+  document.addEventListener('auxclick', onClick)
+}
+
 /** What the app knows about itself and the host agent beside it. */
 interface DesktopSelf {
   version: string
