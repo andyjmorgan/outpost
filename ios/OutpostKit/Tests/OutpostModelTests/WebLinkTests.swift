@@ -8,6 +8,12 @@ struct WebLinkTests {
 
     @Test(arguments: ["tel:123", "sms:1", "facetime:x", "shortcuts://run-shortcut?name=x", "file:///etc/passwd", "javascript:alert(1)", "outpost://auth"])
     func otherSchemesDoNot(_ link: String) { #expect(!WebLink.allows(URL(string: link)!)) }
+
+    @Test(arguments: ["podcast://murmur.example/feed.xml", "maps://?q=x", "tel:123", "shortcuts://run-shortcut?name=x"])
+    func otherAppsLinksAskFirst(_ link: String) { #expect(WebLink.asksFirst(URL(string: link)!)) }
+
+    @Test(arguments: ["https://example.com", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "outpost://auth"])
+    func webPagesAndUnsafeSchemesDoNotAsk(_ link: String) { #expect(!WebLink.asksFirst(URL(string: link)!)) }
 }
 
 struct WebLinkOriginTests {

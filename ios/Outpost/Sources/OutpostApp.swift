@@ -24,7 +24,7 @@ struct OutpostApp: App {
                     ContentUnavailableView("Outpost", systemImage: "exclamationmark.triangle", description: Text(message))
                 }
             }
-            .environment(\.openURL, OpenURLAction { WebLink.allows($0) ? .systemAction : .discarded })
+            .modifier(LinkConfirmation())
             .background(KeyboardDismissal())
             .onAppear { applyAppearance() }
             .onChange(of: appearance) { applyAppearance() }
