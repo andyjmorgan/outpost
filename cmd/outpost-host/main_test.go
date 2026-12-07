@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -102,5 +103,13 @@ func TestTheControlPlaneCannotMoveAnEnrolledMachinesIssuer(t *testing.T) {
 		if got := tc.was.issuer(tc.explicit, tc.named, tc.plane); got != tc.want {
 			t.Errorf("%s: issuer = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestPrintInstallNotesSendsWarningsToStderr(t *testing.T) {
+	var out, errOut bytes.Buffer
+	printInstallNotes(&out, &errOut, []string{"wrote unit", "warning: no systemd", "  - option"})
+	if out.String() != "wrote unit\n" || errOut.String() != "warning: no systemd\n  - option\n" {
+		t.Fatalf("stdout %q, stderr %q", out.String(), errOut.String())
 	}
 }

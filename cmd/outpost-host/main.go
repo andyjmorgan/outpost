@@ -1074,10 +1074,20 @@ func cmdInstall(args []string) error {
 		}
 	}
 	notes, err := install.Install(install.Spec{Binary: bin, Env: env, Home: hostenv.Host().Home}, !*noStart, install.Exec)
-	for _, n := range notes {
-		fmt.Println(n)
-	}
+	printInstallNotes(os.Stdout, os.Stderr, notes)
 	return err
+}
+
+// printInstallNotes prints notes to stdout, and a warning and the lines after it to stderr: the
+// install script discards stdout, and a warning must still reach the user.
+func printInstallNotes(stdout, stderr io.Writer, notes []string) {
+	w := stdout
+	for _, n := range notes {
+		if strings.HasPrefix(n, "warning:") {
+			w = stderr
+		}
+		fmt.Fprintln(w, n)
+	}
 }
 
 func cmdUninstall(_ []string) error {
