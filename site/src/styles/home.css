@@ -23,8 +23,6 @@
 .platform-package select:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px }
 .platform-package > svg { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted) }
 .platform-download { width: 100%; padding-inline: 12px }
-.platform-fallback { padding-left: 18px; margin-top: 16px; font-size: 13px }
-.platform-fallback a { text-decoration: underline; text-underline-offset: 3px }
 .platform-signing { display: flex; align-items: center; gap: 7px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px }
 .platform-signing.verified { color: var(--positive) }
 .platform-signing svg { flex-shrink: 0 }

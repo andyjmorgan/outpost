@@ -8,24 +8,28 @@ import Info from '@lucide/astro/icons/info';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import ArrowRight from '@lucide/astro/icons/arrow-right';
-import { platforms, version, releaseUrl, releasesUrl, checksumsUrl } from '../data/desktop-release.json';
+import { desktopCatalogURL, desktopReleasesURL } from '../config';
 
-const presentation = {
-  macOS: { Icon: Laptop, primaryAsset: 'Universal DMG', note: 'Signed and notarized', signed: true },
-  Windows: { Icon: Monitor, primaryAsset: 'Intel / AMD installer', note: 'Unsigned installer', signed: false },
-  Linux: { Icon: Terminal, primaryAsset: 'DEB amd64', note: 'Unsigned packages', signed: false },
-};
-const packageNames: Record<string, string> = {
-  'Universal DMG': 'DMG · Intel + Apple silicon',
-  'Universal ZIP': 'ZIP · Intel + Apple silicon',
-  'Intel / AMD installer': 'Intel / AMD (x64)',
-  'Arm64 installer': 'Windows on Arm (Arm64)',
-  'DEB amd64': 'DEB · Intel / AMD (amd64)',
-  'DEB Arm64': 'DEB · Arm64',
-  'RPM amd64': 'RPM · Intel / AMD (amd64)',
-  'RPM Arm64': 'RPM · Arm64',
-  'AppImage x86_64': 'AppImage · Intel / AMD (x86_64)',
-};
+// The packages offered, by their place in the release catalog (os/arch/format). The page is
+// built with every download pointing at the GitHub release list; the script below reads the
+// catalog and points each at its file. The first package is the one chosen to start with.
+const platforms = [
+  { name: 'macOS', Icon: Laptop, note: 'Signed and notarized', signed: true, packages: [
+    ['macos/universal/dmg', 'DMG · Intel + Apple silicon'],
+    ['macos/universal/zip', 'ZIP · Intel + Apple silicon'],
+  ] },
+  { name: 'Windows', Icon: Monitor, note: 'Unsigned installer', signed: false, packages: [
+    ['windows/amd64/installer', 'Intel / AMD (x64)'],
+    ['windows/arm64/installer', 'Windows on Arm (Arm64)'],
+  ] },
+  { name: 'Linux', Icon: Terminal, note: 'Unsigned packages', signed: false, packages: [
+    ['linux/amd64/deb', 'DEB · Intel / AMD (amd64)'],
+    ['linux/arm64/deb', 'DEB · Arm64'],
+    ['linux/amd64/rpm', 'RPM · Intel / AMD (amd64)'],
+    ['linux/arm64/rpm', 'RPM · Arm64'],
+    ['linux/amd64/appimage', 'AppImage · Intel / AMD (x86_64)'],
+  ] },
+];
 ---
 <section id="download-desktop" class="desktop-downloads wrap" aria-labelledby="download-title">
   <div class="download-heading">
@@ -33,15 +37,13 @@ const packageNames: Record<string, string> = {
       <h2 id="download-title">Download the desktop app</h2>
       <p>View and steer sessions across your machines.</p>
     </div>
-    <a class="desktop-version" href={releaseUrl} aria-label={`Release notes for Outpost ${version}`}>
-      {version}<ArrowUpRight size={14} aria-hidden="true" />
+    <a class="desktop-version" data-desktop-version href={desktopReleasesURL}>
+      <span>Releases</span><ArrowUpRight size={14} aria-hidden="true" />
     </a>
   </div>
   <div class="desktop-platforms">
-    {platforms.map(({ name, downloads }) => {
-      const { Icon, primaryAsset, note, signed } = presentation[name as keyof typeof presentation];
-      const primary = downloads.find(({ label }) => label === primaryAsset);
-      if (!primary) throw new Error(`Missing primary desktop download for ${name}: ${primaryAsset}`);
+    {platforms.map(({ name, Icon, note, signed, packages }) => {
+      const [, firstLabel] = packages[0];
       return <article class="platform-card" data-desktop-platform={name} aria-label={`${name} downloads`}>
         <div class="platform-heading">
           <span class="platform-icon"><Icon size={28} stroke-width={1.5} aria-hidden="true" /></span>
@@ -51,11 +53,11 @@ const packageNames: Record<string, string> = {
           <div class="platform-package">
             <label class="sr-only" for={`package-${name}`}>{name} package</label>
             <select id={`package-${name}`} data-package-select disabled>
-              {downloads.map(({ label, url }) => <option value={url} selected={url === primary.url}>{packageNames[label] ?? label}</option>)}
+              {packages.map(([key, label], i) => <option value={key} selected={i === 0}>{label}</option>)}
             </select>
             <ChevronDown size={16} aria-hidden="true" />
           </div>
-          <a class="button primary platform-download" data-package-download href={primary.url} aria-label={`Download ${name}: ${packageNames[primary.label] ?? primary.label}`}>
+          <a class="button primary platform-download" data-package-download href={desktopReleasesURL} aria-label={`Download ${name}: ${firstLabel}`}>
             <Download size={18} aria-hidden="true" />Download
           </a>
         </div>
@@ -63,11 +65,6 @@ const packageNames: Record<string, string> = {
           {signed ? <BadgeCheck size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}{note}
         </p>
         {name === 'Linux' && <p class="platform-note">On Ubuntu, choose DEB. <a href="/docs/desktop/#linux">Check AppImage support.</a></p>}
-        <noscript>
-          <ul class="platform-fallback">
-            {downloads.map(({ label, url }) => <li><a href={url}>{packageNames[label] ?? label}</a></li>)}
-          </ul>
-        </noscript>
       </article>;
     })}
   </div>
@@ -81,24 +78,56 @@ const packageNames: Record<string, string> = {
   <div class="download-footer">
     <a href="/docs/desktop/">Desktop installation guide</a>
     <nav class="download-links" aria-label="Desktop release information">
-      <a href={releaseUrl}>Release notes</a>
-      <a href={checksumsUrl}>Checksums</a>
-      <a href={releasesUrl}>All desktop releases</a>
+      <a data-desktop-notes href={desktopReleasesURL}>Release notes</a>
+      <a data-desktop-sums href={desktopReleasesURL}>Checksums</a>
+      <a href={desktopReleasesURL}>All desktop releases</a>
     </nav>
   </div>
 </section>
 
-<script>
-  for (const card of document.querySelectorAll<HTMLElement>('[data-desktop-platform]')) {
-    const select = card.querySelector<HTMLSelectElement>('[data-package-select]');
-    const download = card.querySelector<HTMLAnchorElement>('[data-package-download]');
-    if (!select || !download) continue;
-    const updateDownload = () => {
-      download.href = select.value;
-      download.setAttribute('aria-label', `Download ${card.dataset.desktopPlatform}: ${select.selectedOptions[0].textContent}`);
-    };
-    select.addEventListener('change', updateDownload);
-    updateDownload();
-    select.disabled = false;
-  }
+<script define:vars={{ catalogURL: desktopCatalogURL }}>
+  // Read the newest release from the catalog. Until it answers, or if it never does, every
+  // download goes to the GitHub release list. The catalog is cached for five minutes.
+  const https = (u) => typeof u === 'string' && u.startsWith('https://');
+  const cards = [...document.querySelectorAll('[data-desktop-platform]')];
+  const wire = (files) => {
+    for (const card of cards) {
+      const select = card.querySelector('[data-package-select]');
+      const download = card.querySelector('[data-package-download]');
+      if (!select || !download) continue;
+      for (const option of [...select.options]) {
+        const url = files.get(option.value);
+        if (url) option.dataset.url = url;
+        else option.remove();
+      }
+      if (!select.options.length) continue;
+      const update = () => {
+        const option = select.selectedOptions[0];
+        download.href = option.dataset.url;
+        download.setAttribute('aria-label', `Download ${card.dataset.desktopPlatform}: ${option.textContent}`);
+      };
+      select.addEventListener('change', update);
+      update();
+      select.disabled = false;
+    }
+  };
+  fetch(catalogURL, { signal: AbortSignal.timeout(8000) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`catalog: ${r.status}`))))
+    .then((c) => {
+      if (c.schema !== 1 || !/^v\d+\.\d+\.\d+$/.test(c.version) || !Array.isArray(c.files)) throw new Error('catalog: unexpected');
+      const files = new Map();
+      for (const f of c.files) if (https(f.url)) files.set(`${f.os}/${f.arch}/${f.format}`, f.url);
+      wire(files);
+      const badge = document.querySelector('[data-desktop-version]');
+      if (badge && https(c.notes)) {
+        badge.href = c.notes;
+        badge.querySelector('span').textContent = c.version;
+        badge.setAttribute('aria-label', `Release notes for Outpost ${c.version}`);
+      }
+      const notes = document.querySelector('[data-desktop-notes]');
+      if (notes && https(c.notes)) notes.href = c.notes;
+      const sums = document.querySelector('[data-desktop-sums]');
+      if (sums && https(c.sums)) sums.href = c.sums;
+    })
+    .catch(() => {});
 </script>

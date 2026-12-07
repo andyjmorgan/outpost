@@ -248,9 +248,69 @@ start without the profile (`scripts/smoke-linux.sh`).
 
 `.github/workflows/desktop.yml` tests and packages every pull request that touches the app, the
 web client, or the packages it uses. A push to `main` that passes publishes a GitHub Release
-tagged `desktop-v0.1.N`, with a `SHA256SUMS`. It is never marked latest, because the latest
-release is the agents' release, which the server image is built from
+tagged `desktop-v0.1.N`, with `SHA256SUMS` and `SHA256SUMS.sig`. It is never marked latest,
+because the latest release is the agents' release, which the server image is built from
 ([releases.md](releases.md)).
+
+`SHA256SUMS.sig` is made exactly as the agents' is: the same release key, over
+`outpost-release v1`, the version `v0.1.N` and the bytes of `SHA256SUMS`
+([releases.md](releases.md#signed-releases)). An agent release and a desktop release from the
+same commit share the version, which is safe: each side only takes files whose names it expects,
+and the two lists of names have nothing in common.
+
+### The catalog in R2
+
+The same job then copies the release to the agents' R2 bucket (the same account, token and
+public URL as the agents' upload, [releases.md](releases.md#setting-up-cloudflare-r2-once)):
+
+| Key | What it is | `Cache-Control` |
+| --- | --- | --- |
+| `desktop/v0.1.N/<package>` | each package, as on GitHub | a year, immutable |
+| `desktop/v0.1.N/SHA256SUMS`, `SHA256SUMS.sig` | the checksums and their signature | a year, immutable |
+| `desktop/v0.1.N/catalog.json` | the catalog of this release | a year, immutable |
+| `desktop/latest.json` | the catalog of the newest release | 5 minutes |
+
+`latest.json` goes last, after everything it names has been read back from the public URL and
+verified, and never moves to an older version. A re-run of a release uses the files already on
+GitHub, so GitHub and R2 always hold the same bytes. Until the R2 settings exist, the step is
+skipped with a notice.
+
+The catalog (`internal/desktoprelease`, written by `internal/tools/desktopcatalog`):
+
+```json
+{
+  "schema": 1,
+  "version": "v0.1.408",
+  "released": "2026-12-07T02:00:00Z",
+  "notes": "https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.408",
+  "sums": "https://<public URL>/desktop/v0.1.408/SHA256SUMS",
+  "signature": "https://<public URL>/desktop/v0.1.408/SHA256SUMS.sig",
+  "files": [
+    { "os": "macos", "arch": "universal", "format": "dmg",
+      "name": "Outpost-v0.1.408-macos-universal.dmg",
+      "url": "https://<public URL>/desktop/v0.1.408/Outpost-v0.1.408-macos-universal.dmg",
+      "size": 15774678, "sha256": "…" }
+  ]
+}
+```
+
+`os` is `macos`, `windows` or `linux`; `arch` is `universal`, `amd64` or `arm64`; `format` is
+`dmg`, `zip`, `installer` (the Windows setup), `portable` (the bare Windows `.exe`), `deb`, `rpm`
+or `appimage`. A reader refuses a `schema` it doesn't know. The catalog is not signed and is not
+trusted: anything installed is checked against `SHA256SUMS.sig` and the signed `SHA256SUMS`.
+
+The public site's download section (`site/src/components/DesktopDownloads.astro`) reads
+`latest.json` in the browser, so a new release needs no site change. Until it answers, or when
+R2 can't be reached or scripts are off, every download goes to the GitHub list of desktop
+releases. The browser fetches it cross-origin, so the bucket needs a CORS rule:
+
+```json
+[{ "AllowedOrigins": ["https://agentoutpost.app"], "AllowedMethods": ["GET", "HEAD"],
+   "AllowedHeaders": [], "MaxAgeSeconds": 3600 }]
+```
+
+(R2 → the bucket → **Settings → CORS Policy**. Add `http://localhost:4321` to try the site with
+`npm run dev`.)
 
 **macOS** is signed with the Developer ID Application certificate of AndrewMorgan Ltd.
 (NYG9V7955H), with the hardened runtime, then notarized and stapled: first the app, then the
@@ -304,7 +364,6 @@ no internet at all. The agent's side does, once it knows a key.
   is showing and focused; see
   [What the app knows about its window](#what-the-app-knows-about-its-window).
 - **Reuse.** The desktop's `alive_*.go` gives way to `procgroup` from the Windows port.
-  Desktop releases sign `SHA256SUMS` with `releasesign`, the agent's signing tool and keys.
 
 ## Not built yet
 
