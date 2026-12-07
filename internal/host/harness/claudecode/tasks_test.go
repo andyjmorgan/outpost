@@ -104,7 +104,7 @@ func taskEnds(events []session.AdapterEvent) []session.TaskEnd {
 	return out
 }
 
-// In the order the CLI sends them (testdata/t3): the list empties first, then task_updated
+// In the order the CLI sends them (testdata/recorded): the list empties first, then task_updated
 // says it completed and when, then the notification gives the exit code. Each end is passed on
 // as the CLI's own word; the exit code only from the notification's summary.
 func TestBackgroundCommandEndsAsTheCLISaid(t *testing.T) {

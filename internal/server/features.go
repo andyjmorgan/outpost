@@ -18,9 +18,17 @@ const FeatureGitHub = "github"
 // FeatureAPNS enables Apple push for registered app installations.
 const FeatureAPNS = "apns"
 
-// FeatureClientMux serves API v2: one socket per client, a channel per machine
-// (clientmux.go, docs/relay-mux.md). Off, its paths answer 404 and clients stay on v1.
+// FeatureClientMux is announced by every server: it serves API v2, one socket per client with
+// a channel per machine (clientmux.go, docs/relay-mux.md), and nothing else. It is not a switch
+// any more, and OUTPOST_FEATURE_CLIENT_MUX changes nothing. It stays listed because web, desktop
+// and iOS builds from before v1 was removed check for it, and without it would try the v1
+// paths, which are gone.
 const FeatureClientMux = "client_mux"
+
+// FeaturePasswordSignIn shows a password sign-in link in the apps. It opens the identity
+// provider's own page, where accounts given a password (App Review, testers) sign in.
+// There is no registration: such accounts are made by hand.
+const FeaturePasswordSignIn = "password_signin"
 
 // FeaturePresence is announced by every server that takes presence leases (presence.go); it
 // is not a switch. A client reports its presence only where it is listed.
@@ -53,22 +61,11 @@ func FeaturesFromEnv(environ []string) Features {
 func (f Features) On(name string) bool { return f[name] }
 
 func (s *Server) listFeatures(w http.ResponseWriter, _ *http.Request) {
-	out := Features{FeaturePresence: true}
+	out := Features{FeaturePresence: true, FeatureClientMux: true}
 	for k, v := range s.Features {
 		if v {
 			out[k] = true
 		}
 	}
 	writeJSON(w, out)
-}
-
-// ifFeature serves next only while the named switch is on.
-func (s *Server) ifFeature(name string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.Features.On(name) {
-			http.NotFound(w, r)
-			return
-		}
-		next(w, r)
-	}
 }

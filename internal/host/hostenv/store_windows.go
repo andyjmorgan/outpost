@@ -35,7 +35,7 @@ const packagesKey = `Software\Classes\Local Settings\Software\Microsoft\Windows\
 // installed finds a tool that is not on PATH in the Store app that carries it ("" when there is
 // none). The folder's name has the app's version in it and changes with every update, so it is
 // looked up each time.
-func installed(_ []string, name string) string {
+func installed(name string) string {
 	tool, ok := storeTools[strings.TrimSuffix(strings.ToLower(name), ".exe")]
 	if !ok {
 		return ""

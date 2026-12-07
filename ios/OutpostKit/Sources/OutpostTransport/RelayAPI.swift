@@ -63,12 +63,17 @@ public struct GitHubStatus: Codable, Equatable, Sendable {
     /// The server has an OAuth app set up.
     public let available: Bool
     public let connected: Bool
+    public let needsReconnect: Bool?
     public let login: String?
     public let connectedAt: String?
 
-    public init(available: Bool, connected: Bool, login: String? = nil, connectedAt: String? = nil) {
+    /// Whether the account has the GitHub integration set up on this server (connected or awaiting reconnect).
+    public var enabled: Bool { available && (connected || needsReconnect == true) }
+
+    public init(available: Bool, connected: Bool, needsReconnect: Bool? = nil, login: String? = nil, connectedAt: String? = nil) {
         self.available = available
         self.connected = connected
+        self.needsReconnect = needsReconnect
         self.login = login
         self.connectedAt = connectedAt
     }
@@ -135,6 +140,13 @@ public actor RelayAPI {
         let (data, response) = try await URLSession.shared.data(from: server.appending(path: "api/v1/config"))
         try check(response, data)
         return try JSONDecoder().decode(ServerConfig.self, from: data)
+    }
+
+    /// The feature switches, before sign-in: the relay serves them to anyone.
+    public static func features(server: URL) async throws -> [String: Bool] {
+        let (data, response) = try await URLSession.shared.data(from: server.appending(path: "api/v1/features"))
+        try check(response, data)
+        return try JSONDecoder().decode([String: Bool].self, from: data)
     }
 
     public func hosts() async throws -> [RelayHost] {

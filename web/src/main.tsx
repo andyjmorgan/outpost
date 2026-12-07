@@ -11,8 +11,10 @@ import { watchForUpdates } from './staleBuild'
 import { startPresence } from './outpost/presence'
 import { keepStorage } from './outpost/keystore'
 import { atComputer, startDesktopNotices } from './session/desktopNotice'
+import { openLinksOutside } from './desktop'
 
 watchForUpdates()
+openLinksOutside()
 
 const root = createRoot(document.getElementById('root')!)
 

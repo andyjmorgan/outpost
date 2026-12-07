@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,8 +45,9 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 	}
 	host := checkHost("one")
 	checkHost("two")
-	client := func(id, ticketType, upgradeType string) *websocket.Conn {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+"/api/v1/ws-ticket", nil)
+	// client opens a socket of its own and dials the machine on it.
+	client := func(id, ticketType, upgradeType string) *oneChannel {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+"/api/v2/ws-ticket", nil)
 		req.Header.Set("Authorization", "Bearer web:alice")
 		req.Header.Set("X-Outpost-Client", ticketType)
 		res, err := http.DefaultClient.Do(req)
@@ -59,20 +59,20 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 		if err := json.NewDecoder(res.Body).Decode(&pass); err != nil {
 			t.Fatal(err)
 		}
-		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/v1/clients/connect?host="+id+"&ticket="+pass.Ticket, &websocket.DialOptions{HTTPHeader: http.Header{"X-Outpost-Client": {upgradeType}}})
-		if err != nil {
-			t.Fatal(err)
+		hdr := http.Header{}
+		if upgradeType != "" {
+			hdr.Set("X-Outpost-Client", upgradeType)
 		}
-		t.Cleanup(func() { ws.CloseNow() })
-		return ws
+		cli, code := dialOne(t, h.srv.URL, pass.Ticket, id, hdr)
+		if cli == nil {
+			t.Fatal(code)
+		}
+		return cli
 	}
 	browser := client("one", "browser", "")
 	client("two", "browser", "")
 	ios := client("two", "", "ios")
-	body := []byte{3, 42}
-	if err := browser.Write(ctx, websocket.MessageBinary, body); err != nil {
-		t.Fatal(err)
-	}
+	clientSend(t, browser, 3, "\x2a")
 	_, envelope, err := readHost(ctx, host)
 	if err != nil {
 		t.Fatal(err)
@@ -80,8 +80,8 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 	if err := host.Write(ctx, websocket.MessageBinary, envelope); err != nil {
 		t.Fatal(err)
 	}
-	if _, b, err := browser.Read(ctx); err != nil || !bytes.Equal(b, body) {
-		t.Fatalf("relay echo %x, %v", b, err)
+	if k, b := clientFrame(t, browser); k != 3 || !bytes.Equal(b, []byte{42}) {
+		t.Fatalf("relay echo %d %x", k, b)
 	}
 
 	// Dial can return before the relay has attached the socket. Sample the same
@@ -106,26 +106,33 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 			}
 		}
 	}
-	// Control out: each machine's pong and the host.prove the server asks on connect.
+	// Control out: each machine's pong and the host.prove the server asks on connect, and the
+	// relay.hello on each client's socket.
 	controlOut := series{name: "outpost.relay.websocket.messages", channel: "control", direction: "out"}
-	values := wait(func(v map[series]int64) bool { return v[iosSockets] == 1 && v[relayOut] == 2 && v[controlOut] == 4 })
+	values := wait(func(v map[series]int64) bool {
+		return v[iosSockets] == 1 && v[browserSockets] == 2 && v[relayOut] == 2 && v[controlOut] == 7
+	})
+	// Relay in: the three dials (4+1+14 bytes each), the client's frame (4+2) and the machine's
+	// (4+2). Relay out: the client's frame to the machine (4+2) and the machine's to the client,
+	// counted without its channel number (2), as a machine's channel's frames are.
+	dial := int64(5 + len(`{"host":"one"}`))
 	for key, want := range map[series]int64{
 		users: 1, devices: 2, registered: 3, browserSockets: 2, iosSockets: 1,
 		{name: "outpost.relay.client.users", client: "browser"}:                         1,
 		{name: "outpost.relay.client.users", client: "ios"}:                             1,
 		{name: "outpost.relay.client.connections", client: "other"}:                     0,
 		{name: "outpost.relay.websocket.messages", channel: "control", direction: "in"}: 2,
-		controlOut: 4,
-		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}: 2,
+		controlOut: 7,
+		{name: "outpost.relay.websocket.messages", channel: "relay", direction: "in"}: 5,
 		{name: "outpost.relay.websocket.bytes", channel: "control", direction: "in"}:  int64(2 * len(ping)),
-		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "in"}:    8,
+		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "in"}:    3*dial + 6 + 6,
 		{name: "outpost.relay.websocket.bytes", channel: "relay", direction: "out"}:   8,
 	} {
 		if got, ok := values[key]; !ok || got != want {
 			t.Errorf("%+v: got %d (present=%t), want %d", key, got, ok, want)
 		}
 	}
-	_ = ios.CloseNow()
+	_ = ios.ws.CloseNow()
 	_ = host.CloseNow()
 	values = wait(func(v map[series]int64) bool { return v[devices] == 1 && v[iosSockets] == 0 })
 	if values[users] != 1 || values[browserSockets] != 1 {

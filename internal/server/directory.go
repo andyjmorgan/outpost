@@ -45,13 +45,6 @@ func (s *Server) proveTimeout() time.Duration {
 	return DefaultProveTimeout
 }
 
-// holdsProof reports whether a connection has proved its key or may still: a newer connection
-// for its device must prove the same key before it replaces this one.
-func (h *hostConn) holdsProof() bool {
-	p := h.proof.Load()
-	return p == proofOK || p == proofPending
-}
-
 // call sends the machine a request on its socket and waits for the answer.
 func (h *hostConn) call(ctx context.Context, method string, params any) (*wire.Message, error) {
 	msg, id, err := wire.NewRequest(method, params)

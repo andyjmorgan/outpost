@@ -34,8 +34,7 @@ import (
 const (
 	closeUnauthorized websocket.StatusCode = 4401
 	closeRevoked      websocket.StatusCode = 4403
-	// closeReplaced stopped the agent for good. It is no longer sent: see closeFenced.
-	closeReplaced websocket.StatusCode = 4409
+	// 4409 is never sent: an agent stops for good on it (docs/relay-ha.md).
 	// closeFenced: a newer connection of this device has taken over, here or at another
 	// process. The agent treats it as any other close and connects again, which is right when
 	// the newer connection was its own (the usual case: a reconnect, or a move off a process
@@ -138,8 +137,6 @@ type Server struct {
 	// hosts are the machine sockets this process holds, each the newest connection of its
 	// device as far as this process knows.
 	hosts map[string]*hostConn
-	// edges are the clients whose socket is here and whose machine is at another process.
-	edges map[*edge]struct{}
 	// MuxPingEvery and MuxPingTimeout override how a client's v2 socket is checked for life
 	// (tests). Zero: every 25 seconds, closed after 10 without an answer.
 	MuxPingEvery, MuxPingTimeout time.Duration
@@ -258,13 +255,6 @@ type clientWire interface {
 	// end closes the client's socket normally, after everything sent.
 	end()
 }
-
-type wsWire struct{ ws *websocket.Conn }
-
-func (w wsWire) send(ctx context.Context, frame []byte) error {
-	return w.ws.Write(ctx, websocket.MessageBinary, frame)
-}
-func (w wsWire) end() { w.ws.Close(websocket.StatusNormalClosure, "") }
 
 type clientConn struct {
 	clientType string
@@ -814,85 +804,16 @@ func (c *clientConn) tamper(dir string, kind byte, payload []byte) [][]byte {
 	return [][]byte{payload}
 }
 
-func (s *Server) clientSocket(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	// Before the ticket is spent: the client tries again at another process with the same one.
-	if s.draining.Load() {
-		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
-		return
-	}
-	pass, ok := s.spend(r.Context(), q.Get("ticket"))
-	if !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	// One answer for "no such host" and "not your host", so ids cannot be probed.
-	gone := func() { http.Error(w, "host is not connected", http.StatusNotFound) }
-	id := q.Get("host")
-	clientType := pass.client(r)
-	// The machine may move between the look and the attempt: look once more.
-	for attempt := 0; ; attempt++ {
-		route, err := s.Devices.Route(r.Context(), id)
-		if err != nil {
-			http.Error(w, "storage error", http.StatusInternalServerError)
-			return
-		}
-		if route == nil || route.Owner != pass.owner {
-			gone()
-			return
-		}
-		if route.Pod.ID == s.pod.ID {
-			if h := s.local(id, route.Gen); h != nil && h.owner == pass.owner {
-				s.localClient(w, r, h, clientType)
-				return
-			}
-		} else if up, err := s.mesh.open(r.Context(), route, meshClient, id, "", clientType); err == nil {
-			s.spliceClient(w, r, up)
-			return
-		}
-		if attempt == 1 {
-			gone()
-			return
+// setTamper has the relay damage one frame of the channel, as ?tamper=<mode>-<dir>:<n> on the
+// client's socket asks (Server.TestHooks): flip, replay or drop the nth transport frame going
+// c2h (client to host) or h2c.
+func (c *clientConn) setTamper(t string) {
+	if mode, rest, ok := strings.Cut(t, "-"); ok {
+		if dir, n, ok := strings.Cut(rest, ":"); ok {
+			c.tMode, c.tDir = mode, dir
+			c.tN, _ = strconv.Atoi(n)
 		}
 	}
-}
-
-// localClient serves a client whose machine's socket is at this process.
-func (s *Server) localClient(w http.ResponseWriter, r *http.Request, h *hostConn, clientType string) {
-	c := newClientConn(s.traffic, clientType)
-	if t := r.URL.Query().Get("tamper"); t != "" && s.TestHooks {
-		if mode, rest, ok := strings.Cut(t, "-"); ok {
-			if dir, n, ok := strings.Cut(rest, ":"); ok {
-				c.tMode, c.tDir = mode, dir
-				c.tN, _ = strconv.Atoi(n)
-			}
-		}
-	}
-	ch, ok := h.attach(c)
-	if !ok {
-		http.Error(w, "host is not connected", http.StatusNotFound)
-		return
-	}
-	ws, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		h.detach(ch, c)
-		return
-	}
-	defer ws.CloseNow()
-	ws.SetReadLimit(frameLimit)
-	c.wire = wsWire{ws}
-	s.carryClient(r.Context(), h, ch, c, func(ctx context.Context) ([]byte, error) {
-		for {
-			typ, data, err := ws.Read(ctx)
-			if err != nil {
-				return nil, err
-			}
-			s.traffic.record(relayIn, len(data))
-			if typ == websocket.MessageBinary && len(data) >= 1 {
-				return data, nil
-			}
-		}
-	})
 }
 
 func newClientConn(traffic *relayTraffic, clientType string) *clientConn {
@@ -958,90 +879,6 @@ func (s *Server) carryClient(ctx context.Context, h *hostConn, ch uint32, c *cli
 			}
 		}
 	}
-}
-
-// edge is a client whose socket is at this process and whose machine is at another: its
-// frames are carried over the mesh, unread.
-type edge struct {
-	ws   *websocket.Conn
-	up   *meshStream
-	once sync.Once
-}
-
-// kick ends an edge client's socket with a reason, as the machine's process would.
-func (e *edge) kick(reason string) {
-	e.once.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = e.ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindClose}, reason...))
-		// The mesh channel first: closing the socket waits for the client to answer.
-		e.up.close()
-		e.ws.Close(websocket.StatusNormalClosure, "")
-	})
-}
-
-// spliceClient serves a client whose machine's socket is at another process: up is the
-// channel that process opened for it.
-func (s *Server) spliceClient(w http.ResponseWriter, r *http.Request, up *meshStream) {
-	ws, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		up.close()
-		return
-	}
-	defer ws.CloseNow()
-	ws.SetReadLimit(frameLimit)
-	e := &edge{ws: ws, up: up}
-	s.mu.Lock()
-	if s.edges == nil {
-		s.edges = map[*edge]struct{}{}
-	}
-	s.edges[e] = struct{}{}
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.edges, e)
-		s.mu.Unlock()
-	}()
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	down := make(chan struct{})
-	go func() {
-		// What the machine's process sends, in order; its reason frame is the last of it.
-		defer close(down)
-		for {
-			frame, err := up.recv()
-			if err != nil {
-				break
-			}
-			wctx, done := context.WithTimeout(ctx, writeTimeout)
-			err = ws.Write(wctx, websocket.MessageBinary, frame)
-			done()
-			if err != nil {
-				break
-			}
-			s.traffic.record(relayOut, len(frame))
-		}
-		e.once.Do(func() {
-			up.close()
-			ws.Close(websocket.StatusNormalClosure, "")
-		})
-		cancel()
-	}()
-	for {
-		typ, data, err := ws.Read(ctx)
-		if err != nil {
-			break
-		}
-		s.traffic.record(relayIn, len(data))
-		if typ != websocket.MessageBinary || len(data) < 1 {
-			continue
-		}
-		if data[0] == sc.KindClose || up.send(data) != nil {
-			break
-		}
-	}
-	up.close()
-	<-down
 }
 
 // ErrNotLoopback: DevAuth was asked to listen where others can reach it.

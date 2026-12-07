@@ -15,7 +15,7 @@ Asked for on 2026-11-30. Starting a session from a GitHub repository and branch 
 - **Issues as a starting point.** List a repository's issues and start a session from one, with the
   issue as the first prompt and a worktree named after it.
 - Likely to follow: pull request status on a session (checks, reviews, merged), and waking a session
-  when its pull request needs attention (T3 Code does this by polling every two minutes).
+  when its pull request needs attention (polling every two minutes would do).
 
 Decided: the token lives on the server (an account setting, not session content), and listing uses
 the GitHub API from the server.

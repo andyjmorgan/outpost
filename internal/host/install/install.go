@@ -201,6 +201,19 @@ func Install(s Spec, start bool, run Runner) ([]string, error) {
 			return notes, nil
 		}
 		if out, err := run("systemctl", "--user", "daemon-reload"); err != nil {
+			if noUserSystemd(out, err) {
+				// A container or workspace without systemd: nothing can run the unit here, so
+				// warn and say how to run the agent instead of failing the install.
+				reason := firstLine(out)
+				if out == "" {
+					reason = err.Error()
+				}
+				return append(notes,
+					"warning: systemd user services are unavailable here ("+reason+"); the agent was not started. Either:",
+					"  - if this machine runs systemd: sudo loginctl enable-linger "+os.Getenv("USER")+", log in as that user directly (not su or sudo), and run outpost-host install again",
+					"  - otherwise (a container or workspace): nohup outpost-host run >~/.outpost-host.log 2>&1 &   (add it to the startup script to survive restarts)",
+				), nil
+			}
 			return notes, fmt.Errorf("systemctl --user daemon-reload: %v: %s", err, out)
 		}
 		// Already running means this is an upgrade: enable --now would leave the old binary
@@ -244,6 +257,14 @@ func Install(s Spec, start bool, run Runner) ([]string, error) {
 		return installWindows(s, u.Username, unit, logFile, start, run)
 	}
 	return notes, nil
+}
+
+// noUserSystemd reports whether a systemctl --user failure means there is no systemd user
+// manager to talk to: systemctl is missing, or its bus is not there.
+func noUserSystemd(out string, err error) bool {
+	return errors.Is(err, exec.ErrNotFound) ||
+		strings.Contains(out, "Failed to connect to bus") ||
+		strings.Contains(out, "System has not been booted with systemd")
 }
 
 // Uninstall stops the service and removes the unit. A missing unit is not an error.

@@ -18,6 +18,9 @@ export const isDesktop = typeof document !== 'undefined' && document.querySelect
 /** Where the identity provider returns the system browser to. The app passes it on. */
 export const DESKTOP_CALLBACK = '/desktop/callback'
 
+/** Where the identity provider returns the system browser to after signing out. The tab closes itself. */
+export const DESKTOP_SIGNED_OUT = '/desktop/signed-out'
+
 // The app refuses /desktop/ requests without this header: a web page elsewhere cannot set it
 // on a request here without a preflight the app never answers.
 const HEADER = { 'X-Outpost-Desktop': '1' }
@@ -32,8 +35,50 @@ export async function openExternal(url: string): Promise<void> {
   if (!res.ok) throw new Error(`the app answered ${res.status}`)
 }
 
+/** Opens a web page a link points at in the system browser. */
+export async function openLink(url: string): Promise<void> {
+  const res = await fetch('/desktop/open-link', {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  })
+  if (!res.ok) throw new Error(`the app answered ${res.status}`)
+}
+
+/**
+ * Where a link should open in the system browser, or null to leave it to the window: links to
+ * another site and links meant for a new window go out. The app's web view drops new windows
+ * (WKWebView opens none), and would load another site in place of the client.
+ */
+export function outsideLink(href: string, target: string, origin: string): string | null {
+  let u: URL
+  try {
+    u = new URL(href, origin)
+  } catch {
+    return null
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
+  return u.origin !== origin || target === '_blank' ? u.href : null
+}
+
+/** In the desktop app, opens links to other sites and new windows in the system browser. */
+export function openLinksOutside(): void {
+  if (!isDesktop) return
+  const onClick = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button > 1) return
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+    if (!(a instanceof HTMLAnchorElement) || a.hasAttribute('download')) return
+    const url = outsideLink(a.href, a.target, location.origin)
+    if (!url) return
+    e.preventDefault()
+    void openLink(url).catch((err) => console.warn('opening a link:', err))
+  }
+  document.addEventListener('click', onClick)
+  document.addEventListener('auxclick', onClick)
+}
+
 /** What the app knows about itself and the host agent beside it. */
-export interface DesktopSelf {
+interface DesktopSelf {
   version: string
   os: string
   arch: string
@@ -70,7 +115,7 @@ export async function localHostKey(hostId: string): Promise<string | undefined> 
 let self: Promise<DesktopSelf | null> | null = null
 
 /** Asks the app about itself, once. Null outside the desktop app or when it cannot answer. */
-export function desktopSelf(): Promise<DesktopSelf | null> {
+function desktopSelf(): Promise<DesktopSelf | null> {
   if (!isDesktop) return Promise.resolve(null)
   return (self ??= fetch('/desktop/self', { headers: HEADER, cache: 'no-store' })
     .then((r) => (r.ok ? (r.json() as Promise<DesktopSelf>) : null))

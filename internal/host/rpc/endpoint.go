@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/andyjmorgan/outpost/internal/host/channel"
@@ -128,10 +129,8 @@ func (e *Endpoint) Dispatch(msg *wire.Message) {
 	if !ok {
 		if msg.IsRequest() {
 			text := "method not found: " + msg.Method
-			for _, r := range wire.Reserved {
-				if r == msg.Method {
-					text = msg.Method + " is not implemented by this agent version"
-				}
+			if slices.Contains(wire.Reserved, msg.Method) {
+				text = msg.Method + " is not implemented by this agent version"
 			}
 			_ = e.write(wire.NewError(msg.ID, wire.Errorf(wire.CodeMethodNotFound, "%s", text)))
 		}

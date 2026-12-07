@@ -44,7 +44,7 @@ import {
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
 import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList";
-import { MODES, type Mode } from "../session/modes";
+import { modesForHarness, resolveMode, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 import { thisMachine } from "../desktop";
 
@@ -70,7 +70,7 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       version: clean(info?.host.claude?.version),
       installed: !!info?.host.claude?.version,
       supported: true,
-      modes: MODES,
+      modes: modesForHarness("claude", info?.host.claude?.permissionModes),
     },
     {
       id: "codex",
@@ -79,14 +79,14 @@ function harnessesOf(info: HostInfo | null): Harness[] {
       installed: !!info?.host.codex?.version,
       supported: true,
       // Codex has no separate planning mode.
-      modes: MODES.filter((m) => !m.plan),
+      modes: modesForHarness("codex", info?.host.codex?.permissionModes),
     },
   ];
   const google = info?.host.antigravity;
   if (supportsGemini(info?.host)) {
     agents.push({
       id: "antigravity", name: "Gemini", version: clean(google?.version),
-      installed: true, supported: true, modes: MODES.filter(m => m.id === "full-access"),
+      installed: true, supported: true, modes: modesForHarness("antigravity", google?.permissionModes),
     });
   }
   return agents;
@@ -128,6 +128,21 @@ export const validBranch = (n: string) =>
   !n.endsWith(".lock") &&
   !n.includes("..") &&
   !n.includes("//");
+
+/** Whether the dialog should offer starting from GitHub: feature on, server set up,
+ *  account connected (or awaiting reconnect), and the chosen machine able to clone. */
+export function canOfferGitHub(
+  feature: boolean,
+  status: GitHubStatus | null,
+  capabilities?: readonly string[],
+): boolean {
+  return (
+    feature &&
+    !!status?.available &&
+    !!(status.connected || status.needsReconnect) &&
+    !!capabilities?.includes(GITHUB_CAPABILITY)
+  );
+}
 
 // The folder last chosen on each machine, kept in this browser only so the server never learns
 // a machine's paths. It is the folder picked, never the worktree made inside it.
@@ -213,7 +228,6 @@ export function NewSessionDialog({
   }, []);
   const [pickedMode, setModeId] = useState<string>();
   const modeId = pickedMode ?? defaultMode;
-  const [googleFullAccess, setGoogleFullAccess] = useState(false);
   const [path, setPath] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [repo, setRepo] = useState<{
@@ -225,7 +239,8 @@ export function NewSessionDialog({
   } | null>(null);
   const [useWorktree, setUseWorktree] = useState(false);
   // Where the session works: a folder on the machine, or a GitHub repository the machine
-  // clones into its own folder (only when the server has GitHub and the machine can clone).
+  // clones into its own folder (only when the server has GitHub, the account is connected,
+  // and the machine can clone).
   const [origin, setOrigin] = useState<"folder" | "github">("folder");
   const [gh, setGh] = useState<GitHubStatus | null>(null);
   const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
@@ -393,22 +408,15 @@ export function NewSessionDialog({
   const profiles = info?.host[harness.id]?.profiles ?? [];
   const profile = preferred === "lowest-usage" ? measured?.profile : pickedProfile || undefined;
   const usable = harnessId === harness.id && harness.installed && harness.supported && (!profile || profiles.includes(profile));
-  // An automatic switch to Codex can leave Plan selected. Its underlying permission mode is Ask.
-  const requestedMode = MODES.find((m) => m.id === modeId);
-  const google = harness.id === "antigravity";
-  // A mode this page does not know (a preference from elsewhere) is the one that asks.
-  const mode = google ? (googleFullAccess ? harness.modes[0] : undefined)
-    : harness.modes.find((m) => m.id === modeId)
-    ?? harness.modes.find((m) => m.id === requestedMode?.mode)
-    ?? harness.modes.find((m) => m.id === "ask")
-    ?? harness.modes[0];
+  // Inherit the account's default permission mode (or the user's pick) whenever this harness
+  // supports it, falling back safely without escalating into full access on restricted hosts.
+  const mode = resolveMode(harness.modes, modeId);
   function chooseHarness(h: Harness) {
     if (pickedHarness === h.id) return;
     setPickedHarness(h.id);
     setPickedProfile("");
     setPickedModel(undefined);
-    setGoogleFullAccess(false);
-    if (h.id !== "antigravity" && !h.modes.some(m => m.id === modeId))
+    if (pickedMode !== undefined && !h.modes.some(m => m.id === pickedMode))
       setModeId(undefined); // back to the account's default, once it is read
   }
   const folder = path.trim();
@@ -504,8 +512,8 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
-  // Behind the github feature flag.
-  const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
+  // Behind the github feature flag, and only when the account's GitHub integration is connected.
+  const githubOffered = canOfferGitHub(githubFeature, gh, info?.host.capabilities);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? defaultSessionBranch(short);
@@ -522,7 +530,7 @@ export function NewSessionDialog({
     !!conn &&
     usable && !!mode &&
     // Not in the built-in default mode while the account's own is still being read.
-    (preferencesReady || pickedMode !== undefined || google) &&
+    (preferencesReady || pickedMode !== undefined) &&
     (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
     !busy &&
     !uploading &&
@@ -674,7 +682,6 @@ export function NewSessionDialog({
                       value={hostId ?? ""}
                       onChange={(id) => {
                         if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
-                        setGoogleFullAccess(false);
                         setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
@@ -776,11 +783,11 @@ export function NewSessionDialog({
                   <Pick
                     label="Permissions"
                     value={mode?.id ?? ""}
-                    onChange={id => google ? setGoogleFullAccess(id === "full-access") : setModeId(id)}
+                    onChange={setModeId}
                     danger={mode?.yolo}
                     disabled={!harnessId || harness.modes.length === 0}
                     options={[
-                      ...(google ? [["", "Choose permissions"] as [string, string]] : []),
+                      ...(!mode ? [["", "Choose permissions"] as [string, string]] : []),
                       ...harness.modes.map((m): [string, string] => [m.id, m.label]),
                     ]}
                   />
@@ -798,16 +805,8 @@ export function NewSessionDialog({
                 {fromGitHub && !gh?.connected && (
                   <div className="px-4 py-2">
                     <Callout tone="info">
-                      {gh?.needsReconnect ? (
-                        <>
-                          <p className="mb-2">GitHub needs a fresh sign-in{gh.login ? ` for @${gh.login}` : ""}.</p>
-                          <GitHubSignInButton reconnect />
-                        </>
-                      ) : (
-                        <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
-                          Connect GitHub
-                        </a>
-                      )}
+                      <p className="mb-2">GitHub needs a fresh sign-in{gh?.login ? ` for @${gh.login}` : ""}.</p>
+                      <GitHubSignInButton reconnect />
                     </Callout>
                   </div>
                 )}

@@ -3,6 +3,7 @@ import { Button } from '../ui/components/button'
 import { Logo } from '../components/Logo'
 import { login } from '../auth'
 import { isDesktop } from '../desktop'
+import { Feature } from '../features'
 
 // Each provider button sends its Keycloak identity-provider hint.
 //
@@ -68,7 +69,7 @@ export function LoginPage() {
   const [waiting, setWaiting] = useState(false)
   // A sign-in is bound to this browser's key: when that cannot be read, it does not start.
   const [failed, setFailed] = useState(false)
-  const start = (idp: string) => {
+  const start = (idp?: string) => {
     setFailed(false)
     if (isDesktop) setWaiting(true)
     void login(returnTo, idp).catch(() => {
@@ -108,6 +109,12 @@ export function LoginPage() {
               </Button>
             ))}
           </div>
+          <Feature flag="password_signin">
+            {/* No provider hint, so Keycloak shows its own page with the password form. */}
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => start()}>
+              Use a password
+            </Button>
+          </Feature>
           {waiting && <p className="text-sm text-muted-foreground">Finish signing in in your browser. This window carries on when you're done.</p>}
           {failed && <p role="alert" className="text-sm text-danger">Sign-in could not start. Reload and try again.</p>}
         </div>

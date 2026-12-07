@@ -435,13 +435,4 @@ func (c *conn) exits() []wire.ProcessExitedParams {
 	return out
 }
 
-func (c *conn) index(match func(note) bool) int {
-	for i, n := range c.all() {
-		if match(n) {
-			return i
-		}
-	}
-	return -1
-}
-
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }

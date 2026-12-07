@@ -48,16 +48,13 @@ class FakeSocket {
   }
 }
 
-let features: Record<string, boolean>
 let ticketStatus: number
 
 beforeEach(() => {
   FakeSocket.all = []
-  features = { client_mux: true }
   ticketStatus = 200
   vi.stubGlobal('WebSocket', FakeSocket)
   vi.stubGlobal('location', { origin: 'https://outpost.example' })
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json(features)))
   vi.mocked(api).mockImplementation(async () => (ticketStatus === 200 ? Response.json({ ticket: 't' + FakeSocket.all.length }) : new Response(null, { status: ticketStatus })))
 })
 
@@ -75,14 +72,14 @@ async function until(what: () => boolean) {
 }
 
 /** Dials a machine, answering relay.hello on a socket that is new. */
-async function dial(relayWire: (hostId: string) => Promise<Wire | null>, hostId: string) {
+async function dial(relayWire: (hostId: string) => Promise<Wire>, hostId: string) {
   const before = FakeSocket.all.length
   const wire = relayWire(hostId)
   if (before === 0 || FakeSocket.all[before - 1].readyState !== 1) {
     await until(() => FakeSocket.all.length > before)
     FakeSocket.all[before].hello()
   }
-  return (await wire)!
+  return await wire
 }
 
 const reason = (f: Uint8Array | null) => (f && f[0] === 4 ? dec.decode(f.subarray(1)) : undefined)
@@ -236,12 +233,12 @@ it('tries again with a new ticket when the socket does not open', async () => {
   await until(() => FakeSocket.all.length === 2)
   expect(FakeSocket.all[1].url).toContain('ticket=t1')
   FakeSocket.all[1].hello()
-  expect(await wire).not.toBeNull()
+  expect(await wire).toBeDefined()
 })
 
-// While the feature is being switched on, the ticket can come from a server that has v2 and the
-// upgrade go to one that has not. A browser cannot see that 404; a v1 socket works at either.
-it('leaves the machine to a v1 socket this once when no shared socket opens', async () => {
+// The browser cannot see why an upgrade failed. Recovery in hosts.ts dials again later, as for
+// any machine that is out of reach.
+it('fails the dial as host_offline when no shared socket opens, and tries afresh next time', async () => {
   const { relayWire, timing } = await import('./relay')
   timing.retry = [0, 1]
   const wire = relayWire('alpha')
@@ -249,9 +246,9 @@ it('leaves the machine to a v1 socket this once when no shared socket opens', as
   FakeSocket.all[0].close(1006)
   await until(() => FakeSocket.all.length === 2)
   FakeSocket.all[1].close(1006)
-  expect(await wire).toBeNull()
+  await expect(wire).rejects.toMatchObject({ reason: 'host_offline' })
   // It was not written off: the next dial tries the shared socket again.
-  expect(await dial(relayWire, 'alpha')).not.toBeNull()
+  await dial(relayWire, 'alpha')
   expect(FakeSocket.all).toHaveLength(3)
 })
 
@@ -262,7 +259,7 @@ it('does not wait on a socket that never says hello or closes', async () => {
   const close = FakeSocket.prototype.close
   FakeSocket.prototype.close = function () {}
   try {
-    expect(await relayWire('alpha')).toBeNull()
+    await expect(relayWire('alpha')).rejects.toMatchObject({ reason: 'host_offline' })
   } finally {
     FakeSocket.prototype.close = close
   }
@@ -287,20 +284,20 @@ it('asks the relay once however many dials are waiting', async () => {
   expect(FakeSocket.all[0].sent.filter((d) => typeof d === 'string')).toHaveLength(1)
 })
 
-it('leaves the machine to a v1 socket when the feature is off or the server has no v2', async () => {
-  features = {}
-  let relay = await import('./relay')
-  expect(await relay.relayWire('alpha')).toBeNull()
-  expect(api).not.toHaveBeenCalled()
-
-  vi.resetModules()
-  features = { client_mux: true }
+it('fails the dial as host_offline when the server has no ticket for a socket, and asks again next time', async () => {
   ticketStatus = 404
-  relay = await import('./relay')
-  expect(await relay.relayWire('alpha')).toBeNull()
-  expect(await relay.relayWire('alpha')).toBeNull()
-  expect(api).toHaveBeenCalledTimes(1)
+  const { relayWire } = await import('./relay')
+  await expect(relayWire('alpha')).rejects.toMatchObject({ reason: 'host_offline' })
+  await expect(relayWire('alpha')).rejects.toMatchObject({ reason: 'host_offline' })
+  expect(api).toHaveBeenCalledTimes(2)
+  expect(api).toHaveBeenCalledWith('/api/v2/ws-ticket', expect.anything())
   expect(FakeSocket.all).toHaveLength(0)
+})
+
+it('says so when the server fails to issue a ticket', async () => {
+  ticketStatus = 500
+  const { relayWire } = await import('./relay')
+  await expect(relayWire('alpha')).rejects.toMatchObject({ reason: 'server_error' })
 })
 
 it('says so when the sign-in has expired', async () => {

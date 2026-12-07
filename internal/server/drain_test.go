@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -24,15 +23,12 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 	const frames = 8
 	for run := range 40 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		url := "ws" + strings.TrimPrefix(h.srv.URL, "http") + "/api/v1/clients/connect?host=box1&ticket=" + h.ticket("web:alice")
-		cli, _, err := websocket.Dial(ctx, url, nil)
-		if err != nil {
-			t.Fatal(err)
+		cli, code := dialOne(t, h.srv.URL, h.ticket("web:alice"), "box1", nil)
+		if cli == nil {
+			t.Fatalf("socket: %d", code)
 		}
 		// The client speaks first so the host learns its channel once it is registered.
-		if err := cli.Write(ctx, websocket.MessageBinary, []byte{sc.KindOpen, '{', '}'}); err != nil {
-			t.Fatal(err)
-		}
+		clientSend(t, cli, sc.KindOpen, "{}")
 		_, in, err := readHost(ctx, host)
 		if err != nil || len(in) < 5 {
 			t.Fatalf("host read: %v", err)
@@ -51,19 +47,14 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range frames {
-			_, got, err := cli.Read(ctx)
-			if err != nil {
-				t.Fatalf("run %d: frame %d never arrived: %v", run, i, err)
-			}
-			if want := fmt.Sprintf("frame %d", i); got[0] != sc.KindTransport || string(got[1:]) != want {
-				t.Fatalf("run %d: got %q, want %q", run, got[1:], want)
+			if k, got := clientFrame(t, cli); k != sc.KindTransport || string(got) != fmt.Sprintf("frame %d", i) {
+				t.Fatalf("run %d: got %d %q, want frame %d", run, k, got, i)
 			}
 		}
-		_, got, err := cli.Read(ctx)
-		if err != nil || len(got) == 0 || got[0] != sc.KindClose || string(got[1:]) != "refused" {
-			t.Fatalf("run %d: no close reason after the frames: %q %v", run, got, err)
+		if k, got := clientFrame(t, cli); k != sc.KindClose || string(got) != "refused" {
+			t.Fatalf("run %d: no close reason after the frames: %d %q", run, k, got)
 		}
-		cli.CloseNow()
+		cli.ws.CloseNow()
 		// The relay tells the host the client has gone; skip that before the next run.
 		for {
 			_, in, err := readHost(ctx, host)

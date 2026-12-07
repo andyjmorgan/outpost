@@ -12,7 +12,7 @@ import (
 )
 
 // The web client's gallery draws a control for every shape (docs/ux.md). Its data is made here,
-// from the recorded transcripts run through the translator, so the controls are looked at with
+// from the recorded transcripts (testdata/recorded) run through the translator, so the controls are looked at with
 // what the CLI really sends. UPDATE_GALLERY=1 rewrites the file; otherwise this test fails when
 // the translator's output has moved on from it.
 func TestGalleryFixtures(t *testing.T) {
@@ -36,7 +36,7 @@ func TestGalleryFixtures(t *testing.T) {
 		Items    []item    `json:"items"`
 		Requests []request `json:"requests"`
 	}
-	files, err := filepath.Glob(filepath.Join("testdata", "t3", "*.ndjson"))
+	files, err := filepath.Glob(filepath.Join("testdata", "recorded", "*.ndjson"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no recordings: %v", err)
 	}

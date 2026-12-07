@@ -74,12 +74,8 @@ esac
 env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
-// OUTPOST_E2E_MUX=1 runs everything over API v2: the browser reaches its machines on one socket
-// (docs/relay-mux.md), which the server serves only with the client_mux feature on.
-const mux = !!process.env.OUTPOST_E2E_MUX
-// The socket a browser reaches its machines on. Both versions: a page that cannot open the
-// shared socket tries one of the old kind.
-const clientSocket = /\/api\/v[12]\/clients\/connect/
+// The one socket a browser reaches all its machines on (API v2, docs/relay-mux.md).
+const clientSocket = /\/api\/v2\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
 if (checkoutTest) {
   const shims = join(home, 'shims')
@@ -103,7 +99,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', ...(mux ? { OUTPOST_FEATURE_CLIENT_MUX: 'true' } : {}) }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -446,8 +442,8 @@ for (const engine of engines) {
       await page.locator('#new-session-agent-usage').getByText('70% remaining', { exact: true }).waitFor()
       ok('Most headroom selects a native Gemini model over the saved partner model',
         await page.getByLabel('Model', { exact: true }).inputValue() === 'gemini-fixture')
-      ok('automatic Gemini selection still asks for Full access',
-        await page.getByLabel('Permissions', { exact: true }).inputValue() === '' && await page.getByRole('button', { name: 'Create', exact: true }).isDisabled())
+      ok('automatic Gemini selection inherits the saved default permission mode',
+        await page.getByLabel('Permissions', { exact: true }).inputValue() === 'full-access' && await page.getByRole('button', { name: 'Create', exact: true }).isEnabled())
       await page.getByRole('button', { name: 'Cancel' }).click()
       await headroomPrefs('claude')
     }
@@ -480,12 +476,15 @@ for (const engine of engines) {
     const createSession = page.getByRole('button', { name: 'Create', exact: true })
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Gemini Fixture' }).waitFor({ state: 'attached' })
     await agentQuota.getByText('Claude and GPT models', { exact: false }).first().waitFor()
-    ok('Gemini requires an explicit permission even with Full access saved', await permission.inputValue() === '' && await createSession.isDisabled())
-    await permission.selectOption('full-access')
-    ok('choosing Full access enables Gemini', await createSession.isEnabled())
+    ok('Gemini inherits the saved default permission mode', await permission.inputValue() === 'full-access' && await createSession.isEnabled())
+    const geminiOptions = await permission.locator('option').evaluateAll((els) => els.map((el) => el.value))
+    ok('Gemini offers every permission mode', JSON.stringify(geminiOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']))
+    await permission.selectOption('ask')
+    ok('Gemini accepts restricted permission modes', await permission.inputValue() === 'ask' && await createSession.isEnabled())
     await mobileAgent.selectOption('codex')
     await mobileAgent.selectOption('antigravity')
-    ok('switching back to Gemini asks for permissions again', await permission.inputValue() === '' && await createSession.isDisabled())
+    ok('switching back to Gemini preserves the chosen permission mode', await permission.inputValue() === 'ask' && await createSession.isEnabled())
+    await permission.selectOption('full-access')
     await mobileAgent.selectOption('claude')
     await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
@@ -2726,23 +2725,14 @@ for (const engine of engines) {
         look()
       }, { href, rows })
       const before = dialled
-      for (const { ws, server } of [...paths]) {
-        // On the shared socket the relay says it is stopping and the page moves by itself; on
-        // a socket per machine the relay closes each path.
-        if (mux) {
-          ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'relay.relocate', params: { withinSeconds: 30 } }))
-          continue
-        }
-        ws.send(Buffer.concat([Buffer.from([4]), Buffer.from('relay_moved')]))
-        server.close()
-        ws.close()
-      }
+      // The relay says it is stopping and the page moves to a new socket by itself.
+      for (const { ws } of [...paths]) ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'relay.relocate', params: { withinSeconds: 30 } }))
       for (let i = 0; i < 100 && dialled === before; i++) await dp.waitForTimeout(50)
       await dp.waitForTimeout(2500)
       const flicker = await dp.evaluate(() => (cancelAnimationFrame(window.__look), [...new Set(window.__flicker)]))
       ok('a server restart that moves the path leaves the sidebar agents and sessions in place, unannounced',
         dialled > before && flicker.length === 0 && await agentLink.isVisible(), `${dialled - before} new paths; ${flicker.join(', ')}`)
-      if (mux) ok('the page keeps one socket for its machines, and one again after the move', before === 1 && dialled === 2 && paths.size === 1, `${before} before, ${dialled} after, ${paths.size} open`)
+      ok('the page keeps one socket for its machines, and one again after the move', before === 1 && dialled === 2 && paths.size === 1, `${before} before, ${dialled} after, ${paths.size} open`)
       await drained.close()
     }
     // A shutdown between the profile commit and file publication is repaired at startup.
@@ -2848,8 +2838,12 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Name', { exact: true }).fill('Gemini MCP check')
     await agentDialog.getByLabel('Job', { exact: true }).fill('Check Outpost tools')
     await agentDialog.getByLabel('Standing prompt').fill('Use the local tools when asked.')
-    ok('a named Gemini agent requires an explicit full-access choice', await agentDialog.getByRole('button', { name: 'Add', exact: true }).isDisabled())
-    await agentDialog.getByLabel('Permissions').selectOption('full-access')
+    const agentPerm = agentDialog.getByLabel('Permissions')
+    const agentPermOptions = await agentPerm.locator('option').evaluateAll((els) => els.map((el) => el.value))
+    ok('a named Gemini agent inherits the default permission mode and offers every mode',
+      await agentPerm.inputValue() === 'full-access' &&
+      JSON.stringify(agentPermOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']) &&
+      await agentDialog.getByRole('button', { name: 'Add', exact: true }).isEnabled())
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message Gemini MCP check…').fill('Check the local tools')
     await page.getByRole('button', { name: 'Send', exact: true }).click()

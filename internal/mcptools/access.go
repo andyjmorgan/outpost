@@ -37,13 +37,8 @@ var (
 	ErrReadOnly = errors.New("Outpost MCP is read-only for this account, so it cannot start, message, answer or stop sessions, or create, wake or edit agents. Turn on Allow steering in the Outpost web app, under Preferences → Outpost MCP.")
 )
 
-// gate refuses a tool the account's setting does not allow, in words a person can act on, and
+// Gate refuses a tool the account's setting does not allow, in words a person can act on, and
 // otherwise answers the setting.
-func (s *Tools) gate(ctx context.Context, u Caller, steer bool) (Access, error) {
-	return s.Gate(ctx, u, steer)
-}
-
-// Gate is gate, for a backend's own checks and tests.
 func (s *Tools) Gate(ctx context.Context, u Caller, steer bool) (Access, error) {
 	a, err := s.access(ctx, u)
 	switch {
@@ -67,6 +62,14 @@ func needsSteer(err error) bool {
 func needsTerminal(err error) bool {
 	var rpcErr *wire.Error
 	return errors.As(err, &rpcErr) && rpcErr.Code == 403 && strings.Contains(rpcErr.Message, "terminal scope")
+}
+
+// agentsTooOld reports a machine whose Outpost is too old for a named-agent call: it does not
+// know the method, or refuses it to this key by scope.
+func agentsTooOld(err error) bool {
+	var rpcErr *wire.Error
+	return errors.As(err, &rpcErr) && (rpcErr.Code == wire.CodeMethodNotFound || (rpcErr.Code == peer.CodeForbidden &&
+		(strings.Contains(rpcErr.Message, `"admin" scope`) || strings.Contains(rpcErr.Message, "may only reach sessions"))))
 }
 
 // noFullAccessOn is a machine that lets the key steer but not start full-access sessions: its

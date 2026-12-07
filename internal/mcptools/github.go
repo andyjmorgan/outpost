@@ -63,7 +63,7 @@ func (s *Tools) githubGet(ctx context.Context, req *mcp.CallToolRequest, path st
 	if err != nil {
 		return err
 	}
-	if _, err := s.gate(ctx, u, false); err != nil {
+	if _, err := s.Gate(ctx, u, false); err != nil {
 		return err
 	}
 	return s.b.GitHubGet(ctx, u, path, out)

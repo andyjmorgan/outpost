@@ -90,7 +90,6 @@ Steering answer one or send a message.
 | `session_start { machine, agent, prompt, folder?, github?, name?, permissions?, plan?, branch?, from?, model?, effort? }` | Starts a session (`session.start`). `permissions` defaults to `ask`: nobody is watching a session started from here. Choose a folder or a GitHub repository as described below. |
 
 `session_start` requires `machine`, `agent` (`claude`, `codex` or `antigravity`) and a nonempty `prompt`.
-Gemini uses `antigravity` and requires explicit `permissions: "full-access"` with the corresponding access grant.
 Choose exactly one source:
 
 - `folder`: an absolute path on the machine. Omit `branch` to use that folder directly. With
@@ -222,7 +221,8 @@ The service forwards the client's access token to the server for `GET /api/v1/ho
 `GET /api/v1/mcp-access`, `GET /api/v1/github/repos`, `GET /api/v1/github/branches` and the socket ticket, so the server must run with
 `OUTPOST_ACCEPT_OTHER_CLIENTS=true` (claude.ai registers its OAuth client on the fly, so its client
 id is not known in advance). Such tokens cannot change preferences. Host agents' tokens stay refused.
-Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists).
+Each tool call opens a fresh Noise channel per machine (`KK`, with the host key the server lists), each
+on a client socket of its own with one channel on it ([relay-mux.md](relay-mux.md)).
 
 ## Machine methods
 

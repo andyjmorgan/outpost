@@ -41,7 +41,6 @@ type Hub struct {
 	Answer func(msg *wire.Message) *wire.Message
 
 	server *http.Server
-	ln     net.Listener
 	conns  chan *Host
 	mu     sync.Mutex
 	hosts  []*Host
@@ -58,7 +57,7 @@ func Listen(addr string) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Hub{ln: ln, conns: make(chan *Host, 16)}
+	h := &Hub{conns: make(chan *Host, 16)}
 	h.AutoAck.Store(true)
 	h.server = &http.Server{Handler: http.HandlerFunc(h.accept), ReadHeaderTimeout: 10 * time.Second}
 	h.URL = "ws://" + ln.Addr().String() + Path

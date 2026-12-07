@@ -324,7 +324,7 @@ function push(args: string[], out: string, failed: boolean): GitActivity | null 
       what === '[deleted]'
         ? { ...base, from: dst, to: remote, label: 'Push', tone: 'ok', note: 'Deleted from the remote' }
         : what === '[new tag]'
-          ? { ...base, from: src, to: remote, label: 'Push', tone: 'ok', fresh: true, note: 'New tag' }
+          ? { ...base, to: remote, label: 'Push', tone: 'ok', fresh: true, note: 'New tag' }
           : flag === '+' || /forced/.test(why ?? '')
             ? { ...base, label: 'Force push', tone: 'danger', range: what, note: 'Forced' }
             : what === '[new branch]'

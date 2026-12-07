@@ -47,7 +47,6 @@ export interface Reading {
   swapUsed: number | null
   /** 1, 5 and 15 minute load averages. */
   load: (number | null)[]
-  uptimeSeconds: number | null
   processes: number | null
   /** Cumulative bytes per physical interface. */
   net: { iface: string; rx: number; tx: number }[]
@@ -104,7 +103,6 @@ function toReading(raw: any): Reading {
     swapTotal: num(mem.swapTotal),
     swapUsed: num(mem.swapUsed),
     load: [0, 1, 2].map((i) => num(list(raw?.load)[i])),
-    uptimeSeconds: num(raw?.uptimeSeconds),
     processes: num(raw?.processes),
     net: physical.length ? physical : ifaces,
     disks: list(raw?.disks)

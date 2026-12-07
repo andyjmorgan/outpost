@@ -46,6 +46,10 @@ type Capabilities struct {
 	// turn, as a changed effort does: once the process is idle, with nothing left working in
 	// the background.
 	ApprovalsAtStart bool
+	// FullAccessAtStart: whether the process skips permission prompts at all is fixed when the
+	// process starts (e.g. --dangerously-skip-permissions). Moving into or out of full access
+	// (with Plan off) restarts the process before the next idle turn, even without Outpost MCP.
+	FullAccessAtStart bool
 	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
 	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
 	Fork string

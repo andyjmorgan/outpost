@@ -9,7 +9,7 @@ export interface Segment {
 }
 
 /** A line of the file: unchanged, added or removed, with its numbers before and after. */
-export interface DiffLine {
+interface DiffLine {
   kind: 'context' | 'added' | 'removed'
   old?: number
   new?: number

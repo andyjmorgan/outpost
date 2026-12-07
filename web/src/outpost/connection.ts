@@ -80,9 +80,9 @@ export class RpcError extends Error {
 }
 
 /**
- * What a channel's frames travel on: a socket of its own (API v1, or the desktop app's bridge),
- * or one channel of the socket this browser shares between its machines (API v2, relay.ts).
- * A frame is [kind][payload] either way.
+ * What a channel's frames travel on: one channel of the socket this browser shares between its
+ * machines (API v2, relay.ts), or in the desktop app a socket of its own to the agent on this
+ * computer. A frame is [kind][payload] either way.
  */
 export interface Wire {
   send(frame: Uint8Array): void
@@ -155,14 +155,12 @@ export interface OpenOptions {
   hostKey: Uint8Array
   identity: StaticKey
   pattern: 'IK' | 'KK'
-  /** Single-use ticket from POST /api/v1/ws-ticket, for a channel through the relay. */
-  ticket?: string
   /**
    * In the desktop app: reach the host agent on this computer through the app (/desktop/host),
    * not the relay. The channel is the same one, handshake and all; only the path differs.
    */
   local?: boolean
-  /** A channel already dialled on the shared socket (API v2). Wins over ticket and local. */
+  /** A channel already dialled on the shared socket (API v2). Wins over local. */
   wire?: Wire
   /** Base ws(s) URL of the server; defaults to this page's origin. */
   server?: string
@@ -213,14 +211,8 @@ export class HostConnection {
         }, OPEN_TIMEOUT_MS)
     let wire: Wire
     try {
-      wire =
-        o.wire ??
-        (await socketWire(
-          o.local
-            ? `${base()}/desktop/host`
-            : `${base()}/api/v1/clients/connect?host=${encodeURIComponent(o.hostId)}&ticket=${encodeURIComponent(o.ticket ?? '')}`,
-          late,
-        ))
+      if (!o.wire && !o.local) throw new Error('HostConnection.open needs a wire or local')
+      wire = o.wire ?? (await socketWire(`${base()}/desktop/host`, late))
     } catch (e) {
       clearTimeout(deadline)
       throw e

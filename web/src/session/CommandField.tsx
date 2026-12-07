@@ -3,7 +3,7 @@ import type { ComposerCommand } from '@wire/hostWire'
 import type { HostConnection } from '../outpost/connection'
 import { cn } from '../lib'
 
-export function commandToken(draft: string, cursor: number, codex: boolean) {
+function commandToken(draft: string, cursor: number, codex: boolean) {
   const before = draft.slice(0, cursor)
   const match = /(?:^|\s)([$/])([^\s/$]*)$/.exec(before)
   if (!match) return null

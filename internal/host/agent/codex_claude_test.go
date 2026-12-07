@@ -40,7 +40,6 @@ func TestCodexAttachShared(t *testing.T) {
 	if res.Version != "0.99.1" || res.Daemon != "shared" || res.Channel%2 != 1 {
 		t.Fatalf("attach: %+v", res)
 	}
-	var steps []string
 	for _, want := range []string{"probe", "version", "boot", "ready"} {
 		note, err := r.host.Notification(r.ctx, wire.MethodCodexStep)
 		must(t, err)
@@ -49,7 +48,6 @@ func TestCodexAttachShared(t *testing.T) {
 		if p.Step != want || wire.Val(p.ID, "") != "a1" {
 			t.Fatalf("step %q (id %v), want %q", p.Step, p.ID, want)
 		}
-		steps = append(steps, p.Step)
 	}
 	// The daemon is started in the background (nohup … &): wait for its mark.
 	logData := waitFakeLog(r, func(log string) bool { return strings.Contains(log, "boot") })

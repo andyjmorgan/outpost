@@ -73,35 +73,29 @@ type Registry struct {
 
 func now() string { return time.Now().UTC().Format("2006-01-02T15:04:05Z") }
 
-// Open loads <dir>/sessions.json; when it does not exist yet, the Python shim's registry at
-// legacy (if any) is taken over. Unreadable files start empty. Children never outlive the agent
-// that started them, so pid and processId are cleared.
-func Open(dir, claudeHome, legacy string) *Registry {
+// Open loads <dir>/sessions.json. An unreadable file starts empty. Children never outlive the
+// agent that started them, so pid and processId are cleared.
+func Open(dir, claudeHome string) *Registry {
 	r := &Registry{ClaudeHome: claudeHome, records: map[string]*Record{}, live: map[string]string{}, ran: map[string]bool{}}
-	if dir != "" {
-		r.Path = filepath.Join(dir, "sessions.json")
+	if dir == "" {
+		return r
 	}
-	for _, path := range []string{r.Path, legacy} {
-		if path == "" {
-			continue
+	r.Path = filepath.Join(dir, "sessions.json")
+	data, err := os.ReadFile(r.Path)
+	if err != nil {
+		return r
+	}
+	var file struct {
+		Sessions []*Record `json:"sessions"`
+	}
+	if json.Unmarshal(data, &file) != nil {
+		return r
+	}
+	for _, rec := range file.Sessions {
+		if rec != nil && rec.SessionID != "" {
+			rec.PID, rec.ProcessID = nil, nil
+			r.records[rec.SessionID] = rec
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		var file struct {
-			Sessions []*Record `json:"sessions"`
-		}
-		if json.Unmarshal(data, &file) != nil {
-			continue
-		}
-		for _, rec := range file.Sessions {
-			if rec != nil && rec.SessionID != "" {
-				rec.PID, rec.ProcessID = nil, nil
-				r.records[rec.SessionID] = rec
-			}
-		}
-		break
 	}
 	return r
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -77,20 +78,13 @@ func ValidGitHubRepo(s string) bool {
 	return name != "." && name != ".." && !strings.EqualFold(name, ".git")
 }
 
-func (g *GitHub) web() string { return strings.TrimRight(cmpOr(g.Web, "https://github.com"), "/") }
-func (g *GitHub) api() string { return strings.TrimRight(cmpOr(g.API, "https://api.github.com"), "/") }
+func (g *GitHub) web() string { return strings.TrimRight(cmp.Or(g.Web, "https://github.com"), "/") }
+func (g *GitHub) api() string { return strings.TrimRight(cmp.Or(g.API, "https://api.github.com"), "/") }
 func (g *GitHub) client() *http.Client {
 	if g.Client != nil {
 		return g.Client
 	}
 	return &http.Client{Timeout: 20 * time.Second}
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func (s *Server) githubStore() GitHubStore {

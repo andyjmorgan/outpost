@@ -39,7 +39,6 @@ func (s *Server) Handler() http.Handler {
 	// A signed-in installation must still be able to withdraw a saved token
 	// when the operator has paused registration and delivery.
 	mux.HandleFunc("DELETE /api/v1/push/installations/{id}", s.pushInstallation)
-	mux.HandleFunc("POST /api/v1/ws-ticket", s.newTicket)
 	mux.HandleFunc("PUT /api/v1/presence", s.putPresence)
 	mux.HandleFunc("POST /api/v1/alerts/seen", s.alertSeen)
 	mux.HandleFunc("DELETE /api/v1/account", s.deleteAccount)
@@ -50,11 +49,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/shapes", s.reportShapes)
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
-	mux.HandleFunc("GET /api/v1/clients/connect", s.clientSocket)
-	// API v2: one socket per client, a channel per machine (clientmux.go). v1 stays.
-	// Behind a switch while it is tried out: off, both paths are not found.
-	mux.HandleFunc("POST /api/v2/ws-ticket", s.ifFeature(FeatureClientMux, s.newTicket))
-	mux.HandleFunc("GET /api/v2/clients/connect", s.ifFeature(FeatureClientMux, s.muxSocket))
+	// A client's one socket, with a channel per machine (clientmux.go, docs/relay-mux.md). The
+	// socket per machine of API v1 (POST /api/v1/ws-ticket, GET /api/v1/clients/connect) is gone.
+	mux.HandleFunc("POST /api/v2/ws-ticket", s.newTicket)
+	mux.HandleFunc("GET /api/v2/clients/connect", s.muxSocket)
 	if s.Features.On(FeatureGitHub) {
 		s.registerGitHub(mux)
 	}

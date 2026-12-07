@@ -161,12 +161,19 @@ type meshStream struct {
 	cancel context.CancelFunc
 	stats  *relayStats
 	smu    sync.Mutex
-	once   sync.Once
+	// finished is set, under smu, once the calling side has ended (finish).
+	finished bool
+	once     sync.Once
 }
 
 func (st *meshStream) send(frame []byte) error {
 	st.smu.Lock()
 	defer st.smu.Unlock()
+	if st.finished {
+		// gRPC aborts a stream that is sent on after its sending side was closed, and the abort
+		// can overtake what was sent before it: the reason the channel was closed with.
+		return io.ErrClosedPipe
+	}
 	err := st.cs.SendMsg(wrapperspb.Bytes(frame))
 	if err == nil {
 		st.stats.meshMessages[0].Add(1)
@@ -194,6 +201,7 @@ func (st *meshStream) close() { st.once.Do(st.cancel) }
 // other process still sends; whoever is reading closes it. It is closed anyway after a while.
 func (st *meshStream) finish() {
 	st.smu.Lock()
+	st.finished = true
 	_ = st.cs.CloseSend()
 	st.smu.Unlock()
 	time.AfterFunc(meshDial, st.close)
@@ -389,7 +397,17 @@ func (s *Server) pumpLink(ctx context.Context, l *link, next func(context.Contex
 	go func() {
 		select {
 		case <-l.done:
-			cancel()
+			// Whoever ended this end tells the far end why next (hangup), and that is what
+			// ends the stream. Stopping here at once would end it first, and the far end
+			// would read a stream with no reason as host_gone. So this only cuts off a far
+			// end that is not taking the reason.
+			t := time.NewTimer(meshDial)
+			defer t.Stop()
+			select {
+			case <-t.C:
+				cancel()
+			case <-ctx.Done():
+			}
 		case <-ctx.Done():
 		}
 	}()

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"io/fs"
@@ -46,6 +49,8 @@ const (
 	// enterPath is the first address the window loads. It trades the launch key in the address
 	// for a cookie and sends the window on to the client.
 	enterPath = "/desktop/enter"
+	// signedOutPath is where the system browser comes back to after signing out.
+	signedOutPath = "/desktop/signed-out"
 	// keyCookie carries the launch key. It is scoped to the app's own paths, so the window
 	// never sends it on a request that is passed through to the Outpost server.
 	keyCookie = "outpost-desktop"
@@ -69,9 +74,9 @@ const (
 //     cross-origin request and every socket, so a page elsewhere cannot use the pass-through.
 //     It would have no sign-in to use anyway: that lives in the window's storage.
 //   - The app's own paths (/desktop/…) also need the X-Outpost-Desktop header, which a page
-//     elsewhere cannot set without a preflight this server never answers. Three cannot ask
-//     for it: /desktop/callback, which the system browser is sent to, /desktop/enter, which
-//     the window is, and /desktop/host, a socket.
+//     elsewhere cannot set without a preflight this server never answers. Four cannot ask
+//     for it: /desktop/callback and /desktop/signed-out, which the system browser is sent to,
+//     /desktop/enter, which the window is, and /desktop/host, a socket.
 //   - Those checks stop a browser, not a program: anything on the computer can send any header.
 //     So the app's own paths also need the launch key, a random value made at each start that
 //     only the window holds, as a cookie (see enter). All but the two that are how a browser
@@ -171,6 +176,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; {
 	case p == "/desktop/callback":
 		s.callback(w, r)
+	case p == signedOutPath:
+		signedOut(w, r)
 	case p == enterPath:
 		s.enter(w, r)
 	case p == "/desktop/host":
@@ -191,6 +198,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, self)
 		case "/desktop/open":
 			s.open(w, r)
+		case "/desktop/open-link":
+			s.openLink(w, r)
 		case "/desktop/window":
 			if r.Method != http.MethodGet {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -331,18 +340,47 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	if s.finishSignIn(q.Get("state")) {
 		s.shell.Navigate("/auth/callback?" + r.URL.RawQuery)
 	}
-	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Type", "text/html; charset=utf-8")
 	msg := "You're signed in. You can close this tab and go back to Outpost."
 	if q.Get("error") != "" {
 		msg = "Signing in didn't finish. Go back to Outpost to try again."
 	}
+	browserPage(w, msg, false)
+}
+
+// signedOut is where the identity provider sends the system browser after signing out. It
+// carries nothing and does nothing but close the tab, which a browser allows for a tab the
+// app opened that has gone nowhere else.
+func signedOut(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	browserPage(w, "You're signed out. You can close this tab.", true)
+}
+
+const closeScript = `window.close()`
+
+// closeScriptHash lets closeScript, and nothing else, run under the page's content policy.
+var closeScriptHash = func() string {
+	sum := sha256.Sum256([]byte(closeScript))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}()
+
+// browserPage answers the system browser with a line of text, and closes the tab if asked.
+func browserPage(w http.ResponseWriter, msg string, closeTab bool) {
+	policy, script := "default-src 'none'; style-src 'unsafe-inline'", ""
+	if closeTab {
+		policy += "; script-src " + closeScriptHash
+		script = "<script>" + closeScript + "</script>"
+	}
+	h := w.Header()
+	h.Set("Content-Security-Policy", policy)
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>Outpost</title>`+
 		`<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;height:90vh;margin:0;color:#172033;background:#FAFAF9}</style>`+
-		`<p>`+html.EscapeString(msg)+`</p>`)
+		`<p>`+html.EscapeString(msg)+`</p>`+script)
 }
 
 // startSignIn notes a sign-in the system browser was sent to, by the state it will come back with.
@@ -384,9 +422,9 @@ func (s *server) atIssuer(raw string) (*url.URL, bool) {
 	return u, true
 }
 
-// open sends the system browser to the identity provider, for sign-in and sign-out. Nothing
-// else: a script in the window must not be able to open arbitrary pages outside it. The
-// identity provider is the one built into the app, whatever the Outpost server says.
+// open sends the system browser to the identity provider, for sign-in and sign-out: only an
+// address opened here can bring a sign-in back to the window. The identity provider is the one
+// built into the app, whatever the Outpost server says. Other pages go through openLink.
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -422,6 +460,58 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// openLink sends the system browser to a web page a link in the window points at: a tool
+// server's sign-in, a pull request. The web view drops links that open a new window, so the
+// client sends them here. Like open, the address is written out afresh from its parts.
+func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	u, err := url.Parse(body.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Opaque != "" {
+		http.Error(w, "only a web page may be opened", http.StatusForbidden)
+		return
+	}
+	// The page's own escaping is kept (a%2Fb is not a/b, and a query need not be a form's), and
+	// anything else that could end an argument on a command line is escaped as well.
+	clean := u.Scheme + "://" + strings.ToLower(u.Host) + escapeRest(u.EscapedPath())
+	if u.RawQuery != "" {
+		clean += "?" + escapeRest(u.RawQuery)
+	}
+	if u.Fragment != "" {
+		clean += "#" + escapeRest(u.EscapedFragment())
+	}
+	if err := s.shell.OpenExternal(clean); err != nil {
+		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// escapeRest percent-encodes what is left unescaped in part of an address that a command line
+// could split on or quote with: spaces, quotes, control characters, and anything not ASCII.
+// What is already escaped stays as it is.
+func escapeRest(part string) string {
+	var b strings.Builder
+	for i := 0; i < len(part); i++ {
+		c := part[i]
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("\"'<>\\^`{|}", c) >= 0 {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 // signInConfig is what the Outpost server's /api/v1/config says (internal/server, PublicConfig).
 type signInConfig struct {
 	Dev                   bool   `json:"dev"`
@@ -446,11 +536,8 @@ func (s *server) config(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Outpost's sign-in could not be read: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	h := w.Header()
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Type", "application/json")
-	h.Set("X-Content-Type-Options", "nosniff")
-	_ = json.NewEncoder(w).Encode(cfg)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(w, cfg)
 }
 
 func (s *server) signInConfig(ctx context.Context) (*signInConfig, error) {

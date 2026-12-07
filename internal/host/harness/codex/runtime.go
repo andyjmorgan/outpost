@@ -90,7 +90,7 @@ func PolicyFor(mode string) Policy {
 		return Policy{Approval: "on-request", Reviewer: "auto_review", Sandbox: "workspace-write"}
 	case session.ModeFullAccess:
 		// Not "never": that would also refuse the prompts a person should still see (a tool
-		// server asking them to sign in). T3 Code's choice, kept.
+		// server asking them to sign in).
 		return Policy{Approval: map[string]any{"granular": map[string]bool{
 			"mcp_elicitations": true, "request_permissions": false, "rules": false, "sandbox_approval": false, "skill_approval": false}},
 			Sandbox: "danger-full-access"}

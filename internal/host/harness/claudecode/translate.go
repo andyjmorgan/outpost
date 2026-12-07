@@ -90,13 +90,13 @@ type block struct {
 }
 
 type tool struct {
-	id, name, parent string
-	kind             string
-	calls            map[string]bool
-	runs             map[string]int // count reported by each native run
-	activeRun        string
-	body             map[string]any
-	blocked          string // why a rule, the classifier or a hook refused the call
+	id, parent string
+	kind       string
+	calls      map[string]bool
+	runs       map[string]int // count reported by each native run
+	activeRun  string
+	body       map[string]any
+	blocked    string // why a rule, the classifier or a hook refused the call
 }
 
 type request struct {
@@ -301,7 +301,7 @@ var quietSystem = map[string]bool{
 	"hook_response": true, "local_command_output": true, "files_persisted": true,
 	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
-	"task_progress": true, "task_started": true, "task_updated": true, "commands_changed": true,
+	"commands_changed": true,
 }
 
 // Top-level types that carry nothing the contract shows (rate limits are read elsewhere).
@@ -389,7 +389,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				var init struct {
 					Names []string `json:"slash_commands"`
 				}
-				if json.Unmarshal(raw, &init) == nil && init.Names != nil {
+				if json.Unmarshal(raw, &init) == nil {
 					for _, name := range init.Names {
 						t.commands = append(t.commands, session.ComposerCommand{Token: "/" + name})
 					}
@@ -904,9 +904,7 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		stopped := t.interrupting
 		t.inTurn, t.interrupting, t.rejected, t.compacting = false, false, nil, ""
 		t.messages = map[string]*message{}
-		for id := range t.requests {
-			delete(t.requests, id)
-		}
+		clear(t.requests)
 		if stopped {
 			t.missedSteers(true) // the user stopped the turn they were for: they are stopped too
 		} else {
@@ -952,11 +950,11 @@ func (t *Translator) unknown(where string, raw json.RawMessage) {
 		key = "unknown:" + t.parent + ":" + where
 	}
 	t.unknowns[key]++
-	sample := raw
+	sample := string(raw)
 	if len(sample) > 4096 {
-		sample = append(append(json.RawMessage{}, raw[:4096]...), []byte("…")...)
+		sample = sample[:4096] + "…"
 	}
-	body, _ := json.Marshal(map[string]any{"where": where, "sample": string(sample), "count": t.unknowns[key]})
+	body, _ := json.Marshal(map[string]any{"where": where, "sample": sample, "count": t.unknowns[key]})
 	t.strays = append(t.strays, session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: t.parent, Type: "unknown", Status: session.ItemCompleted, Body: body}})
 }
 
@@ -970,6 +968,9 @@ func failureClass(status *int, text string) string {
 		strings.Contains(lower, "hit your") && strings.Contains(lower, "limit"):
 		return "usage_limit"
 	case status != nil && (*status == 401 || *status == 403):
+		return "permission"
+	case strings.Contains(lower, "not logged in"), strings.Contains(lower, "please run /login"):
+		// The CLI has no sign-in at all: it says so without asking the API, so there is no status.
 		return "permission"
 	default:
 		return "provider"
@@ -1079,7 +1080,7 @@ func str(v any) string {
 func (t *Translator) toolUse(id, name string, input json.RawMessage, parent, parentModel string) session.AdapterEvent {
 	var in map[string]any
 	_ = json.Unmarshal(input, &in)
-	tl := &tool{id: id, name: name, parent: parent}
+	tl := &tool{id: id, parent: parent}
 	switch name {
 	case "Bash":
 		tl.kind = "command"
@@ -1146,6 +1147,11 @@ func (tl *tool) finished(status, summary string) string {
 	switch tl.kind {
 	case "subagent":
 		tl.body["background"] = false
+		// A sub-agent sent to the background hands back only "launched"; what it found comes
+		// in the notification's summary.
+		if tl.body["result"] == "" && summary != "" {
+			tl.body["result"] = summary
+		}
 	case "tool":
 		delete(tl.body, "background")
 	}

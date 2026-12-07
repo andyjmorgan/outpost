@@ -7,6 +7,7 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     var gemini = false
+    var geminiModes: [SessionMode]? = nil
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -93,6 +94,8 @@ struct AgentListItem: Identifiable, Hashable {
     var deletable = false
     var canFavorite = false
     var favorite = false
+    var gemini = false
+    var geminiModes: [SessionMode]? = nil
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -127,6 +130,8 @@ struct AgentListItem: Identifiable, Hashable {
                   deletable: host?.deleteAgents ?? false)
         canFavorite = !row.stale && host?.favoriteAgents == true
         self.favorite = favorite
+        gemini = host?.gemini ?? false
+        geminiModes = host?.geminiModes
     }
 }
 
@@ -236,7 +241,7 @@ final class AgentEditorModel: Identifiable {
          backend: AgentsBackend, now: Date = .now) {
         id = item.sessionId
         creating = false
-        machines = [AgentMachine(id: item.hostId, name: item.machine)]
+        machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -267,40 +272,53 @@ final class AgentEditorModel: Identifiable {
 
     var harness: Harness { Harness(draft.harness) }
 
-    private var offersGemini: Bool { machines.contains { $0.id == draft.machine && $0.gemini } }
+    private var machine: AgentMachine? { machines.first { $0.id == draft.machine } }
+
+    private var offersGemini: Bool { machine?.gemini == true }
 
     var harnesses: [String] { offersGemini ? ["codex", "claude", "antigravity"] : ["codex", "claude"] }
-
-    /// Gemini runs with every tool allowed, so a new Gemini agent waits for Full access to be picked, not defaulted.
-    private(set) var geminiFullAccess = false
 
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
         draft.machine = id
         draft.model = ""
-        geminiFullAccess = false
         if harness == .gemini, !offersGemini { draft.harness = "codex" }
+        if draft.plan, !offeredPermissions.contains(.plan) { draft.plan = false }
     }
 
     func setHarness(_ harness: String) {
         guard harness != draft.harness else { return }
         draft.harness = harness
         draft.model = ""
-        draft.plan = false
-        geminiFullAccess = false
+        if draft.plan, !offeredPermissions.contains(.plan) { draft.plan = false }
     }
 
-    var permissionChosen: Bool { harness != .gemini || !creating || geminiFullAccess }
-
-    var permission: PermissionMode {
-        if harness == .gemini { return .fullAccess }
-        return draft.plan ? .plan : PermissionMode.allCases.first { $0.id == draft.mode && $0 != .plan } ?? .fullAccess
+    private var offeredPermissions: [PermissionMode] {
+        PermissionMode.allCases.filter {
+            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .gemini ? machine?.geminiModes : nil)
+        }
     }
 
-    var permissions: [PermissionMode] { PermissionMode.allCases.filter { PermissionMode.offered($0, harness: draft.harness) } }
+    private var resolvedPermission: PermissionMode? {
+        let offered = offeredPermissions
+        let requested: PermissionMode? = draft.plan ? .plan : PermissionMode.allCases.first { $0.id == draft.mode && $0 != .plan }
+        if let requested, offered.contains(requested) { return requested }
+        if requested == .plan, offered.contains(.ask) { return .ask }
+        if offered.contains(.ask) { return .ask }
+        return offered.first { $0 != .fullAccess }
+    }
+
+    var permissionChosen: Bool { resolvedPermission != nil }
+
+    var permission: PermissionMode { resolvedPermission ?? .fullAccess }
+
+    var permissions: [PermissionMode] {
+        let offered = offeredPermissions
+        if !creating, let current = resolvedPermission, !offered.contains(current) { return [current] + offered }
+        return offered
+    }
 
     func setPermission(_ mode: PermissionMode) {
-        if harness == .gemini { geminiFullAccess = mode == .fullAccess }
         draft.plan = mode == .plan
         draft.mode = mode == .plan ? "ask" : mode.id
     }
@@ -341,7 +359,11 @@ final class AgentEditorModel: Identifiable {
         saving = true
         error = nil
         defer { saving = false }
-        let form = draft.trimmed
+        var form = draft.trimmed
+        if let p = resolvedPermission {
+            form.plan = p == .plan
+            form.mode = p == .plan ? "ask" : p.id
+        }
         do {
             if creating {
                 _ = try await backend.saveProfile(form.machine, id, form, nil, nil)

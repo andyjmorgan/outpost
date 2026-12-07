@@ -14,7 +14,7 @@ The host is a separate background service on each computer where agents work. Yo
 
 The desktop app connects to computers that already run the Outpost host. To run coding agents on this computer, [set up its host first](/docs/). You can also use the app to control hosts on other computers.
 
-Choose your operating system and processor from the [desktop downloads on the home page](/#download-desktop). The downloads come from GitHub Releases. Each desktop release includes `SHA256SUMS` for checking the downloaded files.
+Choose your operating system and processor from the [desktop downloads on the home page](/#download-desktop). Each desktop release includes `SHA256SUMS` for checking the downloaded files, and `SHA256SUMS.sig`, the release key's signature over it.
 
 ## Install for your operating system
 
@@ -70,7 +70,7 @@ Select an alert to open its session, then review and answer the request. With de
 
 ## Update the app
 
-Updates are manual. Install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop).
+Outpost checks for a newer release every few hours. When there is one, the tray menu shows **Update to v0.1.N…** and you get one notification. Nothing installs until you choose to update. Outpost checks the release's signature first. On macOS it opens the new disk image: drag Outpost onto Applications. On Windows it runs the installer. A Linux AppImage replaces itself and restarts; a `.deb` or `.rpm` opens in your software installer. You can also install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop).
 
 Desktop releases use tags such as `desktop-v0.1.N`. GitHub’s **Latest** release is for host agents, so use the desktop list to find app updates.
 

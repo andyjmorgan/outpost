@@ -2,11 +2,11 @@
 
 The [control mockups](controls/README.md) propose richer tool rows, diffs, plans and a revised Gemini mark. They include an interactive preview and phone/desktop screenshots for review; they do not change live sessions.
 
-The host adapter uses the personal Google sign-in in Antigravity CLI. Its wire ID is `antigravity`. Users see **Gemini**. The first release supports a session on the host's default Google login with explicitly selected Full access. The host rejects other permission modes and Plan before recording a new session. The usual terminal-scope check still applies.
+The host adapter uses the personal Google sign-in in Antigravity CLI. Its wire ID is `antigravity`. Users see **Gemini**. It supports all Outpost permission modes (`ask`, `accept-edits`, `auto` on CLI 1.5.4+, `full-access` and `plan`), forwarding ACP permission requests to Outpost and restarting the process only when crossing into or out of `full-access`. The usual terminal-scope check still applies to `full-access`.
 
 ## New session
 
-On phones, tap the Agent row to open the native picker. On desktop, select an agent directly. Gemini appears on machines that advertise Full access support for Antigravity. Select Gemini, choose Full access, and pick a model from the machine’s catalog or use the CLI default. Switching away from Gemini clears the permission choice. The picker shows the remaining capacity of both Google pools.
+On phones, tap the Agent row to open the native picker. On desktop, select an agent directly. Gemini appears on machines that advertise ACP permission modes for Antigravity. Selecting Gemini inherits your default permissions from Preferences and offers the modes supported on that machine, alongside the machine’s model catalog. The picker shows the remaining capacity of both Google pools.
 
 Most headroom compares the tightest native Gemini quota window with the Claude and Codex subscription windows. When Gemini wins, the picker selects an available native Gemini model. Partner pools are visible under Usage and manual model selection includes partner models.
 
@@ -35,4 +35,4 @@ OUTPOST_LIVE_GEMINI=1 go test -count=1 -run '^TestLiveAntigravity' -v ./internal
 
 The live command uses the machine's Google sign-in and consumes subscription capacity. The default tests use a deterministic fake CLI. They exercise overlapping replies, cancellation, stale steers, native form answers, process loss, identity checks, chunked output and quota conversion.
 
-Further parity work includes child-agent canvas controls, dedicated edit-diff cards, background wake events, restricted permissions and named Google subscription profiles. Flat native form questions are supported. The adapter declines unsupported forms and cancels exceptional ACP permission requests. The MCP named-agent creation tool defaults to Ask, so its Gemini creation path requires separate product work.
+Further parity work includes child-agent canvas controls, dedicated edit-diff cards, background wake events and named Google subscription profiles. Flat native form questions and ACP permission requests are supported; the adapter declines unsupported forms.

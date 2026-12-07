@@ -1,13 +1,16 @@
 // Package clienttest is a stand-in for the relay and one machine, for tests of what a client
-// does with a machine that misbehaves: it issues a ticket, takes the socket, completes the
-// handshake as the machine and then says whatever the test has it say.
+// does with a machine that misbehaves: it issues a ticket, takes the client's socket (API v2,
+// docs/relay-mux.md), says relay.hello, takes the dial, completes the handshake as the machine
+// on that channel and then says whatever the test has it say.
 package clienttest
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -24,38 +27,81 @@ const HostID = "box"
 type Machine struct {
 	t    testing.TB
 	ws   *websocket.Conn
+	ch   uint32
 	sess *sc.Session
+}
+
+// Relay says how the stand-in relay behaves before the machine is reached. The zero value
+// reaches it on every socket.
+type Relay struct {
+	// Refuse is asked on each socket, counted from 1, for the reason to refuse its dial with:
+	// empty reaches the machine.
+	Refuse func(socket int) string
+	// Sockets counts the sockets the client opened.
+	Sockets atomic.Int64
 }
 
 // Serve starts the stand-in and returns its address and the machine's key. serve runs once
 // for each client that connects, after the handshake; the channel ends when it returns.
 // clientKey is the client's static public key, which a KK handshake needs (nil for IK).
 func Serve(t testing.TB, clientKey []byte, serve func(*Machine)) (url string, hostKey noise.DHKey) {
+	return ServeRelay(t, clientKey, &Relay{}, serve)
+}
+
+// ServeRelay is Serve with a relay that behaves as r says.
+func ServeRelay(t testing.TB, clientKey []byte, r *Relay, serve func(*Machine)) (url string, hostKey noise.DHKey) {
 	t.Helper()
 	hostKey, err := sc.GenerateKeypair()
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/ws-ticket", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /api/v2/ws-ticket", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte(`{"ticket":"t"}`))
 	})
-	mux.HandleFunc("GET /api/v1/clients/connect", func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, nil)
+	mux.HandleFunc("GET /api/v2/clients/connect", func(w http.ResponseWriter, req *http.Request) {
+		n := int(r.Sockets.Add(1))
+		ws, err := websocket.Accept(w, req, nil)
 		if err != nil {
 			return
 		}
 		defer ws.CloseNow()
-		ws.SetReadLimit(1 << 20)
-		ctx := r.Context()
-		_, first, err := ws.Read(ctx)
-		if err != nil || len(first) < 1 || first[0] != sc.KindOpen {
+		ws.SetReadLimit(1<<20 + 4)
+		ctx := req.Context()
+		if ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"relay.hello","params":{"protocol":1,"maxChannels":64}}`)) != nil {
+			return
+		}
+		m := &Machine{t: t, ws: ws}
+		ch, kind, payload, ok := m.read(ctx)
+		if !ok || kind != sc.KindDial {
+			return
+		}
+		var dial struct{ Host string }
+		if json.Unmarshal(payload, &dial) != nil || dial.Host != HostID {
+			t.Errorf("the client dialled %q", payload)
+			return
+		}
+		m.ch = ch
+		if r.Refuse != nil {
+			if reason := r.Refuse(n); reason != "" {
+				m.write(sc.KindClose, []byte(reason))
+				// The client may still send what it sent with the dial; it is late for the
+				// channel, and the socket stays open until the client lets it go.
+				for {
+					if _, _, _, ok := m.read(ctx); !ok {
+						return
+					}
+				}
+			}
+		}
+		_, kind, first, ok := m.read(ctx)
+		if !ok || kind != sc.KindOpen {
 			return
 		}
 		var open struct{ ClientID, Pattern string }
-		_ = json.Unmarshal(first[1:], &open)
-		_, msg1, err := ws.Read(ctx)
-		if err != nil || len(msg1) < 1 || msg1[0] != sc.KindHandshake {
+		_ = json.Unmarshal(first, &open)
+		_, kind, msg1, ok := m.read(ctx)
+		if !ok || kind != sc.KindHandshake {
 			return
 		}
 		hs, err := sc.NewHandshake(sc.HandshakeConfig{Pattern: open.Pattern, Static: hostKey, PeerStatic: clientKey,
@@ -64,7 +110,7 @@ func Serve(t testing.TB, clientKey []byte, serve func(*Machine)) (url string, ho
 			t.Error(err)
 			return
 		}
-		if _, _, _, err := hs.ReadMessage(nil, msg1[1:]); err != nil {
+		if _, _, _, err := hs.ReadMessage(nil, msg1); err != nil {
 			t.Error(err)
 			return
 		}
@@ -73,15 +119,59 @@ func Serve(t testing.TB, clientKey []byte, serve func(*Machine)) (url string, ho
 			t.Error(err)
 			return
 		}
-		if ws.Write(ctx, websocket.MessageBinary, append([]byte{sc.KindHandshake}, msg2...)) != nil {
+		if !m.write(sc.KindHandshake, msg2) {
 			return
 		}
-		serve(&Machine{t: t, ws: ws, sess: sc.NewSession(false, cs1, cs2)})
+		m.sess = sc.NewSession(false, cs1, cs2)
+		serve(m)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv.URL, hostKey
 }
+
+// read is the client's next frame. The client has nothing to say to the relay itself, so a
+// text message from it fails the test.
+func (m *Machine) read(ctx context.Context) (ch uint32, kind byte, payload []byte, ok bool) {
+	for {
+		typ, data, err := m.ws.Read(ctx)
+		if err != nil {
+			return 0, 0, nil, false
+		}
+		if typ != websocket.MessageBinary {
+			m.t.Errorf("the client said %q to the relay", data)
+			continue
+		}
+		if len(data) < 5 {
+			m.t.Errorf("a frame of %d bytes", len(data))
+			return 0, 0, nil, false
+		}
+		return binary.BigEndian.Uint32(data), data[4], data[5:], true
+	}
+}
+
+func (m *Machine) write(kind byte, payload []byte) bool {
+	b := binary.BigEndian.AppendUint32(nil, m.ch)
+	b = append(b, kind)
+	return m.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...)) == nil
+}
+
+// Relay sends the client a message from the relay itself, as text.
+func (m *Machine) Relay(method string, params any) bool {
+	msg, err := wire.NewNotification(method, params)
+	if err != nil {
+		m.t.Error(err)
+		return false
+	}
+	data, _ := json.Marshal(msg)
+	return m.ws.Write(context.Background(), websocket.MessageText, data) == nil
+}
+
+// Close ends the channel with a reason, as the relay or the machine would.
+func (m *Machine) Close(reason string) bool { return m.write(sc.KindClose, []byte(reason)) }
+
+// Shut closes the client's socket with a code, as a relay process that stops does.
+func (m *Machine) Shut(code websocket.StatusCode) { m.ws.Close(code, "") }
 
 // Send sends the client one message. It reports false once the client has gone.
 func (m *Machine) Send(msg *wire.Message) bool {
@@ -96,7 +186,7 @@ func (m *Machine) Send(msg *wire.Message) bool {
 		return false
 	}
 	for _, r := range recs {
-		if m.ws.Write(context.Background(), websocket.MessageBinary, append([]byte{sc.KindTransport}, r...)) != nil {
+		if !m.write(sc.KindTransport, r) {
 			return false
 		}
 	}
@@ -113,14 +203,18 @@ func (m *Machine) Notify(method string, params any) bool {
 	return m.Send(msg)
 }
 
-// Next is the client's next message, or nil once it has gone.
+// Next is the client's next message, or nil once it has gone or closed the channel.
 func (m *Machine) Next() *wire.Message {
 	for {
-		_, data, err := m.ws.Read(context.Background())
-		if err != nil || len(data) < 1 || data[0] != sc.KindTransport {
+		ch, kind, payload, ok := m.read(context.Background())
+		if !ok || kind == sc.KindClose {
 			return nil
 		}
-		raw, err := m.sess.Open(data[1:])
+		if ch != m.ch || kind != sc.KindTransport {
+			m.t.Errorf("the client sent kind %d on channel %d", kind, ch)
+			return nil
+		}
+		raw, err := m.sess.Open(payload)
 		if err != nil {
 			return nil
 		}

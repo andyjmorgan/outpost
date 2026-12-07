@@ -1,10 +1,17 @@
 // Package client is the reference client for a host's encrypted channel, in Go: the same
-// contract the browser speaks. The tests use it, and a native client can be checked against it.
+// contract the browser speaks. The tests and the MCP service use it, and a native client can be
+// checked against it.
+//
+// It reaches the machine through the relay's client socket (API v2, docs/relay-mux.md). Each
+// Conn opens a socket of its own and uses one channel on it. The callers open a connection per
+// task and close it when done, so a socket each costs about what a channel would, and no Conn
+// depends on another.
 package client
 
 import (
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +29,8 @@ import (
 )
 
 // CloseError carries the cleartext reason the host or relay gave for ending the channel.
+// relay_moved (securechannel.ReasonRelayMoved) says only the path went: the machine is still
+// online, and the caller should connect again at once.
 type CloseError struct{ Reason string }
 
 func (e *CloseError) Error() string { return "channel closed: " + e.Reason }
@@ -54,10 +63,28 @@ type Options struct {
 	PrologueHostID string
 }
 
+// The client socket (docs/relay-mux.md).
+const (
+	// TicketPath buys a ticket, and ConnectPath opens the socket with it.
+	TicketPath  = "/api/v2/ws-ticket"
+	ConnectPath = "/api/v2/clients/connect"
+	// MethodRelayHello is the relay's first message on a socket.
+	MethodRelayHello = "relay.hello"
+	// CloseGoingAway closes a socket whose process stopped before the client moved: connect
+	// again at once. A Conn reports it as relay_moved.
+	CloseGoingAway websocket.StatusCode = 4411
+	// channel is the number of a Conn's one channel on its socket.
+	channel uint32 = 1
+	// tries is how many sockets Dial opens for one connection. A process that is stopping
+	// refuses a dial with relay_moved, or answers the upgrade with 503, and the next try lands
+	// at a process that stays.
+	tries = 3
+)
+
 // Ticket exchanges a bearer token for the short-lived, single-use ticket that opens a socket,
 // so the token itself never appears in a URL.
 func Ticket(ctx context.Context, server, token string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+"/api/v1/ws-ticket", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+TicketPath, nil)
 	if err != nil {
 		return "", err
 	}
@@ -125,41 +152,112 @@ type Stream struct {
 }
 
 func (c *Conn) frame(ctx context.Context, kind byte, p []byte) error {
-	return c.ws.Write(ctx, websocket.MessageBinary, append([]byte{kind}, p...))
+	b := make([]byte, 5, 5+len(p))
+	binary.BigEndian.PutUint32(b, channel)
+	b[4] = kind
+	return c.ws.Write(ctx, websocket.MessageBinary, append(b, p...))
 }
 
+// readFrame is the next frame on the channel. What the relay says for itself (text messages)
+// is read and never answered: the contract asks nothing of a client there. relay.relocate needs
+// nothing either: the channel works until the relay ends it with relay_moved or closes the
+// socket with CloseGoingAway, and both end the Conn as relay_moved.
 func (c *Conn) readFrame(ctx context.Context) (byte, []byte, error) {
-	_, data, err := c.ws.Read(ctx)
-	if err != nil {
-		return 0, nil, err
+	for {
+		typ, data, err := c.ws.Read(ctx)
+		if err != nil {
+			if websocket.CloseStatus(err) == CloseGoingAway {
+				return 0, nil, &CloseError{sc.ReasonRelayMoved}
+			}
+			return 0, nil, err
+		}
+		if typ != websocket.MessageBinary {
+			continue
+		}
+		if len(data) < 5 {
+			return 0, nil, errors.New("short frame")
+		}
+		if binary.BigEndian.Uint32(data) != channel {
+			// The socket has no other channel: ignore it, as a frame late for an ended one.
+			continue
+		}
+		if data[4] == sc.KindClose {
+			return 0, nil, &CloseError{string(data[5:])}
+		}
+		return data[4], data[5:], nil
 	}
-	if len(data) < 1 {
-		return 0, nil, errors.New("empty frame")
-	}
-	if data[0] == sc.KindClose {
-		return 0, nil, &CloseError{string(data[1:])}
-	}
-	return data[0], data[1:], nil
 }
 
-// Dial opens a channel and completes the handshake.
-func Dial(ctx context.Context, o Options) (*Conn, error) {
+// socket opens a client socket and reads the relay's hello.
+func socket(ctx context.Context, o Options) (*websocket.Conn, error) {
 	ticket, err := Ticket(ctx, o.Server, o.Token)
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{"host": {o.HostID}, "ticket": {ticket}}
+	q := url.Values{"ticket": {ticket}}
 	if o.Tamper != "" {
 		q.Set("tamper", o.Tamper)
 	}
-	ws, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(o.Server, "http")+"/api/v1/clients/connect?"+q.Encode(), nil)
-	if err != nil && resp != nil {
-		return nil, &CloseError{fmt.Sprintf("http_%d", resp.StatusCode)}
+	u := "ws" + strings.TrimPrefix(o.Server, "http") + ConnectPath + "?" + q.Encode()
+	var ws *websocket.Conn
+	for try := 1; ; try++ {
+		var resp *http.Response
+		ws, resp, err = websocket.Dial(ctx, u, nil)
+		if err == nil {
+			break
+		}
+		// The process is restarting and did not spend the ticket: try again with it.
+		if resp != nil && resp.StatusCode == http.StatusServiceUnavailable && try < tries {
+			select {
+			case <-time.After(time.Duration(try) * 100 * time.Millisecond):
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if resp != nil {
+			return nil, &CloseError{fmt.Sprintf("http_%d", resp.StatusCode)}
+		}
+		return nil, err
 	}
+	// A frame is at most 1 MiB, with the channel number and kind in front.
+	ws.SetReadLimit(1<<20 + 5)
+	typ, data, err := ws.Read(ctx)
+	if err != nil {
+		ws.CloseNow()
+		if websocket.CloseStatus(err) == CloseGoingAway {
+			return nil, &CloseError{sc.ReasonRelayMoved}
+		}
+		return nil, err
+	}
+	var hello wire.Message
+	if typ != websocket.MessageText || json.Unmarshal(data, &hello) != nil || hello.Method != MethodRelayHello {
+		ws.CloseNow()
+		return nil, errors.New("the relay did not say relay.hello first")
+	}
+	return ws, nil
+}
+
+// Dial opens a channel and completes the handshake. A dial the relay refuses with relay_moved
+// before the handshake is done is made again at once on a new socket, a few times. A Conn that
+// ends with relay_moved later is the caller's to dial again.
+func Dial(ctx context.Context, o Options) (*Conn, error) {
+	for try := 1; ; try++ {
+		c, err := dialOnce(ctx, o)
+		var ce *CloseError
+		if try < tries && errors.As(err, &ce) && ce.Reason == sc.ReasonRelayMoved && ctx.Err() == nil {
+			continue
+		}
+		return c, err
+	}
+}
+
+// dialOnce is one try at Dial, on a socket of its own.
+func dialOnce(ctx context.Context, o Options) (*Conn, error) {
+	ws, err := socket(ctx, o)
 	if err != nil {
 		return nil, err
 	}
-	ws.SetReadLimit(1 << 20)
 	c := &Conn{ws: ws, pending: map[string]chan *wire.Message{}, streams: map[int64]*Stream{}, done: make(chan struct{}),
 		Notifications: make(chan *wire.Message), noted: make(chan struct{}, 1),
 		maxStream: DefaultMaxStream, maxStreams: DefaultMaxStreams}
@@ -185,6 +283,12 @@ func Dial(ctx context.Context, o Options) (*Conn, error) {
 	}
 	msg1, _, _, err := hs.WriteMessage(nil, nil)
 	if err != nil {
+		return fail(err)
+	}
+	// The dial, the open and the first handshake message go out together: the relay keeps them
+	// in order, and a refusal comes back as a close frame on the channel.
+	target, _ := json.Marshal(map[string]string{"host": o.HostID})
+	if err := c.frame(ctx, sc.KindDial, target); err != nil {
 		return fail(err)
 	}
 	open, _ := json.Marshal(map[string]any{"v": 1, "clientId": clientID, "pattern": o.Pattern})

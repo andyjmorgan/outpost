@@ -249,8 +249,8 @@ func TestAMachineProvesItsKeyAndIsSentItsDirectory(t *testing.T) {
 		t.Fatalf("listing: %+v", l)
 	}
 	// A browser still reaches it as before.
-	if code := r.h.client(r.h.ticket("web:alice"), "box1"); code != 101 {
-		t.Fatalf("browser: %d", code)
+	if got := r.h.client(r.h.ticket("web:alice"), "box1"); got != "open" {
+		t.Fatalf("browser: %s", got)
 	}
 }
 
@@ -274,8 +274,8 @@ func TestABadProofStoresNothingAndTheMachineKeepsWorking(t *testing.T) {
 				t.Fatal("an unproven machine is ready for sibling traffic")
 			}
 			f.noSnapshot(t, 100*time.Millisecond)
-			if code := r.h.client(r.h.ticket("web:alice"), "box1"); code != 101 {
-				t.Fatalf("browser: %d", code)
+			if got := r.h.client(r.h.ticket("web:alice"), "box1"); got != "open" {
+				t.Fatalf("browser: %s", got)
 			}
 		})
 	}
@@ -291,8 +291,8 @@ func TestAnOldAgentStillWorksAndAsksForAnUpdate(t *testing.T) {
 	if !l["box1"].Online || l["box1"].HostKey != hex.EncodeToString(key.Public) {
 		t.Fatalf("listing: %+v", l["box1"])
 	}
-	if code := r.h.client(r.h.ticket("web:alice"), "box1"); code != 101 {
-		t.Fatalf("browser: %d", code)
+	if got := r.h.client(r.h.ticket("web:alice"), "box1"); got != "open" {
+		t.Fatalf("browser: %s", got)
 	}
 	f.noSnapshot(t, 100*time.Millisecond)
 	// One that never answers at all reads as waiting.

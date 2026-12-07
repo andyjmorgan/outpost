@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -36,14 +37,7 @@ func (s *Service) GitHubFolder(repo string) string {
 }
 
 func (s *Service) gitHubURL(repo string) string {
-	return strings.TrimRight(cmpOr(s.GitHubBase, "https://github.com"), "/") + "/" + repo + ".git"
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
+	return strings.TrimRight(cmp.Or(s.GitHubBase, "https://github.com"), "/") + "/" + repo + ".git"
 }
 
 // gitHubAuth is the environment that gives Git the token for this one command, as an HTTP
@@ -52,7 +46,7 @@ func cmpOr(a, b string) string {
 // system's Git configuration are left out of the command: a url.insteadOf there could send
 // the address (and the header) over another transport, or to another host.
 func (s *Service) gitHubAuth(token string) []string {
-	base := strings.TrimRight(cmpOr(s.GitHubBase, "https://github.com"), "/") + "/"
+	base := strings.TrimRight(cmp.Or(s.GitHubBase, "https://github.com"), "/") + "/"
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
 	return []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http." + base + ".extraHeader",
@@ -60,7 +54,7 @@ func (s *Service) gitHubAuth(token string) []string {
 }
 
 func (s *Service) gitHubProtocols() string {
-	if s.GitHubBase != "" && strings.HasPrefix(s.GitHubBase, "file://") {
+	if strings.HasPrefix(s.GitHubBase, "file://") {
 		return "file"
 	}
 	return "https"

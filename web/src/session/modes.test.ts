@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import { modesForHarness, resolveMode } from './modes'
+
+describe('modesForHarness', () => {
+  it('offers all modes for Claude and all except Plan for Codex', () => {
+    expect(modesForHarness('claude').map((m) => m.id)).toEqual(['full-access', 'auto', 'accept-edits', 'ask', 'plan'])
+    expect(modesForHarness('codex').map((m) => m.id)).toEqual(['full-access', 'auto', 'accept-edits', 'ask'])
+  })
+
+  it('offers all modes including Plan for Gemini when the host supports Ask and Auto', () => {
+    expect(modesForHarness('antigravity', ['full-access', 'auto', 'accept-edits', 'ask']).map((m) => m.id)).toEqual([
+      'full-access',
+      'auto',
+      'accept-edits',
+      'ask',
+      'plan',
+    ])
+  })
+
+  it('omits Auto for Gemini when the host CLI predates Auto mode', () => {
+    expect(modesForHarness('antigravity', ['full-access', 'accept-edits', 'ask']).map((m) => m.id)).toEqual([
+      'full-access',
+      'accept-edits',
+      'ask',
+      'plan',
+    ])
+  })
+
+  it('limits Gemini to Full access on an older host that only advertises full-access', () => {
+    expect(modesForHarness('antigravity', ['full-access']).map((m) => m.id)).toEqual(['full-access'])
+  })
+})
+
+describe('resolveMode', () => {
+  it('inherits every saved default permission mode on a capable Gemini host', () => {
+    const gemini = modesForHarness('antigravity', ['full-access', 'auto', 'accept-edits', 'ask'])
+    for (const id of ['full-access', 'auto', 'accept-edits', 'ask', 'plan']) {
+      expect(resolveMode(gemini, id)?.id).toBe(id)
+    }
+  })
+
+  it('falls back safely from Plan to Ask on Codex and from unavailable Auto to Ask', () => {
+    expect(resolveMode(modesForHarness('codex'), 'plan')?.id).toBe('ask')
+    expect(resolveMode(modesForHarness('antigravity', ['full-access', 'accept-edits', 'ask']), 'auto')?.id).toBe('ask')
+  })
+
+  it('inherits Full access on a legacy full-access-only host without escalating restricted defaults', () => {
+    const legacy = modesForHarness('antigravity', ['full-access'])
+    expect(resolveMode(legacy, 'full-access')?.id).toBe('full-access')
+    expect(resolveMode(legacy, 'ask')).toBeUndefined()
+    expect(resolveMode(legacy, 'accept-edits')).toBeUndefined()
+    expect(resolveMode(legacy, 'auto')).toBeUndefined()
+  })
+})

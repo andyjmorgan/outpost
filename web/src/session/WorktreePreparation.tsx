@@ -52,7 +52,7 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
   const [source, setSource] = useState(p.from)
   const [branch, setBranch] = useState(p.branch)
   const [review, setReview] = useState(false)
-  const stopped = p.phase === 'failed' || p.phase === 'cancelled'
+  const stopped = halted(p)
   // A GitHub start fetches the chosen branch from GitHub (cloning the repository first, once).
   const upstream = p.github ? p.github + ' ' + p.from : p.from.startsWith('published ') ? p.from.slice(10) : ''
   useEffect(() => {

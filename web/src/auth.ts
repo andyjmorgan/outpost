@@ -8,7 +8,7 @@
 
 import { ErrorResponse, OidcClient, User, UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts'
 import { loadIdentity } from './outpost/keystore'
-import { DESKTOP_CALLBACK, isDesktop, openExternal } from './desktop'
+import { DESKTOP_CALLBACK, DESKTOP_SIGNED_OUT, isDesktop, openExternal } from './desktop'
 
 export interface Me {
   name?: string
@@ -82,7 +82,7 @@ export async function initAuth(): Promise<{ signedIn: boolean; returnTo?: string
 export const isDev = () => dev
 
 /** The fingerprint of this browser's key that a sign-in is bound to. */
-export async function keyNonce(): Promise<string> {
+async function keyNonce(): Promise<string> {
   const pub = (await loadIdentity()).pub
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', pub as BufferSource))
   return btoa(String.fromCharCode(...digest)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -158,6 +158,7 @@ export function logout() {
       if (endSession && settings) {
         const url = new URL(endSession)
         url.searchParams.set('client_id', settings.client_id)
+        url.searchParams.set('post_logout_redirect_uri', location.origin + DESKTOP_SIGNED_OUT)
         if (hint) url.searchParams.set('id_token_hint', hint)
         await openExternal(url.toString()).catch(() => {})
       }
@@ -195,7 +196,7 @@ export const accountSubject = (): string => (dev ? 'dev' : (user?.profile.sub ??
 export const RENEW_WAITS = [1000, 3000, 8000]
 
 /** Whether the identity provider refused the refresh, rather than it failing on the way there. */
-export const refused = (e: unknown) => e instanceof ErrorResponse
+const refused = (e: unknown) => e instanceof ErrorResponse
 
 /**
  * Renews the sign-in with its refresh token. Only the identity provider saying no signs out: the
@@ -228,7 +229,7 @@ async function renewOnce(): Promise<User | null> {
 }
 
 /** The current access token, renewed first if it is about to expire. */
-export async function accessToken(): Promise<string> {
+async function accessToken(): Promise<string> {
   if (dev) return 'dev'
   if (manager && user && (user.expires_in ?? 0) < 30) {
     user = await renew()

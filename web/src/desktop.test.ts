@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { readLines } from './desktop'
+import { outsideLink, readLines } from './desktop'
 
 // A stream that delivers the given chunks, as the network might cut them.
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
@@ -38,4 +38,14 @@ it('keeps a character split across two chunks whole', async () => {
   const got: unknown[] = []
   await readLines(stream, (v) => got.push(v))
   expect(got).toEqual([{ open: '/é' }])
+})
+
+it('sends links to other sites and new windows to the system browser', () => {
+  const app = 'http://127.0.0.1:47615'
+  expect(outsideLink('https://github.com/login/oauth/authorize?x=1', '_blank', app)).toBe('https://github.com/login/oauth/authorize?x=1')
+  expect(outsideLink('https://github.com/o/r/pull/1', '', app)).toBe('https://github.com/o/r/pull/1')
+  expect(outsideLink(app + '/machines/a', '_blank', app)).toBe(app + '/machines/a')
+  expect(outsideLink('/machines/a', '', app)).toBeNull()
+  expect(outsideLink('mailto:a@b.example', '_blank', app)).toBeNull()
+  expect(outsideLink('javascript:alert(1)', '_blank', app)).toBeNull()
 })

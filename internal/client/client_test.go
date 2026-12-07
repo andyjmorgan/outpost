@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -237,5 +239,121 @@ func TestCallsOnlyKeepsNothingUnasked(t *testing.T) {
 	}
 	if len(c.streams) != 0 || c.streamBytes != 0 {
 		t.Fatalf("%d streams, %d bytes kept", len(c.streams), c.streamBytes)
+	}
+}
+
+// dialRelay is dial through a stand-in relay that behaves as r says. It returns the Conn, or
+// the error Dial gave.
+func dialRelay(t *testing.T, r *clienttest.Relay, serve func(*clienttest.Machine)) (*Conn, error) {
+	t.Helper()
+	key, err := sc.GenerateKeypair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan struct{})
+	t.Cleanup(func() { close(gone) })
+	url, hostKey := clienttest.ServeRelay(t, nil, r, func(m *clienttest.Machine) {
+		serve(m)
+		<-gone
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, Options{Server: url, Token: "t", HostID: clienttest.HostID, HostKey: hostKey.Public, Static: key, Pattern: "IK"})
+	if c != nil {
+		t.Cleanup(c.Close)
+	}
+	return c, err
+}
+
+func answerAll(m *clienttest.Machine) {
+	for {
+		req := m.NextCall()
+		if req == nil || !m.Answer(req, struct{}{}) {
+			return
+		}
+	}
+}
+
+func reasonOf(err error) string {
+	var ce *CloseError
+	if errors.As(err, &ce) {
+		return ce.Reason
+	}
+	return fmt.Sprint(err)
+}
+
+// A dial refused with relay_moved is made again at once on a new socket, which lands at a
+// process that stays. One refused every time gives up after a few sockets, and any other
+// refusal is the answer.
+func TestADialRefusedAsMovedIsMadeAgain(t *testing.T) {
+	once := &clienttest.Relay{Refuse: func(n int) string {
+		if n == 1 {
+			return sc.ReasonRelayMoved
+		}
+		return ""
+	}}
+	c, err := dialRelay(t, once, answerAll)
+	if err != nil {
+		t.Fatalf("after one relay_moved: %v", err)
+	}
+	call(t, c)
+	if n := once.Sockets.Load(); n != 2 {
+		t.Fatalf("%d sockets opened", n)
+	}
+
+	always := &clienttest.Relay{Refuse: func(int) string { return sc.ReasonRelayMoved }}
+	if _, err := dialRelay(t, always, answerAll); reasonOf(err) != sc.ReasonRelayMoved {
+		t.Fatalf("refused every time: %v", err)
+	}
+	if n := always.Sockets.Load(); n != tries {
+		t.Fatalf("%d sockets opened", n)
+	}
+
+	offline := &clienttest.Relay{Refuse: func(int) string { return sc.ReasonHostOffline }}
+	if _, err := dialRelay(t, offline, answerAll); reasonOf(err) != sc.ReasonHostOffline {
+		t.Fatalf("an offline machine: %v", err)
+	}
+	if n := offline.Sockets.Load(); n != 1 {
+		t.Fatalf("%d sockets opened for an offline machine", n)
+	}
+}
+
+// relay.relocate asks nothing of a connection: it carries on, and says nothing to the relay
+// (the stand-in fails the test if the client sends it text). When the process stops, the
+// socket closing with 4411 ends the connection as relay_moved, which the caller dials again.
+// The relay ending the channel with relay_moved says the same.
+func TestAProcessThatStopsEndsTheConnectionAsMoved(t *testing.T) {
+	shut := make(chan struct{})
+	c, err := dialRelay(t, &clienttest.Relay{}, func(m *clienttest.Machine) {
+		m.Relay("relay.unknown", map[string]any{})
+		m.Relay("relay.relocate", map[string]any{"withinSeconds": 30})
+		req := m.NextCall()
+		if req == nil || !m.Answer(req, struct{}{}) {
+			return
+		}
+		<-shut
+		m.Shut(CloseGoingAway)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, c)
+	close(shut)
+	if why := ended(t, c); reasonOf(c.Err()) != sc.ReasonRelayMoved {
+		t.Fatalf("after 4411: %s", why)
+	}
+
+	c, err = dialRelay(t, &clienttest.Relay{}, func(m *clienttest.Machine) {
+		if m.NextCall() != nil {
+			m.Close(sc.ReasonRelayMoved)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Call(ctx, wire.MethodHostInfo, nil, nil); reasonOf(err) != sc.ReasonRelayMoved {
+		t.Fatalf("a call whose channel moved: %v", err)
 	}
 }

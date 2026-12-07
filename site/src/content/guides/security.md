@@ -12,6 +12,8 @@ description: Learn which endpoints decrypt your session, what Outpost Cloud can 
 
 Each host opens an outbound connection to Outpost Cloud. When you select a machine, your app or browser establishes an encrypted channel with that host. This covers prompts, replies, diffs and terminal input and output. Each endpoint holds the keys for its side of the connection.
 
+Updated clients can carry several hosts’ channels over one relay connection. Each host still has its own encrypted channel and keys. Sharing the transport does not share session contents between hosts.
+
 With a compatible desktop app and host on the same computer, their encrypted session traffic takes a direct local path. Other machines use the relay. The local path still authenticates the device and encrypts the session; see [desktop connections](/docs/desktop/#connect-to-the-host-on-this-computer).
 
 Session history lives in a SQLite database on the machine. The coding CLI still sends requests to its model provider under your existing account and settings.
@@ -35,6 +37,14 @@ That pairing proof has an expiry time. Outpost can still show you as signed in a
 Use the same Outpost account when the prompt opens. On iPhone or iPad, choose **Sign in again** on the machine page; the server’s sign-in page offers the available providers. The web console may redirect you through sign-in automatically. If your identity provider still has an active session, it may return you without asking you to type your credentials again.
 
 After signing in, return to **Machines** and open the host. You do not need to reinstall it for this check. A warning that the host’s identity has changed is a different situation: verify the host before accepting a new key.
+
+## Confirm access between machines
+
+Your hosts do not trust each other just because the relay lists them under your account. From a browser that already trusts the hosts, open **Preferences → Device security**. Review each source machine’s **View** or **Steer** level, then choose **Apply** for machines waiting for confirmation.
+
+View allows reading sessions, folders and status on your other machines. Steer also allows starting and controlling sessions, including full-access sessions, and using terminals, files and Git. Confirm Steer only for a machine whose agents should have that access.
+
+After older hosts update, their cross-machine calls may stop until you apply this confirmation once. New hosts also need confirmation. The browser sends the trusted machine identities over the encrypted channels, so the relay cannot grant itself access by changing its directory. This is separate from signing in again to pair your phone or browser with a new host.
 
 ## When you enable MCP
 

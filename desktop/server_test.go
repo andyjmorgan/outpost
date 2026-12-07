@@ -17,10 +17,9 @@ import (
 )
 
 type fakeShell struct {
-	mu       sync.Mutex
-	navs     []string
-	opened   []string
-	openFail error
+	mu     sync.Mutex
+	navs   []string
+	opened []string
 
 	window     windowState
 	allowed    bool
@@ -76,7 +75,7 @@ func (f *fakeShell) OpenExternal(u string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opened = append(f.opened, u)
-	return f.openFail
+	return nil
 }
 
 const (
@@ -188,7 +187,7 @@ func TestRefusesOtherHostsAndOrigins(t *testing.T) {
 		t.Fatalf("localhost: %d", w.Code)
 	}
 	// A page elsewhere using the pass-through.
-	if w := do(s, "POST", "/api/v1/ws-ticket", nil, map[string]string{"Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
+	if w := do(s, "POST", "/api/v2/ws-ticket", nil, map[string]string{"Origin": "https://evil.example"}); w.Code != http.StatusForbidden {
 		t.Fatalf("other origin: %d", w.Code)
 	}
 	if len(*seen) != 0 {
@@ -198,8 +197,8 @@ func TestRefusesOtherHostsAndOrigins(t *testing.T) {
 
 func TestPassesServerPathsThrough(t *testing.T) {
 	s, _, seen := newTest(t)
-	w := do(s, "POST", "/api/v1/ws-ticket", strings.NewReader("{}"), map[string]string{"Origin": testOrigin, "Referer": testOrigin + "/x"})
-	if w.Code != 200 || w.Body.String() != "upstream /api/v1/ws-ticket" {
+	w := do(s, "POST", "/api/v2/ws-ticket", strings.NewReader("{}"), map[string]string{"Origin": testOrigin, "Referer": testOrigin + "/x"})
+	if w.Code != 200 || w.Body.String() != "upstream /api/v2/ws-ticket" {
 		t.Fatalf("%d %q", w.Code, w.Body.String())
 	}
 	r := (*seen)[len(*seen)-1]
@@ -374,6 +373,50 @@ func TestOpensAnAddressWrittenOutAfresh(t *testing.T) {
 	}
 }
 
+func openLinkURL(s *server, u string) int {
+	body, _ := json.Marshal(map[string]string{"url": u})
+	return do(s, "POST", "/desktop/open-link", strings.NewReader(string(body)), fromWindow).Code
+}
+
+// A link in the window opens in the system browser, written out afresh, and starts no sign-in.
+func TestOpensALinkInTheSystemBrowser(t *testing.T) {
+	s, sh, _ := newTest(t)
+	if c := openLinkURL(s, "https://GitHub.com/login/oauth/authorize?client_id=abc&state=s1&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback"); c != http.StatusNoContent {
+		t.Fatalf("a sign-in page: %d", c)
+	}
+	if c := openLinkURL(s, "https://github.com/o/r/blob/main/a \"b\".go#L10-L12"); c != http.StatusNoContent {
+		t.Fatalf("a page with a fragment: %d", c)
+	}
+	for _, u := range []string{"file:///etc/passwd", "javascript:alert(1)", "https://user@github.com/", "https:github.com/x", "mailto:a@b.example", "not a url", "https:///x"} {
+		if c := openLinkURL(s, u); c == http.StatusNoContent {
+			t.Fatalf("%s was opened", u)
+		}
+	}
+	// Its own escaping and a query that is not a form's are kept.
+	if c := openLinkURL(s, "https://example.com/items/a%2Fb?q=one;two&x=\"y z\"#/r/a%2Fb"); c != http.StatusNoContent {
+		t.Fatalf("an escaped page: %d", c)
+	}
+	if len(sh.opened) != 3 {
+		t.Fatalf("opened %v", sh.opened)
+	}
+	if got := sh.opened[0]; !strings.HasPrefix(got, "https://github.com/login/oauth/authorize?") || !strings.Contains(got, "redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback") {
+		t.Fatalf("opened %q", got)
+	}
+	if got := sh.opened[1]; strings.ContainsAny(got, "\" '<>^|") || !strings.HasSuffix(got, "#L10-L12") {
+		t.Fatalf("opened %q", got)
+	}
+	if got, want := sh.opened[2], "https://example.com/items/a%2Fb?q=one;two&x=%22y%20z%22#/r/a%2Fb"; got != want {
+		t.Fatalf("opened %q, want %q", got, want)
+	}
+	// Only the identity provider's pages bring a sign-in back to the window.
+	if s.finishSignIn("s1") {
+		t.Fatal("a link started a sign-in")
+	}
+	if c := do(s, "POST", "/desktop/open-link", strings.NewReader(`{"url":"https://github.com/"}`), map[string]string{"Origin": testOrigin}).Code; c != http.StatusForbidden {
+		t.Fatalf("without the key: %d", c)
+	}
+}
+
 func TestCallbackHandsTheAnswerToTheWindow(t *testing.T) {
 	s, sh, _ := newTest(t)
 	if c := openURL(s, testIssuer+"/protocol/openid-connect/auth?client_id=outpost&state=abc"); c != http.StatusNoContent {
@@ -542,7 +585,7 @@ func TestPassesSocketsThrough(t *testing.T) {
 	s.origin = front.URL
 
 	ctx := t.Context()
-	c, _, err := websocket.Dial(ctx, strings.Replace(front.URL, "http", "ws", 1)+"/api/v1/clients/connect", &websocket.DialOptions{
+	c, _, err := websocket.Dial(ctx, strings.Replace(front.URL, "http", "ws", 1)+"/api/v2/clients/connect", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {front.URL}},
 	})
 	if err != nil {
@@ -555,5 +598,28 @@ func TestPassesSocketsThrough(t *testing.T) {
 	_, msg, err := c.Read(ctx)
 	if err != nil || string(msg) != "echo hi" {
 		t.Fatalf("%q %v", msg, err)
+	}
+}
+
+// The system browser comes back here after signing out. The page closes its own tab, and the
+// content policy lets that one script run and nothing else.
+func TestSignedOutClosesTheTab(t *testing.T) {
+	s, sh, _ := newTest(t)
+	w := do(s, "GET", "/desktop/signed-out", nil, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "signed out") || !strings.Contains(w.Body.String(), "<script>"+closeScript+"</script>") {
+		t.Fatalf("%d %q", w.Code, w.Body.String())
+	}
+	if p := w.Header().Get("Content-Security-Policy"); !strings.Contains(p, "script-src "+closeScriptHash) || !strings.HasSuffix(p, "; script-src "+closeScriptHash) {
+		t.Fatalf("policy: %q", p)
+	}
+	if len(sh.navs) != 0 {
+		t.Fatalf("the window moved: %v", sh.navs)
+	}
+	if w := do(s, "POST", "/desktop/signed-out", nil, nil); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", w.Code)
+	}
+	// The sign-in page runs no script at all.
+	if p := do(s, "GET", "/desktop/callback?state=x&code=y", nil, nil).Header().Get("Content-Security-Policy"); strings.Contains(p, "script-src") {
+		t.Fatalf("callback policy: %q", p)
 	}
 }

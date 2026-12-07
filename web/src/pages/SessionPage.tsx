@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon, harnessNames } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type MCPSignIn, type Session, type SessionStatus } from '../outpost/sessions'
+import { chatPath, command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { setAgentFavorite } from '../agents/profiles'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
@@ -250,7 +250,7 @@ function SessionPage() {
     try {
       await command(hostId, 'session.fork', sessionId, { sessionId: id, fromItemId: forking.itemId, title: forking.name.trim() })
       setForking(null)
-      navigate(`/machines/${encodeURIComponent(hostId)}/sessions/${id}`)
+      navigate(chatPath(hostId, { id }))
     } catch (e) {
       toast.error(refusal(e))
       setForking((f) => f && { ...f, busy: false })
@@ -429,10 +429,10 @@ function SessionPage() {
   }
   // A tool server's sign-in: its link lands in the conversation too. Offered only by a machine
   // that has it, and to a browser that may steer.
-  const signIn = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpSignIn')
+  const signIn = canSteer && conn && machine?.capabilities?.includes('session.mcpSignIn')
     ? (server: string) => conn.call('session.mcpSignIn', { sessionId, server }, 90000)
     : undefined
-  const reconnect = canSteer && conn && host.status === 'ready' && host.info.host.capabilities?.includes('session.mcpReconnect')
+  const reconnect = canSteer && conn && machine?.capabilities?.includes('session.mcpReconnect')
     ? (server: string) => conn.call('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
     : undefined
   // Read from storage only when the reading changes, not on every streamed update.
@@ -442,7 +442,7 @@ function SessionPage() {
   const context = usage ? Math.min(100, Math.round((100 * usage.used) / usage.window)) : null
   const work = useSessionWork(items, session?.backgroundTasks ?? undefined, session?.recentTasks)
   // A background command's kept output, from a machine that keeps it.
-  const keepsOutput = !!conn && host.status === 'ready' && !!host.info.host.capabilities?.includes('session.taskOutput')
+  const keepsOutput = !!conn && !!machine?.capabilities?.includes('session.taskOutput')
   const loadOutput = useCallback((taskId: string) => conn!.call('session.taskOutput', { sessionId, taskId }), [conn, sessionId])
   const taskProps = { harness: session?.harness ?? 'claude', loadOutput: keepsOutput ? loadOutput : undefined } as const
   const setup = useLingeringSetup(session?.preparation)
@@ -778,7 +778,7 @@ function SessionPage() {
                 <Plus />
               </Button>
               {!session?.agent && (
-                <SessionSettings hostId={hostId} session={session} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
+                <SessionSettings hostId={hostId} session={session} permissionModes={session ? machine?.[session.harness]?.permissionModes : undefined} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
               )}
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
@@ -802,7 +802,7 @@ function SessionPage() {
           available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
-            tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={host.status === 'ready' && !!host.info.host.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
+            tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)

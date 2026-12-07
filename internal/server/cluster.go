@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"maps"
-	mrand "math/rand/v2"
 	"slices"
 	"sort"
 	"sync"
@@ -112,7 +111,7 @@ func (s *Server) housekeeping(ctx context.Context) {
 			cancel()
 		case <-present.C:
 			owners := s.appOwners()
-			if equalStrings(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
+			if slices.Equal(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
 				continue
 			}
 			c, cancel := context.WithTimeout(ctx, presentEvery)
@@ -122,18 +121,6 @@ func (s *Server) housekeeping(ctx context.Context) {
 			cancel()
 		}
 	}
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // appOwners are the accounts with an app's socket attached to a machine held here (hasApp).
@@ -298,9 +285,10 @@ func (s *Server) recheck(ctx context.Context, within time.Duration) {
 // sending it new connections. Then it tells every machine it holds to move (host.relocate): a
 // current agent opens a second connection, which lands on another process and takes the
 // device over there, and this process closes the old socket as fenced. The machine was never
-// offline, and its clients are told relay_moved and connect again at once. Clients whose
-// socket is here and whose machine is elsewhere are told the same. After grace, whatever is
-// left (older agents) is closed with 4411 and reconnects the usual way.
+// offline, and its clients are told relay_moved and dial it again at once. Clients whose socket
+// is here are asked to move it (relay.relocate). After grace, whatever is left (older agents,
+// clients that did not move) is closed with 4411 and reconnects the usual way, each client's
+// channels told relay_moved first.
 func (s *Server) Drain(settle, grace time.Duration) {
 	if s.notReady.Swap(true) {
 		return
@@ -316,19 +304,15 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	for _, h := range s.hosts {
 		hosts = append(hosts, h)
 	}
-	edges := make([]*edge, 0, len(s.edges))
-	for e := range s.edges {
-		edges = append(edges, e)
-	}
 	muxes := make([]*muxSocket, 0, len(s.muxes))
 	for m := range s.muxes {
 		muxes = append(muxes, m)
 	}
 	s.mu.Unlock()
-	s.logf("draining: asking %d machines to move and %d clients to connect again, within %s", len(hosts), len(edges)+len(muxes), grace)
-	began, asked, askedClients := time.Now(), len(hosts), len(edges)+len(muxes)
-	// A client with one socket for all its machines opens another at a process that stays,
-	// moves its channels and closes this one.
+	s.logf("draining: asking %d machines to move and %d clients to connect again, within %s", len(hosts), len(muxes), grace)
+	began, asked, askedClients := time.Now(), len(hosts), len(muxes)
+	// A client opens another socket at a process that stays, moves its channels and closes
+	// this one.
 	for _, m := range muxes {
 		go m.relocate(grace)
 	}
@@ -337,19 +321,10 @@ func (s *Server) Drain(settle, grace time.Duration) {
 			_ = h.notify(wire.MethodHostRelocate, wire.HostRelocateParams{WithinSeconds: int64(grace.Seconds())})
 		}()
 	}
-	// Not all in one instant: they all arrive at the processes that remain.
-	spread := min(grace/4, 3*time.Second)
-	var kicked sync.WaitGroup
-	for _, e := range edges {
-		kicked.Go(func() {
-			time.Sleep(time.Duration(mrand.Int64N(int64(spread) + 1)))
-			e.kick(sc.ReasonRelayMoved)
-		})
-	}
 	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
-		left := len(s.hosts) + len(s.edges) + len(s.muxes)
+		left := len(s.hosts) + len(s.muxes)
 		s.mu.Unlock()
 		if left == 0 {
 			break
@@ -361,10 +336,6 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	for _, h := range s.hosts {
 		hosts = append(hosts, h)
 	}
-	edges = edges[:0]
-	for e := range s.edges {
-		edges = append(edges, e)
-	}
 	muxes = muxes[:0]
 	for m := range s.muxes {
 		muxes = append(muxes, m)
@@ -372,7 +343,7 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	s.mu.Unlock()
 	s.stats.drainMoved.Add(int64(max(asked-len(hosts), 0)))
 	s.stats.drainClosed.Add(int64(len(hosts)))
-	clientsLeft := len(edges) + len(muxes)
+	clientsLeft := len(muxes)
 	s.stats.drainClientsLeft.Add(int64(max(askedClients-clientsLeft, 0)))
 	s.stats.drainClientsClosed.Add(int64(clientsLeft))
 	s.stats.closes[closedRestarting].Add(int64(len(hosts)))
@@ -392,13 +363,9 @@ func (s *Server) Drain(settle, grace time.Duration) {
 	for _, h := range hosts {
 		closing.Go(func() { h.ws.Close(closeGoingAway, "this server is restarting") })
 	}
-	for _, e := range edges {
-		closing.Go(func() { e.kick(sc.ReasonRelayMoved) })
-	}
 	// A client that never answers its close must not hold up the machines: both are waited for
 	// only here, at the end.
 	closing.Wait()
-	kicked.Wait()
 	s.Close()
 }
 
