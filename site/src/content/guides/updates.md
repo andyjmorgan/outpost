@@ -30,7 +30,7 @@ Desktop updates are manual and separate from host updates. Follow the [desktop u
 
 ## Use Gemini with approvals
 
-With host v0.1.406 or later and a supporting app, Gemini offers **Ask**, **Accept edits**, **Auto**, **Full access** and **Plan**. New sessions and named agents use your saved **Default permissions** when the host supports that choice. Full access runs tools without approval; choose it only when that is what you intend.
+With host v0.1.406 or later and a supporting app, Gemini offers **Ask**, **Accept edits**, **Full access** and **Plan**. **Auto** also needs Antigravity CLI 1.5.4 or later. New sessions and named agents use your saved **Default permissions** when the host supports that choice. Full access runs tools without approval; choose it only when that is what you intend.
 
 The desktop app supports these choices from v0.1.406. Web and iOS clients need the corresponding update too. An older host may offer only Full access. It does not silently turn a restricted default into Full access; update the host and app to use approvals instead.
 

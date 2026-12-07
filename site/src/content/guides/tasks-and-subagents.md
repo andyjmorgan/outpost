@@ -42,7 +42,7 @@ The web and desktop composer tells you how a message will reach the child:
 
 A parent reply does not prove that the child received the message. Read the reply and the child’s progress. If delivery could not be confirmed, check before sending again; Outpost preserves the draft instead of silently resending it.
 
-Sending via the parent waits behind a question the parent still needs you to answer or dismiss. A completed session must be reopened first. These routes need host v0.1.393 or later and a supporting client; older hosts offer direct sends only.
+If the parent has an unanswered question, **Send via parent** is blocked and your draft stays in the composer. Answer or dismiss the question, then send it again. A completed session must be reopened first. These routes need host v0.1.393 or later and a supporting client; older hosts offer direct sends only.
 
 These are children inside a coding session. A [named agent](/docs/agents/) has its own permanent conversation and standing job. Use named agents for an ongoing [team across machines](/docs/teamwork/).
 
