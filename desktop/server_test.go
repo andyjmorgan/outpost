@@ -556,3 +556,26 @@ func TestPassesSocketsThrough(t *testing.T) {
 		t.Fatalf("%q %v", msg, err)
 	}
 }
+
+// The system browser comes back here after signing out. The page closes its own tab, and the
+// content policy lets that one script run and nothing else.
+func TestSignedOutClosesTheTab(t *testing.T) {
+	s, sh, _ := newTest(t)
+	w := do(s, "GET", "/desktop/signed-out", nil, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "signed out") || !strings.Contains(w.Body.String(), "<script>"+closeScript+"</script>") {
+		t.Fatalf("%d %q", w.Code, w.Body.String())
+	}
+	if p := w.Header().Get("Content-Security-Policy"); !strings.Contains(p, "script-src "+closeScriptHash) || !strings.HasSuffix(p, "; script-src "+closeScriptHash) {
+		t.Fatalf("policy: %q", p)
+	}
+	if len(sh.navs) != 0 {
+		t.Fatalf("the window moved: %v", sh.navs)
+	}
+	if w := do(s, "POST", "/desktop/signed-out", nil, nil); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST: %d", w.Code)
+	}
+	// The sign-in page runs no script at all.
+	if p := do(s, "GET", "/desktop/callback?state=x&code=y", nil, nil).Header().Get("Content-Security-Policy"); strings.Contains(p, "script-src") {
+		t.Fatalf("callback policy: %q", p)
+	}
+}

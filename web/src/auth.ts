@@ -8,7 +8,7 @@
 
 import { ErrorResponse, OidcClient, User, UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts'
 import { loadIdentity } from './outpost/keystore'
-import { DESKTOP_CALLBACK, isDesktop, openExternal } from './desktop'
+import { DESKTOP_CALLBACK, DESKTOP_SIGNED_OUT, isDesktop, openExternal } from './desktop'
 
 export interface Me {
   name?: string
@@ -158,6 +158,7 @@ export function logout() {
       if (endSession && settings) {
         const url = new URL(endSession)
         url.searchParams.set('client_id', settings.client_id)
+        url.searchParams.set('post_logout_redirect_uri', location.origin + DESKTOP_SIGNED_OUT)
         if (hint) url.searchParams.set('id_token_hint', hint)
         await openExternal(url.toString()).catch(() => {})
       }
