@@ -85,7 +85,7 @@ struct NewSessionSheet: View {
             await model.loadUsage()
             await model.loadModels()
         }
-        .task(id: model.githubRepo) { await model.loadBranches() }
+        .task(id: "\(model.fromGitHub)\(model.github?.connected == true)\(model.githubRepo)") { await model.loadBranches() }
         .task(id: "\(model.connected)\(model.folder)") {
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
@@ -350,7 +350,12 @@ struct NewSessionSheet: View {
 
     @ViewBuilder private var githubRows: some View {
         if model.github?.connected != true {
-            callout("Connect GitHub under Preferences → Integrations.", danger: false)
+            callout(
+                model.github?.needsReconnect == true
+                    ? "GitHub needs a fresh sign-in\(model.github?.login.map { " for @\($0)" } ?? ""). Reconnect under Preferences → Integrations."
+                    : "Connect GitHub under Preferences → Integrations.",
+                danger: false
+            )
         } else {
             line("Repository") {
                 Button { path.append("github") } label: {

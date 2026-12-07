@@ -63,12 +63,17 @@ public struct GitHubStatus: Codable, Equatable, Sendable {
     /// The server has an OAuth app set up.
     public let available: Bool
     public let connected: Bool
+    public let needsReconnect: Bool?
     public let login: String?
     public let connectedAt: String?
 
-    public init(available: Bool, connected: Bool, login: String? = nil, connectedAt: String? = nil) {
+    /// Whether the account has the GitHub integration set up on this server (connected or awaiting reconnect).
+    public var enabled: Bool { available && (connected || needsReconnect == true) }
+
+    public init(available: Bool, connected: Bool, needsReconnect: Bool? = nil, login: String? = nil, connectedAt: String? = nil) {
         self.available = available
         self.connected = connected
+        self.needsReconnect = needsReconnect
         self.login = login
         self.connectedAt = connectedAt
     }
