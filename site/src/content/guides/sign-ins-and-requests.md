@@ -28,6 +28,12 @@ A tool can also ask you to visit a URL. Review the destination, open it and fini
 
 Codex can ask a question while continuing other work. You can still answer that question after its current turn finishes.
 
+## Review an approval
+
+Read the action and its working folder before choosing **Allow** or **Deny**. Allow becomes available after a brief pause. For a long command, scroll to the end first. These checks help prevent an accidental approval before you have seen the whole command.
+
+Outpost makes hidden control characters visible in command text. If the command differs from what you expected, discuss it with the agent or deny it. Opening a request never approves it.
+
 ## Read a blocked step
 
 A step marked **Blocked** was refused by a rule, hook or automatic approval reviewer. Expand the step to read the reason. This differs from a request you chose to deny. A command step may show a short description; expand it to inspect the full command and result.

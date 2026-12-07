@@ -14,6 +14,8 @@ Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari a
 
 If you already have the Outpost iOS app, sign in with the same account to connect to your hosts.
 
+The app offers Apple, GitHub, Google and Microsoft sign-in. Available controls depend on your installed iOS build; the native app updates separately from your hosts and desktop app.
+
 When you add a host, the machine page may ask you to **Sign in again**, even though the app is already signed in. This protects the end-to-end encrypted connection: the new host needs fresh proof linking this iPhone or iPad’s encryption key to your account. Choose **Sign in again**, use the same account on the server’s sign-in page, then return to the machine. You do not need to reinstall the host. See [how this pairing check works](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
 
 The app is your view into the work. Your [Outpost hosts](/docs/) run the coding tools and keep the session history. Switching apps or putting your phone away leaves the agents working there.
@@ -59,6 +61,8 @@ Read the agent’s explanation, then choose an option or write your own answer. 
 
 When an action needs permission, inspect the command and its working directory before choosing Allow or Deny. Opening the request does not approve it.
 
+Allow waits briefly after the card appears. For a long command, scroll to the end before approving it. This helps you review the whole action before it can run.
+
 </div>
 <figure class="app-screenshot app-screenshot-phone">
 
@@ -79,16 +83,32 @@ The wider view keeps your session list beside the conversation. Read a diff with
 <figcaption>A change and its supporting results in one conversation. Demo data.</figcaption>
 </figure>
 
+## Find work and send a prompt
+
+Use the filter button in Activity to choose machines or GitHub repositories. Each category has its own search. Apply the selection to narrow your sessions; the badge shows how many filters are active.
+
+On iPad, the sidebar lists every open session while favorite agents and the Activity heading stay in place. The phone drawer shows the latest 10 sessions. **Machines** marks hosts that cannot reconnect; offline hosts wait quietly until they return.
+
+When starting a session, search the repository and branch pickers instead of scrolling a long list. The app remembers whether you last used a folder or GitHub on each machine.
+
+Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
+
+## Inspect a background task
+
+Open a task from the session’s task controls to read its command, status and retained output. Stop appears for a running task the coding tool can stop separately. See [background task details and their limits](/docs/tasks-and-subagents/#inspect-a-background-command).
+
 ## Use native app notifications
 
 Allow notifications when the native app prompts you. Notifications need a server with push notifications enabled. Signing out unregisters that installation.
 
 Tap an alert to open its conversation or pending request. Opening an approval alert does not approve the action; review and answer it in the conversation.
 
-The phone can stay quiet while you use Outpost elsewhere. Updated web and desktop apps report whether they displayed a question or approval; otherwise, the phone gets an alert after a short wait. An open iOS connection still suppresses automatic session alerts. See [how Outpost routes notifications](/docs/notifications/) for the timing and older-client limits.
+Updated native builds report when Outpost is in the foreground and give up that status when you leave it. A connection left open in the background no longer keeps automatic phone alerts quiet on the hosted service.
+
+While the iOS app is in front, automatic session alerts stay quiet across your account. Unlike updated web and desktop apps, iOS does not yet report which individual requests it displayed, so the 10-second display check and later unanswered-request reminder do not apply while it is active. Notes sent by an agent can appear as banners over the native app. See [how Outpost routes notifications](/docs/notifications/) for older-build limits.
 
 A named agent can use `notify_operator` to send you a note. While you use Outpost in a browser or the desktop app, the note appears there and your phone can stay quiet; otherwise it reaches your registered installations. See [how notes from an agent are routed](/docs/notifications/#ask-an-agent-to-notify-you). A note may include a short message of up to 200 characters, which the relay receives, and Apple too when the note is sent to a phone. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
 
 <span id="native-client-protocol"></span>
 
-For native app development, see the repository’s [iOS connection protocol notes](https://github.com/andyjmorgan/outpost/blob/9e3c9cb/docs/relay-telemetry.md#native-ios-clients).
+For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/relay-mux.md). Supporting iOS builds use one relay connection for all machines, with an encrypted channel for each. Older builds and fallback connections may still use one socket per machine.
