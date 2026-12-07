@@ -1,0 +1,217 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andyjmorgan/outpost/internal/desktoprelease"
+	"github.com/andyjmorgan/outpost/internal/host/update"
+)
+
+// fakeRelease serves a desktop release the way R2 does: the catalog, SHA256SUMS, its
+// signature and the packages.
+type fakeRelease struct {
+	srv   *httptest.Server
+	files map[string][]byte
+	key   ed25519.PrivateKey
+	pub   ed25519.PublicKey
+}
+
+func newFakeRelease(t *testing.T, version string) *fakeRelease {
+	t.Helper()
+	pub, key, _ := ed25519.GenerateKey(nil)
+	r := &fakeRelease{files: map[string][]byte{}, key: key, pub: pub}
+	r.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, ok := r.files[strings.TrimPrefix(req.URL.Path, "/")]
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		w.Write(body)
+	}))
+	t.Cleanup(r.srv.Close)
+	pkgs := map[string]string{
+		"Outpost-" + version + "-macos-universal.dmg":       "dmg",
+		"Outpost-" + version + "-linux-x86_64.AppImage":     "appimage",
+		"outpost-desktop-" + version + "-linux-amd64.deb":   "deb",
+		"Outpost-" + version + "-windows-amd64-setup.exe":   "setup",
+		"outpost-desktop-" + version + "-windows-arm64.exe": "portable",
+	}
+	var sums strings.Builder
+	c := desktoprelease.Catalog{Schema: 1, Version: version, Released: "2026-12-07T00:00:00Z",
+		Sums: r.srv.URL + "/desktop/" + version + "/SHA256SUMS", Signature: r.srv.URL + "/desktop/" + version + "/SHA256SUMS.sig"}
+	for name, body := range pkgs {
+		d := sha256.Sum256([]byte(body))
+		fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(d[:]), name)
+		r.files["desktop/"+version+"/"+name] = []byte(body)
+		o, a, f, err := desktoprelease.Classify(name, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Files = append(c.Files, desktoprelease.File{OS: o, Arch: a, Format: f, Name: name,
+			URL: r.srv.URL + "/desktop/" + version + "/" + name, Size: int64(len(body)), SHA256: hex.EncodeToString(d[:])})
+	}
+	r.files["desktop/"+version+"/SHA256SUMS"] = []byte(sums.String())
+	r.files["desktop/"+version+"/SHA256SUMS.sig"] = update.Sign(key, version, []byte(sums.String()))
+	r.setCatalog(t, c)
+	return r
+}
+
+func (r *fakeRelease) setCatalog(t *testing.T, c desktoprelease.Catalog) {
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.files["desktop/latest.json"] = data
+}
+
+func (r *fakeRelease) catalog(t *testing.T) desktoprelease.Catalog {
+	var c desktoprelease.Catalog
+	if err := json.Unmarshal(r.files["desktop/latest.json"], &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (r *fakeRelease) updater(t *testing.T, current, goos, goarch, format string) *updater {
+	return &updater{
+		catalog: r.srv.URL + "/desktop/latest.json", current: current, goos: goos, goarch: goarch,
+		format: format, dir: t.TempDir(), keys: []update.ReleaseKey{{Name: "test", Key: r.pub}},
+		client: r.srv.Client(),
+	}
+}
+
+func TestUpdateCheck(t *testing.T) {
+	r := newFakeRelease(t, "v0.1.500")
+	o, err := r.updater(t, "v0.1.499", "linux", "amd64", "appimage").check(t.Context())
+	if err != nil || o == nil || o.Format != "appimage" || !strings.HasSuffix(o.File.Name, ".AppImage") {
+		t.Fatalf("check: %+v, %v", o, err)
+	}
+	if o, err := r.updater(t, "v0.1.500", "linux", "amd64", "appimage").check(t.Context()); o != nil || err != nil {
+		t.Errorf("same version: %+v, %v", o, err)
+	}
+	if o, err := r.updater(t, "v0.1.501", "linux", "amd64", "appimage").check(t.Context()); o != nil || err != nil {
+		t.Errorf("older release offered: %+v, %v", o, err)
+	}
+	// No arm64 AppImage: offered, but only the download page can help.
+	o, err = r.updater(t, "v0.1.499", "linux", "arm64", "appimage").check(t.Context())
+	if err != nil || o == nil || o.Format != "" {
+		t.Errorf("arm64 AppImage: %+v, %v", o, err)
+	}
+	o, err = r.updater(t, "v0.1.499", "macos", "arm64", "dmg").check(t.Context())
+	if err != nil || o == nil || o.Format != "dmg" {
+		t.Errorf("macOS: %+v, %v", o, err)
+	}
+}
+
+func TestUpdateDownload(t *testing.T) {
+	r := newFakeRelease(t, "v0.1.500")
+	u := r.updater(t, "v0.1.499", "windows", "amd64", "installer")
+	o, err := u.check(t.Context())
+	if err != nil || o == nil {
+		t.Fatal(o, err)
+	}
+	path, err := u.download(t.Context(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "setup" || filepath.Base(path) != "Outpost-v0.1.500-windows-amd64-setup.exe" {
+		t.Errorf("downloaded %s: %q", path, got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(u.dir, ".outpost-update-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestUpdateRefuses(t *testing.T) {
+	const v = "v0.1.500"
+	dir := "desktop/" + v + "/"
+	setup := "Outpost-v0.1.500-windows-amd64-setup.exe"
+	for name, spoil := range map[string]func(t *testing.T, r *fakeRelease){
+		"a package that differs from SHA256SUMS": func(t *testing.T, r *fakeRelease) {
+			r.files[dir+setup] = []byte("evil")
+		},
+		"SHA256SUMS changed after signing": func(t *testing.T, r *fakeRelease) {
+			d := sha256.Sum256([]byte("evil"))
+			r.files[dir+setup] = []byte("evil")
+			r.files[dir+"SHA256SUMS"] = []byte(hex.EncodeToString(d[:]) + "  " + setup + "\n")
+		},
+		"a signature by another key": func(t *testing.T, r *fakeRelease) {
+			_, other, _ := ed25519.GenerateKey(nil)
+			r.files[dir+"SHA256SUMS.sig"] = update.Sign(other, v, r.files[dir+"SHA256SUMS"])
+		},
+		"a signature for another version": func(t *testing.T, r *fakeRelease) {
+			r.files[dir+"SHA256SUMS.sig"] = update.Sign(r.key, "v0.1.400", r.files[dir+"SHA256SUMS"])
+		},
+		"no signature": func(t *testing.T, r *fakeRelease) { delete(r.files, dir+"SHA256SUMS.sig") },
+		"a package name with a path": func(t *testing.T, r *fakeRelease) {
+			c := r.catalog(t)
+			for i := range c.Files {
+				if c.Files[i].Name == setup {
+					c.Files[i].Name = "../" + setup
+				}
+			}
+			r.setCatalog(t, c)
+		},
+		"another platform's package": func(t *testing.T, r *fakeRelease) {
+			c := r.catalog(t)
+			for i := range c.Files {
+				if c.Files[i].Name == setup {
+					c.Files[i].Name = "Outpost-v0.1.500-windows-arm64-setup.exe"
+				}
+			}
+			r.setCatalog(t, c)
+		},
+		"plain http": func(t *testing.T, r *fakeRelease) {
+			c := r.catalog(t)
+			for i := range c.Files {
+				c.Files[i].URL = strings.Replace(c.Files[i].URL, "https://", "http://", 1)
+			}
+			r.setCatalog(t, c)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newFakeRelease(t, v)
+			spoil(t, r)
+			u := r.updater(t, "v0.1.499", "windows", "amd64", "installer")
+			o, err := u.check(t.Context())
+			if err != nil || o == nil {
+				t.Fatal(o, err)
+			}
+			if path, err := u.download(t.Context(), o); err == nil {
+				t.Fatalf("installed %s", path)
+			}
+			if left, _ := os.ReadDir(u.dir); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}
+
+func TestUpdatesOff(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if updatesOff("v0.1.5", env(nil)) != "" {
+		t.Error("a release build doesn't update")
+	}
+	if updatesOff("dev", env(nil)) == "" || updatesOff("abc1234", env(nil)) == "" {
+		t.Error("a development build updates")
+	}
+	if updatesOff("v0.1.5", env(map[string]string{"OUTPOST_UPDATE": "off"})) == "" {
+		t.Error("OUTPOST_UPDATE=off is ignored")
+	}
+	for range 100 {
+		if d := nextCheck(); d < 4*time.Hour || d > 8*time.Hour {
+			t.Fatalf("nextCheck %v", d)
+		}
+	}
+}
