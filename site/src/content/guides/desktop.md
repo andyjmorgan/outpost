@@ -14,7 +14,7 @@ The host is a separate background service on each computer where agents work. Yo
 
 The desktop app connects to computers that already run the Outpost host. To run coding agents on this computer, [set up its host first](/docs/). You can also use the app to control hosts on other computers.
 
-Choose your operating system and processor from the [desktop downloads on the home page](/#download-desktop). The downloads come from GitHub Releases. Each desktop release includes `SHA256SUMS` for checking the downloaded files.
+Choose your operating system and processor from the [desktop downloads on the home page](/#download-desktop). Each desktop release includes `SHA256SUMS` for checking the downloaded files, and `SHA256SUMS.sig`, the release key's signature over it.
 
 ## Install for your operating system
 
