@@ -1,7 +1,7 @@
 # UX to build
 
-Tracked here so it is not lost while the contract and adapters are built. The bar is T3 Code: its
-session view is the reference for polish. Each section says what is built; anything not built yet
+Tracked here so it is not lost while the contract and adapters are built. The bar is a polished,
+quiet session view. Each section says what is built; anything not built yet
 is marked so.
 
 ## Defaults
@@ -59,7 +59,7 @@ the app-server's terminal list when available.
 
 ## Quiet mode
 
-A user preference (`quiet`, default on). T3 hides the mechanics of a turn until you ask for them.
+A user preference (`quiet`, default on). The mechanics of a turn stay hidden until you ask for them.
 
 - **While working:** one line, "Working for 2m 26s", in place of a stream of tool calls and thinking.
 - **The run line** (asked for on 2026-12-01) reads "Working for 2m 26s" then "9 steps", with no

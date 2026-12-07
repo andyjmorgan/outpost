@@ -156,7 +156,7 @@ const (
 	sevenDays = 7 * 24 * 60 * 60
 )
 
-// The windows the CLI names, as T3 Code labels them.
+// The windows the CLI names, with the labels people know them by.
 var claudeWindows = map[string]catalog.Limit{
 	"five_hour": {ID: "five_hour", Label: "Session", WindowSeconds: fiveHours},
 	"seven_day": {ID: "seven_day", Label: "Weekly", WindowSeconds: sevenDays},

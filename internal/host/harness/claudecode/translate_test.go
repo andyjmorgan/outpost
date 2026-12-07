@@ -15,7 +15,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-// replay is one of T3 Code's recorded transcripts run through the translator.
+// replay is one of the recorded transcripts (testdata/recorded) run through the translator.
 type replay struct {
 	events    []session.AdapterEvent
 	unknown   map[string]int
@@ -25,12 +25,12 @@ type replay struct {
 	openTools []string
 }
 
-// run feeds a recording to a translator. The recordings are of the Agent SDK, which wraps the
-// same CLI: its inbound frames are the CLI's stdout lines, and its permission callbacks are the
-// CLI's can_use_tool control requests with the envelope removed, which is put back here.
+// run feeds a recording to a translator: the CLI's stdout lines in, and at each line the client
+// wrote, the same step the runtime takes. Where the recording answered a permission request,
+// the translator's answer must come out the same.
 func run(t *testing.T, name string) *replay {
 	t.Helper()
-	f, err := os.Open(filepath.Join("testdata", "t3", name+".ndjson"))
+	f, err := os.Open(filepath.Join("testdata", "recorded", name+".ndjson"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,6 @@ func run(t *testing.T, name string) *replay {
 	r := &replay{unknown: map[string]int{}}
 	tr := NewTranslator()
 	tr.OnUnknown = func(where string, _ json.RawMessage) { r.unknown[where]++ }
-	lastRequest, n := "", 0
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for sc.Scan() {
@@ -50,65 +49,50 @@ func run(t *testing.T, name string) *replay {
 			continue
 		}
 		var frame struct {
-			Type     string          `json:"type"`
-			ToolName string          `json:"toolName"`
-			Input    json.RawMessage `json:"input"`
-			Options  struct {
-				Suggestions json.RawMessage `json:"suggestions"`
-				BlockedPath string          `json:"blockedPath"`
-				ToolUseID   string          `json:"toolUseID"`
-			} `json:"options"`
-			Result struct {
-				Behavior     string          `json:"behavior"`
-				UpdatedInput json.RawMessage `json:"updatedInput"`
-				Interrupt    bool            `json:"interrupt"`
-			} `json:"result"`
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Request   struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+			Response struct {
+				RequestID string         `json:"request_id"`
+				Response  map[string]any `json:"response"`
+			} `json:"response"`
 		}
 		_ = json.Unmarshal(rec.Frame, &frame)
-		line := []byte(rec.Frame)
 		switch {
-		case rec.Type == "expect_outbound" && frame.Type == "query.interrupt":
+		case rec.Type == "expect_outbound" && frame.Type == "control_request" && frame.Request.Subtype == "interrupt":
 			tr.Interrupting()
 			continue
-		case rec.Type == "expect_outbound" && frame.Type == "permission.response":
-			// What the recorded client answered: ours must come out the same.
-			decision := map[string]string{"allow": "accept", "deny": "decline"}[frame.Result.Behavior]
-			if frame.Result.Interrupt {
+		case rec.Type == "expect_outbound" && frame.Type == "control_response":
+			// What the recording answered: ours must come out the same.
+			want := frame.Response.Response
+			decision := map[any]string{"allow": "accept", "deny": "decline"}[want["behavior"]]
+			if want["interrupt"] == true {
 				decision = "cancel"
+			} else if want["updatedPermissions"] != nil {
+				decision = "accept_session"
 			}
-			reply, ok := tr.Answer(lastRequest, session.Answer{Decision: decision})
+			reply, ok := tr.Answer(frame.Response.RequestID, session.Answer{Decision: decision})
 			if !ok {
-				r.mismatch = append(r.mismatch, "no open request to answer")
+				r.mismatch = append(r.mismatch, "no open request "+frame.Response.RequestID)
 				continue
 			}
-			got := reply["response"].(map[string]any)["response"].(map[string]any)
-			if got["behavior"] != frame.Result.Behavior {
-				r.mismatch = append(r.mismatch, "behavior "+got["behavior"].(string)+" for a recorded "+frame.Result.Behavior)
-			}
-			if frame.Result.Behavior == "allow" {
-				var want any
-				_ = json.Unmarshal(frame.Result.UpdatedInput, &want)
-				gotInput, _ := json.Marshal(got["updatedInput"])
-				var have any
-				_ = json.Unmarshal(gotInput, &have)
-				if !reflect.DeepEqual(want, have) {
-					r.mismatch = append(r.mismatch, "updatedInput differs from the recording")
-				}
+			b, _ := json.Marshal(reply["response"].(map[string]any)["response"])
+			var got map[string]any
+			_ = json.Unmarshal(b, &got)
+			if !reflect.DeepEqual(got, want) {
+				r.mismatch = append(r.mismatch, fmt.Sprintf("answered %s for a recorded %s", b, mustJSON(want)))
 			}
 			continue
 		case rec.Type != "emit_inbound":
 			continue
-		case frame.Type == "permission.request":
-			n++
+		case frame.Type == "control_request" && frame.Request.Subtype == "can_use_tool":
 			r.asked++
-			lastRequest = "req-" + string(rune('0'+n))
-			line, _ = json.Marshal(map[string]any{"type": "control_request", "request_id": lastRequest, "request": map[string]any{
-				"subtype": "can_use_tool", "tool_name": frame.ToolName, "input": frame.Input, "tool_use_id": frame.Options.ToolUseID,
-				"blocked_path": frame.Options.BlockedPath, "permission_suggestions": frame.Options.Suggestions}})
 		case frame.Type == "result":
 			r.results++
 		}
-		r.events = append(r.events, tr.Line(line).Events...)
+		r.events = append(r.events, tr.Line(rec.Frame).Events...)
 	}
 	r.openTools = tr.OpenTools()
 	return r
@@ -160,7 +144,7 @@ func field(it *session.ItemUpdate, name string) any {
 // Every recording goes through with nothing unrecognised, every turn ending, every permission
 // request surfacing, and every answer matching what the recorded client sent.
 func TestEveryRecordingTranslates(t *testing.T) {
-	files, _ := filepath.Glob("testdata/t3/*.ndjson")
+	files, _ := filepath.Glob("testdata/recorded/*.ndjson")
 	if len(files) < 15 {
 		t.Fatalf("only %d recordings found", len(files))
 	}
@@ -239,7 +223,7 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	// A sub-agent's work hangs under its card.
 	r = run(t, "subagent")
 	subs := r.ofType("subagent")
-	if len(subs) == 0 || subs[0].Status != session.ItemCompleted || field(subs[0], "result") == "" || field(subs[0], "model") != "claude-sonnet-4-6" {
+	if len(subs) == 0 || subs[0].Status != session.ItemCompleted || field(subs[0], "result") == "" || field(subs[0], "model") != "claude-haiku-5-5" {
 		t.Fatalf("subagent: %+v", subs)
 	}
 	children := 0
@@ -250,6 +234,18 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	}
 	if children == 0 {
 		t.Fatal("subagent: none of its work is nested under it")
+	}
+
+	// Sub-agents sent to the background: the call hands back only "launched", so what each found
+	// comes from its notification.
+	bg := run(t, "subagent_background").ofType("subagent")
+	if len(bg) != 2 {
+		t.Fatalf("background subagents: %d cards", len(bg))
+	}
+	for _, s := range bg {
+		if s.Status != session.ItemCompleted || field(s, "result") == "" || field(s, "background") != false {
+			t.Fatalf("background subagent: %s %s", s.Status, s.Body)
+		}
 	}
 
 	// A web search.
@@ -266,18 +262,12 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	if ends := r.kinds(session.EventTurnEnded); len(ends) < 2 {
 		t.Fatalf("background task: the wake-up turn is missing (%d turns)", len(ends))
 	}
-	// In the recording the list empties first, then task_updated says it completed and when,
-	// then the notification gives its exit code: each end comes after the list let it go, and
-	// only the notification carries the code.
-	emptied, ends := -1, []session.TaskEnd{}
-	for i, e := range r.events {
-		switch {
-		case e.Kind == session.EventTasks && len(e.Tasks) == 0 && emptied < 0 && i > 0:
-			emptied = i
-		case e.Kind == session.EventTaskEnded:
-			if emptied < 0 {
-				t.Fatal("background task: an end before the list let the task go, unlike the recording")
-			}
+	// task_updated says it completed and when, then the notification gives its exit code: only
+	// the notification carries the code. (Older CLIs emptied the list first; 2.1.335 empties it
+	// last. Either way an end is the CLI's word, not the list's.)
+	ends := []session.TaskEnd{}
+	for _, e := range r.events {
+		if e.Kind == session.EventTaskEnded {
 			ends = append(ends, *e.TaskEnd)
 		}
 	}
@@ -298,15 +288,24 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 	if !failed("claude_result_is_error", "permission") {
 		t.Fatal("failed sign-in: no turn failed as a permission error")
 	}
-	// The recording named for a usage limit is the provider's 429 "All credentials for model …
-	// are cooling down": short of capacity for a moment, not a quota with a reset.
-	if !failed("usage_limit", "provider") {
-		t.Fatal("credentials cooling down: no turn failed as the provider's")
+	if !failed("claude_not_logged_in", "permission") {
+		t.Fatal("no sign-in at all: no turn failed as a permission error")
 	}
-	// An interrupt. In the recordings the CLI stops without a result line, so the runtime ends
-	// the turn itself; when a result does come, it is an interrupt and not a failure.
-	if r := run(t, "turn_interrupt_mid_tool"); len(r.kinds(session.EventTurnEnded)) != 0 || len(r.openTools) != 1 {
-		t.Fatalf("interrupt mid-tool: %d turn ends, open tools %v", len(r.kinds(session.EventTurnEnded)), r.openTools)
+	// A 429 "All credentials for model … are cooling down" is the provider short of capacity
+	// for a moment, not a quota with a reset. (Not something a recording can be made of on
+	// demand, so the line is written out here.)
+	cooling := NewTranslator()
+	cooling.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"API Error: 429 All credentials for model claude-haiku-5-5 are cooling down"}]}}`))
+	res := cooling.Line([]byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"API Error: 429 All credentials for model claude-haiku-5-5 are cooling down"}`))
+	if e := res.Events[len(res.Events)-1]; e.Kind != session.EventTurnEnded || e.Status != session.TurnFailed || e.Failure == nil || e.Failure.Class != "provider" {
+		t.Fatalf("credentials cooling down: %+v", e)
+	}
+	// An interrupt mid-tool. The CLI ends the turn with an error result, which after an
+	// interrupt is an interrupt and not a failure, and nothing is left running. (Should a CLI
+	// stop without a result line, the runtime ends the turn itself.)
+	if r := run(t, "turn_interrupt_mid_tool"); len(r.openTools) != 0 || len(r.kinds(session.EventTurnEnded)) != 1 ||
+		r.kinds(session.EventTurnEnded)[0].Status != session.TurnInterrupted {
+		t.Fatalf("interrupt mid-tool: %+v, open tools %v", r.kinds(session.EventTurnEnded), r.openTools)
 	}
 	tr := NewTranslator()
 	tr.Line([]byte(`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"working"}]}}`))
@@ -314,7 +313,7 @@ func TestWhatTheRecordingsBecome(t *testing.T) {
 		t.Fatal("not in a turn after output")
 	}
 	tr.Interrupting()
-	res := tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
+	res = tr.Line([]byte(`{"type":"result","subtype":"error_during_execution","is_error":true}`))
 	if e := res.Events[len(res.Events)-1]; e.Status != session.TurnInterrupted || e.Failure != nil || tr.InTurn() {
 		t.Fatalf("a result after an interrupt: %s %+v", e.Status, e.Failure)
 	}
@@ -706,9 +705,9 @@ func TestACompactionShowsWhileItRuns(t *testing.T) {
 
 // /clear is one divider row. The CLI then writes the new conversation under a fresh session id,
 // which the system/init after the reset reports: that, not new_conversation_id (the reset line's
-// own uuid), is the id resume and fork must follow. Recorded from claude 2.1.335.
+// own uuid), is the id resume and fork must follow. Recorded from claude 2.1.335 (testdata/recorded).
 func TestAConversationResetIsADivider(t *testing.T) {
-	const before, after = "5c469bce-d796-408c-ab9e-0fb1dda956b9", "7cc119f2-0f16-4051-894e-4c02506d81bc"
+	const before, after = "36da1f06-d591-48ad-b4da-c4677127ba62", "c9322acc-4a98-46c1-832d-cc6bc6f842a9"
 	tr := NewTranslator()
 	tr.OnUnknown = func(where string, _ json.RawMessage) { t.Fatalf("unexpected report: %s", where) }
 	res := tr.Line([]byte(`{"type":"conversation_reset","new_conversation_id":"00c45d47-c7a9-455b-a0ac-c114959325ad","uuid":"00c45d47-c7a9-455b-a0ac-c114959325ad","trigger":"clear","user_message_uuid":"b99d58a5-2a9b-429e-a972-d98cf49274ae","timestamp":"2026-12-03T04:03:30.102Z","session_id":"` + before + `"}`))
