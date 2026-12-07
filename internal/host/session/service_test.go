@@ -1401,7 +1401,7 @@ func TestNamedProfileSurvivesRestart(t *testing.T) {
 	}
 	rt := work.last()
 	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-work")}
-	r.reply("profile-session", rt, "native-turn", "done")
+	r.reply("profile-session", rt, "hello", "native-turn", "done")
 	r.must(r.cmd("profile-session", ReloadCapability, nil))
 	replacement := work.last()
 	if replacement == rt || personal.last() != nil || replacement.session.NativeID == nil || *replacement.session.NativeID != "native-work" {
