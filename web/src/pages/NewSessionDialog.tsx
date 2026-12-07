@@ -129,6 +129,21 @@ export const validBranch = (n: string) =>
   !n.includes("..") &&
   !n.includes("//");
 
+/** Whether the dialog should offer starting from GitHub: feature on, server set up,
+ *  account connected (or awaiting reconnect), and the chosen machine able to clone. */
+export function canOfferGitHub(
+  feature: boolean,
+  status: GitHubStatus | null,
+  capabilities?: readonly string[],
+): boolean {
+  return (
+    feature &&
+    !!status?.available &&
+    !!(status.connected || status.needsReconnect) &&
+    !!capabilities?.includes(GITHUB_CAPABILITY)
+  );
+}
+
 // The folder last chosen on each machine, kept in this browser only so the server never learns
 // a machine's paths. It is the folder picked, never the worktree made inside it.
 const LAST_FOLDER_KEY = "outpost-last-folder";
@@ -224,7 +239,8 @@ export function NewSessionDialog({
   } | null>(null);
   const [useWorktree, setUseWorktree] = useState(false);
   // Where the session works: a folder on the machine, or a GitHub repository the machine
-  // clones into its own folder (only when the server has GitHub and the machine can clone).
+  // clones into its own folder (only when the server has GitHub, the account is connected,
+  // and the machine can clone).
   const [origin, setOrigin] = useState<"folder" | "github">("folder");
   const [gh, setGh] = useState<GitHubStatus | null>(null);
   const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
@@ -496,8 +512,8 @@ export function NewSessionDialog({
   const unsent = attachments.some((a) => a.error);
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
-  // Behind the github feature flag.
-  const githubOffered = githubFeature && !!gh?.available && !!info?.host.capabilities?.includes(GITHUB_CAPABILITY);
+  // Behind the github feature flag, and only when the account's GitHub integration is connected.
+  const githubOffered = canOfferGitHub(githubFeature, gh, info?.host.capabilities);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? defaultSessionBranch(short);
@@ -789,16 +805,8 @@ export function NewSessionDialog({
                 {fromGitHub && !gh?.connected && (
                   <div className="px-4 py-2">
                     <Callout tone="info">
-                      {gh?.needsReconnect ? (
-                        <>
-                          <p className="mb-2">GitHub needs a fresh sign-in{gh.login ? ` for @${gh.login}` : ""}.</p>
-                          <GitHubSignInButton reconnect />
-                        </>
-                      ) : (
-                        <a className="underline" href="/preferences" onClick={(e) => { e.preventDefault(); onClose(); navigate("/preferences"); }}>
-                          Connect GitHub
-                        </a>
-                      )}
+                      <p className="mb-2">GitHub needs a fresh sign-in{gh?.login ? ` for @${gh.login}` : ""}.</p>
+                      <GitHubSignInButton reconnect />
                     </Callout>
                   </div>
                 )}

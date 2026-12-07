@@ -92,6 +92,18 @@ private final class PresenceStub: URLProtocol, @unchecked Sendable {
     #expect(urls.contains("https://relay.test/api/v1/github/branches?repo=acme%2Foutpost"))
 }
 
+@Test func githubStatusEnabledOnlyWhenConnectedOrAwaitingReconnect() throws {
+    let disconnected = try JSONDecoder().decode(GitHubStatus.self, from: Data(#"{"available":true,"connected":false}"#.utf8))
+    #expect(!disconnected.enabled)
+    let unavailable = try JSONDecoder().decode(GitHubStatus.self, from: Data(#"{"available":false,"connected":true}"#.utf8))
+    #expect(!unavailable.enabled)
+    let connected = try JSONDecoder().decode(GitHubStatus.self, from: Data(#"{"available":true,"connected":true,"login":"octo"}"#.utf8))
+    #expect(connected.enabled)
+    let reconnect = try JSONDecoder().decode(GitHubStatus.self, from: Data(#"{"available":true,"connected":false,"needsReconnect":true,"login":"octo"}"#.utf8))
+    #expect(reconnect.needsReconnect == true)
+    #expect(reconnect.enabled)
+}
+
 private final class GitHubStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var seen: [URLRequest] = []
 

@@ -440,9 +440,10 @@ final class NewSessionModel {
 
     static let githubCapability = "session.github"
 
-    /// Behind the github flag, and only where the server has GitHub and the machine can clone.
+    /// Behind the github flag, and only where the server has GitHub, the account has connected
+    /// it (or needs to reconnect), and the machine can clone.
     var githubOffered: Bool {
-        githubFeature && github?.available == true && info?.capabilities.contains(Self.githubCapability) == true
+        githubFeature && github?.enabled == true && info?.capabilities.contains(Self.githubCapability) == true
     }
 
     var fromGitHub: Bool { githubOffered && origin == .github }
@@ -465,7 +466,7 @@ final class NewSessionModel {
     /// The chosen repository's branches, its default first; the default is chosen unless one of them already is.
     func loadBranches() async {
         let repo = githubRepo
-        guard !repo.isEmpty else { return }
+        guard fromGitHub, github?.connected == true, !repo.isEmpty else { return }
         githubBranchError = nil
         do {
             let list = try await app.transport.relay.githubBranches(repo)
