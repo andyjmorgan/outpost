@@ -717,16 +717,23 @@ changes apply before the next turn. [Host tests and proposed web surfaces](desig
 
 ## 7. Permission modes
 
-The table gives the Claude and Codex mappings. Gemini requires an explicit `full-access` choice
-with Plan off. Clients can discover that restriction in `host.info.host.antigravity.permissionModes`.
+The table gives the Claude, Codex and Gemini mappings. Clients discover a host's supported Gemini
+modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or later;
+Plan is available whenever the host advertises `ask`).
 
-| Mode | Claude | Codex |
-|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access |
-| plan | `plan` | not available |
+| Mode | Claude | Codex | Gemini |
+|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` |
+| plan | `plan` | not available | ACP mode `plan` |
+
+Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
+session into or out of `full-access` (with Plan off) restarts its process and resumes its native
+conversation before the next idle turn; switching among `ask`, `accept-edits`, `auto` and `plan`
+applies in place through `session/set_config_option`. ACP `session/request_permission` requests are
+forwarded as Outpost permission requests.
 
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
 should still see (T3). The Codex column differs from Fabric's presets, which left the sandbox at

@@ -51,9 +51,6 @@ type Message struct {
 // IsRequest reports a message with a method and an id.
 func (m *Message) IsRequest() bool { return m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null" }
 
-// IsNotification reports a message with a method and no id.
-func (m *Message) IsNotification() bool { return m.Method != "" && !m.IsRequest() }
-
 // IsResponse reports a message without a method.
 func (m *Message) IsResponse() bool { return m.Method == "" }
 

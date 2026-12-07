@@ -302,7 +302,7 @@ struct NewSessionSheet: View {
         line("Permissions", hint: permission?.hint) {
             Menu {
                 Picker("Permissions", selection: $model.mode) {
-                    if model.harness == .gemini { Text("Choose permissions").tag("") }
+                    if model.mode.isEmpty { Text("Choose permissions").tag("") }
                     ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
                         Text($0.label).tag($0.id)
                     }

@@ -17,10 +17,9 @@ import (
 )
 
 type fakeShell struct {
-	mu       sync.Mutex
-	navs     []string
-	opened   []string
-	openFail error
+	mu     sync.Mutex
+	navs   []string
+	opened []string
 
 	window     windowState
 	allowed    bool
@@ -76,7 +75,7 @@ func (f *fakeShell) OpenExternal(u string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.opened = append(f.opened, u)
-	return f.openFail
+	return nil
 }
 
 const (

@@ -23,14 +23,16 @@ import (
 const DirectoryFile = "directory.json"
 
 // Sibling is another machine on the owner's account, as the control plane's directory lists it.
-// Siblings live only in the Directory, never in peers.json: those records expire, show up in
-// grants and the peers command, and are trusted through auth.token, none of which applies.
+// Siblings live only in the Directory, never among the key records in peers.json: those expire,
+// show up in grants and the peers command, and are trusted through auth.token, none of which
+// applies.
 type Sibling struct {
 	DeviceID string `json:"deviceId"`
 	Name     string `json:"name"`
 	// NoisePub is the sibling's proven Noise static public key, hex.
 	NoisePub string `json:"noisePub"`
-	// Level is what the sibling's agents may do to this machine: view, steer or terminal.
+	// Level is what the sibling's agents may do to this machine: view or steer (terminal, in a
+	// cache an older agent wrote, is read as steer).
 	Level string `json:"level"`
 }
 
@@ -235,7 +237,7 @@ func (d *Directory) Disconnected() {
 // snapshot (it follows the key proof, moments after connecting).
 var wakeReadyWait = 30 * time.Second
 
-// WaitReady waits up to d for this connection's snapshot.
+// WaitReady waits up to wait for this connection's snapshot.
 func (d *Directory) WaitReady(wait time.Duration) bool {
 	deadline := time.Now().Add(wait)
 	for !d.Ready() {

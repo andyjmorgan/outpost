@@ -72,10 +72,8 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
 		s.seedRepositories(ctx, sess, "")
 		w.Creates = []string{id}
-	} else {
-		if sess.Agent == nil || sess.Harness != settings.Harness {
-			return nil, errf("conflict", "this identity already belongs to another conversation")
-		}
+	} else if sess.Agent == nil || sess.Harness != settings.Harness {
+		return nil, errf("conflict", "this identity already belongs to another conversation")
 	}
 	currentModel := ""
 	if sess.Model != nil {
@@ -88,8 +86,8 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	plan := sess.Plan
 	if settings.Plan != nil {
 		plan = *settings.Plan
-		if plan && settings.Harness != "claude" {
-			return nil, errf("invalid", "Plan is only available for Claude Code")
+		if plan && settings.Harness != HarnessClaude && settings.Harness != HarnessAntigravity {
+			return nil, errf("invalid", "Plan is only available for Claude Code and Gemini")
 		}
 	}
 	if err := checkPolicy(adapter, mode, plan); err != nil {

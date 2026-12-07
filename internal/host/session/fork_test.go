@@ -6,6 +6,7 @@ package session
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +33,24 @@ func (r *rig) runtimeOf(f *fake, sessionID string) *fakeRuntime {
 	}
 }
 
-// reply plays a whole turn: the agent says one thing and finishes.
-func (r *rig) reply(id string, rt *fakeRuntime, nativeTurn, text string) {
+// asked waits for the agent to be handed prompt. Its reply is played only after that: a turn
+// that ends before its prompt leaves is no longer active, and the prompt is never sent.
+func (r *rig) asked(rt *fakeRuntime, prompt string) {
 	r.t.Helper()
+	deadline := time.After(10 * time.Second)
+	for !slices.Contains(rt.Calls(), "start:"+prompt) {
+		select {
+		case <-deadline:
+			r.t.Fatalf("the agent was never asked %q (calls %v)", prompt, rt.Calls())
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+}
+
+// reply plays a whole turn once the agent has been asked prompt: it says one thing and finishes.
+func (r *rig) reply(id string, rt *fakeRuntime, prompt, nativeTurn, text string) {
+	r.t.Helper()
+	r.asked(rt, prompt)
 	rt.events <- AdapterEvent{Kind: EventTurnStarted, NativeTurnID: nativeTurn}
 	rt.events <- AdapterEvent{Kind: EventItem, Item: &ItemUpdate{Key: "a-" + nativeTurn, Type: "assistant_message", Status: ItemCompleted, Body: body(map[string]any{"text": text})}}
 	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
@@ -80,7 +96,7 @@ func twoTurns(r *rig) (id string, firstReply *Item) {
 	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
 	r.until(id, "the first turn to end", func(s *Session) bool { return s.Status == StatusIdle })
 	r.must(r.cmd(id, "turn.send", map[string]any{"text": "second"}))
-	r.reply(id, rt, "nt-2", "two")
+	r.reply(id, rt, "second", "nt-2", "two")
 	items, _ := r.store.Items(r.ctx, id, 0, 50)
 	for _, it := range items {
 		if it.Type == "assistant_message" && firstReply == nil {
@@ -160,8 +176,9 @@ func TestAForkContinuesFromAReply(t *testing.T) {
 	}
 	// It takes a message like any session, in the same process, and keeps the name it was given.
 	r.must(r.cmd("ses_fork", "turn.send", map[string]any{"text": "another way"}))
+	r.asked(rt, "another way")
 	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native-2"), Title: ptr("What the agent would call it")}
-	r.reply("ses_fork", rt, "nt-9", "three")
+	r.reply("ses_fork", rt, "another way", "nt-9", "three")
 	fork, _ = r.store.Session(r.ctx, "ses_fork")
 	if *fork.NativeID != "native-2" || *fork.Title != "A branch" || fork.ForkedFrom.Inexact {
 		t.Fatalf("the fork after a turn: %+v", fork)
@@ -224,7 +241,7 @@ func TestAForkMadeLateSaysSo(t *testing.T) {
 		t.Fatal("a fork made at once was marked inexact")
 	}
 	r.must(r.cmd(src, "turn.send", map[string]any{"text": "third"}))
-	r.reply(src, r.runtimeOf(r.fake, src), "nt-3", "three")
+	r.reply(src, r.runtimeOf(r.fake, src), "third", "nt-3", "three")
 
 	// The agent restarts: the fork's process is gone before it was ever used.
 	again := &fake{fork: ForkLatest}

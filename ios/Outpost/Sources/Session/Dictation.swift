@@ -71,7 +71,7 @@ final class Dictation {
         })
     }
 
-    // Both run on audio and speech threads, so they must not inherit the main actor.
+    // These run on audio and speech threads, so they must not inherit the main actor.
     nonisolated private static func feed(_ request: SFSpeechAudioBufferRecognitionRequest) -> AVAudioNodeTapBlock {
         { buffer, _ in request.append(buffer) }
     }
@@ -85,7 +85,7 @@ final class Dictation {
         }
     }
 
-    private static func allowed() async -> Bool {
+    nonisolated private static func allowed() async -> Bool {
         let speech = await withCheckedContinuation { done in
             SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
         }

@@ -5,16 +5,16 @@ import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
-import { connect, listRelayHosts, setMachineLevel, type MachineLevel, type RelayHost } from '../outpost/hosts'
+import { connect, listRelayHosts, setMachineLevel, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts, type PinnedHost } from '../outpost/keystore'
 import { applyMachines, confirmedMachines, confirmMachines, levelOf, others, settle, type Level, type TrustedMachine, type Vouched } from '../outpost/machines'
 import { cn } from '../lib'
 
-export const levels: Record<Level, string> = { view: 'View', steer: 'Steer' }
+const levels: Record<Level, string> = { view: 'View', steer: 'Steer' }
 
 const DANGER = "This machine's agents can start, answer and stop sessions on your other machines, full-access ones included, open terminals and read and write files."
 
-export const accessNotes: Record<string, string> = {
+const accessNotes: Record<string, string> = {
   waiting: 'Waiting for machine',
   update: 'Update Outpost here',
   changed: 'Key changed: reset to View',
@@ -22,7 +22,7 @@ export const accessNotes: Record<string, string> = {
 }
 
 /** A machine's level, and what stops it applying. Steer sits in a danger zone and asks first. */
-export function LevelControl({ row, label, onChanged }: { row: RelayHost; label: string; onChanged: (level: Level) => void }) {
+function LevelControl({ row, label, onChanged }: { row: RelayHost; label: string; onChanged: (level: Level) => void }) {
   // Terminal, from when it was a level, is steer.
   const level = levelOf(row.level)
   const [asking, setAsking] = useState(false)

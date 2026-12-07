@@ -9,11 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -348,12 +348,11 @@ func (a *AgentReleases) startFetch(version string) (*agentFetch, *servedRelease,
 func (a *AgentReleases) fetch(ctx context.Context, version string) (*servedRelease, error) {
 	dir := filepath.Join(a.CacheDir, version)
 	if _, err := os.Stat(filepath.Join(dir, update.SigName)); err == nil {
-		if s, err := a.load(version, dir); err == nil {
+		s, err := a.load(version, dir)
+		if err == nil {
 			return s, nil
-		} else {
-			a.logf("agent releases: the cached %s is not usable (%v): fetching it again", version, err)
-			_ = os.RemoveAll(dir)
 		}
+		a.logf("agent releases: the cached %s is not usable (%v): fetching it again", version, err)
 	}
 	// Whatever is there is not a usable release (an interrupted copy, say): start afresh.
 	_ = os.RemoveAll(dir)
@@ -541,7 +540,7 @@ func (a *AgentReleases) refresh(ctx context.Context) {
 		return
 	}
 	keep := map[string]bool{}
-	for _, v := range append([]string{target}, mapValues(pins)...) {
+	for _, v := range append([]string{target}, slices.Sorted(maps.Values(pins))...) {
 		if v != "" {
 			keep[v] = true
 			a.Prefetch(v)
@@ -581,15 +580,6 @@ func (a *AgentReleases) refresh(ctx context.Context) {
 		a.logf("agent releases: dropping %s from the cache: nothing offers it any more", v)
 		_ = os.RemoveAll(filepath.Join(a.CacheDir, v))
 	}
-}
-
-func mapValues(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for _, v := range m {
-		out = append(out, v)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // CheckRelease fetches a release into a scratch directory and verifies it, for

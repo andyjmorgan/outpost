@@ -111,10 +111,7 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	if sess == nil {
 		return wire.Errorf(wire.CodeNotFound, "this agent no longer exists")
 	}
-	model := ""
-	if sess.Model != nil {
-		model = *sess.Model
-	}
+	model := wire.Val(sess.Model, "")
 	keep := func(field *string, stored string) bool {
 		if *field == "" {
 			*field = stored

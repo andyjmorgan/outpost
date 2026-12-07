@@ -24,7 +24,7 @@ export function isStaleBuildError(error: unknown): boolean {
 export const reload = () => location.reload()
 
 /** Says, once, that a newer Outpost is out and this page needs a reload to load the rest of it. */
-export function announceUpdate() {
+function announceUpdate() {
   toast('Outpost was updated', {
     id: 'outpost-updated',
     description: 'Reload the page to finish loading the new version.',

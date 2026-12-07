@@ -182,8 +182,8 @@ export function Conversation({
   requests: Map<string, Request>
   canSteer: boolean
   onAnswer: Ctx['onAnswer']
-  /** Fold each run of steps into one line. */
   childWorking?: boolean
+  /** Fold each run of steps into one line. */
   quiet?: boolean
   image?: (path: string) => Promise<string>
   loopback?: (port: number, pathAndQuery: string) => Promise<number>

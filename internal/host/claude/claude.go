@@ -32,8 +32,6 @@ type Service struct {
 	Registry *registry.Registry
 	Fence    fence.Fence
 	Env      func() []string
-	// Binary is the CLI (default "claude", looked up on the login PATH).
-	Binary string
 	// Links gives each CLI a login-link token (nil: off).
 	Links *openurl.Service
 }
@@ -174,11 +172,8 @@ func (s *Service) Spawn(c *rpc.Call, p *wire.ClaudeSpawnParams) (wire.ClaudeSpaw
 	if err != nil {
 		return wire.ClaudeSpawnResult{}, err
 	}
-	binary := s.Binary
-	if binary == "" {
-		binary = "claude"
-	}
-	if hostenv.LookPath(env, binary) == "" && !strings.Contains(binary, "/") {
+	const binary = "claude"
+	if hostenv.LookPath(env, binary) == "" {
 		return wire.ClaudeSpawnResult{}, wire.Errorf(wire.CodeNotFound, "claude is not installed on this host (not on the login PATH)")
 	}
 	processID := wire.Val(p.ProcessID, "")

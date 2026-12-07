@@ -191,6 +191,10 @@ signature names another version and refuses it. It installs the new target on it
    | Secret | `R2_SECRET_ACCESS_KEY` | the token's Secret Access Key |
 
    Until these exist the upload step is skipped with a notice, and releases go to GitHub only.
+   The desktop workflow uses the same settings to put desktop releases under `desktop/` in the
+   same bucket, and needs the public URL for its catalog
+   ([desktop.md](desktop.md#the-catalog-in-r2)). The public site reads `desktop/latest.json`
+   from the browser, which needs the bucket's CORS rule given there.
 6. Give the server deployment `OUTPOST_AGENT_RELEASES_URL=<the public URL>`. If its root
    filesystem is read-only, mount an `emptyDir` at `/tmp` (1 GiB is plenty): the cache lives
    there, and `outpost agent-release set` and `pin` check a release in a scratch directory there.

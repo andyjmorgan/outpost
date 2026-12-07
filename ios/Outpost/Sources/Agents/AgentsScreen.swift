@@ -25,7 +25,7 @@ struct AgentsScreen: View {
     }
 
     private var homes: [AgentMachine] {
-        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini) }
+        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes) }
     }
 
     private var offline: Bool {
@@ -40,7 +40,7 @@ struct AgentsScreen: View {
                    onEdit: edit,
                    onCreate: {
                        let prefs = app.preferences
-                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
+                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
                        model.create(machines: homes, mode: prefs.defaultMode, defaultModels: defaults)
                    },
                    onMachines: { navigation.show(.machines) },

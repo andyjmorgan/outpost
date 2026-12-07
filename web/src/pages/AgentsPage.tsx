@@ -52,7 +52,7 @@ export function AgentsPage() {
     }
   }
   const navigate = useNavigate()
-  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini }))
+  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes }))
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
@@ -119,7 +119,7 @@ export function AgentsPage() {
       </ListRows>}
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
-        machines={[{ id: editor.row.hostId, name: editor.row.machine }]} onClose={() => setEditor(undefined)}
+        machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: hosts.find((h) => h.hostId === editor.row.hostId)?.gemini, geminiModes: hosts.find((h) => h.hostId === editor.row.hostId)?.geminiModes }]} onClose={() => setEditor(undefined)}
         onDelete={hosts.find((h) => h.hostId === editor.row.hostId)?.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
         onSave={async (draft, schedule, removedWakes = []) => {
           const { row, definition } = editor

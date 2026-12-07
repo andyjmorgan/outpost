@@ -444,11 +444,11 @@ func create(path string, mode *int64, mkdirs bool) (*atomicFile, error) {
 			return nil, osError(err, dir)
 		}
 	}
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		return nil, wire.Errorf(wire.CodeConflict, "is a directory: %s", path)
-	}
 	perm := fs.FileMode(0o644)
 	if st, err := os.Stat(path); err == nil {
+		if st.IsDir() {
+			return nil, wire.Errorf(wire.CodeConflict, "is a directory: %s", path)
+		}
 		perm = st.Mode().Perm()
 	}
 	if mode != nil {

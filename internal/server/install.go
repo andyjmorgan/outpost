@@ -71,10 +71,3 @@ func publicOrigin(r *http.Request) string {
 	}
 	return scheme + "://" + r.Host
 }
-
-// Installer serves the agent binaries in dir and the script that installs them: the release
-// baked into the image, and nothing else. The server uses AgentReleases, which also follows the
-// target version set in the database.
-func Installer(dir string) http.Handler {
-	return (&AgentReleases{Dir: dir}).Handler()
-}

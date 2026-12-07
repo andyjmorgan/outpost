@@ -119,7 +119,12 @@ struct SubagentCard: View {
                     }
                     HStack(spacing: 10) {
                         HStack(spacing: 4) {
-                            ToolStack(items: children, animated: item.status == "running")
+                            let icons = toolIcons
+                            if ToolStack.groups(icons, serverIcons: serverIcons).isEmpty {
+                                OPIcon.wrench.view(size: 13).foregroundStyle(c.mutedForeground)
+                            } else {
+                                ToolStack(items: icons, animated: item.status == "running", serverIcons: serverIcons)
+                            }
                             Text(item.body["toolCount"]?.intValue.map(String.init) ?? "–")
                                 .opFont(.monoSmall).monospacedDigit().foregroundStyle(c.mutedForeground)
                         }
@@ -146,6 +151,18 @@ struct SubagentCard: View {
     }
 
     private var title: String { item.body["title"]?.stringValue ?? item.body["agentType"]?.stringValue ?? "Sub-agent" }
+
+    /// Its steps, or, before any have streamed, the last tool the task reported, as the web does.
+    private var toolIcons: [SessionItem] {
+        guard let last = task?.lastTool ?? item.body["lastTool"]?.stringValue,
+              ToolStack.groups(children, serverIcons: serverIcons).isEmpty else { return children }
+        var stand = item
+        stand.type = last == "Bash" ? "command" : "tool"
+        stand.body = .object(["name": .string(last)])
+        return [stand]
+    }
+
+    private var serverIcons: [String: String] { ToolIcons.serverIcons(model.view.state.items) }
 
     private var identity: String {
         [item.body["model"]?.stringValue, item.body["role"]?.stringValue ?? item.body["agentType"]?.stringValue]

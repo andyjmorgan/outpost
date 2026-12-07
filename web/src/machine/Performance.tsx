@@ -57,7 +57,7 @@ function Figure({ value, unit, caption }: { value: string; unit?: string; captio
 }
 
 /** A network direction: the line's own style, an arrow, and the rate. */
-function Direction({ icon: Icon, name, value, className }: { icon: LucideIcon; name: string; value: string; className: string; dashed?: boolean }) {
+function Direction({ icon: Icon, name, value, className }: { icon: LucideIcon; name: string; value: string; className: string }) {
   return (
     <span className="flex min-w-0 items-baseline gap-0.5">
       <Icon className={cn('size-3 shrink-0 self-center', className)} aria-hidden />
@@ -177,7 +177,7 @@ export function PerformanceSection({ metrics }: { metrics: HostMetricsState }) {
             head={
               <span className="flex items-baseline gap-2">
                 <Direction icon={ArrowDown} name="Download" value={opt(net.down.at(-1), formatRateShort)} className="text-accent" />
-                <Direction icon={ArrowUp} name="Upload" value={opt(net.up.at(-1), formatRateShort)} className="text-info" dashed />
+                <Direction icon={ArrowUp} name="Upload" value={opt(net.up.at(-1), formatRateShort)} className="text-info" />
               </span>
             }
             stats={[

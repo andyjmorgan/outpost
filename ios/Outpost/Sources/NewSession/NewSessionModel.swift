@@ -81,15 +81,10 @@ final class NewSessionModel {
     private(set) var checkingUsage = false
 
     private var geminiCatalog: [CatalogModel] = []
-    private var geminiMode = ""
-    private var otherMode = "full-access"
-    /// Gemini runs only in Full access; it starts there only when that is the preferred mode, otherwise it asks.
-    private var geminiDefault: String { defaultMode == "full-access" ? "full-access" : "" }
+    private var pickedMode: String?
     var mode: String {
-        get { harness == .gemini ? geminiMode : otherMode }
-        set {
-            if harness == .gemini { geminiMode = newValue } else { otherMode = newValue }
-        }
+        get { resolveMode(for: harness, requested: pickedMode ?? defaultMode) }
+        set { pickedMode = newValue }
     }
     var folder = ""
 
@@ -148,10 +143,6 @@ final class NewSessionModel {
         defaultModels = Dictionary(uniqueKeysWithValues: Harness.allCases.compactMap { h in
             prefs.defaultModel(for: h.rawValue).map { (h.rawValue, $0) }
         })
-        if !preferencesLoaded {
-            otherMode = defaultMode
-            geminiMode = geminiDefault
-        }
         preferencesLoaded = true
     }
 
@@ -231,7 +222,6 @@ final class NewSessionModel {
         models = nil
         model = ""
         geminiCatalog = []
-        geminiMode = ""
         attempted = []
         picked = nil
     }
@@ -246,10 +236,10 @@ final class NewSessionModel {
         }
     }
 
-    /// Gemini starts only in Full access for now, so a machine that can't offer it doesn't list Gemini.
+    /// Gemini is offered when the machine advertises ACP permission modes for Antigravity.
     func installed(_ h: Harness) -> Bool {
         guard let tool = tool(h) else { return false }
-        return h != .gemini || tool.permissionModes?.contains(.fullAccess) == true
+        return h != .gemini || !(tool.permissionModes ?? []).isEmpty
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
@@ -258,12 +248,25 @@ final class NewSessionModel {
         h == .gemini ? [] : tool(h)?.profiles ?? []
     }
 
-    /// The permission modes the machine accepts for this agent; Codex and Gemini have no Plan.
+    /// The permission modes the machine accepts for this agent; Codex has no Plan.
     func modes(_ h: Harness?) -> [String] {
         let all = ["full-access", "auto", "accept-edits", "ask", "plan"]
         guard let h else { return all }
-        if let listed = tool(h)?.permissionModes { return all.filter { m in listed.contains { $0.rawValue == m } } }
-        return h == .claude ? all : all.filter { $0 != "plan" }
+        if h == .codex { return all.filter { $0 != "plan" } }
+        if let listed = tool(h)?.permissionModes, !listed.isEmpty {
+            let canPlan = listed.contains(.ask)
+            return all.filter { m in m == "plan" ? canPlan : listed.contains { $0.rawValue == m } }
+        }
+        return all
+    }
+
+    private func resolveMode(for h: Harness?, requested: String) -> String {
+        let allowed = modes(h)
+        if allowed.contains(requested) { return requested }
+        if requested == "plan", allowed.contains("ask") { return "ask" }
+        if allowed.contains("ask") { return "ask" }
+        if let safe = allowed.first(where: { $0 != "full-access" }) { return safe }
+        return ""
     }
 
     private var choices: [Choice] {
@@ -296,13 +299,10 @@ final class NewSessionModel {
 
     func pick(_ h: Harness, profile: String? = nil) {
         guard installed(h) else { return }
-        let was = harness
         picked = Choice(harness: h, profile: profile)
-        if was != h { geminiMode = geminiDefault }
-        if h == .gemini { return }
-        let allowed = modes(h)
-        if was == .gemini { mode = defaultMode }
-        if !allowed.contains(mode) { mode = allowed.contains(defaultMode) ? defaultMode : allowed.first ?? "full-access" }
+        if let pickedMode, !modes(h).contains(pickedMode) {
+            self.pickedMode = nil
+        }
     }
 
     func loadUsage() async {
@@ -528,7 +528,7 @@ final class NewSessionModel {
         let place = fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
             : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
-        return connected && usable && (harness != .gemini || mode == "full-access")
+        return connected && usable && !mode.isEmpty
             && (!automaticGemini || !model.isEmpty) && place && !busy
             && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed
     }

@@ -7,6 +7,8 @@ The app itself is ready for review: it has a privacy manifest, a purpose string 
 1. **Sign in with Apple, or another private sign-in (guideline 4.8).** An app that uses a third-party sign-in must also offer one that limits data to name and email and lets people hide their email. Sign in with Apple meets that, and the app now offers it beside Google, GitHub and Microsoft: Keycloak's Apple identity provider is set up, and its button follows Apple's rules for a logo-only button (Apple's own logo artwork, black on white, the same size as the others). What is left is to complete one sign-in with an Apple Account on a device. Nothing else tests the signing key.
 2. **Deleting an account from inside the app (guideline 5.1.1(v)).** Signing in creates an account, so the app must offer a way to delete it. The server has no account deletion endpoint yet. The proposal: `DELETE /api/v1/account` removes the user, their devices, push installations and GitHub link, and revokes their tokens. Then Preferences → Account gets a Delete account button behind a confirmation.
 3. **A way for the reviewer to use the app (guideline 2.1).** The app does nothing without a signed-in account and an online machine. The reviewer needs a demo account whose sign-in works without a code sent to a phone, and at least one machine left online during review, with a session or two in it.
+
+   Set `OUTPOST_FEATURE_PASSWORD_SIGNIN=true` on the server. The sign-in screen then shows "Use a password", which opens Keycloak's own page. Its password form sits under "Use a password" there too. Keycloak has no registration, so make the demo account by hand in the `outpost` realm: verified email, a password, no required actions and no one-time code.
 4. **A privacy policy URL.** App Store Connect requires one, and the site has no privacy page yet.
 
 ## App Store Connect answers
@@ -30,7 +32,7 @@ Other fields:
 
 ## Notes for the reviewer
 
-> Outpost lets you watch and steer coding agents (Claude Code, Codex, Gemini) that run on your own computers. Sign in with the demo account below. The machine "review-box" stays online during review and has sessions to open. Tap a session to read it, send a message from the composer, and open Machines to see the computer's status, terminal and files.
+> Outpost lets you watch and steer coding agents (Claude Code, Codex, Gemini) that run on your own computers. Tap "Use a password" on the sign-in screen, then "Use a password" again, and sign in with the demo account below. The machine "review-box" stays online during review and has sessions to open. Tap a session to read it, send a message from the composer, and open Machines to see the computer's status, terminal and files.
 >
 > Demo account: <email> / <password>
 >

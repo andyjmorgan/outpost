@@ -319,8 +319,8 @@ func isLoopback(host string) bool {
 
 // stablePromptURL names the deployment a host socket belongs to, by the address of its shared
 // agent prompt (including any reverse-proxy path prefix; a custom dev hub uses its origin). The
-// host no longer fetches that prompt, which is compiled in: the address only tells the hosted
-// service from another deployment.
+// prompt itself is compiled in: the address only tells the hosted service from another
+// deployment.
 func stablePromptURL(target string) (string, error) {
 	u, err := url.Parse(target)
 	if err != nil {
@@ -485,7 +485,7 @@ func cmdRun(args []string) error {
 		}
 		target = *hub
 		if dev == nil {
-			id, err := devDeviceID(dir, true)
+			id, err := devDeviceID(dir)
 			if err != nil {
 				return err
 			}
@@ -515,7 +515,7 @@ func cmdRun(args []string) error {
 	if !*noOpenURL && binErr == nil {
 		// Under this agent's own state directory, so two agents for the same person (the
 		// installed one and one under test, or two installs) never share a socket: the second
-		// to start used to take the first one's sign-in links away.
+		// to start would take the first one's sign-in links away.
 		openURLDir = filepath.Join(dir, "open-url")
 	}
 	promptURL, err := stablePromptURL(target)
@@ -1257,14 +1257,11 @@ func cmdUnenrol(_ []string) error {
 }
 
 // devDeviceID is the device id of a machine that is not enrolled (dev mode): kept in the state
-// directory so pairings survive a restart. create makes one when there is none.
-func devDeviceID(dir string, create bool) (string, error) {
+// directory so pairings survive a restart, and made when there is none.
+func devDeviceID(dir string) (string, error) {
 	path := filepath.Join(dir, "dev-device-id")
 	if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) != "" {
 		return strings.TrimSpace(string(data)), nil
-	}
-	if !create {
-		return "", errors.New("this machine is not enrolled: run `outpost-host enrol` first")
 	}
 	id := "dev-" + wire.NewUUID()
 	if err := os.MkdirAll(dir, 0o700); err != nil {

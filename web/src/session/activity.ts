@@ -1,6 +1,7 @@
 // Every session on every online machine, kept live for as long as something on screen is
 // showing it. The Activity page and the sidebar read the same watch.
 
+import type { SessionMode } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 import { connect, FINAL, listRelayHosts, machineLabel, MOVED, reasonOf, supportsGemini, whenBack, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
@@ -24,7 +25,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -160,7 +161,7 @@ function start(): () => void {
       hostnames.set(hostId, info.host.hostname ?? '')
       const machine = machineLabel(relay, info.host.hostname)
       known = { ...known, [hostId]: {
-        hostId, machine, gemini: supportsGemini(info.host),
+        hostId, machine, gemini: supportsGemini(info.host), geminiModes: info.host.antigravity?.permissionModes,
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
         favoriteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.setFavorite')),
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),

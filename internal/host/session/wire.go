@@ -128,13 +128,9 @@ func (o Option) wire() wire.SessionRequestOption {
 }
 
 func (q Question) wire() wire.SessionQuestion {
-	var input *wire.Input
-	if q.Input != "" {
-		input = wire.Ptr(wire.Input(q.Input))
-	}
 	return wire.SessionQuestion{
 		ID: q.ID, Text: q.Text, Header: wire.Opt(q.Header), Options: wire.Each(q.Options, QuestionOption.wire), Multi: q.Multi,
-		FreeText: q.FreeText, Optional: wire.Opt(q.Optional), Default: q.Default, Input: input,
+		FreeText: q.FreeText, Optional: wire.Opt(q.Optional), Default: q.Default, Input: wire.Opt(wire.Input(q.Input)),
 	}
 }
 

@@ -211,7 +211,7 @@ func (s *Service) handle(c net.Conn) {
 	line, err := bufio.NewReader(io.LimitReader(c, MaxURL+4096)).ReadBytes('\n')
 	reply := Reply{OK: true}
 	var req Request
-	peer, perr := s.peer(c)
+	peer, perr := s.PeerOf(c)
 	if perr != nil {
 		peer = 0
 	}
@@ -224,13 +224,6 @@ func (s *Service) handle(c net.Conn) {
 	}
 	data, _ := json.Marshal(reply)
 	_, _ = c.Write(append(data, '\n'))
-}
-
-func (s *Service) peer(c net.Conn) (int, error) {
-	if s.Peer != nil {
-		return s.Peer(c)
-	}
-	return peerPID(c)
 }
 
 // Accept checks the caller (peer: its kernel-reported pid) and its URL, remembers the URL's
@@ -326,7 +319,7 @@ func IsLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Announced reports whether port accepts a replay now.
+// announced is port's callback while it still accepts a replay.
 func (s *Service) announced(port int) (announced, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

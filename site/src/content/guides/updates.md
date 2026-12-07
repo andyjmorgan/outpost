@@ -28,6 +28,14 @@ The server operator chooses the host release offered to machines and can pin a m
 
 Desktop updates are manual and separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) to install a newer app package.
 
+## Use Gemini with approvals
+
+With host v0.1.406 or later and a supporting app, Gemini offers **Ask**, **Accept edits**, **Full access** and **Plan**. **Auto** also needs Antigravity CLI 1.5.4 or later. New sessions and named agents use your saved **Default permissions** when the host supports that choice. Full access runs tools without approval; choose it only when that is what you intend.
+
+The desktop app supports these choices from v0.1.406. Web and iOS clients need the corresponding update too. An older host may offer only Full access. It does not silently turn a restricted default into Full access; update the host and app to use approvals instead.
+
+Host updates follow the operator’s release target. Installing a new desktop package alone does not update the host. A host still offered an earlier release will need to wait for that target to change.
+
 ## Check the installed version
 
 Run these commands on the host. In Windows PowerShell, use `.\outpost-host.exe` from its installation folder in place of `outpost-host`.

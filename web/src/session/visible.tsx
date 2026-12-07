@@ -15,9 +15,9 @@ const HIDDEN = '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u0
 // Spaces that are not the space bar's: they read as one, and a shell does not take them for one.
 const ODD = '\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000'
 /** This many empty lines in a row, or more, are drawn as one line that counts them. */
-export const BLANK_LINES = 3
+const BLANK_LINES = 3
 /** This many spaces or tabs in a row, or more, likewise. */
-export const SPACES = 40
+const SPACES = 40
 const TOKEN = new RegExp(`(\\n(?:[ \\t${ODD}]*\\n){${BLANK_LINES},})|([ \\t]{${SPACES},})|(${HIDDEN}|[${ODD}])`, 'g')
 
 const code = (s: string) => 'U+' + s.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')

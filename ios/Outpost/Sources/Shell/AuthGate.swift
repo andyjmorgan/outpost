@@ -86,6 +86,14 @@ struct LoginScreen: View {
                 .padding(.top, 24)
                 .disabled(auth.signingIn)
                 .opacity(auth.signingIn ? 0.5 : 1)
+                if auth.passwordSignIn {
+                    // No provider hint, so the identity provider shows its own page with the password form.
+                    Button("Use a password") { Task { await auth.signIn() } }
+                        .opFont(.footnote)
+                        .foregroundStyle(c.mutedForeground)
+                        .padding(.top, 20)
+                        .disabled(auth.signingIn)
+                }
                 if let error = auth.signInError {
                     Text(error).opFont(.caption).foregroundStyle(c.danger).multilineTextAlignment(.center).padding(.top, 12)
                 }

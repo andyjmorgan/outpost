@@ -30,15 +30,14 @@ func SupportsACP(version string) bool {
 	return semver.IsValid("v"+version) && semver.Compare("v"+version, "v1.5.1") >= 0
 }
 
+// SupportsAuto reports whether this CLI version supports ACP Auto mode.
+func SupportsAuto(version string) bool {
+	return semver.IsValid("v"+version) && semver.Compare("v"+version, "v1.5.4") >= 0
+}
+
 func (*Adapter) Harness() string { return session.HarnessAntigravity }
 func (*Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{Steer: true, Fork: session.ForkLatest}
-}
-func (*Adapter) ValidatePolicy(mode string, plan bool) error {
-	if mode != session.ModeFullAccess || plan {
-		return errors.New("Gemini requires explicit full-access mode with Plan off on this host")
-	}
-	return nil
+	return session.Capabilities{Steer: true, Fork: session.ForkLatest, FullAccessAtStart: true}
 }
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	env := os.Environ()

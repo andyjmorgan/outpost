@@ -18,7 +18,7 @@ import (
 
 func TestAgentRelease(t *testing.T) {
 	dir := t.TempDir()
-	srv := httptest.NewServer(Installer(dir))
+	srv := httptest.NewServer((&AgentReleases{Dir: dir}).Handler())
 	defer srv.Close()
 	get := func(path string) (int, []byte) {
 		resp, err := http.Get(srv.URL + path)

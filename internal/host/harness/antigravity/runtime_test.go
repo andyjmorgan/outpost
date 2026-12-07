@@ -231,3 +231,134 @@ func TestStartupAndReplacementCommands(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestPermissionModesAndRequests(t *testing.T) {
+	a := fixture(t)
+	cwd := testdir.New(t)
+	rt := connect(t, a, session.Session{Cwd: cwd, Mode: session.ModeAsk})
+	if e := next(t, rt); e.NativeSessionID == nil {
+		t.Fatal("missing identity")
+	}
+	report := func(want string) {
+		t.Helper()
+		if err := rt.StartTurn(session.TurnInput{Text: "report-mode"}); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for {
+			e := next(t, rt)
+			if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
+				var b struct{ Text string }
+				_ = json.Unmarshal(e.Item.Body, &b)
+				got += b.Text
+			}
+			if e.Kind == session.EventTurnEnded {
+				if e.Status != session.TurnCompleted {
+					t.Fatalf("turn ended %v: %+v", e.Status, e.Failure)
+				}
+				break
+			}
+		}
+		if got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	report("mode=default skip=False")
+	for _, tc := range []struct {
+		cfg  session.Config
+		want string
+	}{
+		{session.Config{Mode: session.ModeAcceptEdits}, "mode=accept-edits skip=False"},
+		{session.Config{Mode: session.ModeAuto}, "mode=auto skip=False"},
+		{session.Config{Mode: session.ModeAsk, Plan: true}, "mode=plan skip=False"},
+		{session.Config{Mode: session.ModeAsk}, "mode=default skip=False"},
+	} {
+		if err := rt.Configure(tc.cfg); err != nil {
+			t.Fatal(err)
+		}
+		report(tc.want)
+	}
+
+	// Command permission request merges details from the earlier tool_call and maps allow_always.
+	if err := rt.StartTurn(session.TurnInput{Text: "ask-cmd"}); err != nil {
+		t.Fatal(err)
+	}
+	var req *session.RequestOpen
+	for req == nil {
+		e := next(t, rt)
+		if e.Kind == session.EventRequestOpened {
+			req = e.Request
+		}
+	}
+	if req.Kind != "command" || req.Title != "Run tests" || !strings.Contains(string(req.Detail), "go test ./...") {
+		t.Fatalf("bad command request: %+v %s", req, req.Detail)
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err != nil {
+		t.Fatal(err)
+	}
+	var replied string
+	for {
+		e := next(t, rt)
+		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
+			replied += string(e.Item.Body)
+		}
+		if e.Kind == session.EventTurnEnded {
+			break
+		}
+	}
+	if !strings.Contains(replied, "perm:p1:allow-always") {
+		t.Fatalf("missing permission outcome: %s", replied)
+	}
+
+	// File-change permission request refuses an unoffered accept_session and cancels cleanly.
+	if err := rt.StartTurn(session.TurnInput{Text: "ask-edit"}); err != nil {
+		t.Fatal(err)
+	}
+	req = nil
+	for req == nil {
+		e := next(t, rt)
+		if e.Kind == session.EventRequestOpened {
+			req = e.Request
+		}
+	}
+	if req.Kind != "file_change" || !strings.Contains(string(req.Detail), "README.md") {
+		t.Fatalf("bad file_change request: %+v %s", req, req.Detail)
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err == nil {
+		t.Fatal("accepted unoffered accept_session option")
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e := next(t, rt)
+		if e.Kind == session.EventTurnEnded {
+			if e.Status != session.TurnInterrupted {
+				t.Fatalf("cancel ended with %v, want interrupted", e.Status)
+			}
+			break
+		}
+	}
+
+	// Full access launches with --dangerously-skip-permissions.
+	full := connect(t, a, session.Session{Cwd: cwd, Mode: session.ModeFullAccess})
+	if e := next(t, full); e.NativeSessionID == nil {
+		t.Fatal("missing identity")
+	}
+	if err := full.StartTurn(session.TurnInput{Text: "report-mode"}); err != nil {
+		t.Fatal(err)
+	}
+	var fullText string
+	for {
+		e := next(t, full)
+		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
+			fullText += string(e.Item.Body)
+		}
+		if e.Kind == session.EventTurnEnded {
+			break
+		}
+	}
+	if !strings.Contains(fullText, "mode=default skip=True") {
+		t.Fatalf("full access mode report: %s", fullText)
+	}
+}

@@ -3,9 +3,10 @@
 // useFeature("...").
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react'
 
+// password_signin: a link to Keycloak's own page, for accounts given a password by hand.
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-export type FeatureName = 'github' | 'machine_levels' | 'presence'
+export type FeatureName = 'github' | 'machine_levels' | 'password_signin' | 'presence'
 
 let flags: Record<string, boolean> = {}
 let loaded = false

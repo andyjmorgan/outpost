@@ -49,7 +49,7 @@ import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
-const REQUEST_KINDS = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan'] as const
+const REQUEST_KINDS: readonly string[] = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
 
 export interface Ctx {
   /** Items nested under another (a sub-agent's own steps). */
@@ -118,11 +118,6 @@ function SentImage({ path, load, label, wide }: { path: string; load?: (path: st
  */
 export const MachineImages = createContext<((path: string) => Promise<string>) | undefined>(undefined)
 
-/**
- * An image in an agent's reply. A path on the machine (absolute, in the home folder, or relative
- * to the session's folder) is fetched from the machine and shown. An address on the web is not
- * loaded: the page takes images from nowhere but the machine, so it is left as a link.
- */
 /** A path as written in Markdown. A stray percent sign is not an escape, and must not throw. */
 function plainPath(src: string): string {
   const path = src.replace(/^file:\/\//, '')
@@ -133,6 +128,11 @@ function plainPath(src: string): string {
   }
 }
 
+/**
+ * An image in an agent's reply. A path on the machine (absolute, in the home folder, or relative
+ * to the session's folder) is fetched from the machine and shown. An address on the web is not
+ * loaded: the page takes images from nowhere but the machine, so it is left as a link.
+ */
 function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
   const load = useContext(MachineImages)
   if (!src) return null
@@ -145,10 +145,6 @@ function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
   return <SentImage path={plainPath(src)} load={load} label={alt} wide />
 }
 
-/**
- * An SVG the agent wrote into its reply. It is shown through an <img>, where a browser draws
- * the picture and runs none of it: no script, no outside requests, no access to the page.
- */
 // One address per distinct drawing for the life of the page, so a drawing that leaves the
 // screen and comes back (scrolling, a re-render) is the same picture and does not blink.
 const drawings = new Map<string, string>()
@@ -158,6 +154,10 @@ function drawingURL(source: string): string {
   return url
 }
 
+/**
+ * An SVG the agent wrote into its reply. It is shown through an <img>, where a browser draws
+ * the picture and runs none of it: no script, no outside requests, no access to the page.
+ */
 const Drawing = memo(function Drawing({ source }: { source: string }) {
   const url = drawingURL(source.trim())
   const [big, setBig] = useState(false)
@@ -255,7 +255,7 @@ export const Prose = memo(function Prose({ text, className, streaming = false }:
 })
 
 /** What the user (or the agent that started a sub-agent) said, on the right. */
-export function UserBubble({ children }: { children: string }) {
+function UserBubble({ children }: { children: string }) {
   return <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg border border-border bg-elevated px-3 py-1.5 text-[13px] leading-5"><LinkedText>{children}</LinkedText></div>
 }
 
@@ -378,17 +378,18 @@ function GeneratedImage({ item, load }: { item: Item; load?: (path: string) => P
   const running = item.status === 'running'
   const failed = item.status === 'failed' || item.status === 'blocked'
   const label = running ? 'Generating an image' : failed ? 'The image was not generated' : item.status === 'completed' ? 'Generated an image' : 'Image generation'
+  const prompt = revised && (
+    <p className="text-xs leading-5 text-muted-foreground">
+      <span className="italic text-faint-foreground">Revised prompt: </span>
+      {revised}
+    </p>
+  )
   // Once there is a picture, it takes the step's place: the image, and the prompt under it.
   if (path && !running && !failed)
     return (
       <div data-shape="image_generation" data-status={item.status} className="space-y-1.5">
         <SentImage path={path} load={load} label={revised || 'Generated image'} wide />
-        {revised && (
-          <p className="text-xs leading-5 text-muted-foreground">
-            <span className="italic text-faint-foreground">Revised prompt: </span>
-            {revised}
-          </p>
-        )}
+        {prompt}
       </div>
     )
   return (
@@ -401,12 +402,7 @@ function GeneratedImage({ item, load }: { item: Item; load?: (path: string) => P
       <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">
         {running && <div data-shape-part="placeholder" aria-label="The image is being generated" className="h-40 w-full max-w-sm animate-pulse rounded-md border border-border bg-elevated" />}
         {!running && !failed && <p className="text-xs text-faint-foreground">The image is not on this machine.</p>}
-        {revised && (
-          <p className="text-xs leading-5 text-muted-foreground">
-            <span className="italic text-faint-foreground">Revised prompt: </span>
-            {revised}
-          </p>
-        )}
+        {prompt}
         {failure && <p className="whitespace-pre-wrap text-xs text-danger">{failure}</p>}
       </div>
     </div>
@@ -841,29 +837,6 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
   )
 }
 
-/** One line for what an item is doing, for a sub-agent card. */
-export function describe(item: Item): string {
-  const b = item.body ?? {}
-  switch (item.type) {
-    case 'command':
-      return firstLine(str(b.description)) || 'Running ' + firstLine(str(b.command))
-    case 'file_change':
-      return 'Editing ' + (b.changes?.[0]?.path ?? 'a file')
-    case 'web_search':
-      return 'Searching for ' + str(b.query)
-    case 'tool':
-      return 'Using ' + str(b.name)
-    case 'image_generation':
-      return 'Generating an image'
-    case 'reasoning':
-      return 'Thinking'
-    case 'assistant_message':
-      return 'Writing'
-    default:
-      return 'Working'
-  }
-}
-
 // ---- requests: something is waiting on you ----
 
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
@@ -876,7 +849,7 @@ const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuesti
 function WaitingMarker({ request: r }: { request: Request }) {
   const Icon = requestIcon(r)
   return (
-    <div data-shape="request" data-kind={(REQUEST_KINDS as readonly string[]).includes(r.kind) ? r.kind : 'unknown'} data-status="pending" data-pinned="" className="flex items-center gap-2 py-1 text-xs">
+    <div data-shape="request" data-kind={REQUEST_KINDS.includes(r.kind) ? r.kind : 'unknown'} data-status="pending" data-pinned="" className="flex items-center gap-2 py-1 text-xs">
       <Icon className="size-3.5 shrink-0 text-warning" />
       <span className="min-w-0 truncate font-semibold">{r.title}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-warning">
@@ -989,7 +962,7 @@ export function RequestControl({
     document.addEventListener('keydown', down)
     return () => document.removeEventListener('keydown', down)
   }, [keys])
-  const known = (REQUEST_KINDS as readonly string[]).includes(r.kind)
+  const known = REQUEST_KINDS.includes(r.kind)
   const isQuestion = r.kind === 'question'
   const canAnswerHere = r.answer === 'live' || (r.answer === 'message' && isQuestion && r.questions.length > 0)
   // A tool server's form (Codex MCP): its fields arrive as questions, filled in as a whole.

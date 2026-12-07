@@ -41,12 +41,20 @@ type notifier struct {
 	svc     *notifications.NotificationService
 	up      atomic.Bool
 	onClick func(path string)
+	// onUpdate is a click on the notification of a new release (updateui.go).
+	onUpdate func()
 }
 
 func newNotifier(onClick func(path string)) *notifier {
 	n := &notifier{svc: notifications.New(), onClick: onClick}
 	n.svc.OnNotificationResponse(func(r notifications.NotificationResult) {
 		if r.Error != nil {
+			return
+		}
+		if _, ok := r.Response.UserInfo["update"].(string); ok {
+			if n.onUpdate != nil {
+				n.onUpdate()
+			}
 			return
 		}
 		// A click anywhere on it, or on a button were there one: open what it is about.
@@ -103,4 +111,18 @@ func (n *notifier) withdraw(id string) {
 	if n.up.Load() {
 		_ = n.svc.RemoveDeliveredNotification(id)
 	}
+}
+
+// updateID names the notification of a new release; a newer one replaces it.
+const updateID = "outpost-update"
+
+// sendUpdate says a newer release is available. A click asks whether to install it.
+func (n *notifier) sendUpdate(version string) error {
+	if !n.allowed(false) {
+		return errNoNotifications
+	}
+	return n.svc.SendNotification(notifications.NotificationOptions{
+		ID: updateID, Title: "Outpost " + version + " is available",
+		Body: "Click to update.", Data: map[string]any{"update": version},
+	})
 }

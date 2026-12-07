@@ -314,10 +314,7 @@ func (c *Client) Run(ctx context.Context) error {
 			continue
 		}
 		switch {
-		case errors.Is(err, ErrRevoked), errors.Is(err, ErrReplaced):
-			c.cfg.OnState(StateStopped, err)
-			return err
-		case err != nil && c.cfg.Fatal(err):
+		case errors.Is(err, ErrRevoked), errors.Is(err, ErrReplaced), err != nil && c.cfg.Fatal(err):
 			c.cfg.OnState(StateStopped, err)
 			return err
 		}
@@ -732,8 +729,8 @@ func (s *session) readLoop() error {
 	}
 }
 
-// local answers the control plane's host.ping and runs its host.wake.due; everything else goes
-// to the router.
+// local handles what the control plane sends this socket itself: host.wake.due, host.relocate,
+// host.prove, directory.snapshot and host.ping. Everything else goes to the router.
 func (s *session) local(msg *wire.Message) bool {
 	if msg.Method == wire.MethodHostWakeDue && !msg.IsRequest() && s.c.cfg.Wake != nil {
 		var p wire.HostWakeDueParams

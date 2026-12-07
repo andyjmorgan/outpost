@@ -25,6 +25,11 @@ const FeatureAPNS = "apns"
 // paths, which are gone.
 const FeatureClientMux = "client_mux"
 
+// FeaturePasswordSignIn shows a password sign-in link in the apps. It opens the identity
+// provider's own page, where accounts given a password (App Review, testers) sign in.
+// There is no registration: such accounts are made by hand.
+const FeaturePasswordSignIn = "password_signin"
+
 // FeaturePresence is announced by every server that takes presence leases (presence.go); it
 // is not a switch. A client reports its presence only where it is listed.
 const FeaturePresence = "presence"

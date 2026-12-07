@@ -111,7 +111,7 @@ func (s *Server) housekeeping(ctx context.Context) {
 			cancel()
 		case <-present.C:
 			owners := s.appOwners()
-			if equalStrings(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
+			if slices.Equal(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
 				continue
 			}
 			c, cancel := context.WithTimeout(ctx, presentEvery)
@@ -121,18 +121,6 @@ func (s *Server) housekeeping(ctx context.Context) {
 			cancel()
 		}
 	}
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // appOwners are the accounts with an app's socket attached to a machine held here (hasApp).

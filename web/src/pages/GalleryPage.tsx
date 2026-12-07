@@ -402,9 +402,7 @@ function LiveRun() {
         ? { command: what, description: '', background: false, output: '', outputTruncated: false, exitCode: failed ? 1 : 0 }
         : type === 'file_change'
           ? { changes: [{ path: what, kind: 'update', diff: '' }] }
-          : type === 'web_search'
-            ? { query: what }
-            : { name: what, server: what.split('__')[1] ?? null, icon: what.startsWith('mcp__') ? GEM : undefined, input: {}, output: '', isError: false }
+          : { name: what, server: what.split('__')[1] ?? null, icon: what.startsWith('mcp__') ? GEM : undefined, input: {}, output: '', isError: false }
     return { id: `live-${k}`, type, status, body, parentItemId: null, ordinal: k, turnId: 'live', startedAt: new Date(started + k * 1400).toISOString(), endedAt: status === 'running' ? null : new Date(started + (k + 1) * 1400).toISOString() } as Item
   })
   if (!items.length) return <div className="h-6" />

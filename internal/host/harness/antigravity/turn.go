@@ -100,6 +100,7 @@ func (rt *runtime) Interrupt() error {
 		return err
 	}
 	rt.turnStatus = session.TurnInterrupted
+	rt.cancelRequests()
 	return nil
 }
 
@@ -133,13 +134,20 @@ func (rt *runtime) promptResult(id int64, f frame) {
 		rt.end()
 	}
 }
+func (rt *runtime) cancelRequests() {
+	for k, p := range rt.requests {
+		if p.kind == "permission" {
+			rt.reply(object{"id": p.id, "result": object{"outcome": object{"outcome": "cancelled"}}})
+		} else {
+			rt.reply(object{"id": p.id, "result": object{"action": "cancel"}})
+		}
+		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestClosed, RequestKey: k, Outcome: session.RequestCancelled})
+		delete(rt.requests, k)
+	}
+}
 func (rt *runtime) end() {
 	rt.finishText()
-	for k, q := range rt.questions {
-		rt.reply(object{"id": q.id, "result": object{"action": "cancel"}})
-		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestClosed, RequestKey: k, Outcome: session.RequestCancelled})
-		delete(rt.questions, k)
-	}
+	rt.cancelRequests()
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage})
 	rt.ended++
 }

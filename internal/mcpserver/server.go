@@ -99,8 +99,6 @@ func New(ctx context.Context, cfg Config) (*Server, error) {
 type user struct {
 	Token    string
 	Subject  string
-	Client   string // the OAuth client the token was issued to (azp)
-	Session  string // the sign-in session (sid), or "" when the token has none
 	Name     string
 	Email    string
 	Username string
@@ -112,7 +110,7 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 		}
-		u := user{Token: token, Subject: id.Subject, Client: id.Client, Session: id.Session, Name: id.Name, Email: id.Email, Username: id.Username}
+		u := user{Token: token, Subject: id.Subject, Name: id.Name, Email: id.Email, Username: id.Username}
 		return &auth.TokenInfo{UserID: id.Subject, Scopes: id.Scopes, Expiration: id.Expiry, Extra: map[string]any{"user": u}}, nil
 	}
 	t, err := s.verifier.Verify(ctx, token)
@@ -122,7 +120,6 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 	var c struct {
 		Azp      string `json:"azp"`
 		Scope    string `json:"scope"`
-		Sid      string `json:"sid"`
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		Username string `json:"preferred_username"`
@@ -136,7 +133,7 @@ func (s *Server) verify(ctx context.Context, token string, _ *http.Request) (*au
 	if t.Subject == "" || c.Azp == "" {
 		return nil, fmt.Errorf("%w: token has no subject or client", auth.ErrInvalidToken)
 	}
-	u := user{Token: token, Subject: t.Subject, Client: c.Azp, Session: c.Sid, Name: c.Name, Email: c.Email, Username: c.Username}
+	u := user{Token: token, Subject: t.Subject, Name: c.Name, Email: c.Email, Username: c.Username}
 	return &auth.TokenInfo{UserID: t.Subject, Scopes: strings.Fields(c.Scope), Expiration: t.Expiry, Extra: map[string]any{"user": u}}, nil
 }
 
@@ -254,8 +251,7 @@ func (b backend) Identity(c mcptools.Caller) mcptools.WhoAmI {
 	return mcptools.WhoAmI{Subject: u.Subject, Name: u.Name, Email: u.Email, Username: u.Username}
 }
 
-// relayHost is a row of the server's GET /api/v1/hosts.
-// relayHost is the tools' Host.
+// relayHost is a row of the server's GET /api/v1/hosts: the tools' Host.
 type relayHost = mcptools.Host
 
 func (s *Server) hosts(ctx context.Context, u user) ([]relayHost, error) {

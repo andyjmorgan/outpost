@@ -56,7 +56,7 @@ type runtime struct {
 	sid                     string
 	calls                   map[int64]chan frame
 	prompts                 map[int64]bool
-	questions               map[string]pending
+	requests                map[string]pending
 	ended                   int
 	turnStatus              string
 	failure                 *session.Failure
@@ -72,11 +72,12 @@ type runtime struct {
 }
 
 func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime, error) {
-	if err := a.ValidatePolicy(s.Mode, s.Plan); err != nil {
-		return nil, err
-	}
 	// A session owns its process beyond the command which opened it.
-	cmd, err := a.command(context.Background(), "acp", "--dangerously-skip-permissions")
+	args := []string{"acp"}
+	if s.Mode == session.ModeFullAccess && !s.Plan {
+		args = append(args, "--dangerously-skip-permissions")
+	}
+	cmd, err := a.command(context.Background(), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -107,8 +108,8 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 	started(cmd.Process.Pid)
 	rt := &runtime{
 		cmd: cmd, input: input, done: make(chan struct{}), out: feed.New(),
-		calls: make(map[int64]chan frame), prompts: make(map[int64]bool), questions: make(map[string]pending),
-		config: session.Config{Mode: s.Mode, Model: s.Model, Effort: s.Effort},
+		calls: make(map[int64]chan frame), prompts: make(map[int64]bool), requests: make(map[string]pending),
+		config: session.Config{Mode: s.Mode, Plan: s.Plan, Model: s.Model, Effort: s.Effort},
 	}
 	if a.OnWire != nil {
 		rt.onWire = func(direction string, line []byte) { a.OnWire(s.ID, direction, line) }
@@ -191,11 +192,12 @@ func (rt *runtime) open(ctx context.Context, s session.Session) error {
 	rt.sid = result.ID
 	rt.commands = rt.pendingCommands[result.ID]
 	rt.pendingCommands = nil
-	rt.mu.Unlock()
 	rt.current = values(result.Options)
 	rt.defaults = values(result.Options)
+	model := rt.current["model"]
+	rt.mu.Unlock()
 	meta := session.AdapterEvent{Kind: session.EventMeta, NativeSessionID: &result.ID}
-	if model := rt.current["model"]; model != "" && (s.Model == nil || *s.Model == "") {
+	if model != "" && (s.Model == nil || *s.Model == "") {
 		meta.Model = &model
 	}
 	rt.out.Send(meta)
@@ -315,37 +317,65 @@ func (rt *runtime) StopTask(string) error {
 	return errors.New("Gemini cannot stop an individual background task")
 }
 func (rt *runtime) Configure(c session.Config) error {
-	if err := new(Adapter).ValidatePolicy(c.Mode, c.Plan); err != nil {
-		return err
-	}
 	rt.control.Lock()
 	defer rt.control.Unlock()
 	rt.config = c
 	return nil
 }
 
+// acpMode maps Outpost's permission mode and Plan flag to the ACP "mode" config value.
+func acpMode(mode string, plan bool) string {
+	if plan {
+		return "plan"
+	}
+	switch mode {
+	case session.ModeAcceptEdits:
+		return "accept-edits"
+	case session.ModeAuto:
+		return "auto"
+	default:
+		return "default"
+	}
+}
+
 // Apply choices before dispatch, once the preceding turn is finished. A failed
-// model or effort change must never send a prompt with the wrong configuration.
+// mode, model or effort change must never send a prompt with the wrong configuration.
 func (rt *runtime) selectOptions() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	fullAccess := rt.config.Mode == session.ModeFullAccess && !rt.config.Plan
+	wantMode := acpMode(rt.config.Mode, rt.config.Plan)
+	rt.mu.Lock()
+	curMode := rt.current["mode"]
+	rt.mu.Unlock()
+	var modeOpt *string
+	if !fullAccess || (curMode != "" && curMode != wantMode) {
+		modeOpt = &wantMode
+	}
 	for _, option := range []struct {
 		id    string
 		value *string
-	}{{"model", rt.config.Model}, {"thought_level", rt.config.Effort}} {
+	}{{"mode", modeOpt}, {"model", rt.config.Model}, {"thought_level", rt.config.Effort}} {
 		if option.value == nil {
 			continue
 		}
+		rt.mu.Lock()
 		want := cmp.Or(*option.value, rt.defaults[option.id])
-		if want == rt.current[option.id] {
+		cur := rt.current[option.id]
+		rt.mu.Unlock()
+		if want == cur {
 			continue
 		}
 		var result setup
 		if err := rt.call(ctx, "session/set_config_option", object{"sessionId": rt.sid, "configId": option.id, "value": want}, &result); err != nil {
 			return err
 		}
-		rt.current = values(result.Options)
-		if rt.current[option.id] != want {
+		next := values(result.Options)
+		rt.mu.Lock()
+		rt.current = next
+		got := rt.current[option.id]
+		rt.mu.Unlock()
+		if got != want {
 			return fmt.Errorf("Gemini did not select %s %q", option.id, want)
 		}
 	}

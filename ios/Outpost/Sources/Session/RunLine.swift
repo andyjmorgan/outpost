@@ -10,9 +10,12 @@ struct RunLine: View {
     var turnRunning = false
     let model: SessionScreenModel
     @Binding var open: Set<String>
+    @State private var width: CGFloat = 0
     @Environment(\.op) private var c
 
     private var key: String { "run-" + (items.first?.id ?? "") }
+    /// As the web: five icons, fifteen where the row is wide enough for them beside its words.
+    private var limit: Int { width >= 600 ? 15 : 5 }
     private var live: Bool { working || items.contains { $0.status == "running" } }
 
     var body: some View {
@@ -33,7 +36,7 @@ struct RunLine: View {
                                     .foregroundStyle(summary.live ? c.foreground : c.mutedForeground)
                                 Text(summary.steps).foregroundStyle(c.mutedForeground).lineLimit(1)
                                 ToolStack(items: items, animated: summary.live, serverIcons: ToolIcons.serverIcons(model.view.state.items),
-                                          limit: 5, chip: 20)
+                                          limit: limit, chip: 20)
                                 OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
                             }
@@ -52,6 +55,7 @@ struct RunLine: View {
                     .padding(.horizontal, 6)
                     .frame(minHeight: 26)
                     .contentShape(Rectangle())
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, -6)
@@ -92,7 +96,7 @@ struct ToolStack: View {
             ForEach(Array(groups.enumerated()), id: \.element.key) { rank, group in
                 ToolChip(group: group, moving: moving, size: chip)
                     .offset(x: -CGFloat(groups.count - 1 - rank) * step)
-                    .zIndex(Double(10 - rank))
+                    .zIndex(Double(groups.count - rank))
                     .transition(moving ? .modifier(active: FlyIn(progress: 0), identity: FlyIn(progress: 1)) : .identity)
             }
         }
@@ -101,12 +105,12 @@ struct ToolStack: View {
         .accessibilityHidden(true)
     }
 
-    struct Group { var key: String; var icon: StepGlyph; var failed: Bool; var count: Int }
+    struct Group { var key: String; var icon: StepGlyph; var count: Int }
 
     static func groups(_ items: [SessionItem], serverIcons: [String: String], limit: Int = 3) -> [Group] {
         rankTools(items, limit: limit) { ToolIcons.key($0, serverIcons: serverIcons) }.map { tool in
             let icon = ToolIcons.picture(tool.item, serverIcons: serverIcons).map(StepGlyph.picture) ?? StepGlyph.of(key: tool.key)
-            return Group(key: tool.key, icon: icon, failed: tool.failed, count: tool.count)
+            return Group(key: tool.key, icon: icon, count: tool.count)
         }
     }
 }

@@ -16,10 +16,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/flynn/noise"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -439,6 +442,176 @@ func TestMachinesAtTwoProcessesReachEachOther(t *testing.T) {
 func (m *machine) dial(ch uint32, target string) {
 	p, _ := json.Marshal(map[string]string{"target": target})
 	m.sendFrame(ch, sc.KindDial, p)
+}
+
+// A reason crosses from one process to the other while the caller's own frames are still on
+// their way. The target may hang up then, since a machine does not wait for its target's
+// answer before it sends: that the caller's frames can no longer be sent says nothing about
+// how the channel ended. And the caller may hang up with frames still queued behind its reason.
+func TestAReasonCrossesProcessesWhileTheCallerSends(t *testing.T) {
+	c := newCluster(t, 2)
+	c.enrol("alice", "box1", "box2")
+	a := c.machine(0, "alice", "box1", newKey(t))
+	b := c.machine(1, "alice", "box2", newKey(t))
+	// Enough for the caller to be sending still when the channel ends, in fewer frames than a
+	// link queues: the caller is never closed for falling behind.
+	talk := func(ch uint32) {
+		for range linkQueue / 2 {
+			a.sendFrame(ch, sc.KindTransport, make([]byte, 16<<10))
+		}
+	}
+	// The target's next open: what the caller sent on earlier channels may still be arriving.
+	opened := func() uint32 {
+		ch, kind, _ := b.frame(t)
+		for kind != sc.KindOpen {
+			ch, kind, _ = b.frame(t)
+		}
+		return ch
+	}
+	for i := range 10 {
+		ch := dialCh + uint32(i)
+		a.dial(ch, "box2")
+		sent := make(chan struct{})
+		go func() {
+			defer close(sent)
+			talk(ch)
+		}()
+		b.sendFrame(opened(), sc.KindClose, []byte(sc.ReasonUnknownSibling))
+		if got, k, p := a.frame(t); got != ch || k != sc.KindClose || string(p) != sc.ReasonUnknownSibling {
+			t.Fatalf("dial %d: the caller after the target hung up: %d %q", i, k, p)
+		}
+		<-sent
+	}
+	for i := range 10 {
+		ch := dialCh + 100 + uint32(i)
+		a.dial(ch, "box2")
+		a.sendFrame(ch, sc.KindHandshake, []byte("hello"))
+		// The caller's first frame reaching the target says the two ends are joined: a caller
+		// that hangs up before then has no far end to give its reason to.
+		bch := opened()
+		if got, k, _ := b.frame(t); got != bch || k != sc.KindHandshake {
+			t.Fatalf("dial %d: the first frame: %d on %d", i, k, got)
+		}
+		talk(ch)
+		a.sendFrame(ch, sc.KindClose, []byte("done"))
+		got, k, p := b.frame(t)
+		for k == sc.KindTransport {
+			got, k, p = b.frame(t)
+		}
+		if got != bch || k != sc.KindClose || string(p) != "done" {
+			t.Fatalf("dial %d: the target after the caller hung up: %d %q", i, k, p)
+		}
+	}
+	// The caller's process has read all the caller sent once it answers a later dial.
+	a.dial(dialCh+200, "nobody")
+	if _, k, p := a.frame(t); k != sc.KindClose || string(p) != sc.ReasonTargetOffline {
+		t.Fatalf("to nobody: %d %q", k, p)
+	}
+}
+
+// lastFrame is the calling end of a mesh stream, counting what is sent on it.
+type lastFrame struct {
+	grpc.ClientStream
+	sent int
+}
+
+func (l *lastFrame) SendMsg(any) error { l.sent++; return nil }
+func (l *lastFrame) CloseSend() error  { return nil }
+
+// Nothing is sent on a mesh stream after its sending side was closed. gRPC aborts a stream
+// that is, and the abort can reach the other process before the reason sent ahead of it.
+func TestNothingIsSentOnAMeshStreamAfterItsLastFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cs := &lastFrame{}
+		st := &meshStream{cs: cs, stats: &relayStats{}, cancel: func() {}}
+		if err := st.send([]byte{sc.KindClose}); err != nil {
+			t.Fatal(err)
+		}
+		st.finish()
+		if err := st.send([]byte{sc.KindTransport}); err == nil || cs.sent != 1 {
+			t.Fatalf("after the last frame: %d frames sent, %v", cs.sent, err)
+		}
+	})
+}
+
+// heldStream is the answering end of a mesh stream whose sends wait until they are let go.
+type heldStream struct {
+	grpc.ServerStream
+	ctx  context.Context
+	hold chan struct{}
+	sent chan []byte
+}
+
+func (h *heldStream) Context() context.Context { return h.ctx }
+
+func (h *heldStream) RecvMsg(any) error {
+	<-h.ctx.Done()
+	return h.ctx.Err()
+}
+
+func (h *heldStream) SendMsg(m any) error {
+	select {
+	case <-h.hold:
+	case <-h.ctx.Done():
+		return h.ctx.Err()
+	}
+	h.sent <- m.(*wrapperspb.BytesValue).Value
+	return nil
+}
+
+// A link that ends at this process stays on the mesh until the far end has been sent the
+// reason: the link is closed a moment before the reason goes out, and a stream ended in that
+// moment reaches the far end with no reason at all. A far end that does not take the reason
+// is cut off after a while all the same.
+func TestALinkStaysOnTheMeshUntilItsReasonIsSent(t *testing.T) {
+	for _, taken := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ss := &heldStream{ctx: ctx, hold: make(chan struct{}), sent: make(chan []byte, 1)}
+			st := newServed(ss)
+			// Joined to the stream as mesh.serve joins it.
+			l := &link{host: &hostConn{}, out: make(chan []byte, linkQueue), done: make(chan struct{})}
+			l.wire(func(kind byte, payload []byte) error { return st.send(nil, append([]byte{kind}, payload...)) },
+				func(reason []byte) {
+					_ = st.send(nil, append([]byte{sc.KindClose}, reason...))
+					st.end()
+				})
+			// The handler returning is what ends the stream.
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				(&Server{}).pumpLink(ctx, l, st.next)
+			}()
+			isEnded := func() bool {
+				synctest.Wait()
+				select {
+				case <-ended:
+					return true
+				default:
+					return false
+				}
+			}
+			go l.hungUp([]byte(sc.ReasonUnknownSibling))
+			if isEnded() {
+				t.Fatal("the stream ended before the far end was sent the reason")
+			}
+			if !taken {
+				time.Sleep(meshDial)
+				if !isEnded() {
+					t.Fatal("a far end that does not take the reason still holds the stream")
+				}
+				return
+			}
+			close(ss.hold)
+			if !isEnded() {
+				t.Fatal("the stream is still open after the reason was sent")
+			}
+			if b := <-ss.sent; b[0] != sc.KindClose || string(b[1:]) != sc.ReasonUnknownSibling {
+				t.Fatalf("the far end was sent %d %q", b[0], b[1:])
+			}
+		})
+	}
 }
 
 // A newer connection of a machine at another process takes it over: the older socket is

@@ -2,7 +2,7 @@
 // everything it started, and tells whether a process is still there.
 //
 // On Linux and macOS the group is a process group (or a session) led by the child, and stopping
-// it signals the negative pid: what the agent has always done.
+// it signals the negative pid.
 //
 // Windows has no process groups in that sense. There the child is started with
 // CREATE_NEW_PROCESS_GROUP and CREATE_NO_WINDOW (the agent runs without a console of its own, and
