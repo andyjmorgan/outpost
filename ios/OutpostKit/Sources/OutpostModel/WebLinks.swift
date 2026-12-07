@@ -13,6 +13,12 @@ extension WebLink {
         allows(url) && url.host() != nil && url.user() == nil && url.password() == nil
     }
 
+    /// Another app's link, such as podcast: or maps:, which opens only after the person agrees.
+    public static func asksFirst(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !allows(url) else { return false }
+        return !["file", "javascript", "data", "about", "blob", "outpost"].contains(scheme)
+    }
+
     /// scheme://host[:port], which a long link must not push out of sight.
     public static func origin(_ link: String) -> String? {
         guard let parts = URLComponents(string: link), let scheme = parts.scheme, let host = parts.host, !host.isEmpty else { return nil }
