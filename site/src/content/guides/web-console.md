@@ -20,6 +20,14 @@ At desktop width, Activity lists every open session. On a phone, it shows the la
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
 
+## Find sessions across projects
+
+Choose **Filters** beside **New** in Activity. On a narrow screen, use the funnel icon. Select one or more machines or GitHub repositories, then choose **Show N sessions** to apply the selection. Closing the panel without applying leaves your current filters unchanged.
+
+Within each category, a session can match any selected item. When both categories are selected, it must match a selected machine and a selected repository. A repository can match even when it is a secondary project touched by the session.
+
+The filter button’s badge shows the number of active selections. Use **Clear filters** to return to the full list if nothing matches.
+
 ## When a machine cannot reconnect
 
 A red count on **Machines** means some hosts could not reconnect after repeated attempts. It remains visible when the sidebar is collapsed. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
@@ -41,6 +49,8 @@ A background browser tab does not keep your phone quiet. While you use the conso
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
 
 If a CLI opens a sign-in URL or an MCP tool asks for input, the session gives you a place to act on it. See [sign-in links and tool requests](/docs/sign-ins-and-requests/).
+
+To inspect a long-running command, talk to a child agent or finish the session, see [tasks and subagents](/docs/tasks-and-subagents/).
 
 ## Pick a command or skill
 

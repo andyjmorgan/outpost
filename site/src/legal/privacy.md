@@ -18,15 +18,15 @@ We handle the following account and service information:
 
 | What | Examples | Where it comes from |
 | --- | --- | --- |
-| Account details | Your name, email address and an account ID | The sign-in provider you choose: Google, GitHub or Microsoft |
+| Account details | Your name, email address and an account ID | The sign-in provider you choose: Apple, GitHub, Google or Microsoft |
 | Your machines | Each machine's name, the name you give it, its operating system and processor type, the Outpost agent version, its public key, when it was added and when it last connected, and the access level you set | The Outpost agent on that machine, and you |
 | Your devices | A public key for each browser or phone you use, so your machines can recognise it | The app or dashboard, when you first connect to a machine |
 | Notification details | A random installation ID and the Apple push token for each iPhone or iPad that has notifications turned on | The iOS app, if you allow notifications |
 | Notification messages | Fixed session alerts, or the short status message an agent explicitly sends | Your host, when it requests a notification |
-| Notification routing | A random client ID, app type, temporary active or away status, and confirmation that an app displayed a request, with machine, session and request IDs | Your app or browser |
+| Notification routing | A random client ID, app type, temporary activity status, and confirmation that an app displayed a request, with machine, session and request IDs | Your app or browser |
 | Settings | Your choices in Preferences, such as appearance, default permissions and quiet mode | You |
 | GitHub connection | Your GitHub username and the access token GitHub gives us | GitHub, only if you connect it |
-| Agent schedules | When a scheduled agent on one of your machines should next start | Your machines |
+| Agent schedules and wakes | When an agent or session on one of your machines should next run | Your machines |
 | Optional diagnostics | The field names and types of messages Outpost could not display, never their contents | Your machines, only if you turn on "Report messages Outpost cannot show" |
 | Server logs and counts | Request times, IP addresses and error details in our logs, and totals such as how many machines are connected | Our server, as it runs |
 
@@ -42,9 +42,11 @@ If you enable the hosted Outpost MCP service for an external agent, that service
 
 The coding CLI on your host also sends requests to its model provider under your account and settings. The provider handles those requests under its own terms and privacy policy.
 
-Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit status notification with a short message. Our server and Apple receive that message for delivery to your lock screen. Keep private information out of notification messages.
+Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit note with a short message. Our server receives that message even when it is shown only in an app. Apple receives it when it is sent through push notifications. Keep private information out of notification messages.
 
-To decide whether to alert your phone, the app or browser reports temporary activity and confirms when it displays a request. These reports contain no conversation text or keyboard and mouse events. The relay still forwards encrypted session traffic without the keys to read it. Activity reports keep no history. Desktop notification text comes from the encrypted session connection and is passed to your computer’s notification service.
+To decide whether to alert your phone, clients report temporary activity; supporting clients also confirm when they display a request. These reports contain no conversation text or keyboard and mouse events. The relay still forwards encrypted session traffic without the keys to read it. Activity reports keep no history. Desktop notification text goes to your computer’s notification service. Automatic request text comes from the encrypted session connection; an agent’s explicit note also passes through the relay as described above.
+
+If you use dictation in the native iOS app, it asks for microphone and speech recognition permission. It uses on-device recognition where supported; otherwise, recognition may use Apple’s speech service. The transcribed text becomes your draft prompt. Review it before sending it to the agent.
 
 We do not use advertising IDs, and we do not use your data to train AI models.
 
@@ -60,7 +62,7 @@ We use your data only to run Outpost for you.
 | Returning session information to an external agent you connect | Session information allowed by your MCP settings | Contract, when you enable hosted MCP access |
 | Remembering your settings across devices | Settings | Contract |
 | Listing your repositories and branches when you start a session | GitHub connection | Contract, and only once you connect GitHub |
-| Starting scheduled agents on time | Agent schedules | Contract |
+| Starting scheduled agents and session follow-ups | Agent schedules and wakes | Contract |
 | Fixing messages the app cannot display | Optional diagnostics | Your consent, which you can withdraw in Preferences |
 | Keeping the service secure and working | Server logs and counts | Our legitimate interest in running a safe, reliable service |
 
@@ -72,8 +74,9 @@ We do not sell your data. We share it only with the services Outpost needs to wo
 
 | Service | What they receive | Why |
 | --- | --- | --- |
-| Your sign-in provider (Google, GitHub or Microsoft) | The sign-in request; they tell us your name and email address | To confirm who you are |
+| Your sign-in provider (Apple, GitHub, Google or Microsoft) | The sign-in request; they tell us your name and email address | To confirm who you are |
 | Apple Push Notification service | Your push token and the notification wording | To deliver notifications to your iPhone or iPad |
+| Apple speech recognition | Microphone audio when on-device recognition is unavailable and you use native iOS dictation | To turn speech into a draft prompt |
 | GitHub | Requests made with your GitHub token | To list your repositories and branches, only if you connect GitHub |
 | Cloudflare | Your connection to our server passes through Cloudflare's network | To reach our server securely |
 | Datadog | Operational logs, error details and metrics through its EU service | To monitor availability and investigate failures |

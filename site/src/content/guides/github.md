@@ -19,6 +19,8 @@ Open **Preferences** in the hosted web console. Under **Integrations**, choose *
 
 Try “Add a test for a request that times out on the third attempt.” Open **Changes** to inspect the diff before asking the agent to commit or push.
 
+The suggested new branch starts with `outpost/session-`. Replace it with a name that describes the work if you prefer. For a long branch list, open the picker and type in its filter; filtering does not change the selected branch. The current iOS app also offers searchable repository and branch pickers.
+
 ## Use a checkout you already have
 
 Choose **Folder** under **Work in** and select the local repository. Turn on **New worktree** to isolate the session from your current checkout. Under **Start from**, choose a local branch or the latest published commit when an upstream is available.

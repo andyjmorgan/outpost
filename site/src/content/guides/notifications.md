@@ -28,10 +28,15 @@ A displayed request does not stay quiet indefinitely. Outpost alerts your phone 
 
 While sessions wait for you, the browser tab’s title starts with their count, and the desktop app’s tray icon shows a dot.
 
-Two compatibility limits matter:
+An active older desktop app that reports activity but cannot confirm displayed requests can still keep the phone quiet. Update every desktop app you use.
 
-- an active older desktop app that reports activity but cannot confirm displayed requests can still keep the phone quiet; update every desktop app you use
-- an iOS app with an open connection to a host still keeps automatic session alerts off the phone, without the 10-second check
+### While the iOS app is in front
+
+Updated native iOS builds report active status while Outpost is in the foreground and give it up when you leave the app. A background connection alone no longer keeps automatic alerts quiet on the hosted service.
+
+iOS does not yet confirm which requests it displayed. While it reports itself active, automatic session alerts stay off the phone without the 10-second check or the later unanswered-request reminder. It stays active while the app remains in front, even without recent input; auto-lock ends that status.
+
+Notes from an agent use a separate path. Current native builds can show those notes as banners while Outpost is in front. Older builds report no activity and suppress banners over themselves: other registered devices may receive alerts even while you use that older app. Update the native app separately from the host.
 
 ## While you work in another app
 
@@ -49,7 +54,7 @@ On Linux, notifications need a working system notification service and a support
 
 ## When you step away
 
-With no app active, no desktop app able to notify you and no iOS host connection open, eligible phone alerts go out without waiting. Your host and phone must be connected, and push notifications must be enabled. Notification permissions, selected alert types and your phone’s Focus settings can affect delivery.
+With no app active and no desktop app able to notify you, eligible phone alerts go out without waiting. Your host and phone must be connected, and push notifications must be enabled. Notification permissions, selected alert types and your phone’s Focus settings can affect delivery.
 
 If an app crashes, sleeps or loses its network, its status expires within 45 seconds. This stops a disconnected window from keeping the phone quiet indefinitely.
 
@@ -59,11 +64,13 @@ Ask a named agent to tell you when it needs attention or when a job is done. It 
 
 | You are | A note that needs you | A note for your information |
 | --- | --- | --- |
-| using Outpost | An alert in the app. Your phone is alerted only if no app reports displaying it within 10 seconds. | An alert in the app. Your phone stays quiet. |
+| using the web console or desktop app | An alert in the app. Your phone is alerted only if no app reports displaying it within 10 seconds. | An alert in the app. Your phone stays quiet. |
 | at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
 | away from the computer | Your phone is alerted. | Your phone is alerted. |
 
 A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later.
+
+The native iOS app receives agent notes through push notifications and can show them as foreground banners. Its active status alone does not count as displaying a note.
 
 Three limits apply:
 

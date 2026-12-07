@@ -23,6 +23,8 @@ To reach your other machines, set the source machine’s level under **Preferenc
 
 A machine has no access to your other machines until you confirm it in a browser under **Device security**. Lowering a level or removing a machine needs no confirmation.
 
+After updating older hosts, cross-machine calls may stop until you review the machines and choose **Apply** there. This is a security check: each host needs confirmation from your trusted browser, not just a list supplied by the relay. See [confirming access between machines](/docs/security/#confirm-access-between-machines).
+
 Changing a level closes that machine’s open channels. Its next call uses the new level, but sessions it already started keep running.
 
 ## Connect an external agent
@@ -53,7 +55,7 @@ Give the delegating agent the machine name, project folder and outcome you want.
 
 The delegating agent can use `session_start` to open the worktree and send the assignment. Codex edits the files and runs the tests on devbox. Ask the delegating agent for an update. It can use `session_read` to inspect the diff and test output, or `session_send` to pass along a follow-up. You can also open the session in Agent Outpost to review the change yourself.
 
-For Gemini, `session_start` uses `agent: "antigravity"` and requires an explicit `permissions: "full-access"`. See [Gemini’s CLI requirements](/docs/#prepare-your-machine). To create a named Gemini agent, use **Agents → Add** in the web console.
+For Gemini, `session_start` uses `agent: "antigravity"`. Older host or MCP versions require explicit `permissions: "full-access"`. With host v0.1.406 or later and an updated MCP service or local bridge, restricted modes are supported too; **Ask** remains the default for delegated sessions. See [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals). To create a named Gemini agent on older MCP versions, use **Agents → Add** in the app.
 
 ## Coordinate a team across machines
 

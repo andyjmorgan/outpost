@@ -19,7 +19,9 @@ A named agent has a permanent conversation on its home machine. For example, a r
 
 > Review changes since the last release in ~/work/client. Summarize user-facing changes and flag missing tests. Leave the working tree clean.
 
-To use Gemini, install and sign in to a [compatible Antigravity CLI](/docs/#prepare-your-machine) on the home machine. Select **Full access** explicitly when adding the agent. Create Gemini agents through this dialog; the MCP `agent_create` tool supports Claude Code and Codex only.
+To use Gemini, install and sign in to a [compatible Antigravity CLI](/docs/#prepare-your-machine) on the home machine. The permission choices depend on your host and app versions. Host v0.1.406 or later adds restricted modes and planning; older hosts offer only **Full access**, which you must choose explicitly. See [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
+
+Use **Agents → Add** to create a Gemini agent. Creating one through MCP also needs a service or local bridge that supports `harness: "antigravity"`; older versions accept only Claude Code and Codex.
 
 You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to follow the theme accent again. This setting does not recolor bitmap images.
 
@@ -30,6 +32,16 @@ Edit the agent and open **Schedule**. Set **Repeat** to **Once**, **Every day** 
 Enter an assignment for the scheduled run, or leave it empty to use the standing prompt. Save the schedule and keep the home machine running. Read the result in the agent’s conversation.
 
 Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask** agent can wait for approval and leave unattended work unfinished. Give each assignment a clear completion condition and check any unresolved requests in its conversation.
+
+## Ask a session to check again later
+
+An ordinary coding session can arrange a one-off follow-up through its local Outpost tools. For example:
+
+> Check the build again in 20 minutes. Read its result and report here. Do not retry a deployment that already succeeded.
+
+This needs host v0.1.391 or later. The session can add, list or cancel its own wakes; it cannot set a recurring schedule. Use a named agent for recurring work.
+
+Keep the host running and the project folder available. A wake waits behind a question that still needs your answer; it does not answer for you. Marking the ordinary session complete or deleting it cancels its pending wakes. External MCP clients still need a named agent as the wake target.
 
 ## Pause the schedule
 

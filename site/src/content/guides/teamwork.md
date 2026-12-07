@@ -53,13 +53,15 @@ Create [named agents](/docs/agents/#create-a-named-agent) for jobs you want to k
 | Reviewer | Challenge the approach, then review the final diff | Claude Code on a Mac |
 | Writer | Draft the guide and check it against the finished behavior | Gemini on Windows |
 
-These are choices, not fixed roles. Use the provider and machine that suit each task. Gemini requires a [compatible CLI and explicit Full access](/docs/#prepare-your-machine).
+These are choices, not fixed roles. Use the provider and machine that suit each task. Check [Gemini’s CLI requirements](/docs/#prepare-your-machine) and the [permission modes your host supports](/docs/updates/#use-gemini-with-approvals).
 
 In each standing prompt, describe the job, project folder, permitted actions and completion condition. For a reviewer, that might mean reporting findings without editing files. For a writer, it might mean a documentation PR with checked links.
 
 Agents receive Outpost's local tools automatically. To let the planner reach other machines, set its home machine's level to **Steer** under **Preferences → Device security** and confirm the machine there. Apply the same setting to other agents' home machines if they need to send cross-machine follow-ups. See [local tool access](/docs/mcp/#use-the-local-tools-inside-outpost) for the scope of each level.
 
 ## Plan before sending assignments
+
+For short tasks inside one conversation, you can also [inspect and message a subagent](/docs/tasks-and-subagents/#open-a-subagents-conversation). Named agents are useful when the role should persist beyond that session.
 
 Open your planner's conversation and describe the outcome, constraints and decisions you want to keep. Ask it to read the relevant project before proposing the split.
 
