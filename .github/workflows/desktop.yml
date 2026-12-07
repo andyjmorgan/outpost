@@ -188,9 +188,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # No cache: the tools built here run with the release key, and a cache other jobs write
+      # could change them (as in ci.yml's release job).
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@v4
         with:
           path: packages
@@ -288,10 +291,18 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors -o "$check/${url##*/}" "$url"
           done
           (cd "$check" && sha256sum -c SHA256SUMS)
-          current=$(curl -fsSL --retry 3 "$base/desktop/latest.json?v=$GITHUB_RUN_ID" | jq -r .version || true)
-          if [ -n "$current" ] && [ "$current" != null ] && [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
-            echo "::notice title=latest.json kept::desktop/latest.json names $current, newer than $VERSION"
-            exit 0
+          # Read what latest.json names from the bucket itself. Only a missing object counts as
+          # the first release; any other failure stops here rather than risk moving it back.
+          if aws s3api head-object --bucket "$R2_BUCKET" --key desktop/latest.json --endpoint-url "$endpoint" >/dev/null 2>"$check/head.err"; then
+            aws s3 cp "s3://$R2_BUCKET/desktop/latest.json" "$check/latest.json" --endpoint-url "$endpoint" --only-show-errors
+            current=$(jq -er '.version | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$check/latest.json")
+            if [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+              echo "::notice title=latest.json kept::desktop/latest.json names $current, newer than $VERSION"
+              exit 0
+            fi
+          elif ! grep -qE '\(404\)|Not Found' "$check/head.err"; then
+            cat "$check/head.err"
+            exit 1
           fi
           put catalog.json desktop/latest.json application/json "public, max-age=300"
           echo "desktop/latest.json now names $VERSION"
