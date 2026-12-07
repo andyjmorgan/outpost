@@ -87,6 +87,10 @@ public actor ConnectionManager {
     /// The identity token each machine last refused, so it is not offered again until it changes.
     private var refusedTokens: [String: String] = [:]
     private var relayDown = false
+    /// Machines still reopening after the shared socket dropped. One Outpost toast stands for all of them.
+    private var socketOutage: Set<String> = []
+    private var outpostToastShown = false
+    private var outageReconnected = false
     private var relayPollTask: Task<Void, Never>?
     private var hostsInFlight: Task<[RelayHost], Error>?
     private var ended = false
@@ -109,6 +113,7 @@ public actor ConnectionManager {
         var running = false
         var afterRelay: Bool
         var quiet = false
+        var shared = false
         var quietTries = 0
         var timer: Task<Void, Never>?
     }
@@ -188,7 +193,12 @@ public actor ConnectionManager {
     private func closed(_ hostId: String, _ conn: HostConnection, _ reason: CloseReason) {
         guard live[hostId] === conn else { return }
         live[hostId] = nil
-        if reason != .known(.localClose) { recover(hostId, now: reason == .known(.relayMoved), quiet: reason == .known(.relayMoved)) }
+        switch reason {
+        case .known(.localClose): return
+        case .known(.relayMoved): recover(hostId, now: true, quiet: true)
+        case .known(.sharedSocketClosed): recover(hostId, shared: true)
+        default: recover(hostId)
+        }
     }
 
     private func dial(_ hostId: String) async throws -> HostConnection {
@@ -283,10 +293,12 @@ public actor ConnectionManager {
     // MARK: Recovery
 
     /// quiet: the relay closed only this path and the machine is still online, so it is reopened at once and nothing is shown.
-    public func recover(_ hostId: String, now: Bool = false, quiet: Bool = false) {
+    /// shared: the socket every machine uses dropped, so the Outpost toast speaks for this machine.
+    public func recover(_ hostId: String, now: Bool = false, quiet: Bool = false, shared: Bool = false) {
         guard !ended else { return }
         if let existing = recoveries[hostId], !now || existing.running { return }
-        var state = recoveries[hostId] ?? Recovery(afterRelay: relayDown, quiet: quiet)
+        var state = recoveries[hostId] ?? Recovery(afterRelay: relayDown, quiet: quiet, shared: shared)
+        if recoveries[hostId] == nil, shared { startOutage(hostId) }
         if let watcher = gaveUp.removeValue(forKey: hostId) { watcher.cancel() }
         state.timer?.cancel()
         state.timer = nil
@@ -303,11 +315,12 @@ public actor ConnectionManager {
         do {
             _ = try await connect(hostId)
             guard let state = recoveries.removeValue(forKey: hostId) else { return }
-            if !state.quiet, !state.afterRelay, !(attempt == 1 && pendingFirstToast.contains(hostId)) {
+            if !state.quiet, !state.afterRelay, !state.shared, !(attempt == 1 && pendingFirstToast.contains(hostId)) {
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .success,
                                                     title: "Reconnected to \(name(hostId))", duration: .seconds(2))))
             }
             pendingFirstToast.remove(hostId)
+            endOutage(hostId, reconnected: true)
         } catch {
             pendingFirstToast.remove(hostId)
             guard var state = recoveries[hostId] else { return }
@@ -336,6 +349,7 @@ public actor ConnectionManager {
             }
             if reason == .known(.hostOffline) {
                 recoveries[hostId] = nil
+                endOutage(hostId)
                 pendingFirstToast.remove(hostId)
                 toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
                 watchUntilOnline(hostId)
@@ -343,12 +357,14 @@ public actor ConnectionManager {
             }
             if reason.isFinal {
                 recoveries[hostId] = nil
+                endOutage(hostId)
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .error,
                                                     title: reason.message, duration: .seconds(8))))
                 return
             }
             if state.attempt >= Self.attempts {
                 recoveries[hostId] = nil
+                endOutage(hostId)
                 giveUp(hostId)
                 return
             }
@@ -366,7 +382,7 @@ public actor ConnectionManager {
 
     /// Called from inside the dial, once the relay has named the machine.
     private func showReconnectingIfRecovering(_ hostId: String) {
-        guard let state = recoveries[hostId], state.running, !state.quiet else { return }
+        guard let state = recoveries[hostId], state.running, !state.quiet, !state.shared else { return }
         if state.attempt == 1 {
             if state.afterRelay { return }
             // iOS suspends sockets on every backgrounding; a reconnect that finishes quickly shows no toast at all.
@@ -432,7 +448,7 @@ public actor ConnectionManager {
             watcher.cancel()
             toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
         }
-        toastContinuation.yield(.show(Toast(id: Self.relayToastId, kind: .loading, title: "Reconnecting to Outpost…")))
+        showOutpostReconnecting()
         relayPollTask = Task {
             while !Task.isCancelled {
                 try? await self.sleep(Self.relayPoll)
@@ -447,10 +463,48 @@ public actor ConnectionManager {
         relayDown = false
         relayPollTask?.cancel()
         relayPollTask = nil
-        toastContinuation.yield(.show(Toast(id: Self.relayToastId, kind: .success,
-                                            title: "Reconnected to Outpost", duration: .seconds(2))))
+        if socketOutage.isEmpty { showOutpostReconnected() }
         let waiting = Set(recoveries.keys).union(gaveUp.keys)
         for hostId in waiting { recover(hostId, now: true) }
+    }
+
+    // MARK: Shared socket outage
+
+    private func startOutage(_ hostId: String) {
+        let first = socketOutage.isEmpty
+        socketOutage.insert(hostId)
+        guard first, !outpostToastShown else { return }
+        // As for one machine: a socket that iOS suspended and that comes straight back shows nothing.
+        Task {
+            try? await self.sleep(Self.firstToastGrace)
+            if !self.socketOutage.isEmpty { self.showOutpostReconnecting() }
+        }
+    }
+
+    private func endOutage(_ hostId: String, reconnected: Bool = false) {
+        guard socketOutage.remove(hostId) != nil else { return }
+        outageReconnected = outageReconnected || reconnected
+        guard socketOutage.isEmpty, !relayDown else { return }
+        if outageReconnected {
+            showOutpostReconnected()
+        } else if outpostToastShown {
+            outpostToastShown = false
+            toastContinuation.yield(.dismiss(id: Self.relayToastId))
+        }
+    }
+
+    private func showOutpostReconnecting() {
+        guard !outpostToastShown else { return }
+        outpostToastShown = true
+        toastContinuation.yield(.show(Toast(id: Self.relayToastId, kind: .loading, title: "Reconnecting to Outpost…")))
+    }
+
+    private func showOutpostReconnected() {
+        outageReconnected = false
+        guard outpostToastShown else { return }
+        outpostToastShown = false
+        toastContinuation.yield(.show(Toast(id: Self.relayToastId, kind: .success,
+                                            title: "Reconnected to Outpost", duration: .seconds(2))))
     }
 
     // MARK: Wake-up
@@ -490,6 +544,7 @@ public actor ConnectionManager {
         recoveries.removeValue(forKey: hostId)?.timer?.cancel()
         gaveUp.removeValue(forKey: hostId)?.cancel()
         pendingFirstToast.remove(hostId)
+        endOutage(hostId)
         if let conn = live.removeValue(forKey: hostId) { await conn.close() }
         try? await pins.unpin(hostId)
         toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
@@ -505,6 +560,7 @@ public actor ConnectionManager {
         dials.values.forEach { $0.cancel() }
         dials = [:]
         pendingFirstToast = []
+        socketOutage = []
         relayPollTask?.cancel()
         relayPollTask = nil
         onTrusted = nil

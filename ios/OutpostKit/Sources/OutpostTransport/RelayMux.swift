@@ -208,14 +208,14 @@ actor RelayMux {
     }
 
     /// Ends the socket and every channel on it. With `moved`, each channel ends as relay_moved so it is
-    /// dialled again at once, quietly; otherwise as socket_closed.
+    /// dialled again at once, quietly; otherwise as shared_socket_closed.
     func fail(moved: Bool = false) async {
         guard !ended else { return }
         ended = true
         let open = channels
         channels = [:]
         // An explicit reason, so a channel still dialling isn't taken for an offline machine.
-        let reason = moved ? CloseReason.Known.relayMoved : CloseReason.Known.socketClosed
+        let reason = moved ? CloseReason.Known.relayMoved : CloseReason.Known.sharedSocketClosed
         for channel in open.values {
             await channel.inbox.push(Data([FrameKind.close.rawValue]) + Data(reason.rawValue.utf8))
             await channel.inbox.end()
