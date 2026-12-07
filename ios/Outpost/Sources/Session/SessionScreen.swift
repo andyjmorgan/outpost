@@ -747,7 +747,8 @@ private struct SessionContent: View {
             .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
-            .onTapGesture { composerFocused = false; collapsePinned() }
+            // Simultaneous, or this tap takes links in the text away from them.
+            .simultaneousGesture(TapGesture().onEnded { composerFocused = false; collapsePinned() })
             .onChange(of: model.view.state.items.count) { _, _ in if pinnedToBottom { Self.toEnd(proxy) } }
             .onScrollPhaseChange { _, phase in
                 userScrolling = phase.isScrolling
