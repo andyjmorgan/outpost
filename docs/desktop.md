@@ -332,6 +332,42 @@ requires to run at all. Gatekeeper then warns on first open: right-click the app
 The plan for Windows is Azure Artifact Signing, through AndrewMorgan Ltd., set up about a month
 before a public Windows release.
 
+## Updates
+
+A release build looks for a newer release two minutes after it starts, then about every six
+hours (`desktop/update.go`, `desktop/updateui.go`). It reads `desktop/latest.json`
+([the catalog](#the-catalog-in-r2)), and when that names a newer version the tray menu's
+**Check for updates…** becomes **Update to v0.1.N…** and the app shows one notification. Nothing
+is fetched until the person chooses to update. Then the app
+
+1. downloads `SHA256SUMS` and `SHA256SUMS.sig`, and refuses the release unless the signature is
+   from a release key built into the app (the agent's keys, `internal/host/update`) for exactly
+   the version offered,
+2. downloads the package for this computer to the Downloads folder, and refuses it unless its
+   SHA-256 is the one the signed `SHA256SUMS` gives,
+3. installs or opens it, as below.
+
+| Installed from | What the update does |
+| --- | --- |
+| macOS `.dmg` | opens the new signed and notarized disk image and quits; drag Outpost onto Applications to replace the old one |
+| Windows installer | runs the new installer, which closes Outpost, installs over it and offers to open it again |
+| Linux AppImage | puts the new AppImage in place of the running one (`$APPIMAGE`) and starts it again |
+| Linux `.deb` or `.rpm` | opens the package in the system's software installer, and gives the `apt`/`dnf` command |
+| anything else (the bare Windows `.exe`, a build from source) | opens the download page |
+
+The catalog decides only what is offered: a package the release key didn't sign is never
+opened or run. Only versions newer than the running one are offered. `https` only. A
+development build (version `dev`) never looks, and `OUTPOST_UPDATE=off` turns the checks off.
+
+macOS opens the disk image rather than replacing `Outpost.app` in place: replacing a running,
+possibly translocated bundle and starting it again is not something to ship untested, and the
+disk image is signed, notarized and stapled the same as a first install. A test build can read
+another catalog: `-ldflags "-X main.catalogURL=https://…/desktop/latest.json"`.
+
+Checked on Linux only, by the tests in `desktop/update_test.go` (signature, checksum, version
+and file name checks) and `install_linux_test.go`. The tray item, the dialogs and the
+installers on macOS and Windows are not checked beyond compiling.
+
 ## Identity provider
 
 The `outpost` client in the realm must allow the redirect URI
@@ -370,5 +406,4 @@ no internet at all. The agent's side does, once it knows a key.
 - **The host agent with the app:** see above. The Windows host port has merged in PR #197
   and passed its Windows CI job. The host still needs a separate installation; see the
   [Windows quickstart](https://agentoutpost.app/docs/#add-a-windows-machine).
-- **Updates.** Updates are manual: install the newer package. The plan is to check the same
-  Ed25519 release signatures the agent uses ([releases.md](releases.md#signed-releases)).
+
