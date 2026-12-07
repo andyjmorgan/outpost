@@ -13,9 +13,8 @@ the generated Go and TypeScript types name them. Enums are open: a newer host ma
 older client does not list. The client must take it as one it does not know and carry on, so neither
 generated side validates a value when it decodes one.
 
-Sources: the Claude and Codex protocols as Fabric learned them, Fabric's session and event model, and
-T3 Code's orchestration contract. Where a rule is borrowed, the origin is noted. Protocol facts still
-open are listed in section 13. A part that is not built yet says so.
+Sources: the Claude and Codex protocols as Fabric learned them, and Fabric's session and event model.
+Protocol facts still open are listed in section 13. A part that is not built yet says so.
 
 ## 1. Shape of the system
 
@@ -40,8 +39,8 @@ process memory, and buffered one stream three times. None of that carries over.
 
 ## 2. Identity
 
-Every entity has a host-minted id. A harness's own id is an attribute, never a key (T3: "app ids are
-primary; provider ids are refs").
+Every entity has a host-minted id. A harness's own id is an attribute, never a key: app ids are
+primary, provider ids are references.
 
 | Entity | Id | Native reference |
 |---|---|---|
@@ -284,7 +283,7 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
   answer must be a number or a whole number. The adapter turns labels back into the values the
   form asked for.
 - A `detail` bigger than 256 KiB is stored as `{ omitted: true, bytes }`.
-- `answer` (T3's `responseCapability`) makes restart behaviour explicit. `live`: an in-memory callback
+- `answer` makes restart behaviour explicit. `live`: an in-memory callback
   in the running process. `message`: reply by sending a normal message. `none`: cannot be answered.
   Codex can include questions in a completed agent message. These take a `message` answer.
   The turn can keep working while the question is open. An answer from the card goes to the
@@ -296,8 +295,7 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
 
 ## 4. Events
 
-One durable log on the host, one global sequence. Events are **whole-entity upserts, not deltas**
-(T3):
+One durable log on the host, one global sequence. Events are **whole-entity upserts, not deltas**:
 
 ```ts
 Event { seq: number, at: string, commandId: string | null,
@@ -401,7 +399,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 Notifications are `sessions.events { sub, events }`, `session.events { sub, events }`,
 `subscription.closed { sub, reason }` and `operator.notice` (section 9, "Notes from an agent"). A snapshot is `{ seq, session, turns, items, requests, hasMore }`.
 
-**Snapshot or replay** is the host's decision from one cursor (T3). It replays when the client has
+**Snapshot or replay** is the host's decision from one cursor. It replays when the client has
 missed at most 128 events and 1 MiB of the session's retained log; otherwise it sends a snapshot. The
 answer itself is the snapshot or the replay, so the client renders once and then applies events.
 The host subscribes the client before reading the log, and the client drops any `seq` it already has.
@@ -414,7 +412,7 @@ update is fully applied.
 
 **Backpressure.** Each subscriber has a budget of 1,000 events or 8 MiB unsent. Over it, the host
 ends that subscription with `subscription.closed { reason: 'resume_required' }`; the client
-resubscribes from its last `seq`. A slow phone never slows the session or another device (T3).
+resubscribes from its last `seq`. A slow phone never slows the session or another device.
 
 ### Commands
 
@@ -459,7 +457,7 @@ the current attempt. Switching to local main requires an explicit retry. On succ
 publishes the new session folder and records the first turn together.
 
 - The host keeps a receipt per command id: accepted or rejected, and the resulting `seq`. A retried
-  command returns the original result and does nothing (T3). This is what makes "the socket dropped
+  command returns the original result and does nothing. This is what makes "the socket dropped
   after I pressed send" safe; Fabric sent the prompt twice.
 - The client mints `messageId`, so its optimistic bubble and the logged item are the same thing.
 - Typing `/` at the start of a message opens the session's command list. Claude supplies commands
@@ -470,7 +468,7 @@ publishes the new session folder and records the first turn together.
 - A recognized slash command sent during a turn waits for its own turn. An inline Codex skill
   follows the message's normal delivery policy.
 - A reconnect never replays a mutation by itself. Retrying is the caller's job, and idempotency makes
-  it safe (T3).
+  it safe.
 - An unknown `op` is refused as `invalid`. Acknowledging `turn.interrupt` or `task.stop` writes no
   event, so its `seq` is the current head.
 - `delivery: 'auto'` (or any value other than `steer` and `queue`) is resolved by the host from what
@@ -655,7 +653,7 @@ Capabilities are a handful of values, not a matrix: `Steer`, `QueueFirst` (secti
 or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
 source's native conversation instead of starting one.
 
-Rules every adapter obeys (T3's hard-won list):
+Rules every adapter obeys:
 
 - Every terminal path (completion, stop, error, process exit) settles open items, sub-agents and
   pending requests.
@@ -736,7 +734,7 @@ applies in place through `session/set_config_option`. ACP `session/request_permi
 forwarded as Outpost permission requests.
 
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
-should still see (T3). The Codex column differs from Fabric's presets, which left the sandbox at
+should still see. The Codex column differs from Fabric's presets, which left the sandbox at
 workspace-write for its "ask first" mode.
 
 Outpost's own MCP servers (`outpost-local`, and `outpost` for a named agent) follow the mode in a
@@ -757,7 +755,7 @@ permission prompt, by mode, with no restart. A mode a host does not know is refu
 SQLite holds events, entities, receipts and an **outbox** of side effects, all written in one
 transaction; publishing to subscribers happens after the commit, in commit order.
 
-Outbox effects are one of two kinds (T3):
+Outbox effects are one of two kinds:
 
 - **Process-bound** (start turn, steer, interrupt, answer a request): cancelled if the process they
   were for is gone. Never resent, with one exception below.
@@ -788,12 +786,13 @@ On agent start, per session, in one transaction with the cancellation of its eff
 Eligible means: the latest turn was running; the user had not pressed stop; no request was pending;
 the session is not archived; the harness can resume it natively.
 
-The continuation is a new turn with a visible notice and this prompt (T3's wording, which is the
+The continuation is a new turn with a visible notice and this prompt (the caution is the
 important part):
 
-> Continue where you left off. Your last turn was cut short, so a command or other action it started
-> may have finished or may still be running. Before you repeat one that changes state, confirm it did
-> not take effect and is not still running; if you cannot tell, say so instead of repeating it.
+> Your previous turn stopped before it finished. Anything it started, such as a command, may have
+> completed or may still be running. Before redoing anything that changes state, check that it did
+> not already happen and is not still running; if you cannot tell, say so rather than redo it. Then
+> carry on.
 
 Guards: deterministic command and message ids (a duplicate is a receipt replay), at most 3
 continuations in 5 minutes per session, and nothing in flight is ever replayed.
@@ -1017,7 +1016,7 @@ Model { id, label, description?, efforts?: string[], default?: boolean,
 
 The optional `profile` selects one of the local sign-ins advertised in `host.info` under `host.claude.profiles` or `host.codex.profiles`. Omit it for the default sign-in. `session.start` takes the same name and saves it in the session for resume and fork. An unknown profile is an error.
 
-**Limits** (`usage.read { harness, profile? }`, after T3's normalised shape):
+**Limits** (`usage.read { harness, profile? }`, in a normalised shape):
 
 ```ts
 UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, windowSeconds? }[],
@@ -1146,17 +1145,18 @@ schedule's task becomes the wake's message.
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
 
-## 12. Not taken from T3
+## 12. Left out
 
-Its four-level run/attempt/node/provider-turn model, provider switching mid-thread, thread handoff
+A four-level run/attempt/node/provider-turn model, provider switching mid-thread, thread handoff
 (forking was taken later: section 5), checkpoints and rollback, the twelve-group capability matrix, wire-slimming opt-ins, partial
-shell snapshots, and auto-settle. These exist for eleven providers and thousands of threads. Checkpoint
+shell snapshots, and auto-settle. These suit a product with many providers and thousands of threads. Checkpoint
 and rollback is the one worth revisiting later.
 
 ## 13. Unknown shapes
 
-The adapters are written from what Fabric's workspaces already handle, T3 Code's recorded transcripts
-and Codex schema (MIT licensed), and the Claude SDK's type definitions. They will meet shapes none of
+The adapters are written from what Fabric's workspaces already handle, transcripts recorded from the
+real CLIs (`internal/host/harness/*/testdata/recorded`), the Codex schema, and the Claude SDK's type
+definitions. They will meet shapes none of
 those cover. That is expected, and handled as a flywheel, not by trying to capture everything first:
 
 - An adapter never drops or guesses at a shape it does not know. It emits a `tool` or `unknown` item so
@@ -1184,5 +1184,5 @@ Known open points, to settle as they come up:
 - Whether Codex delivers a pending request again to a client that attaches later.
 - Claude: the `initialize` response body, the raw usage control request, `permission_suggestions` and
   `updatedPermissions` (which "accept for session" needs), how `ExitPlanMode` arrives, and what the
-  CLI does on stdin EOF. T3 drives Claude through the SDK, so its recordings hold none of these control
-  frames; the SDK's type definitions and the 9 November capture note are the sources.
+  CLI does on stdin EOF. The recordings in `testdata/recorded` drive the CLI directly and hold these
+  control frames; the SDK's type definitions and the 9 November capture note fill the gaps.

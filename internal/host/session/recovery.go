@@ -390,10 +390,10 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 }
 
 // ContinuationPrompt is what a harness is told when a turn is picked up after a restart. The
-// wording is T3 Code's, and the caution in it is the point: nothing in flight is ever replayed.
-const ContinuationPrompt = "Continue where you left off. Your last turn was cut short, so a command or other action it started " +
-	"may have finished or may still be running. Before you repeat one that changes state, confirm it did " +
-	"not take effect and is not still running; if you cannot tell, say so instead of repeating it."
+// caution in it is the point: nothing in flight is ever replayed.
+const ContinuationPrompt = "Your previous turn stopped before it finished. Anything it started, such as a command, may " +
+	"have completed or may still be running. Before redoing anything that changes state, check that it did " +
+	"not already happen and is not still running; if you cannot tell, say so rather than redo it. Then carry on."
 
 const (
 	continuationWindow = 5 * time.Minute

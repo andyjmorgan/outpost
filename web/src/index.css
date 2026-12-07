@@ -95,7 +95,7 @@
   color-scheme: dark;
 }
 
-/* Boring: a plain black-and-white palette after T3 Code (zinc on white, neutral on true black,
+/* Boring: a plain black-and-white palette (zinc on white, neutral on true black,
    Outpost's sage for actions). Chosen in Preferences; set as data-palette on <html>.
    Light and dark still follow the .dark class. */
 [data-palette='boring'] {

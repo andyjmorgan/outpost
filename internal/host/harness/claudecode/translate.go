@@ -969,6 +969,9 @@ func failureClass(status *int, text string) string {
 		return "usage_limit"
 	case status != nil && (*status == 401 || *status == 403):
 		return "permission"
+	case strings.Contains(lower, "not logged in"), strings.Contains(lower, "please run /login"):
+		// The CLI has no sign-in at all: it says so without asking the API, so there is no status.
+		return "permission"
 	default:
 		return "provider"
 	}
@@ -1144,6 +1147,11 @@ func (tl *tool) finished(status, summary string) string {
 	switch tl.kind {
 	case "subagent":
 		tl.body["background"] = false
+		// A sub-agent sent to the background hands back only "launched"; what it found comes
+		// in the notification's summary.
+		if tl.body["result"] == "" && summary != "" {
+			tl.body["result"] = summary
+		}
 	case "tool":
 		delete(tl.body, "background")
 	}
