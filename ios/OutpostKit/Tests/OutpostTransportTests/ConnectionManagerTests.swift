@@ -274,6 +274,7 @@ struct ConnectionManagerTests {
         second.end(.known(.hostGone))
         let seen = await toasts(m) { $0.action != nil }
         #expect(!seen.contains { $0.title == "Reconnected to studio" })
+        #expect(!seen.contains { $0.id == ConnectionManager.relayToastId })
     }
 
     @Test func aMoveThatDoesNotComeBackBecomesAnOrdinaryDrop() async throws {
@@ -349,6 +350,90 @@ struct ConnectionManagerTests {
         #expect(events.first == .show(Toast(id: "outpost-connection", kind: .loading, title: "Reconnecting to Outpost…")))
         #expect(events.last == .show(Toast(id: "outpost-connection", kind: .success, title: "Reconnected to Outpost", duration: .seconds(2))))
         _ = m
+    }
+}
+
+extension ConnectionManagerTests {
+    static func machines(_ ids: [String]) -> [RelayHost] {
+        ids.map { RelayHost(hostId: $0, name: $0, os: nil, arch: nil, agentVersion: nil, enrolledAt: "2026-12-01T00:00:00Z",
+                            online: true, connectedAt: nil, hostKey: Harness.key) }
+    }
+
+    @Test func aSharedSocketDropShowsOneOutpostToastAndNoMachine() async throws {
+        let h = Harness()
+        h.hosts = Self.machines(["h1", "h2", "h3"])
+        let gate = Gate()
+        let m = ConnectionManager(relay: FakeRelay(harness: h), identity: Identity(), pins: h.pins, identityToken: { "t" },
+                                  open: { request in
+                                      await gate.pass()
+                                      return FakeConnection(hostId: request.hostId)
+                                  })
+        let open = [try await m.connect("h1"), try await m.connect("h2"), try await m.connect("h3")]
+        await gate.close()
+        open.forEach { ($0 as! FakeConnection).end(.known(.sharedSocketClosed)) }
+
+        var seen: [Toast] = []
+        for await event in m.toasts {
+            guard case .show(let toast) = event else { continue }
+            seen.append(toast)
+            if toast.kind == .loading { await gate.open() }
+            if toast.kind == .success { break }
+        }
+        #expect(seen == [
+            Toast(id: ConnectionManager.relayToastId, kind: .loading, title: "Reconnecting to Outpost…"),
+            Toast(id: ConnectionManager.relayToastId, kind: .success, title: "Reconnected to Outpost", duration: .seconds(2)),
+        ])
+        for id in ["h1", "h2", "h3"] {
+            let conn = try await m.connect(id)
+            #expect(await conn.closeReason == nil)
+        }
+    }
+
+    @Test(arguments: [CloseReason.Known.hostGone, .socketClosed])
+    func aMachineThatComesBackWhileOutpostIsUpNamesOnlyThatMachine(_ reason: CloseReason.Known) async throws {
+        let h = Harness()
+        let m = h.manager()
+        let conn = try await m.connect("h1") as! FakeConnection
+        h.lock.withLock {
+            h.openResult = { request in
+                if h.opens.count == 2 { throw ChannelClosed(.error("timed out")) }
+                return FakeConnection(hostId: request.hostId)
+            }
+        }
+        conn.end(.known(reason))
+        let seen = await toasts(m) { $0.kind == .success }
+        #expect(seen.last?.title == "Reconnected to studio")
+        #expect(!seen.contains { $0.id == ConnectionManager.relayToastId })
+    }
+
+    @Test func aSharedSocketDropThatNeverComesBackDoesNotSayReconnected() async throws {
+        let h = Harness()
+        let m = h.manager()
+        let conn = try await m.connect("h1") as! FakeConnection
+        h.lock.withLock { h.openResult = { _ in throw ChannelClosed(.error("timed out")) } }
+        conn.end(.known(.sharedSocketClosed))
+        let seen = await toasts(m) { $0.action != nil }
+        #expect(seen.last?.title == "Could not reconnect to studio")
+        #expect(!seen.contains { $0.title == "Reconnected to Outpost" || $0.title == "Reconnecting to studio…" })
+    }
+}
+
+/// Holds dials while closed.
+actor Gate {
+    private var isOpen = true
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func close() { isOpen = false }
+
+    func open() {
+        isOpen = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }
 

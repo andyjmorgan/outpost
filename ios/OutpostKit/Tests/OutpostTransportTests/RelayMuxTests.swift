@@ -103,11 +103,11 @@ struct RelayMuxTests {
         #expect(socket.closed)
     }
 
-    @Test func aLostSocketEndsItsChannelsAsSocketClosed() async throws {
+    @Test func aLostSocketEndsItsChannelsAsSharedSocketClosed() async throws {
         let (mux, socket) = try await started()
         let a = try await mux.dial("a")
         socket.end(code: 1006)
-        #expect(try await a.receive() == Data([close]) + Data("socket_closed".utf8))
+        #expect(try await a.receive() == Data([close]) + Data("shared_socket_closed".utf8))
     }
 
     @Test func code4411SendsTheChannelsToANewSocketAtOnce() async throws {

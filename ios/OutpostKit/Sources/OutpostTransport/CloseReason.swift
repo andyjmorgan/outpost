@@ -28,6 +28,8 @@ public enum CloseReason: Equatable, Hashable, Sendable, CustomStringConvertible 
         case grantExpired = "grant_expired"
         case unknownClient = "unknown_client"
         case socketClosed = "socket_closed"
+        /// Never sent by the server: the shared v2 socket ended.
+        case sharedSocketClosed = "shared_socket_closed"
         case closed
         case serverError = "server_error"
         case localClose = "local_close"
