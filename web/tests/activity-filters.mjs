@@ -129,6 +129,22 @@ export async function checkActivityFilters(browser, ok, shots) {
     assert.equal(await page.evaluate(() => localStorage.getItem('outpost.sessionMarks')), '{}')
     ok('a row menu pins a session to the top of its group and flags it for the Flagged only filter', true)
 
+    // Reminders: a pending one shows a clock, one that has gone off says so, and the menu offers
+    // them only on a machine that can remind.
+    assert.equal(await page.locator('[data-group="active"] [aria-label="Reminder"]').count(), 1)
+    assert.equal(await page.locator('[data-group="idle"]').getByText('Reminder', { exact: true }).count(), 1)
+    await rowMenu('Add Activity filters').click()
+    for (const name of [/^In an hour/, /^Tomorrow/, 'Custom…', /^Clear reminder/]) await page.getByRole('menuitem', { name }).waitFor()
+    await shot('reminder-menu')
+    await page.getByRole('menuitem', { name: 'Custom…' }).click()
+    await page.getByRole('dialog', { name: 'Remind me' }).waitFor()
+    await shot('reminder-custom')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await rowMenu('Explore a local project').click()
+    assert.equal(await page.getByRole('menuitem', { name: /^In an hour/ }).count(), 0, 'studio cannot remind')
+    await page.keyboard.press('Escape')
+    ok('reminders show on their rows and are offered where the machine supports them', true)
+
     await page.setViewportSize({ width: 390, height: 844 })
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const mobileTrigger = await trigger.boundingBox()

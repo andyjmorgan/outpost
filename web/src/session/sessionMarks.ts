@@ -66,7 +66,7 @@ export function useSessionMarks(): SessionMarks {
   )
 }
 
-/** Pinned first, otherwise in the order given. */
-export function pinnedFirst<T>(rows: T[], pinned: (row: T) => boolean): T[] {
-  return rows.map((row, i) => ({ row, i, pin: pinned(row) })).sort((a, b) => Number(b.pin) - Number(a.pin) || a.i - b.i).map((r) => r.row)
+/** Highest rank first (pinned, say, above the rest), otherwise in the order given. */
+export function rankFirst<T>(rows: T[], rank: (row: T) => number): T[] {
+  return rows.map((row, i) => ({ row, i, rank: rank(row) })).sort((a, b) => b.rank - a.rank || a.i - b.i).map((r) => r.row)
 }

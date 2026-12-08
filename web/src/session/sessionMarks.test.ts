@@ -6,10 +6,11 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) })
 })
 
-it('puts pinned rows first and keeps the order otherwise', async () => {
-  const { pinnedFirst } = await import('./sessionMarks')
-  expect(pinnedFirst(['a', 'b', 'c', 'd'], (r) => r === 'c' || r === 'd')).toEqual(['c', 'd', 'a', 'b'])
-  expect(pinnedFirst(['a', 'b'], () => false)).toEqual(['a', 'b'])
+it('puts higher-ranked rows first and keeps the order otherwise', async () => {
+  const { rankFirst } = await import('./sessionMarks')
+  expect(rankFirst(['a', 'b', 'c', 'd'], (r) => (r === 'c' || r === 'd' ? 1 : 0))).toEqual(['c', 'd', 'a', 'b'])
+  expect(rankFirst(['a', 'b', 'c'], (r) => ({ a: 0, b: 1, c: 2 })[r]!)).toEqual(['c', 'b', 'a'])
+  expect(rankFirst(['a', 'b'], () => 0)).toEqual(['a', 'b'])
 })
 
 it('stores pins and flags per machine and session, and forgets a session with neither', async () => {

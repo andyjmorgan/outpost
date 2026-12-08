@@ -235,6 +235,12 @@ function SessionPage() {
   const [deleteError, setDeleteError] = useState('')
   const cleanup = sessionWorktree(session)
   const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
+  // Opening a session whose reminder has gone off is seeing it: the reminder is done.
+  const reminderFired = snap.session?.reminder?.firedAt
+  const canRemind = canSteer && !!machine?.capabilities?.includes('session.remind')
+  useEffect(() => {
+    if (reminderFired && canRemind) void command(hostId, 'session.remind', sessionId, {}).catch(() => {})
+  }, [reminderFired, canRemind, hostId, sessionId])
   const navigate = useNavigate()
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])

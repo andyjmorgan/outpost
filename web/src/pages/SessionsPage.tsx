@@ -13,8 +13,9 @@ import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
-import { markKey, pinnedFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
-import { FlagMark, PinnedMark, SessionRowMenu } from '../session/SessionRowMenu';
+import { markKey, rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/SessionRowMenu';
+import { ReminderDialog } from '../session/ReminderDialog';
 import { ForkDialog } from '../session/ForkDialog';
 
 
@@ -32,13 +33,19 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const isFlagged = useMemo(() => (r: Row) => !!marks[markKey(r.hostId, r.session.id)]?.flagged, [marks]);
   const filteredRows = useMemo(() => filterActivity(rows, filters, isFlagged), [rows, filters, isFlagged]);
   const [forking, setForking] = useState<Row | null>(null);
+  const [reminding, setReminding] = useState<Row | null>(null);
+  const remind = (r: Row, at: Date | null) =>
+    void command(r.hostId, "session.remind", r.session.id, at ? { at: at.toISOString() } : {})
+      .then(() => at && toast.success(`Reminder set for ${at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`))
+      .catch((e) => toast.error(refusal(e)));
+  const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
   // Which groups are folded. Complete starts folded; the rest start open.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
 
   // Three groups, each a section that folds: what is going on now, what is at rest, and what
   // is finished with (complete; stored as archived). Each row says what its agent is doing.
-  // Pinned sessions lead their group.
+  // Pinned sessions lead their group, then any whose reminder has gone off.
   const groups = useMemo(() => {
     if (!loaded) return null;
     // Named agents have their own page; Activity is for plain sessions only.
@@ -48,11 +55,11 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       r.session.status === "running" ||
       r.session.status === "starting" ||
       r.session.status === "waiting";
-    const pinned = (r: Row) => !!marks[markKey(r.hostId, r.session.id)]?.pinned;
+    const rank = (r: Row) => (marks[markKey(r.hostId, r.session.id)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
     return [
-      { id: "active", label: "Active", rows: pinnedFirst(all.filter((r) => live(r) && active(r)), pinned) },
-      { id: "idle", label: "Idle", rows: pinnedFirst(all.filter((r) => live(r) && !active(r)), pinned) },
-      { id: "complete", label: "Complete", rows: pinnedFirst(all.filter((r) => !live(r)), pinned) },
+      { id: "active", label: "Active", rows: rankFirst(all.filter((r) => live(r) && active(r)), rank) },
+      { id: "idle", label: "Idle", rows: rankFirst(all.filter((r) => live(r) && !active(r)), rank) },
+      { id: "complete", label: "Complete", rows: rankFirst(all.filter((r) => !live(r)), rank) },
     ];
   }, [filteredRows, loaded, marks]);
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
@@ -162,13 +169,21 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                         stale={r.stale}
                         folder={r.folder}
                         lead={mark.flagged && <FlagMark />}
-                        marks={mark.pinned && <PinnedMark />}
+                        marks={(mark.pinned || s.reminder) && (
+                          <>
+                            {mark.pinned && <PinnedMark />}
+                            {s.reminder && <ReminderMark reminder={s.reminder} />}
+                          </>
+                        )}
                         action={
                           <SessionRowMenu
                             title={r.title}
                             mark={mark}
                             complete={!!s.archivedAt}
+                            reminder={s.reminder}
                             onMark={(change) => setSessionMark(markKey(r.hostId, s.id), change)}
+                            onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
+                            onCustomReminder={() => setReminding(r)}
                             onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}
                             onArchive={
                               settled
@@ -189,6 +204,17 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
             </section>
           );
         })}
+      {reminding && (
+        <ReminderDialog
+          title={reminding.title}
+          initial={reminding.session.reminder && !reminding.session.reminder.firedAt ? new Date(reminding.session.reminder.at) : undefined}
+          onClose={() => setReminding(null)}
+          onSet={(at) => {
+            remind(reminding, at);
+            setReminding(null);
+          }}
+        />
+      )}
       {forking && (
         <ForkDialog
           hostId={forking.hostId}

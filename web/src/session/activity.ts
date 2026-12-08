@@ -25,7 +25,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean; remind?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -167,6 +167,7 @@ function start(): () => void {
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
         terminal: info.scopes?.includes('terminal') ?? false,
+        remind: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('session.remind')),
       } }
       const off = watchSessions(
         conn,
@@ -253,7 +254,7 @@ function start(): () => void {
   }
 }
 
-const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.favoriteAgents === b[i].favoriteAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules)
+const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.favoriteAgents === b[i].favoriteAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules && h.remind === b[i].remind)
 
 function subscribe(fn: () => void) {
   listeners.add(fn)
