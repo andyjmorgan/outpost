@@ -30,6 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
 	mux.HandleFunc("GET /api/v1/agents/stable-prompt", agentStablePrompt)
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
+	mux.HandleFunc("GET /api/v1/timers", s.listTimers)
 	mux.HandleFunc("POST /api/v1/devices/enrol", s.enrolDevice)
 	mux.HandleFunc("PATCH /api/v1/devices/{id}", s.renameDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)

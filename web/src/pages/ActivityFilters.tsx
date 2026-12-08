@@ -4,7 +4,7 @@ import { Flag, Funnel, Search, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { cn, DESKTOP, useMedia } from '../lib'
 import type { Activity, ActivityRow } from '../session/activity'
-import { activityFilterOptions, activityFilterSummary, emptyActivityFilter, filterActivity, hasActivityFilter, type ActivityFilter, type FilterOption } from '../session/activityFilters'
+import { activityFilterOptions, activityFilterSummary, emptyActivityFilter, filterActivity, type ActivityFilter, type FilterOption } from '../session/activityFilters'
 
 type Category = 'machines' | 'repositories'
 const categories: Category[] = ['machines', 'repositories']
@@ -20,7 +20,9 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
 }) {
   const desktop = useMedia(DESKTOP)
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState(value)
+  // Each choice applies at once: there is no draft to confirm or discard.
+  const draft = value
+  const setDraft = (next: ActivityFilter | ((current: ActivityFilter) => ActivityFilter)) => onApply(typeof next === 'function' ? next(value) : next)
   const [tab, setTab] = useState<Category>('machines')
   const [queries, setQueries] = useState({ machines: '', repositories: '' })
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -38,14 +40,10 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
   const summaryShort = summaries.map(summary => summary.short).join(' · ')
   const summaryFull = summaries.map(summary => summary.full).join(' · ')
   const matches = useMemo(() => filterActivity(rows, draft, isFlagged).length, [rows, draft, isFlagged])
-  const filtered = hasActivityFilter(value)
 
   function changeOpen(next: boolean) {
-    if (next) {
-      setDraft({ machines: [...value.machines], repositories: [...value.repositories], flagged: value.flagged })
-      setQueries({ machines: '', repositories: '' })
-    }
-    // Dismissal never commits the draft. Radix restores focus to the trigger.
+    if (next) setQueries({ machines: '', repositories: '' })
+    // Radix restores focus to the trigger.
     setOpen(next)
   }
 
@@ -102,7 +100,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
           data-activity-filters
           aria-description={summaryShort || undefined}
           title={summaryFull ? `Filters: ${summaryFull}` : 'Filters'}
-          className={cn('relative', filtered && 'border-accent bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent-strong')}
+          className="relative"
         >
           <Funnel aria-hidden="true" />
           <span>Filters</span>
@@ -136,7 +134,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
           ><span className="h-1 w-8 rounded-full bg-border-strong" /></div>
           <header className="flex shrink-0 items-center justify-between px-5 pb-3 md:border-b md:border-border md:px-6 md:py-5">
             <Dialog.Title className="text-lg font-semibold tracking-tight">Filters</Dialog.Title>
-            <Dialog.Description id={`${id}-description`} className="sr-only">Choose machines and GitHub repositories, then show matching sessions. Closing discards your changes.</Dialog.Description>
+            <Dialog.Description id={`${id}-description`} className="sr-only">Choose machines and GitHub repositories. Activity shows the matching sessions as you choose.</Dialog.Description>
             <Dialog.Close asChild><Button ref={closeButton} variant="ghost" size="icon" className="size-10 md:size-8" aria-label="Close filters"><X /></Button></Dialog.Close>
           </header>
           {!desktop && flags}
@@ -167,7 +165,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
           </div>
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:px-6 md:py-4">
             <Button variant="ghost" className="h-11 px-0 text-xs md:h-9" onClick={() => { setDraft(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
-            <Button variant="primary" className="h-11 px-4 md:h-9" onClick={() => { onApply(draft); setOpen(false) }}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
+            <Button variant="primary" className="h-11 px-4 md:h-9" onClick={() => setOpen(false)}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>

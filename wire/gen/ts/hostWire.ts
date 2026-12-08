@@ -2300,6 +2300,12 @@ export interface AgentScheduleSpec {
      */
     kind: string;
     /**
+     * Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+     * run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+     * drops it and saves the schedule running.
+     */
+    paused?: boolean;
+    /**
      * Optional assignment text.
      */
     task?: string;

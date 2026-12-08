@@ -149,4 +149,21 @@ Outpost runs tighter and squarer than the am.ai family default, because the firs
   sub-agent) and for things waiting on you, which carry a coloured left edge.
 - **Lists:** sessions are grouped under folding headings (Active, Idle, Complete, the last folded),
   and a row repeats the state only where the group does not already say it.
+- **A list row** (Activity, Agents, Triggers) sits on the page, not in a card: no border around the
+  list, no column header row, no uppercase labels. Rows are divided by a faint hairline
+  (`divide-border/60`) and lift to `bg-elevated` on hover. Left to right:
+  - the mark: the agent's or harness's own icon (`SessionIcon`), a coloured letter or image with
+    no tile behind it;
+  - the name in semibold, with one muted line under it (an agent's job, a schedule's repeat, a
+    wake's message);
+  - at 700px and wider, the machine in muted text, then a time in mono (`2 minutes ago`,
+    `tomorrow 09:00`); narrower, they join the second line as `machine · time`;
+  - a state as a dot and a word (`StatusPill`), or a `Switch` where the row can be turned on and
+    off in place;
+  - actions in a kebab (`EllipsisVertical`, a 44px ghost icon button) opening a menu, with
+    destructive items last and in red. A row never carries a bordered or filled button.
+  - A row that is off or paused is dimmed, not hidden.
+
+  The bordered `ListCard` with a header row (`ListHead`) is for tables of settings-like records
+  (Machines, access), not for lists of sessions or agents.
 - **No narration:** titles without subtitles; a section says something only when it is empty.

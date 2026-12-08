@@ -1680,6 +1680,10 @@ type AgentScheduleSpec struct {
 	Zone *string `json:"zone,omitempty"`
 	// Optional assignment text.
 	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
 }
 
 type AgentScheduleState struct {
