@@ -73,6 +73,12 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     const nextModes = modesForHarness(harness, hostModes(harness))
     change({ harness, model: '', plan: draft.plan && nextModes.some((m) => m.plan) })
   }
+  // A new agent's choice that its machine no longer offers (the switch went off, say) falls back
+  // to one it does. An agent that exists keeps its harness.
+  const stranded = !profile && !!machine && !offers(machine, draft.harness)
+  useEffect(() => {
+    if (stranded) chooseHarness(harnesses[0])
+  })
   const allowedModes = modesForHarness(draft.harness, hostModes(draft.harness))
   const permission = resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode)
   const modes = profile && permission && !allowedModes.some((m) => m.id === permission.id) ? [permission, ...allowedModes] : allowedModes

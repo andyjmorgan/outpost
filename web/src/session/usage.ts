@@ -2,7 +2,7 @@
 // machine (each agent's sign-in lives there), so every online machine is asked and the same
 // account seen from two machines is shown once.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useFeature } from '../features'
 import { whileVisible } from '../lib'
 import { profileChoices, readUsage, type Usage } from '../outpost/catalog'
@@ -65,6 +65,8 @@ export function useAccounts(): Account[] | null {
                   .filter((harness) => info.host[harness]?.version && (harness !== 'grok' || supportsGrok(info.host)))
                   .flatMap(harness => profileChoices(harness, info.host[harness]?.profiles))
                   .map(async ({ id: harness, profile }) => {
+                    // The switch may have gone off while the machines were being asked.
+                    if (!live) return
                     const usage = await readUsage(h.hostId, harness, profile).catch(() => null)
                     if (!usage || usage.limits.length === 0) return
                     readings.push({ hostId: h.hostId, harness, profile, usage, machine })
@@ -93,5 +95,6 @@ export function useAccounts(): Account[] | null {
       stop()
     }
   }, [grok])
-  return accounts
+  // A reading taken while the switch was on is not shown once it is off.
+  return useMemo(() => (grok ? accounts : (accounts?.filter((a) => a.harness !== 'grok') ?? null)), [accounts, grok])
 }
