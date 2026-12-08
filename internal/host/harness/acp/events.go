@@ -564,8 +564,10 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 		rt.finishText()
 		t := rt.tools[u.ToolCallID]
 		if t == nil {
+			// An update for a call never announced (one that failed validation, say) opens it.
 			t = &Tool{Status: session.ItemRunning}
 			rt.tools[u.ToolCallID] = t
+			rt.toolOrder = append(rt.toolOrder, u.ToolCallID)
 		}
 		t.Name = cmp.Or(u.Name, t.Name, u.Title, rt.cfg.Name+" tool")
 		t.Title = cmp.Or(u.Title, t.Title)
@@ -625,35 +627,57 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 				t.Diffs = diffs
 			}
 		}
-		if rt.flavour.ToolCall(&State{rt}, u.ToolCallID, t, raw) {
-			return
-		}
-		out, cut := boundedTail(t.Output)
-		if len(t.Diffs) > 0 {
-			failure := ""
-			if t.Status == session.ItemFailed {
-				failure = out
-			}
-			rt.item(u.ToolCallID, "file_change", t.Status, t.Changes(failure))
-			return
-		}
-		if t.Kind == "execute" {
-			var in struct{ CommandLine, Cwd, ToolSummary string }
-			if json.Unmarshal(t.Input, &in) == nil && in.CommandLine != "" {
-				if t.ExitCode != nil && *t.ExitCode != 0 {
-					t.Status = session.ItemFailed
-				}
-				rt.item(u.ToolCallID, "command", t.Status, Object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
-				return
-			}
-		}
-		var input any = t.Input
-		if len(t.Input) > itemTextLimit {
-			input = Object{"omitted": true, "bytes": len(t.Input)}
-		}
-		rt.item(u.ToolCallID, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+		rt.reportTool(u.ToolCallID, t, raw)
 	default:
 		rt.unknown("update "+u.SessionUpdate, raw)
+	}
+}
+
+// reportTool reports a tool call as it now stands: the flavour's item for it, or else the
+// standard one.
+func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
+	if rt.flavour.ToolCall(&State{rt}, id, t, raw) {
+		return
+	}
+	out, cut := boundedTail(t.Output)
+	if len(t.Diffs) > 0 {
+		failure := ""
+		if t.Status == session.ItemFailed {
+			failure = out
+		}
+		rt.item(id, "file_change", t.Status, t.Changes(failure))
+		return
+	}
+	if t.Kind == "execute" {
+		var in struct{ CommandLine, Cwd, ToolSummary string }
+		if json.Unmarshal(t.Input, &in) == nil && in.CommandLine != "" {
+			if t.ExitCode != nil && *t.ExitCode != 0 {
+				t.Status = session.ItemFailed
+			}
+			rt.item(id, "command", t.Status, Object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
+			return
+		}
+	}
+	var input any = t.Input
+	if len(t.Input) > itemTextLimit {
+		input = Object{"omitted": true, "bytes": len(t.Input)}
+	}
+	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+}
+
+// closeTools settles each tool call the agent never finished reporting: one cut off by an
+// interrupt, or refused without a word, gets no last update. A call left open in a turn that
+// completed did not produce a result, so it failed; in any other turn it was cut off with it.
+func (rt *Runtime) closeTools(turn string) {
+	status := session.ItemInterrupted
+	if turn == session.TurnCompleted {
+		status = session.ItemFailed
+	}
+	for _, id := range rt.toolOrder {
+		if t := rt.tools[id]; t != nil && t.Status == session.ItemRunning {
+			t.Status = status
+			rt.reportTool(id, t, nil)
+		}
 	}
 }
 

@@ -58,6 +58,8 @@ type Flavour interface {
 	ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool
 	// ToolCall is offered a tool_call or tool_call_update once t holds what is known of the
 	// call, before the item is reported. True means the flavour reported it, or hid it.
+	// It is offered once more, with a nil update, for a call still running when its turn ends:
+	// t.Status is then how the call is being closed.
 	ToolCall(s *State, id string, t *Tool, update json.RawMessage) bool
 	// TurnEnding runs when a turn is over, before that is reported. The flavour may report
 	// what is still open, and change how the turn is said to have ended.

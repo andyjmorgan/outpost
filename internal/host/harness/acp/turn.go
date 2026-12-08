@@ -124,7 +124,7 @@ func (rt *Runtime) beginTurn() {
 	rt.failure = nil
 	rt.usage = nil
 	rt.result, rt.rpcError = nil, nil
-	rt.tools = map[string]*Tool{}
+	rt.tools, rt.toolOrder = map[string]*Tool{}, nil
 	rt.planKey = ""
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnStarted})
 }
@@ -194,6 +194,7 @@ func (rt *Runtime) end() {
 	rt.cancelRequests()
 	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
+	rt.closeTools(t.Status)
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})
 	rt.ended++
 }

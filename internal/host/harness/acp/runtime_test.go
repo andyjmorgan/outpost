@@ -459,6 +459,42 @@ func TestUnifiedDiff(t *testing.T) {
 	}
 }
 
+func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	if err := rt.StartTurn(session.TurnInput{Text: "dangle"}); err != nil {
+		t.Fatal(err)
+	}
+	events := turn(t, rt)
+	got := items(events)
+	// The turn completed without the call's result, so the call failed. The update for a call
+	// that was never announced is still an item.
+	if !strings.HasPrefix(got["d1"], "tool failed ") || !strings.HasPrefix(got["d2"], `tool failed {"input":null,"isError":true,"name":"unannounced"`) {
+		t.Fatalf("items: %v", got)
+	}
+	if last := events[len(events)-2]; last.Item == nil || last.Item.Key != "d1" {
+		t.Fatalf("the open call was not closed before the turn ended: %+v", last)
+	}
+
+	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, rt); e.Kind != session.EventTurnStarted {
+		t.Fatal(e)
+	}
+	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemRunning {
+		t.Fatal(e)
+	}
+	if err := rt.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemInterrupted {
+		t.Fatalf("the interrupted call was left running: %+v", e)
+	}
+	if e := next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
+		t.Fatal(e)
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
