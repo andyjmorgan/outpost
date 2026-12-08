@@ -842,6 +842,8 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
 const ELICITATION_OUTCOMES: Record<string, string> = { accept: 'Acknowledged', decline: 'Declined', cancel: 'Cancelled' }
 const FORM_OUTCOMES: Record<string, string> = { accept: 'Submitted', decline: 'Declined', cancel: 'Cancelled' }
+// Grok's plan can also be dropped (cancel): planning stops, where declining asks for another.
+const PLAN_OUTCOMES: Record<string, string> = { accept: 'Plan approved', decline: 'Kept planning', cancel: 'Plan abandoned' }
 
 const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion)
 
@@ -984,9 +986,7 @@ export function RequestControl({
               ? 'Answered'
               : 'Skipped'
             : r.kind === 'plan'
-              ? r.resolution?.decision === 'accept'
-                ? 'Plan approved'
-                : 'Kept planning'
+              ? (PLAN_OUTCOMES[r.resolution?.decision ?? ''] ?? 'Kept planning')
               : ((isURLRequest ? ELICITATION_OUTCOMES : isForm ? FORM_OUTCOMES : RESOLVED)[r.resolution?.decision ?? ''] ?? 'Answered')
     const answers = Object.values(r.resolution?.answers ?? {})
       .flat()

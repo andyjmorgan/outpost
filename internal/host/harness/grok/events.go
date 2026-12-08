@@ -7,68 +7,31 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
-	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
-
-// Requests Grok makes with its own extensions. They are not shown yet, and a request with no
-// answer holds its turn for ever, so each is given the answer that is safest for a person who
-// cannot see it, with a notice of what happened.
-var unshown = map[string]struct {
-	result object
-	notice string
-}{
-	// The question goes unanswered; Grok carries on without the answer.
-	"_x.ai/ask_user_question": {object{"outcome": "cancelled"}, "Grok asked a question that Outpost cannot show yet. It was told there was no answer."},
-	// Approving would let a plan nobody read be built. Asking for a revision has Grok present it
-	// again in the same turn, for ever. Abandoning builds nothing, ends the turn and leaves plan
-	// mode; the next turn goes back into it if the session is still set to plan.
-	"_x.ai/exit_plan_mode": {object{"outcome": "abandoned"}, "Grok presented a plan for approval, which Outpost cannot show yet. The plan was not approved and nothing was built. Send a message to carry on."},
-	"_x.ai/mcp/elicit":     {object{"outcome": "cancel"}, "A tool server asked for input that Outpost cannot show for Grok yet. The request was cancelled."},
-}
-
-func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
-	r, ok := unshown[method]
-	if !ok {
-		return false
-	}
-	s.Reply(id, r.result)
-	// A sub-agent's request, or one made with no turn open, is answered the same way. The notice
-	// belongs to a turn of this session, and is not put into one that did not ask.
-	var p struct {
-		SessionID string `json:"sessionId"`
-	}
-	_ = json.Unmarshal(params, &p)
-	if !s.Active() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
-		return true
-	}
-	s.FinishText()
-	body, _ := json.Marshal(object{"text": r.notice, "level": "warning"})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
-	return true
-}
 
 // Notifications that need nothing done. The first group is Grok keeping its own apps' chrome up
 // to date. prompt_complete repeats what the answer to session/prompt says, which is what ends
 // the turn here.
 var quietMethods = map[string]bool{
-	"_x.ai/queue/changed": true, "_x.ai/sessions/changed": true, "_x.ai/settings/update": true,
+	"_x.ai/sessions/changed": true, "_x.ai/settings/update": true,
 	"_x.ai/announcements/update": true, "_x.ai/mcp_initialized": true, "_x.ai/mcp/init_progress": true,
 	"_x.ai/mcp/tools_changed": true, "_x.ai/agent_host/session_ended": true,
 	"_x.ai/session/prompt_complete": true,
 
-	// Not handled yet, and not unknown: steering and MCP requests, then background commands,
-	// sub-agents and the turns Grok starts by itself when they finish.
-	"_x.ai/session/interjection": true, "_x.ai/mcp/elicit_complete": true, "_x.ai/mcp/sign_in": true,
+	// Not handled yet, and not unknown: a tool server's link and sign-in, then background
+	// commands, sub-agents and the turns Grok starts by itself when they finish.
+	"_x.ai/mcp/elicit_complete": true, "_x.ai/mcp/sign_in": true,
 	"_x.ai/task_backgrounded": true, "_x.ai/task_completed": true, "_x.ai/monitor_event": true,
 	"_x.ai/session/update": true,
 }
 
-// The kinds of _x.ai/session_notification that need nothing done. turn_completed and
-// response_completed repeat usage the prompt's answer carries; the title comes as a standard
-// session_info_update as well as session_summary_generated; model_changed reports the choice
-// before the one just made, so the answer to session/set_config_option is what is believed.
+// The kinds of _x.ai/session_notification that need nothing done. response_completed repeats
+// usage the prompt's answer carries; the title comes as a standard session_info_update as well
+// as session_summary_generated; model_changed reports the choice before the one just made, so
+// the answer to session/set_config_option is what is believed; interaction_resolved and
+// plan_executing follow an answer this client gave.
 var quietKinds = map[string]bool{
-	"turn_completed": true, "response_started": true, "response_completed": true,
+	"response_started": true, "response_completed": true,
 	"session_summary_generated": true, "last_turn_summary": true, "model_changed": true,
 	"interaction_resolved": true, "hook_run_started": true, "hook_execution": true, "hooks_changed": true,
 
@@ -79,31 +42,61 @@ var quietKinds = map[string]bool{
 }
 
 func (f *flavour) Notification(s *acp.State, method string, params json.RawMessage) bool {
-	if quietMethods[method] {
-		return true
+	// A sub-agent is a session of its own on the same connection, and says what its own queue
+	// and turns are doing. None of that is this session's.
+	var of struct {
+		SessionID string `json:"sessionId"`
 	}
-	if method != "_x.ai/session_notification" {
+	_ = json.Unmarshal(params, &of)
+	switch {
+	case of.SessionID != "" && of.SessionID != s.SessionID():
+		return true
+	case quietMethods[method]:
+		return true
+	case method == "_x.ai/queue/changed":
+		f.queued(s, params)
+		return true
+	case method == "_x.ai/session/interjection":
+		f.interjected(params)
+		return true
+	case method != "_x.ai/session_notification":
 		return false
 	}
 	var p struct {
-		Update struct{ SessionUpdate string }
+		Update struct {
+			SessionUpdate string
+			PromptID      string `json:"prompt_id"`
+			StopReason    string `json:"stop_reason"`
+			Usage         *tokens
+			Error         *acp.RPCError
+		}
 	}
 	_ = json.Unmarshal(params, &p)
-	if !quietKinds[p.Update.SessionUpdate] {
-		s.Unknown("notification "+method+" "+p.Update.SessionUpdate, params)
+	switch u := p.Update; {
+	case u.SessionUpdate == "turn_completed":
+		// The answer to session/prompt says the same of a turn that has one. A turn Grok made
+		// of a steered message has no other end.
+		if strings.HasPrefix(u.PromptID, remoteTurn) {
+			f.remoteEnded(s, u.PromptID, u.StopReason, u.Usage, u.Error)
+		} else if id := wakeTurn(u.PromptID); id != "" {
+			f.wakeEnded(s, id, u.StopReason, u.Usage, u.Error)
+		}
+	case !quietKinds[u.SessionUpdate]:
+		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
 	}
 	return true
 }
 
 // A turn Grok starts by itself, when a background command or a sub-agent finishes, sends its
-// updates under a prompt id of its own making.
-func wakeTurn(promptID string) bool {
-	for _, prefix := range []string{"task-completed-", "subagent-completed-", "remote-turn-"} {
-		if strings.HasPrefix(promptID, prefix) {
-			return true
-		}
+// updates under a prompt id of its own making: what woke it, "#", and the id Grok names it by
+// as remote-turn-<id> when it says what it is running. wakeTurn is that name, or "" for any
+// other prompt id. What woke it may itself hold a "#", so the id is what follows the last.
+func wakeTurn(promptID string) string {
+	i := strings.LastIndex(promptID, "#")
+	if i < 0 || !(strings.HasPrefix(promptID, "task-completed-") || strings.HasPrefix(promptID, "subagent-completed-")) {
+		return ""
 	}
-	return false
+	return remoteTurn + promptID[i+1:]
 }
 
 func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
@@ -117,10 +110,15 @@ func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
 	}
 	_ = json.Unmarshal(update, &u)
 	_ = json.Unmarshal(meta, &m)
-	if wakeTurn(m.PromptID) {
+	switch {
+	case wakeTurn(m.PromptID) != "":
 		// Wake turns are not shown yet. Dropped here, one that overlaps a turn the person
 		// started cannot put its text and tool calls into that turn.
 		return true
+	case strings.HasPrefix(m.PromptID, remoteTurn):
+		if !f.begin(s, m.PromptID) {
+			return true // said after the turn was over: it is not the next turn's
+		}
 	}
 	switch u.SessionUpdate {
 	case "user_message_chunk":
@@ -165,27 +163,25 @@ func (f *flavour) ForeignUpdate(*acp.State, string, json.RawMessage) bool { retu
 // context size under _meta, why a turn was cancelled, and what kind of error ended it.
 func (f *flavour) TurnEnding(s *acp.State, t *acp.Turn) {
 	clear(f.calls)
-	type usage struct {
-		InputTokens, OutputTokens, CachedReadTokens, CacheCreationTokens, ReasoningTokens int64
-	}
+	t.Steered = f.turnOver()
+	extra := f.extra
+	f.extra = nil
+	defer func() { t.Usage = sum(t.Usage, extra) }()
 	var r struct {
 		Meta struct {
-			usage
-			Usage                *usage
+			tokens
+			Usage                *tokens
 			TotalTokens          int64
 			CancellationCategory string
 		} `json:"_meta"`
 	}
 	if json.Unmarshal(t.Result, &r) == nil {
-		u := &r.Meta.usage
+		u := &r.Meta.tokens
 		if r.Meta.Usage != nil {
 			u = r.Meta.Usage
 		}
-		if u.InputTokens > 0 || u.OutputTokens > 0 {
-			// Grok counts cached tokens in its input. A turn's input here is what was not
-			// read from or written to the cache, as it is for Claude: clients add the three.
-			t.Usage = &session.Usage{Input: max(u.InputTokens-u.CachedReadTokens-u.CacheCreationTokens, 0), Output: u.OutputTokens,
-				CacheRead: u.CachedReadTokens, CacheWrite: u.CacheCreationTokens, Reasoning: u.ReasoningTokens}
+		if got := u.session(); got != nil {
+			t.Usage = got
 		}
 		f.context(s, r.Meta.TotalTokens)
 		// Declining an approval ends Grok's turn as cancelled. Nobody interrupted it and
@@ -197,6 +193,22 @@ func (f *flavour) TurnEnding(s *acp.State, t *acp.Turn) {
 	if t.Error != nil && t.Status == session.TurnFailed {
 		t.Failure = failure(t.Error)
 	}
+}
+
+// tokens is a turn's token counts as Grok gives them.
+type tokens struct {
+	InputTokens, OutputTokens, CachedReadTokens, CacheCreationTokens, ReasoningTokens int64
+}
+
+// session is u as a turn's usage, or nil when Grok counted nothing.
+func (u *tokens) session() *session.Usage {
+	if u == nil || (u.InputTokens == 0 && u.OutputTokens == 0) {
+		return nil
+	}
+	// Grok counts cached tokens in its input. A turn's input here is what was not read from or
+	// written to the cache, as it is for Claude: clients add the three.
+	return &session.Usage{Input: max(u.InputTokens-u.CachedReadTokens-u.CacheCreationTokens, 0), Output: u.OutputTokens,
+		CacheRead: u.CachedReadTokens, CacheWrite: u.CacheCreationTokens, Reasoning: u.ReasoningTokens}
 }
 
 // failure classes the JSON-RPC error a turn ended with.

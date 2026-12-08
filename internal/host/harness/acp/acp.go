@@ -99,6 +99,9 @@ type Turn struct {
 	// the turn was not ended by one.
 	Result json.RawMessage
 	Error  *RPCError
+	// Steered is for the flavour to fill in: the ids of messages steered into the turn that it
+	// ended without taking in, when the agent answers them next in a turn it starts itself.
+	Steered []string
 }
 
 // RPCError is a JSON-RPC error from the agent.
@@ -140,6 +143,11 @@ func (s *State) Unknown(where string, raw json.RawMessage) { s.rt.unknown(where,
 // Active reports whether a turn is open.
 func (s *State) Active() bool { return s.rt.active() }
 
+// Asking reports whether a request from the agent may be put to the person: a turn is open and
+// they have not stopped it. One that may not is answered at once as if cancelled, or the agent
+// waits on it for ever.
+func (s *State) Asking() bool { return s.rt.asking() }
+
 // Send reports an event. FinishText first when it should follow the text streamed so far.
 func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
 
@@ -147,10 +155,11 @@ func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
 func (s *State) FinishText() { s.rt.finishText() }
 
 // BeginTurn opens a turn the agent started by itself, which no session/prompt reply will end.
-// It reports false, and does nothing, when a turn is already open.
+// It reports false, and does nothing, when a turn is already open, or once the agent has
+// exited: the exit is the last thing reported.
 func (s *State) BeginTurn() bool {
 	rt := s.rt
-	if rt.active() {
+	if rt.gone || rt.active() {
 		return false
 	}
 	rt.driven = true
@@ -158,8 +167,21 @@ func (s *State) BeginTurn() bool {
 	return true
 }
 
-// EndTurn ends the turn BeginTurn opened. Prompts steered into it keep it open until they
-// are answered too.
+// HoldTurn keeps the open turn open until EndTurn, whatever the answers to its prompts say:
+// a turn of the agent's own is running in it. It reports false when no turn is open.
+func (s *State) HoldTurn() bool {
+	if !s.rt.active() {
+		return false
+	}
+	s.rt.driven = true
+	return true
+}
+
+// Prompting reports whether a prompt sent in the open turn is still unanswered.
+func (s *State) Prompting() bool { return len(s.rt.prompts) > 0 }
+
+// EndTurn ends the turn BeginTurn opened, or lets go of one HoldTurn kept. Prompts sent in it
+// keep it open until they are answered too.
 func (s *State) EndTurn(status string, failure *session.Failure, usage *session.Usage) {
 	rt := s.rt
 	if !rt.driven {
@@ -189,7 +211,7 @@ func (s *State) Reply(id json.RawMessage, result Object) {
 }
 
 // OpenRequest puts a request from the agent to the person, under open.Key or else the
-// request's id. answer turns the person's answer into the result sent back; its error refuses
+// request's id. The caller has checked Asking. answer turns the person's answer into the result sent back; its error refuses
 // the answer and leaves the request open. cancelled is the result sent if the turn ends or is
 // interrupted first.
 func (s *State) OpenRequest(id json.RawMessage, open *session.RequestOpen, answer func(session.Answer) (Object, error), cancelled Object) {

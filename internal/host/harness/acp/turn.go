@@ -129,6 +129,11 @@ func (rt *Runtime) steerable(in session.TurnInput) error {
 // A turn is open while a prompt awaits its reply, or from a flavour's BeginTurn to its EndTurn.
 func (rt *Runtime) active() bool { return len(rt.prompts) > 0 || rt.driven }
 
+// A request may be put to the person while a turn is open that they have not stopped. Stopping
+// one answers the requests open then; one that arrives after it, before the agent has wound the
+// turn up, would be shown with nobody waiting and hold the agent for ever.
+func (rt *Runtime) asking() bool { return rt.active() && !rt.interrupted }
+
 func (rt *Runtime) beginTurn() {
 	rt.turnStatus = session.TurnCompleted
 	rt.interrupted = false
@@ -208,6 +213,6 @@ func (rt *Runtime) end() {
 	rt.closeTools(rt.turnStatus)
 	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Interrupted: rt.interrupted, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
-	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})
+	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage, Steered: t.Steered})
 	rt.ended++
 }

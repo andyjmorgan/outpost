@@ -46,7 +46,8 @@ type Runtime struct {
 	sid                     string
 	calls                   map[int64]chan frame
 	prompts                 map[int64]bool
-	driven                  bool // a turn the flavour opened, with no prompt of its own
+	driven                  bool // a turn the flavour opened or holds open, with no prompt of its own
+	gone                    bool // the agent has exited
 	result                  json.RawMessage
 	rpcError                *RPCError
 	requests                map[string]pending
@@ -282,6 +283,9 @@ func (rt *Runtime) read(output io.Reader, gone func()) {
 	// would let the service dispatch queued work to a process that has died.
 	exit := session.AdapterEvent{Kind: session.EventExit}
 	rt.mu.Lock()
+	// Nothing the agent asked can be answered now. The exit closes each request for the person.
+	clear(rt.requests)
+	rt.gone = true
 	if rt.active() {
 		clear(rt.prompts)
 		rt.driven = false
