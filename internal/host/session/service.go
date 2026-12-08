@@ -1286,6 +1286,11 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		// them all without asking, which only a session in full access may.
 		localKey += "\x00" + ModeFullAccess
 	}
+	if slices.Contains(caps.ModesAtStart, sess.Mode) {
+		// The mode is a launch flag of the process, so a process started for another mode
+		// cannot take it.
+		localKey += "\x00mode:" + sess.Mode
+	}
 	if l.rt != nil {
 		if revision == l.agentRevision && localKey == l.localMCP && (!caps.EffortAtStart || l.effort == effort) {
 			return l.rt, nil

@@ -50,6 +50,11 @@ type Capabilities struct {
 	// process starts (e.g. --dangerously-skip-permissions). Moving into or out of full access
 	// (with Plan off) restarts the process before the next idle turn, even without Outpost MCP.
 	FullAccessAtStart bool
+	// ModesAtStart are the permission modes that are fixed when the process starts (a launch
+	// flag selects them). Moving into, out of or between them restarts the process before the
+	// next idle turn, as FullAccessAtStart does for full access; a move between two modes
+	// that are not listed does not. Plan does not come into it.
+	ModesAtStart []string
 	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
 	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
 	Fork string
