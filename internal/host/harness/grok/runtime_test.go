@@ -566,11 +566,6 @@ func TestWakeTurnAndChildSessionStayOut(t *testing.T) {
 			t.Fatalf("a sub-agent's request reached the person: %+v", e)
 		}
 	}
-	if err := rt.Steer(session.TurnInput{Text: "more"}); err == nil {
-		t.Fatal("steered with a second prompt, which Grok queues as a turn of its own")
-	} else if missed := (*session.TurnEndedError)(nil); !errors.As(err, &missed) {
-		t.Fatalf("steer: %v", err)
-	}
 }
 
 func TestCatalog(t *testing.T) {

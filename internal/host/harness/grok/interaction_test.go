@@ -4,12 +4,16 @@ package grok
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // written is what the adapter wrote to the CLI.
@@ -311,4 +315,99 @@ func TestExitWithAnOpenRequest(t *testing.T) {
 	if got := w.with(`"result"`); len(got) != 0 {
 		t.Fatalf("written after the exit: %q", got)
 	}
+}
+
+func TestSteer(t *testing.T) {
+	// held starts a turn that waits, and returns once it is running.
+	held := func(t *testing.T, word string) (session.Runtime, *written) {
+		a := fixture(t)
+		w := tap(a)
+		rt := connect(t, a, session.Session{Mode: session.ModeFullAccess})
+		if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
+			t.Fatal(err)
+		}
+		until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
+		return rt, w
+	}
+	// own reads the turn Grok starts by itself for a message it did not take into the turn.
+	own := func(t *testing.T, rt session.Runtime) {
+		t.Helper()
+		events := rest(t, rt, true)
+		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "late: more" || len(e.Steered) != 0 {
+			t.Fatalf("Grok's own turn: %+v %q", e, saidIn(events))
+		}
+	}
+
+	t.Run("into the turn", func(t *testing.T) {
+		rt, w := held(t, "hold")
+		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
+			t.Fatal(err)
+		}
+		events := rest(t, rt, false)
+		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "steered: more" || len(e.Steered) != 0 {
+			t.Fatalf("turn: %+v %q", e, saidIn(events))
+		}
+		if got := w.with("_x.ai/interject"); len(got) != 1 || !strings.Contains(got[0], `"method":"_x.ai/interject","params":{"sessionId":"9d0b2a51-6f0e-4c58-9a35-0c1f6f1a7e10","text":"more"}`) {
+			t.Fatalf("sent %q", got)
+		}
+		// With the turn over there is nothing to steer into: the service makes it the next turn.
+		err := rt.Steer(session.TurnInput{Text: "more", TurnsEnded: 1})
+		if missed := (*session.TurnEndedError)(nil); !errors.As(err, &missed) || len(w.with("_x.ai/interject")) != 1 {
+			t.Fatalf("steer after the turn: %v", err)
+		}
+	})
+	// Grok's interject takes text only, so a message with a picture is handed back to be the
+	// next turn, where its picture goes with it.
+	t.Run("with an image", func(t *testing.T) {
+		rt, w := held(t, "hold")
+		png := filepath.Join(testdir.New(t), "pixel.png")
+		if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := rt.Steer(session.TurnInput{Text: "look", Images: []string{png}})
+		if missed := (*session.TurnEndedError)(nil); !errors.As(err, &missed) || len(w.with("_x.ai/interject")) != 0 {
+			t.Fatalf("steer: %v, sent %q", err, w.with("_x.ai/interject"))
+		}
+	})
+	// Sent as the turn was stopping, the message is queued by Grok and run as a turn of its
+	// own. The turn's end names it, so the service gives it the turn that is coming.
+	t.Run("as the turn stops", func(t *testing.T) {
+		rt, _ := held(t, "hold-late")
+		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
+			t.Fatal(err)
+		}
+		events := rest(t, rt, false)
+		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "too late for it" || !slices.Equal(e.Steered, []string{"m1"}) {
+			t.Fatalf("turn: %+v %q", e, saidIn(events))
+		}
+		own(t, rt)
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("the session did not go on: %s", got)
+		}
+	})
+	// Sent as the turn ended at Grok's end, before this side knew: Grok starts a turn for it
+	// at once, which is shown as a turn Grok started.
+	t.Run("as the turn ends", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
+			t.Fatal(err)
+		}
+		if e := end(t, rest(t, rt, false)); e.Status != session.TurnCompleted || len(e.Steered) != 0 {
+			t.Fatalf("turn: %+v", e)
+		}
+		own(t, rt)
+	})
+	// Stopped by the person with a message still in Grok's queue: no turn is promised for it.
+	t.Run("then stopped", func(t *testing.T) {
+		rt, _ := held(t, "hold-late")
+		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "stay"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.Interrupt(); err != nil {
+			t.Fatal(err)
+		}
+		if e := end(t, rest(t, rt, false)); e.Status != session.TurnInterrupted || len(e.Steered) != 0 {
+			t.Fatalf("turn: %+v", e)
+		}
+	})
 }

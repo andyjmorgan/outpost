@@ -38,11 +38,11 @@ func SupportsACP(version string) bool {
 
 func (*Adapter) Harness() string { return session.HarnessGrok }
 
-// Steer is off: a second session/prompt is queued by Grok as a turn of its own, so the
-// service queues instead. Model and effort are session options, and every approval follows the
-// mode live, so nothing but the two launch-flag modes needs a new process.
+// A message is steered into a running turn with Grok's own _x.ai/interject. Model and effort
+// are session options, and every approval follows the mode live, so nothing but the two
+// launch-flag modes needs a new process.
 func (*Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{ModesAtStart: []string{session.ModeAcceptEdits, session.ModeAuto}}
+	return session.Capabilities{Steer: true, ModesAtStart: []string{session.ModeAcceptEdits, session.ModeAuto}}
 }
 
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
