@@ -143,6 +143,11 @@ func (s *State) Unknown(where string, raw json.RawMessage) { s.rt.unknown(where,
 // Active reports whether a turn is open.
 func (s *State) Active() bool { return s.rt.active() }
 
+// Asking reports whether a request from the agent may be put to the person: a turn is open and
+// they have not stopped it. One that may not is answered at once as if cancelled, or the agent
+// waits on it for ever.
+func (s *State) Asking() bool { return s.rt.asking() }
+
 // Send reports an event. FinishText first when it should follow the text streamed so far.
 func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
 
@@ -192,7 +197,7 @@ func (s *State) Reply(id json.RawMessage, result Object) {
 }
 
 // OpenRequest puts a request from the agent to the person, under open.Key or else the
-// request's id. answer turns the person's answer into the result sent back; its error refuses
+// request's id. The caller has checked Asking. answer turns the person's answer into the result sent back; its error refuses
 // the answer and leaves the request open. cancelled is the result sent if the turn ends or is
 // interrupted first.
 func (s *State) OpenRequest(id json.RawMessage, open *session.RequestOpen, answer func(session.Answer) (Object, error), cancelled Object) {

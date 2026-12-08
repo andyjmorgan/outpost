@@ -281,7 +281,7 @@ func (rt *Runtime) receive(f frame) {
 	}
 	switch f.Method {
 	case "session/request_permission":
-		if (p.SessionID != "" && !match) || !rt.active() {
+		if (p.SessionID != "" && !match) || !rt.asking() {
 			rt.reply(Object{"id": f.ID, "result": Object{"outcome": Object{"outcome": "cancelled"}}})
 			return
 		}
@@ -292,7 +292,7 @@ func (rt *Runtime) receive(f frame) {
 		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
 	case "elicitation/create":
 		fm, ok := mcpform.Parse(p.RequestedSchema)
-		if !ok || (p.Mode != "" && p.Mode != "form") || (p.SessionID != "" && !match) || !rt.active() {
+		if !ok || (p.Mode != "" && p.Mode != "form") || (p.SessionID != "" && !match) || !rt.asking() {
 			rt.reply(Object{"id": f.ID, "result": Object{"action": "decline"}})
 			return
 		}
