@@ -763,19 +763,25 @@ session on it.
   arrives when the turn is already over at Grok's end starts its turn at once, named as running in
   `_x.ai/queue/changed` before the interject is answered. Such a turn has no `session/prompt`: its
   updates carry `_meta.promptId: "remote-turn-…"` and a `turn_completed` notification ends it,
-  with its stop reason, error and usage. One that ends without an update is reported all the same.
+  with its stop reason, error and usage. The host opens the turn when Grok names it as running, so
+  one that begins by asking the person something can be shown, and one that ends without an update
+  is reported all the same. A `turn_completed` said twice ends one turn.
 - The end of each turn names in `Steered` the message Grok answers next (the first in its queue, or
   one still on its way when the turn ended), and the service gives it the coming turn. This holds
   for a stopped turn too: `session/cancel` stops the running turn only and leaves the queue. Grok
   names neither the message a queue entry was made of nor an interject, so they are matched by
   order: messages go one at a time, and once Grok queues one of a turn it queues those after it.
-  When the turn that was named does not come (Grok refused the message, or read it somewhere
-  else), the host opens and ends it itself, as failed or as empty.
+  When the turn that was named does not come (Grok refused the message, read it somewhere else,
+  or took its entry out of the queue without running it), the host opens and ends it itself, as
+  failed or as empty. What Grok did with a message outweighs a lost answer to the interject: one
+  it said back, queued or began to answer is never reported as failed or sent again.
 - Grok runs one turn at a time, and a `session/prompt` sent while it has a turn of its own to run
   waits behind that. The host does not send one while it knows such a turn is coming. If one was
   sent first, the person sees a single turn, the prompt's: Grok's answer to the earlier message, a
   notice where that ends (a warning with the error if it failed), then the prompt's answer. The
-  prompt's answer alone ends the turn; the usage of both is counted.
+  same holds the other way round, when Grok's own turn begins before the answer to the prompt
+  before it has arrived: the open turn takes it in. The turn ends when both are over, and the
+  usage of both is counted.
 - A turn Grok started itself is ended by its `turn_completed`, by the person (Grok answers
   `session/cancel` with `turn_completed`, `stop_reason: "cancelled"`) or by the process exiting.
 - No forking yet, and no stopping of a single background task.

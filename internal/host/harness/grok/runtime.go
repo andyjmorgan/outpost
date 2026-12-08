@@ -58,7 +58,8 @@ type flavour struct {
 	queue   []string         // the turns of its own in Grok's queue, as it last listed them
 	running string           // the turn of its own Grok last said it was running
 	remote  string           // the turn of Grok's own that is open here, when one is
-	inside  map[string]bool  // turns of Grok's own running inside the turn of a prompt
+	inside  map[string]bool  // turns of Grok's own running inside a turn that was open already
+	over    []string         // the turns of its own Grok last said were over
 	extra   *session.Usage   // what those used, to count with the turn they ran in
 }
 

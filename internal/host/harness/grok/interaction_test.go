@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
@@ -629,4 +630,86 @@ func TestPromptSentBeforeATurnOfGroksOwn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Grok's own word on what it did with a message outweighs the order its messages arrive in,
+// and an answer that never comes.
+func TestSteerOrderings(t *testing.T) {
+	// The turn is over at Grok's end and the message's own has begun before the prompt's answer
+	// arrives: one turn, held open until both are done, with the usage of both.
+	t.Run("its turn begins before the prompt is answered", func(t *testing.T) {
+		rt, _ := held(t, "hold-early")
+		send(t, rt, "more")
+		e := ended(t, rt, false, session.TurnCompleted, "late: more, and on")
+		if e.Usage == nil || e.Usage.Output != 2*used.Output {
+			t.Fatalf("usage: %+v", e.Usage)
+		}
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("a second turn was made of it: %s", got)
+		}
+	})
+	// The interject is never answered, but Grok queued the message: no failed turn is made up
+	// beside the one Grok runs.
+	t.Run("queued and the interject never answered", func(t *testing.T) {
+		interjectWait = 300 * time.Millisecond
+		defer func() { interjectWait = 15 * time.Second }()
+		rt, _ := held(t, "hold-late")
+		send(t, rt, "wait-mute")
+		ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
+		if got := saidIn(turn(t, rt, "report")); !strings.HasPrefix(got, "late: wait-mute") || !strings.Contains(got, "mode=default") {
+			t.Fatalf("said: %q", got)
+		}
+	})
+	// Promised, then taken out of Grok's queue without being run, with no turn open to notice.
+	t.Run("its queue entry goes without running", func(t *testing.T) {
+		rt, _ := held(t, "hold-late")
+		send(t, rt, "vanish")
+		ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
+		if e := ended(t, rt, true, session.TurnFailed, ""); e.Failure == nil || !strings.Contains(e.Failure.Message, "dropped the message") {
+			t.Fatalf("turn: %+v %+v", e, e.Failure)
+		}
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("the session did not go on: %s", got)
+		}
+	})
+	// Its turn begins with a question, before any update: Grok saying it runs is what opens it.
+	t.Run("its turn begins by asking", func(t *testing.T) {
+		rt, w := held(t, "hold-race")
+		send(t, rt, "ask-first")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		if e := next(t, rt); e.Kind != session.EventTurnStarted {
+			t.Fatalf("Grok's turn did not start: %+v", e)
+		}
+		r := until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened }).Request
+		if err := rt.Answer(r.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"q0": {"Red"}}}); err != nil {
+			t.Fatal(err)
+		}
+		ended(t, rt, false, session.TurnCompleted, `answered: {"answers": {"Which colour?": "Red"}, "outcome": "accepted"}`)
+		if got := w.answer(t, "5"); !strings.Contains(got, `"accepted"`) {
+			t.Fatalf("answer: %s", got)
+		}
+	})
+	t.Run("its turn is said to end twice", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, "twice")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		if e := ended(t, rt, true, session.TurnCompleted, "late: twice"); e.Usage != nil {
+			t.Fatalf("usage counted from the repeat: %+v", e.Usage)
+		}
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("a second turn was made of it: %s", got)
+		}
+	})
+	// The process goes as the message does: the exit is the last thing said.
+	t.Run("the process exits with the interject unanswered", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		_ = rt.Steer(session.TurnInput{MessageID: "m1", Text: "die-now"})
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		if e := next(t, rt); e.Kind != session.EventExit {
+			t.Fatalf("after the exit: %+v", e)
+		}
+		if e, ok := <-rt.Events(); ok {
+			t.Fatalf("said after the exit: %+v", e)
+		}
+	})
 }

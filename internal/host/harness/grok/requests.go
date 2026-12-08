@@ -46,8 +46,15 @@ func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, param
 	// plan it was told to revise, say), and nobody is there to answer.
 	var p struct {
 		SessionID string `json:"sessionId"`
+		Meta      struct {
+			PromptID string `json:"promptId"`
+		} `json:"_meta"`
 	}
 	_ = json.Unmarshal(params, &p)
+	// A turn of Grok's own may begin by asking: the request then opens it.
+	if strings.HasPrefix(p.Meta.PromptID, remoteTurn) {
+		f.begin(s, p.Meta.PromptID)
+	}
 	if !s.Asking() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
 		s.Reply(id, a.unseen)
 		return true

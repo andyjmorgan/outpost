@@ -257,6 +257,11 @@ def remote_turn(rid, said, named=False):
     global lingering
     if not named:
         queue_changed(rid)
+    if said == "ask-first":
+        # It begins by asking, before it has said anything.
+        asking.append(rid)
+        ask(5, "_x.ai/ask_user_question", "remote-ask", questions=QUESTIONS[1:], mode="default")
+        return
     if said not in ("silent", "fail"):  # these two end without an update
         text("late: " + said, meta={"promptId": rid, "turnStartMs": 1796762471680})
     if said == "linger":
@@ -270,6 +275,9 @@ def remote_turn(rid, said, named=False):
         note("turn_completed", prompt_id=rid, stop_reason="error", error=error, usage=USAGE, elapsed_ms=585)
     else:
         note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+    if said == "twice":
+        note("turn_completed", prompt_id=rid, stop_reason="end_turn", usage=USAGE, elapsed_ms=7919)
+asking = []  # the turns of Grok's own that are waiting on a question
 def run_queue():
     """Grok runs what is queued, one turn after another, when nothing else is running."""
     while queue and lingering is None:
@@ -375,6 +383,8 @@ for line in sys.stdin:
             # The turn ended as the message was on its way.
             finish(held)
             held = None
+        if said == "die-now":
+            sys.exit()
         if holding == "hold-race-refused":
             send(id=id, error={"code": -32603, "message": "Internal error", "data": {"message": "The session is closing."}})
             continue
@@ -402,9 +412,22 @@ for line in sys.stdin:
             send(id=id, result={"result": {"status": "queued"}})
             remote_turn(rid, said, named=True)
             run_queue()
+        elif holding == "hold-early":
+            # The turn is over and the message's own has begun before the prompt is answered.
+            send(id=id, result={"result": {"status": "queued"}})
+            rid = remote_id()
+            own = {"promptId": rid, "turnStartMs": 1796762471680}
+            queue_changed(rid)
+            text("late: " + said, meta=own)
+            finish(held)
+            held = None
+            text(", and on", meta=own)
+            queue_changed()
+            note("turn_completed", prompt_id=rid, stop_reason="end_turn", usage=USAGE, elapsed_ms=7919)
         elif holding == "hold-late" or (holding == "hold-twice" and steers > 1):
             # The turn was stopping: the message waits in the queue and runs once it has.
-            send(id=id, result={"result": {"status": "queued"}})
+            if "mute" not in said:  # "mute": the interject is never answered
+                send(id=id, result={"result": {"status": "queued"}})
             queue.append({"id": remote_id(), "text": said})
             queue_changed(prompt_id)
             if said in ("stay", "and stay"):
@@ -412,7 +435,11 @@ for line in sys.stdin:
             text("too late for it")
             finish(held)
             held = None
-            if not said.startswith("wait"):  # "wait": the next prompt arrives before it has said anything
+            if said == "vanish":
+                # Taken out of the queue without being run.
+                queue.clear()
+                queue_changed()
+            elif not said.startswith("wait"):  # "wait": the next prompt arrives before it has said anything
                 run_queue()
         else:
             # Read at the model's next step, in the same turn.
@@ -549,6 +576,12 @@ for line in sys.stdin:
                        _meta={"toolNotRun": "rejected"})
                 finish(held, "cancelled", cancellationCategory="PermissionRejected",
                        cancellationContext={"tool_name": "search_replace", "reason": "User rejected the execution"})
+        elif what == "remote-ask":
+            rid = asking.pop()
+            text("answered: " + json.dumps(msg["result"], sort_keys=True), meta={"promptId": rid, "turnStartMs": 1796762471680})
+            queue_changed()
+            note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+            continue
         elif what == "child-question":
             assert msg["result"] == {"outcome": "cancelled"}, msg
         elif what == "late-plan":

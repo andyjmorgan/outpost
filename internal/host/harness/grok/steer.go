@@ -43,6 +43,9 @@ type steer struct {
 	promised bool   // the service has been told that turn is coming, and waits for it
 }
 
+// interjectWait is how long Grok has to answer an interject.
+var interjectWait = 15 * time.Second
+
 // Steer takes text only: _x.ai/interject has nowhere to put an image, and ignores one sent
 // with it. A message with images is handed back, to be the next turn with its images.
 func (f *flavour) Steer(rt *acp.Runtime, in session.TurnInput, _ []acp.Object) error {
@@ -60,7 +63,7 @@ func (f *flavour) Steer(rt *acp.Runtime, in session.TurnInput, _ []acp.Object) e
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), interjectWait)
 	defer cancel()
 	err = rt.Call(ctx, "_x.ai/interject", object{"sessionId": rt.SessionID(), "text": in.Text}, nil)
 	rt.Do(func(s *acp.State) { err = f.answered(s, st, err) })
@@ -70,33 +73,43 @@ func (f *flavour) Steer(rt *acp.Runtime, in session.TurnInput, _ []acp.Object) e
 // answered is given Grok's answer to the interject that carried st, and returns the error left
 // to report.
 func (f *flavour) answered(s *acp.State, st *steer, err error) error {
-	waiting := slices.Contains(f.steers, st)
-	if err != nil {
+	// What Grok did with the message outweighs an answer that was lost or late: a message it said
+	// back, named a turn for or has begun to answer was not refused. Reporting it as failed would
+	// have it sent again, or give it a second turn beside the one Grok runs for it.
+	if !slices.Contains(f.steers, st) || st.remote != "" {
+		return nil
+	}
+	if st.taken = st.taken || err == nil; !st.taken {
 		f.forget(st)
 	}
-	st.taken = st.taken || err == nil
 	if !st.promised {
-		if err != nil {
+		if !st.taken {
 			return explain(err)
 		}
 		return nil
 	}
-	// The turn it was sent into ended first, and the service is waiting for the turn Grok was
-	// to make of it. If that turn has begun, or Grok has named it, it will say how it went.
-	if !waiting || (err == nil && st.remote != "") {
-		return nil
-	}
-	// It is not coming: Grok refused the message, or took it and started nothing for it. The
-	// turn the service is waiting for is opened and closed here, or it would wait for ever.
+	// The turn it was sent into ended first, and the service is waiting for the turn Grok was to
+	// make of it. None is coming: Grok refused the message, or took it and started nothing for
+	// it. The turn is opened and closed here, or the service would wait for ever.
 	f.forget(st)
-	if s.BeginTurn() {
-		if err != nil {
-			s.EndTurn(session.TurnFailed, &session.Failure{Class: "provider", Message: "Grok did not take the message: " + explain(err).Error()}, nil)
-		} else {
-			s.EndTurn(session.TurnCompleted, nil, nil)
-		}
+	if !st.taken {
+		f.empty(s, session.TurnFailed, "Grok did not take the message: "+explain(err).Error())
+	} else {
+		f.empty(s, session.TurnCompleted, "")
 	}
 	return nil
+}
+
+// empty opens and ends the turn the service was told to expect, when Grok will not run it.
+func (f *flavour) empty(s *acp.State, status, why string) {
+	if !s.BeginTurn() {
+		return // a turn is open: that is the one the service gave the message
+	}
+	var failed *session.Failure
+	if why != "" {
+		failed = &session.Failure{Class: "provider", Message: why}
+	}
+	s.EndTurn(status, failed, nil)
 }
 
 func (f *flavour) forget(st *steer) {
@@ -113,7 +126,7 @@ func (f *flavour) interjected(params json.RawMessage) {
 }
 
 // queued reads _x.ai/queue/changed: what waits in Grok's queue, and what it is running.
-func (f *flavour) queued(params json.RawMessage) {
+func (f *flavour) queued(s *acp.State, params json.RawMessage) {
 	var p struct {
 		Entries []struct{ ID, Text string }
 		Running string `json:"runningPromptId"`
@@ -125,15 +138,12 @@ func (f *flavour) queued(params json.RawMessage) {
 			f.queue = append(f.queue, e.ID)
 		}
 	}
-	known := func(id string) bool {
-		return id == f.remote || f.inside[id] || slices.ContainsFunc(f.steers, func(s *steer) bool { return s.remote == id })
-	}
 	// An entry says only what its message says, and two messages may say the same. Once Grok
 	// queues one message of a turn it queues all that follow, so the entries are the last
 	// messages sent: each new one, from the back, is the latest message with its text that has
 	// no entry yet. A message sent earlier with the same words was read in the turn.
 	for _, e := range slices.Backward(p.Entries) {
-		if !strings.HasPrefix(e.ID, remoteTurn) || known(e.ID) {
+		if !strings.HasPrefix(e.ID, remoteTurn) || f.known(e.ID) {
 			continue
 		}
 		for _, st := range slices.Backward(f.steers) {
@@ -143,19 +153,54 @@ func (f *flavour) queued(params json.RawMessage) {
 			}
 		}
 	}
-	if !strings.HasPrefix(p.Running, remoteTurn) {
-		return
+	if strings.HasPrefix(p.Running, remoteTurn) {
+		f.running = p.Running
+		f.started(s, p.Running)
 	}
-	// Grok names the turn it runs for a background task this way too. Only one made of a
-	// steered message sends updates and a turn_completed under the name.
-	f.running = p.Running
-	if known(p.Running) {
-		return
+	f.settle(s)
+}
+
+// known reports whether id is a turn of Grok's own this side has already placed.
+func (f *flavour) known(id string) bool {
+	return id == f.remote || f.inside[id] || slices.Contains(f.over, id) ||
+		slices.ContainsFunc(f.steers, func(s *steer) bool { return s.remote == id })
+}
+
+// started is Grok saying it is running a turn of its own. One made of a steered message is
+// opened here and not at its first update: it may begin by asking the person something, which
+// only an open turn can show, or say nothing at all.
+func (f *flavour) started(s *acp.State, id string) {
+	if !f.known(id) {
+		// Started without ever being queued. With nothing running when Grok took a message,
+		// that is the message whose own turn was over first. Otherwise the turn the messages
+		// were sent into is over at Grok's end and this side has not heard: had Grok kept more
+		// than one of them for later it would have queued them, so it is the last.
+		i := slices.IndexFunc(f.steers, func(st *steer) bool { return st.late && st.remote == "" })
+		if i < 0 && s.Prompting() {
+			for j, st := range f.steers {
+				if st.remote == "" {
+					i = j
+				}
+			}
+		}
+		if i < 0 {
+			// Grok names the turn it runs for a background task this way too.
+			return
+		}
+		f.steers[i].remote = id
 	}
-	// Started without ever being queued: Grok had nothing running when it took the message,
-	// which is the one whose own turn was over first.
-	if i := slices.IndexFunc(f.steers, func(s *steer) bool { return s.late && s.remote == "" }); i >= 0 {
-		f.steers[i].remote = p.Running
+	f.begin(s, id)
+}
+
+// settle is run on every list of the queue. A message the service was told Grok answers next,
+// whose entry has left the queue without being run, is not going to be answered: the turn the
+// service waits for is opened and closed here.
+func (f *flavour) settle(s *acp.State) {
+	for _, st := range slices.Clone(f.steers) {
+		if st.promised && st.remote != "" && st.remote != f.running && !slices.Contains(f.queue, st.remote) {
+			f.forget(st)
+			f.empty(s, session.TurnFailed, "Grok dropped the message from its queue without answering it")
+		}
 	}
 }
 
@@ -188,7 +233,10 @@ func (f *flavour) turnOver() []string {
 			st.late = true
 			late = append(late, st)
 		default:
-			continue // taken and never queued: it was read in the turn
+			// Taken and never queued. Grok lists its queue, with what it kept for later, before
+			// it answers the prompt, so this one was read in the turn. Should Grok still make a
+			// turn of it, that turn is shown as one Grok started.
+			continue
 		}
 		kept = append(kept, st)
 	}
@@ -205,28 +253,42 @@ func (f *flavour) turnOver() []string {
 	return ids
 }
 
-// begin is called for everything Grok sends about a turn it started for a steered message. At
-// the first of them, with no turn open, it opens one: every update after it is then that
-// turn's.
-func (f *flavour) begin(s *acp.State, id string) {
+// begin is called for everything Grok sends about a turn it started by itself. At the first of
+// them, with no turn open, it opens one: every update after it is then that turn's. It reports
+// false for a turn that is already over.
+func (f *flavour) begin(s *acp.State, id string) bool {
 	if f.remote == id || f.inside[id] {
-		return
+		return true
+	}
+	if slices.Contains(f.over, id) {
+		return false
 	}
 	f.steers = slices.DeleteFunc(f.steers, func(st *steer) bool { return st.remote == id })
 	if s.BeginTurn() {
 		f.remote = id
-		return
+		return true
 	}
-	// A turn is open already: a prompt was sent before this side knew Grok had a turn of its
-	// own to run first. Grok runs that one, then the prompt, and the person sees one turn: what
-	// Grok says for the earlier message, a notice where that ends, then the prompt's answer.
+	// A turn is open already. Either a prompt was sent before this side knew Grok had a turn of
+	// its own to run first, and Grok runs that one and then the prompt; or the open turn is over
+	// at Grok's end and its answer has not arrived yet. The person sees one turn either way, and
+	// it is held open until both are done.
+	if !s.HoldTurn() {
+		return false // the process has exited
+	}
 	f.inside[id] = true
+	return true
 }
 
-// remoteEnded is turn_completed for a turn Grok started for a steered message.
+// remoteEnded is turn_completed for a turn Grok started by itself.
 func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp.RPCError) {
-	// One that failed or finished without an update is a turn all the same.
-	f.begin(s, id)
+	// One that failed or finished without an update is a turn all the same. One Grok says ended
+	// twice ended once.
+	if !f.begin(s, id) {
+		return
+	}
+	if f.over = append(f.over, id); len(f.over) > 32 {
+		f.over = f.over[1:]
+	}
 	status, failed := session.TurnFailed, &session.Failure{Class: "provider", Message: "Grok stopped: " + reason}
 	switch {
 	case e != nil:
@@ -238,13 +300,34 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 	}
 	if f.remote == id {
 		f.remote = ""
+		for next := range f.inside {
+			// Another of Grok's turns began in this one: the turn is now that one's.
+			delete(f.inside, next)
+			f.remote = next
+			f.extra = sum(f.extra, u.session())
+			f.said(s, status, failed)
+			return
+		}
 		s.EndTurn(status, failed, u.session())
 		return
 	}
-	// It ran inside the turn of a prompt, which goes on: how it ended is said where it ended,
-	// and what it used is counted with the turn's.
 	delete(f.inside, id)
 	f.extra = sum(f.extra, u.session())
+	switch {
+	case f.remote != "":
+		f.said(s, status, failed) // inside another of Grok's turns, which goes on
+	case s.Prompting():
+		// The prompt's own answer is still to come: how this one ended is said where it ended.
+		f.said(s, status, failed)
+		s.EndTurn(session.TurnCompleted, nil, nil)
+	default:
+		// The prompt was answered first, so the turn ends here, as this one ended.
+		s.EndTurn(status, failed, nil)
+	}
+}
+
+// said puts how a turn of Grok's own ended into the turn it ran in, which goes on.
+func (f *flavour) said(s *acp.State, status string, failed *session.Failure) {
 	switch status {
 	case session.TurnCompleted:
 		f.notice(s, "Grok answered a message sent earlier first. This turn's message is next.", "info")
@@ -261,17 +344,11 @@ func (f *flavour) notice(s *acp.State, text, level string) {
 
 // wakeEnded is turn_completed for a turn Grok started for a background task, which is not shown
 // yet. Grok names such a turn as running the way it names one made of a message, so a message
-// that arrived as it started was taken to be what it was for. Grok read that message in the
-// task's turn instead, and no turn of its own is coming for it.
-func (f *flavour) wakeEnded(s *acp.State, id string) {
-	i := slices.IndexFunc(f.steers, func(st *steer) bool { return st.remote == id })
-	if i < 0 {
-		return
-	}
-	st := f.steers[i]
-	f.forget(st)
-	if st.promised && s.BeginTurn() {
-		s.EndTurn(session.TurnCompleted, nil, nil) // the turn the service was waiting for
+// that arrived as it started was taken to be what it was for, and the turn opened as that
+// message's: Grok did read the message in it. Its end ends that turn.
+func (f *flavour) wakeEnded(s *acp.State, id, reason string, u *tokens, e *acp.RPCError) {
+	if f.remote == id || f.inside[id] {
+		f.remoteEnded(s, id, reason, u, e)
 	}
 }
 

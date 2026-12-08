@@ -42,11 +42,19 @@ var quietKinds = map[string]bool{
 }
 
 func (f *flavour) Notification(s *acp.State, method string, params json.RawMessage) bool {
+	// A sub-agent is a session of its own on the same connection, and says what its own queue
+	// and turns are doing. None of that is this session's.
+	var of struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(params, &of)
 	switch {
+	case of.SessionID != "" && of.SessionID != s.SessionID():
+		return true
 	case quietMethods[method]:
 		return true
 	case method == "_x.ai/queue/changed":
-		f.queued(params)
+		f.queued(s, params)
 		return true
 	case method == "_x.ai/session/interjection":
 		f.interjected(params)
@@ -70,8 +78,8 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 		// of a steered message has no other end.
 		if strings.HasPrefix(u.PromptID, remoteTurn) {
 			f.remoteEnded(s, u.PromptID, u.StopReason, u.Usage, u.Error)
-		} else if _, id, ok := strings.Cut(u.PromptID, "#"); ok && wakeTurn(u.PromptID) {
-			f.wakeEnded(s, remoteTurn+id)
+		} else if id := wakeTurn(u.PromptID); id != "" {
+			f.wakeEnded(s, id, u.StopReason, u.Usage, u.Error)
 		}
 	case !quietKinds[u.SessionUpdate]:
 		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
@@ -81,9 +89,14 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 
 // A turn Grok starts by itself, when a background command or a sub-agent finishes, sends its
 // updates under a prompt id of its own making: what woke it, "#", and the id Grok names it by
-// as remote-turn-<id> when it says what it is running.
-func wakeTurn(promptID string) bool {
-	return strings.HasPrefix(promptID, "task-completed-") || strings.HasPrefix(promptID, "subagent-completed-")
+// as remote-turn-<id> when it says what it is running. wakeTurn is that name, or "" for any
+// other prompt id. What woke it may itself hold a "#", so the id is what follows the last.
+func wakeTurn(promptID string) string {
+	i := strings.LastIndex(promptID, "#")
+	if i < 0 || !(strings.HasPrefix(promptID, "task-completed-") || strings.HasPrefix(promptID, "subagent-completed-")) {
+		return ""
+	}
+	return remoteTurn + promptID[i+1:]
 }
 
 func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
@@ -98,12 +111,14 @@ func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
 	_ = json.Unmarshal(update, &u)
 	_ = json.Unmarshal(meta, &m)
 	switch {
-	case wakeTurn(m.PromptID):
+	case wakeTurn(m.PromptID) != "":
 		// Wake turns are not shown yet. Dropped here, one that overlaps a turn the person
 		// started cannot put its text and tool calls into that turn.
 		return true
 	case strings.HasPrefix(m.PromptID, remoteTurn):
-		f.begin(s, m.PromptID)
+		if !f.begin(s, m.PromptID) {
+			return true // said after the turn was over: it is not the next turn's
+		}
 	}
 	switch u.SessionUpdate {
 	case "user_message_chunk":
@@ -148,7 +163,6 @@ func (f *flavour) ForeignUpdate(*acp.State, string, json.RawMessage) bool { retu
 // context size under _meta, why a turn was cancelled, and what kind of error ended it.
 func (f *flavour) TurnEnding(s *acp.State, t *acp.Turn) {
 	clear(f.calls)
-	clear(f.inside)
 	t.Steered = f.turnOver()
 	extra := f.extra
 	f.extra = nil

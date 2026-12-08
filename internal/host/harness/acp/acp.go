@@ -155,10 +155,11 @@ func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
 func (s *State) FinishText() { s.rt.finishText() }
 
 // BeginTurn opens a turn the agent started by itself, which no session/prompt reply will end.
-// It reports false, and does nothing, when a turn is already open.
+// It reports false, and does nothing, when a turn is already open, or once the agent has
+// exited: the exit is the last thing reported.
 func (s *State) BeginTurn() bool {
 	rt := s.rt
-	if rt.active() {
+	if rt.gone || rt.active() {
 		return false
 	}
 	rt.driven = true
@@ -166,8 +167,21 @@ func (s *State) BeginTurn() bool {
 	return true
 }
 
-// EndTurn ends the turn BeginTurn opened. Prompts steered into it keep it open until they
-// are answered too.
+// HoldTurn keeps the open turn open until EndTurn, whatever the answers to its prompts say:
+// a turn of the agent's own is running in it. It reports false when no turn is open.
+func (s *State) HoldTurn() bool {
+	if !s.rt.active() {
+		return false
+	}
+	s.rt.driven = true
+	return true
+}
+
+// Prompting reports whether a prompt sent in the open turn is still unanswered.
+func (s *State) Prompting() bool { return len(s.rt.prompts) > 0 }
+
+// EndTurn ends the turn BeginTurn opened, or lets go of one HoldTurn kept. Prompts sent in it
+// keep it open until they are answered too.
 func (s *State) EndTurn(status string, failure *session.Failure, usage *session.Usage) {
 	rt := s.rt
 	if !rt.driven {
