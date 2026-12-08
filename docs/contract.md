@@ -1105,6 +1105,10 @@ Configure a confidential Keycloak client in the realm of `OUTPOST_OIDC_ISSUER`
 (for example the realm's `realm-management/manage-users` role), and supply
 `OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID` and `OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET` to each
 Outpost server. The server obtains its own token with the client credentials grant.
+Where the realm's admin API is not served on the issuer's public address, set
+`OUTPOST_KEYCLOAK_ADMIN_URL` to an address of that Keycloak the server can reach (the part of
+the issuer before `/realms/`, such as `http://keycloak.auth.svc:8080`). The token and the
+deletion both go there; the realm still comes from the issuer.
 Set `OUTPOST_MAX_ACCESS_TOKEN_LIFETIME` (Go duration, default `24h`) to cover the longest
 access token lifetime of any accepted client, including realm and per-client overrides.
 Until those tokens and outstanding GitHub sign-in requests expire, Outpost retains a

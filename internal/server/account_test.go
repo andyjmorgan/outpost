@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -35,7 +36,7 @@ func testKeycloak(t *testing.T, deleteUser http.HandlerFunc) *KeycloakAdmin {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	k, err := NewKeycloakAdmin(srv.URL+"/auth/realms/outpost", "eraser", "test-secret")
+	k, err := NewKeycloakAdmin(srv.URL+"/auth/realms/outpost", "", "eraser", "test-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,5 +303,39 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 	})
 	if !errors.Is(err, errAccountDeleted) {
 		t.Fatalf("late GitHub callback: %v", err)
+	}
+}
+
+func TestKeycloakAdminAtAPrivateAddress(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodPost {
+			w.Write([]byte(`{"access_token":"admin-token"}`))
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	t.Cleanup(srv.Close)
+	// The issuer's own address is never called: it answers nothing here.
+	k, err := NewKeycloakAdmin("https://auth.invalid/realms/outpost", srv.URL+"/kc/", "eraser", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := k.accessToken(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k.deleteUser(context.Background(), token, "someone"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"POST /kc/realms/outpost/protocol/openid-connect/token", "DELETE /kc/admin/realms/outpost/users/someone"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("called %q, want %q", paths, want)
+	}
+	for _, direct := range []string{"keycloak:8080", "ftp://keycloak", "http://user@keycloak", "http://keycloak?x=1"} {
+		if _, err := NewKeycloakAdmin("https://auth.invalid/realms/outpost", direct, "eraser", "test-secret"); err == nil {
+			t.Errorf("%q was taken as a Keycloak address", direct)
+		}
 	}
 }
