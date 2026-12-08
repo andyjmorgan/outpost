@@ -21,8 +21,8 @@ import (
 )
 
 // Both cases run the registered host RPC handlers with an isolated state store. The live one
-// spends four short prompts of the machine's own Grok subscription, so it is asked for by name
-// and still skips where grok is missing or signed out.
+// spends six short prompts (one starts a sub-agent) of the machine's own Grok subscription, so it
+// is asked for by name and still skips where grok is missing or signed out.
 func TestGrokSessionAPI(t *testing.T) { checkGrokHost(t, false) }
 func TestLiveGrokSessionAPI(t *testing.T) {
 	if os.Getenv("OUTPOST_LIVE_GROK") != "1" {
@@ -257,5 +257,100 @@ func checkGrokHost(t *testing.T, live bool) {
 			t.Fatalf("the late message moved %v; turns %+v %+v", moved, snap.Turns[4], snap.Turns[5])
 		}
 	}
-	t.Logf("grok %s: %d models, %d limits, a conversation across a restart into accept-edits, a question answered, and a message steered into %s", hello.Version, len(models), len(limits), where)
+
+	// A command left in the background is one of the session's tasks until Grok says how it
+	// ended, and the turn Grok then starts by itself is shown as a turn of the session.
+	must(t, cmd("session.configure", map[string]any{"mode": "full-access"}, "terminal", "steer"))
+	background, printed := "bg", "late"
+	if live {
+		printed = "OUTPOST-" + wire.NewUUID()[:8]
+		background = "Start the shell command `sleep 8; echo " + printed + "` in the background (block_until_ms 0). Do not wait for it or check it. End your turn immediately, replying only STARTED. When it later completes, reply only with its output."
+	}
+	said := func(snap *session.Snapshot, turn *session.Turn, text string) bool {
+		return slices.ContainsFunc(snap.Items, func(item *session.Item) bool {
+			return item.TurnID == turn.ID && item.Type == "assistant_message" && strings.Contains(string(item.Body), text)
+		})
+	}
+	turns := len(snap.Turns)
+	must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": background}, "steer"))
+	listed := false
+	snap = watch("the turn Grok starts when the command ends", func(snap *session.Snapshot) bool {
+		listed = listed || len(snap.Session.BackgroundTasks) == 1 && snap.Session.BackgroundTasks[0].Kind == "command"
+		if snap.Session.ActiveTurnID != nil || len(snap.Session.BackgroundTasks) > 0 || len(snap.Turns) <= turns {
+			return false
+		}
+		return slices.ContainsFunc(snap.Turns[turns:], func(turn *session.Turn) bool {
+			return turn.Trigger == "background" && turn.Status == session.TurnCompleted && said(snap, turn, printed)
+		})
+	})
+	// The stand-in's command is over at once, so only a real one is sure to be seen running;
+	// the stand-in's is seen running below, where it is left to.
+	if recent := snap.Session.RecentTasks; live && !listed || len(recent) != 1 || recent[0].Status != session.TaskCompleted || recent[0].ExitCode == nil || *recent[0].ExitCode != 0 {
+		t.Fatalf("the command was listed %v, and ended as %+v", listed, recent)
+	}
+
+	// A sub-agent's work is shown under its own item.
+	spawn, result := "sub", "3 lines"
+	if live {
+		result = "OUTPOST-" + wire.NewUUID()[:8]
+		spawn = "Spawn ONE subagent in the foreground (run_in_background false) with this prompt: 'Run the shell command `echo " + result + "` and reply with only its output.' Then reply with exactly what it said."
+	}
+	turns = len(snap.Turns)
+	must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": spawn}, "steer"))
+	snap = watch("the sub-agent's turn", func(snap *session.Snapshot) bool {
+		return snap.Session.ActiveTurnID == nil && len(snap.Turns) > turns && snap.Turns[turns].Status == session.TurnCompleted
+	})
+	var card *session.Item
+	inside := 0
+	for _, item := range snap.Items {
+		if item.Type == "subagent" && item.TurnID == snap.Turns[turns].ID {
+			card = item
+		} else if card != nil && item.ParentItemID != nil && *item.ParentItemID == card.ID {
+			inside++
+		}
+	}
+	if card == nil || card.Status != session.ItemCompleted || !strings.Contains(string(card.Body), result) || inside == 0 {
+		t.Fatalf("sub-agent: %+v with %d items inside", card, inside)
+	}
+
+	if !live {
+		// A new permission mode waits while a command runs in the background: starting the
+		// process again would end the command without a word. Stopped, the next turn restarts.
+		must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": "bg-keep"}, "steer"))
+		snap = watch("the command to be left running", func(snap *session.Snapshot) bool {
+			return snap.Session.ActiveTurnID == nil && len(snap.Session.BackgroundTasks) == 1
+		})
+		task := snap.Session.BackgroundTasks[0]
+		must(t, cmd("session.configure", map[string]any{"mode": "accept-edits"}, "steer"))
+		turns = len(snap.Turns)
+		must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": "report"}, "steer"))
+		if got := reply(turns + 1); strings.Contains(got, "launch=acceptEdits") {
+			t.Fatalf("the process was replaced under a running command: %q", got)
+		}
+		sub, now, _, err := a.Sessions2.Subscribe(ctx, id, 0)
+		must(t, err)
+		sub.Close()
+		if len(now.Session.BackgroundTasks) != 1 || now.Session.BackgroundTasks[0].ID != task.ID {
+			t.Fatalf("the command did not outlive the mode change: %+v", now.Session.BackgroundTasks)
+		}
+		must(t, cmd("task.stop", map[string]any{"taskId": task.ID}, "steer"))
+		for {
+			sub, now, _, err := a.Sessions2.Subscribe(ctx, id, 0)
+			must(t, err)
+			sub.Close()
+			if len(now.Session.BackgroundTasks) == 0 && len(now.Session.RecentTasks) > 0 && now.Session.RecentTasks[0].Status == session.TaskStopped {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("waiting for the stop: %+v", now.Session.BackgroundTasks)
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+		must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": "report"}, "steer"))
+		if got := reply(turns + 2); !strings.Contains(got, "launch=acceptEdits") {
+			t.Fatalf("after the stop the turn said %q", got)
+		}
+	}
+	t.Logf("grok %s: %d models, %d limits, a conversation across a restart into accept-edits, a question answered, a message steered into %s, a background command that woke a turn and a sub-agent", hello.Version, len(models), len(limits), where)
 }

@@ -183,11 +183,12 @@ func (f *flavour) started(s *acp.State, id string) {
 				}
 			}
 		}
-		if i < 0 {
-			// Grok names the turn it runs for a background task this way too.
-			return
+		// With no message it could be for, it is a turn for a background task or a sub-agent
+		// that finished, which Grok names the same way. A message that arrived as such a turn
+		// started is read in it, so that turn is the message's too.
+		if i >= 0 {
+			f.steers[i].remote = id
 		}
-		f.steers[i].remote = id
 	}
 	f.begin(s, id)
 }
@@ -289,6 +290,7 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 	if f.over = append(f.over, id); len(f.over) > 32 {
 		f.over = f.over[1:]
 	}
+	defer delete(f.woke, id)
 	status, failed := session.TurnFailed, &session.Failure{Class: "provider", Message: "Grok stopped: " + reason}
 	switch {
 	case e != nil:
@@ -305,7 +307,7 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 			delete(f.inside, next)
 			f.remote = next
 			f.extra = sum(f.extra, u.session())
-			f.said(s, status, failed)
+			f.said(s, id, status, failed)
 			return
 		}
 		s.EndTurn(status, failed, u.session())
@@ -315,10 +317,10 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 	f.extra = sum(f.extra, u.session())
 	switch {
 	case f.remote != "":
-		f.said(s, status, failed) // inside another of Grok's turns, which goes on
+		f.said(s, id, status, failed) // inside another of Grok's turns, which goes on
 	case s.Prompting():
 		// The prompt's own answer is still to come: how this one ended is said where it ended.
-		f.said(s, status, failed)
+		f.said(s, id, status, failed)
 		s.EndTurn(session.TurnCompleted, nil, nil)
 	default:
 		// The prompt was answered first, so the turn ends here, as this one ended.
@@ -327,12 +329,16 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 }
 
 // said puts how a turn of Grok's own ended into the turn it ran in, which goes on.
-func (f *flavour) said(s *acp.State, status string, failed *session.Failure) {
+func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure) {
+	done, broke := "Grok answered a message sent earlier first. This turn's message is next.", "Grok's answer to a message sent earlier failed: "
+	if f.woke[id] {
+		done, broke = "Grok first followed up on background work that finished. This turn's message is next.", "Grok's follow-up on background work that finished failed: "
+	}
 	switch status {
 	case session.TurnCompleted:
-		f.notice(s, "Grok answered a message sent earlier first. This turn's message is next.", "info")
+		f.notice(s, done, "info")
 	case session.TurnFailed:
-		f.notice(s, "Grok's answer to a message sent earlier failed: "+failed.Message, "warning")
+		f.notice(s, broke+failed.Message, "warning")
 	}
 }
 
@@ -340,16 +346,6 @@ func (f *flavour) notice(s *acp.State, text, level string) {
 	s.FinishText()
 	body, _ := json.Marshal(object{"text": text, "level": level})
 	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
-}
-
-// wakeEnded is turn_completed for a turn Grok started for a background task, which is not shown
-// yet. Grok names such a turn as running the way it names one made of a message, so a message
-// that arrived as it started was taken to be what it was for, and the turn opened as that
-// message's: Grok did read the message in it. Its end ends that turn.
-func (f *flavour) wakeEnded(s *acp.State, id, reason string, u *tokens, e *acp.RPCError) {
-	if f.remote == id || f.inside[id] {
-		f.remoteEnded(s, id, reason, u, e)
-	}
 }
 
 // sum is two turns' usage as one. Either may be nil.

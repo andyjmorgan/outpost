@@ -284,6 +284,111 @@ def run_queue():
         entry = queue.pop(0)
         remote_turn(entry["id"], entry["text"])
 
+# Background work: commands that outlive their call, sub-agents, and the turns Grok starts by
+# itself when one of them ends.
+FORKED = "c0ffee00-6f0e-4c58-9a35-0c1f6f1a7e10"
+WAKES = ["6a4d861d-3ce1-4f2a-8dea-13725a3520c5", "7b5e972e-3ce1-4f2a-8dea-13725a3520c5"]
+running = set()  # task and sub-agent ids
+numbers = {}  # task id: its tool call's number
+started = 0  # commands sent to the background by a prompt that asked for one
+def own(method, **fields):
+    """A notification sent under a method of its own, with the update shape of the rest."""
+    send(method=method, params={"sessionId": sid, "update": {"sessionUpdate": method.split("/")[-1], **fields}})
+def background(n, command):
+    """A command sent to the background: its task id is its tool call's."""
+    tid, inp = tool_id(n), {"command": command, "description": "Wait"}
+    announce(n, "run_terminal_command", "execute", "Run Command", inp)
+    update("tool_call_update", toolCallId=tid, kind="execute", title=f"Execute `{command}`", rawInput={"variant": "Bash", **inp, "is_background": True},
+           _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    own("_x.ai/task_backgrounded", tool_call_id=tid, task_id=tid, command=command, cwd="/repo", output_file="/x/terminals/364472.txt",
+        description="Wait", background_reason="requested")
+    update("tool_call_update", toolCallId=tid, kind="execute", status="completed", title=f"[bg] {command} (364472)", rawInput=inp,
+           rawOutput={"type": "BackgroundTaskStarted", "task_id": tid, "task_type": "bash", "output_file": "/x/terminals/364472.txt"},
+           _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    running.add(tid)
+    numbers[tid] = n
+def task_done(n, command, output, exit_code=0, signal=None, killed=False):
+    tid = tool_id(n)
+    if output:
+        # What it has printed so far, under the call's id and no prompt's.
+        update("tool_call_update", toolCallId=tid, rawInput={}, rawOutput=bash(output, 0), meta=False)
+    own("_x.ai/task_completed", task_snapshot={"task_id": tid, "command": command, "cwd": "/repo", "start_time": {"secs_since_epoch": 1796750890, "nanos_since_epoch": 1},
+        "end_time": {"secs_since_epoch": 1796750910, "nanos_since_epoch": 2}, "output": output, "exit_code": exit_code, "signal": signal,
+        "completed": True, "kind": "bash", "explicitly_killed": killed, "owner_session_id": sid, "is_backgrounded": True}, will_wake=not killed)
+    running.discard(tid)
+def wake_turn(woke, n, said):
+    """A turn Grok starts by itself: named as running like a steered message's, its updates
+    under a prompt id of its own, ended by turn_completed alone. said picks how it goes."""
+    global lingering
+    pid = f"{woke}#{WAKES[n]}"
+    meta = {"promptId": pid, "turnStartMs": 1796749731330}
+    queue_changed("remote-turn-" + WAKES[n])
+    if said == "silent":
+        note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE)
+        queue_changed()
+        return
+    update("user_message_chunk", content={"type": "text", "text": "<system-reminder>\nBackground task completed.\n</system-reminder>"}, meta=meta,
+           _meta={"messageId": "7909287b", "hideFromScrollback": True})
+    text(said, meta=meta)
+    if said == "linger":
+        lingering = pid
+        return
+    if said == "die":
+        sys.exit()
+    if said == "fail":
+        error = {"code": -32603, "message": "Internal error", "data": {"message": "The model stopped answering.", "error_kind": "http"}}
+        note("turn_completed", prompt_id=pid, stop_reason="error", error=error, usage=USAGE, elapsed_ms=585)
+    else:
+        update("tool_call", toolCallId=tool_id(28 + n), title="read_file", rawInput={"target_file": "/x/terminals/364472.txt"}, meta=meta, _meta=xtool("read_file", "read", "Read", True))
+        update("tool_call_update", toolCallId=tool_id(28 + n), kind="read", status="completed", title="Read `/x/terminals/364472.txt`", meta=meta,
+               rawOutput={"type": "ReadFile", "FileContent": {"content": "late"}}, _meta=xtool("read_file", "read", "Read", True))
+        note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE, elapsed_ms=9519)
+    queue_changed()
+SPAWN = {"prompt": "count the lines of a", "description": "counter"}
+def child_update(session_update, **fields):
+    update(session_update, session=child, meta=False, **fields)
+def spawn(n, in_background):
+    """A sub-agent: a session of its own, whose first update names the call that made it."""
+    cid = tool_id(n)
+    announce(n, "spawn_subagent", "task", "Task", SPAWN)
+    update("tool_call_update", toolCallId=cid, kind="other", title="counter", rawInput={"variant": "Task", **SPAWN, "run_in_background": False, "task_id": None},
+           _meta=xtool("spawn_subagent", "task", "Task"))
+    send(method="_x.ai/queue/changed", params={"sessionId": child, "entries": [], "parentSessionId": sid})
+    send(method="_x.ai/session_notification", params={"sessionId": sid, "update": {
+        "sessionUpdate": "subagent_spawned", "subagent_id": "sa1", "parent_session_id": sid, "parent_prompt_id": prompt_id, "child_session_id": child,
+        "subagent_type": "general-purpose", "description": "counter", "effective_context_source": "new", "model": "grok-4.7-high", "agentAddress": "sa1"},
+        "_meta": {"x.ai/subagentModelName": "Grok 4.7 High", "x.ai/childQueueActions": True}})
+    if in_background:
+        started = "Subagent started in background.\nsubagent_id: sa1\ndescription: counter"
+        update("tool_call_update", toolCallId=cid, kind="other", status="completed", title="counter", rawInput={**SPAWN, "run_in_background": False, "model": "grok-4.7-high"},
+               content=[{"type": "content", "content": {"type": "text", "text": started}}], rawOutput={"type": "Text", "text": started}, _meta=xtool("spawn_subagent", "task", "Task"))
+    child_update("user_message_chunk", content={"type": "text", "text": SPAWN["prompt"]}, _meta={"taskCallId": cid, "messageId": "subagent-task-" + cid})
+    running.add("sa1")
+COUNT = {"command": "wc -l a", "description": "Count"}
+def child_starts():
+    child_update("agent_thought_chunk", content={"type": "text", "text": "Counting."})
+    child_update("agent_message_chunk", content={"type": "text", "text": "I'll count."})
+    send(method="_x.ai/session_notification", params={"sessionId": child, "update": {"sessionUpdate": "response_completed", "usage": {}}})
+    child_update("tool_call", toolCallId=tool_id(31), title="run_terminal_command", rawInput=COUNT, _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", title="Execute `wc -l a`", rawInput={"variant": "Bash", **COUNT, "is_background": False},
+                 _meta=xtool("run_terminal_command", "execute", "Run Command"))
+def child_ends(n):
+    child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", status="completed", title="Execute `wc -l a`", rawInput=COUNT,
+                 rawOutput=bash("3 a\n", 0, "wc -l a", 4), _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    child_update("agent_message_chunk", content={"type": "text", "text": "3 lines"})
+    child_done("completed", output="3 lines")
+def child_done(status, **how):
+    note("subagent_finished", subagent_id="sa1", child_session_id=child, status=status, tool_calls=1, turns=1, duration_ms=22644, tokens_used=0, will_wake=False, **how)
+    running.discard("sa1")
+def child_asks(id):
+    """A sub-agent's approval comes on the session that spawned it, naming the sub-agent's."""
+    asked[id] = "child-edit"
+    send(id=id, method="session/request_permission", params={"sessionId": sid, "toolCall": {
+        "toolCallId": tool_id(31), "kind": "execute", "title": "Execute `wc -l a`", "rawInput": {"variant": "Bash", **COUNT},
+        "_meta": {**xtool("run_terminal_command", "execute", "Run Command"), "x.ai/requestingSessionId": child}},
+        "options": [{"optionId": "allow-once", "name": "Yes, proceed", "kind": "allow_once"}, {"optionId": "reject-once", "name": "No", "kind": "reject_once"}],
+        "_meta": {"approvalId": "f3450a01:subagent:" + child + ":call-1"}})
+
 held = None
 holding = ""  # the word of the turn that is running, or of the last one
 steers = 0    # messages steered into it
@@ -339,6 +444,30 @@ for line in sys.stdin:
         commands()
         send(id=id, result=result)
         send(method="_x.ai/mcp_initialized", params={"sessionId": sid})
+    elif method == "_x.ai/session/fork":
+        assert set(p) == {"sourceSessionId", "sourceCwd", "newCwd"} and p["sourceCwd"] == p["newCwd"] == os.getcwd(), p
+        if p["sourceSessionId"] == "gone":
+            send(id=id, error={"code": -32002, "message": "Resource not found", "data": "No session 'gone' found in this folder."})
+            continue
+        send(id=id, result={"newSessionId": FORKED, "chatMessagesCopied": 13, "updatesCopied": 17, "planStateCopied": False, "newCwd": p["newCwd"],
+                            "parentSessionId": p["sourceSessionId"]})
+    elif method == "_x.ai/task/kill":
+        assert set(p) == {"sessionId", "taskId"} and p["sessionId"] == sid, p
+        if p["taskId"] not in running:
+            send(id=id, result={"result": {"taskId": p["taskId"], "outcome": "not_found"}})
+            continue
+        # Said to have ended before the call is answered. No turn follows a kill.
+        task_done(numbers[p["taskId"]], "sleep 20; echo late", "", None, "killed", True)
+        send(id=id, result={"result": {"taskId": p["taskId"], "outcome": "killed"}})
+    elif method == "_x.ai/subagent/cancel":
+        assert set(p) == {"sessionId", "subagentId"} and p["sessionId"] == sid, p
+        if p["subagentId"] not in running:
+            send(id=id, result={"result": {"subagentId": p["subagentId"], "cancelled": False, "outcome": {"kind": "not_found"}}})
+            continue
+        child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", status="failed", title="Execute `wc -l a`", rawInput=COUNT)
+        send(id=id, result={"result": {"subagentId": "sa1", "cancelled": True, "outcome": {"kind": "cancelled"}}})
+        child_done("cancelled", error="Subagent was cancelled")
+        wake_turn("subagent-completed-sa1", 0, "NOTED")
     elif method == "session/set_mode":
         state["mode"] = p["modeId"]
         update("current_mode_update", currentModeId=p["modeId"], meta=False)
@@ -503,6 +632,8 @@ for line in sys.stdin:
             send(id=id, error={"code": -32000, "message": "Authentication required", "data": "noLogin"})
         elif word == "fail-net":
             note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="retrying", attempt=2, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="failed", error_type="http", message="Connection failed repeatedly")
             fail(id, -32603, "Internal error", {"message": "Connection failed repeatedly", "error_kind": "http"})
         elif word == "fail-filter":
             fail(id, -32602, "Invalid params", {"message": "The provider refused this content.", "failure": "content_filter"})
@@ -540,11 +671,74 @@ for line in sys.stdin:
             update("mystery_update", detail=1)
             send(id=6, method="_x.ai/unasked", params={"n": 2})
             asked[6] = "unasked"
+        elif word == "retry-ok":
+            note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="retrying", attempt=2, max_retries=10, reason="", error_type="http")
+            text("ok after all")
+            finish(id)
+        elif word == "retry-cut":
+            held = id
+            note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+        elif word == "/compact":
+            note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window", no_estimate=True)
+            note("auto_compact_completed", tokens_before=30531, tokens_after=9000, elapsed_ms=8648, summary_preview=None)
+            finish(id)
+        elif word == "compact-cut":
+            held = id
+            note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window")
+        elif word.startswith("bg"):
+            # A command in the background, which outlives the turn. What follows the turn's end
+            # is what Grok sends once the command has finished.
+            command = "sleep 20; echo late"
+            # A task's id is never used twice by one process.
+            n = 40 + started if started else 20
+            started += 1
+            background(n, command)
+            if word == "bg-two":
+                background(21, "false")
+            text("STARTED")
+            finish(id)
+            if word == "bg-keep":
+                continue
+            task_done(n, command, "early\nlate\n")
+            woke = "task-completed-" + tool_id(n)
+            if word == "bg-two":
+                wake_turn(woke, 0, "first")
+                task_done(21, "false", "", 2)
+                wake_turn("task-completed-364473", 1, "second")
+            else:
+                wake_turn(woke, 0, {"bg": "late"}.get(word, word[3:]))
+        elif word == "sub":
+            # A sub-agent in the foreground: the call waits for it.
+            spawn(22, False)
+            child_starts()
+            child_ends(0)
+            done = "3 lines\n\n<subagent_meta>id=sa1, tool_calls=1, turns=1, duration_ms=22644</subagent_meta>"
+            update("tool_call_update", toolCallId=tool_id(22), kind="other", status="completed", title="counter", rawInput={**SPAWN, "run_in_background": False},
+                   content=[{"type": "content", "content": {"type": "text", "text": done}}], rawOutput={"type": "SubagentCompleted", "output": "3 lines", "subagent_id": "sa1"})
+            text("The file has 3 lines.")
+            finish(id)
+        elif word == "sub-cut":
+            # Stopped while its sub-agent works: Grok says nothing more of either.
+            held = id
+            spawn(22, False)
+            child_starts()
+        elif word.startswith("sub-bg"):
+            # A sub-agent in the background: the call and the turn end, and it works on.
+            spawn(22, True)
+            text("STARTED")
+            finish(id)
+            child_starts()
+            if word == "sub-bg-ask":
+                child_asks(12)
+            elif word == "sub-bg":
+                child_ends(0)
+                wake_turn("subagent-completed-sa1", 0, "CHILD SAID 3 lines")
         elif word == "wake":
             # A turn Grok started by itself runs into the person's: its updates carry a prompt id
             # of its own, and a sub-agent's come under another session id with none.
             wake = {"promptId": "task-completed-bg1#6a4d861d-3ce1-4f2a-8dea-13725a3520c5", "turnStartMs": 1796749731330}
-            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": "remote-turn-41b121e3", "runningKind": "prompt"})
+            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": "remote-turn-" + WAKES[0], "runningKind": "prompt"})
             update("user_message_chunk", content={"type": "text", "text": "<system>background task finished</system>"}, meta=wake, _meta={"hideFromScrollback": True})
             text("the wake turn's text", meta=wake)
             update("tool_call", toolCallId=tool_id(8), title="read_file", rawInput={"target_file": "/repo/x"}, meta=wake, _meta=xtool("read_file", "read", "Read", True))
@@ -581,6 +775,16 @@ for line in sys.stdin:
             text("answered: " + json.dumps(msg["result"], sort_keys=True), meta={"promptId": rid, "turnStartMs": 1796762471680})
             queue_changed()
             note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+            continue
+        elif what == "child-edit":
+            if msg["result"]["outcome"].get("optionId") == "allow-once":
+                child_ends(0)
+                wake_turn("subagent-completed-sa1", 0, "CHILD SAID 3 lines")
+            else:
+                # Saying no ends the sub-agent, and nothing else.
+                child_update("tool_call_update", toolCallId=tool_id(31), status="failed", _meta={"toolNotRun": "rejected"},
+                             content=[{"type": "content", "content": {"type": "text", "text": "User rejected the execution"}}])
+                child_done("failed", error="The user rejected a tool call")
             continue
         elif what == "child-question":
             assert msg["result"] == {"outcome": "cancelled"}, msg

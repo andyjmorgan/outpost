@@ -37,7 +37,7 @@ var asks = map[string]ask{
 
 func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
 	a, ok := asks[method]
-	if !ok {
+	if !ok && method != "session/request_permission" {
 		return false
 	}
 	// A sub-agent's request, or one made with no turn open, has no turn of this session to be
@@ -52,8 +52,11 @@ func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, param
 	}
 	_ = json.Unmarshal(params, &p)
 	// A turn of Grok's own may begin by asking: the request then opens it.
-	if strings.HasPrefix(p.Meta.PromptID, remoteTurn) {
-		f.begin(s, p.Meta.PromptID)
+	if id := ownTurn(p.Meta.PromptID); id != "" {
+		f.begin(s, id)
+	}
+	if method == "session/request_permission" {
+		return f.permission(s, id, params)
 	}
 	if !s.Asking() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
 		s.Reply(id, a.unseen)
@@ -210,4 +213,25 @@ func elicitation(params json.RawMessage) (*session.RequestOpen, func(session.Ans
 		}
 		return nil, fmt.Errorf("unknown Grok answer %q", a.Decision)
 	}, ""
+}
+
+// permission takes an approval a sub-agent asks for. It comes on the session that spawned the
+// sub-agent, naming the sub-agent's own, and is shown under the sub-agent's item: one working in
+// the background has no turn to be shown in. Any other approval is the open turn's, and the
+// standard client's to show.
+func (f *flavour) permission(s *acp.State, id, params json.RawMessage) bool {
+	var p struct {
+		ToolCall struct {
+			Meta struct {
+				From string `json:"x.ai/requestingSessionId"`
+			} `json:"_meta"`
+		} `json:"toolCall"`
+	}
+	_ = json.Unmarshal(params, &p)
+	a := f.children[p.ToolCall.Meta.From]
+	if a == nil || a.done {
+		return false
+	}
+	f.finishText(s, a)
+	return s.OpenPermission(id, params, a.key)
 }

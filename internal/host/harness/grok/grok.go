@@ -40,9 +40,9 @@ func (*Adapter) Harness() string { return session.HarnessGrok }
 
 // A message is steered into a running turn with Grok's own _x.ai/interject. Model and effort
 // are session options, and every approval follows the mode live, so nothing but the two
-// launch-flag modes needs a new process.
+// launch-flag modes needs a new process. A conversation is forked whole.
 func (*Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{Steer: true, ModesAtStart: []string{session.ModeAcceptEdits, session.ModeAuto}}
+	return session.Capabilities{Steer: true, ModesAtStart: []string{session.ModeAcceptEdits, session.ModeAuto}, Fork: session.ForkLatest}
 }
 
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {

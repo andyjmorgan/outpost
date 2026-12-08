@@ -531,12 +531,12 @@ func TestSteerAnsweredInATurnOfItsOwn(t *testing.T) {
 		ended(t, rt, true, session.TurnCompleted, "")
 	})
 	// A turn for a background task starts as the message arrives. Grok names it as running the
-	// way it names a message's, and reads the message in it. Those turns are not shown yet.
+	// way it names a message's, and reads the message in it: that turn is the message's.
 	t.Run("and a background task's turn takes it", func(t *testing.T) {
 		rt, _ := held(t, "hold-race")
 		send(t, rt, "woken")
 		ended(t, rt, false, session.TurnCompleted, "", "m1")
-		ended(t, rt, true, session.TurnCompleted, "")
+		ended(t, rt, true, session.TurnCompleted, "the wake turn's text")
 		if got := report(t, rt); !strings.Contains(got, "mode=default") {
 			t.Fatalf("the session did not go on: %s", got)
 		}

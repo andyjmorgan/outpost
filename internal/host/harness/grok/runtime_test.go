@@ -217,11 +217,6 @@ func TestOpenResumeAndSignedOut(t *testing.T) {
 	if _, err := a.Open(t.Context(), s); err == nil {
 		t.Fatal("started a new conversation in place of one with history")
 	}
-	s.RequireResume, s.ForkedFrom = false, &session.ForkedFrom{NativeID: sid}
-	if _, err := a.Open(t.Context(), s); err == nil || !strings.Contains(err.Error(), "fork") {
-		t.Fatalf("fork: %v", err)
-	}
-
 	// Signed out, Grok still answers initialize; it lists no cached token.
 	var failure *session.Failure
 	_, err = fixture(t, "FAKE_GROK_SIGNED_OUT=1").Open(t.Context(), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
@@ -548,23 +543,6 @@ func TestUnknownShapesReported(t *testing.T) {
 	}
 	if !slices.Equal(seen, want) {
 		t.Fatalf("reported %q", seen)
-	}
-}
-
-// Turns Grok starts by itself and sub-agents' sessions are not shown yet. They are known, so
-// nothing is reported, and none of what they send enters the person's turn.
-func TestWakeTurnAndChildSessionStayOut(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk})
-	events := turn(t, rt, "wake")
-	if order, _ := items(events); saidIn(events) != "the person's turn" || len(order) != 0 {
-		t.Fatalf("said %q, items %q", saidIn(events), order)
-	}
-	// The sub-agent's question was answered for it (the stand-in checks how), and nothing of it
-	// was put to the person.
-	for _, e := range events {
-		if e.Request != nil || e.Kind == session.EventRequestClosed {
-			t.Fatalf("a sub-agent's request reached the person: %+v", e)
-		}
 	}
 }
 

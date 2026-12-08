@@ -26,7 +26,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		// Named for the harness, as the other adapters' reports are.
 		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("grok "+where, raw) }
 	}
-	rt, err := acp.Open(ctx, cfg, &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}}, s)
+	rt, err := acp.Open(ctx, cfg, newFlavour(a), s)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,24 @@ type flavour struct {
 	remote  string           // the turn of Grok's own that is open here, when one is
 	inside  map[string]bool  // turns of Grok's own running inside a turn that was open already
 	over    []string         // the turns of its own Grok last said were over
-	extra   *session.Usage   // what those used, to count with the turn they ran in
+	woke    map[string]bool  // those of them a background task or a sub-agent woke
+
+	// What runs beside the conversation (background.go), and the notices open in the turn.
+	tasks      map[string]*command // background commands, by Grok's task id
+	taskOrder  []string
+	listed     string            // the background tasks as last reported
+	agents     map[string]*agent // sub-agents, by the id of the call that spawned each
+	children   map[string]*agent // and by their own session's id
+	spawns     map[string]spawned
+	compacting string // the item of the compaction under way
+	retrying   string // the notice of the model call being tried again
+	attempts   int
+	extra      *session.Usage // what those used, to count with the turn they ran in
+}
+
+func newFlavour(a *Adapter) *flavour {
+	return &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}, woke: map[string]bool{},
+		tasks: map[string]*command{}, agents: map[string]*agent{}, children: map[string]*agent{}, spawns: map[string]spawned{}}
 }
 
 // launchMode is the --permission-mode a session in mode has to be started with.
@@ -128,9 +145,6 @@ func (f *flavour) Open(ctx context.Context, rt *acp.Runtime, s session.Session) 
 	if err := h.check(); err != nil {
 		return result, err
 	}
-	if s.ForkedFrom != nil && (s.NativeID == nil || *s.NativeID == "") {
-		return result, errors.New("Grok conversations cannot be forked yet")
-	}
 	servers, configured := acp.MCPServersNamed(s, localServer, hostedServer)
 	yolo := s.Mode == session.ModeFullAccess
 	params := object{"cwd": s.Cwd, "mcpServers": servers, "_meta": object{
@@ -151,20 +165,33 @@ func (f *flavour) Open(ctx context.Context, rt *acp.Runtime, s session.Session) 
 			SessionID string `json:"sessionId"`
 		} `json:"_meta"`
 	}
-	resume := s.NativeID != nil && *s.NativeID != ""
+	native := ""
+	if s.NativeID != nil {
+		native = *s.NativeID
+	}
+	// A fork not yet made is a copy of the source's conversation under a new id, resumed like any
+	// other. Nothing can be made in its place if that fails.
+	forked := native == "" && s.ForkedFrom != nil
+	if forked {
+		var err error
+		if native, err = f.fork(ctx, rt, s); err != nil {
+			return result, err
+		}
+	}
+	resume := native != ""
 	if !resume && s.RequireResume {
 		return result, errors.New("Grok conversation ID is missing")
 	}
 	if resume {
-		params["sessionId"] = *s.NativeID
+		params["sessionId"] = native
 		err := rt.Call(ctx, "session/resume", params, &opened)
 		switch {
 		case err == nil:
-			opened.ID = cmp.Or(opened.ID, opened.Meta.SessionID, *s.NativeID)
-			if opened.ID != *s.NativeID {
+			opened.ID = cmp.Or(opened.ID, opened.Meta.SessionID, native)
+			if opened.ID != native {
 				return result, errors.New("Grok returned an invalid session identity")
 			}
-		case s.RequireResume || ctx.Err() != nil:
+		case forked || s.RequireResume || ctx.Err() != nil:
 			return result, explain(err)
 		default:
 			// Nothing was said in it yet, so a conversation Grok no longer has can be made again.
@@ -193,6 +220,27 @@ func (f *flavour) Open(ctx context.Context, rt *acp.Runtime, s session.Session) 
 	result = opened.Setup
 	result.Servers = configured
 	return result, nil
+}
+
+// fork copies the source's conversation as it stands with _x.ai/session/fork, and returns the
+// copy's id. Grok can also cut the copy off after a given prompt, but counts prompts its own
+// way (its own turns and commands among them), so only the whole conversation is forked.
+func (f *flavour) fork(ctx context.Context, rt *acp.Runtime, s session.Session) (string, error) {
+	from := s.ForkedFrom
+	if from.NativeID == "" || from.NativeTurnID != "" {
+		return "", errors.New("Grok can only fork a whole conversation")
+	}
+	var made struct {
+		ID string `json:"newSessionId"`
+	}
+	// The source may be open in another process: Grok copies it all the same.
+	if err := rt.Call(ctx, "_x.ai/session/fork", object{"sourceSessionId": from.NativeID, "sourceCwd": s.Cwd, "newCwd": s.Cwd}, &made); err != nil {
+		return "", explain(err)
+	}
+	if made.ID == "" || made.ID == from.NativeID {
+		return "", errors.New("Grok returned an invalid session identity")
+	}
+	return made.ID, nil
 }
 
 // explain puts what Grok said went wrong in place of the bare JSON-RPC message ("Internal
