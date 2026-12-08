@@ -99,9 +99,6 @@ struct LoginScreen: View {
                 }
             }
             Spacer()
-            Text("Built with questionable decisions and caffeine").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                .multilineTextAlignment(.center)
-                .padding(.bottom, 16)
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
