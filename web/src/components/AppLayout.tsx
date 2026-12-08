@@ -14,6 +14,7 @@ import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
+import { SidebarUsage } from './SidebarUsage'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
@@ -128,20 +129,20 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   if (!machines.size) return null
   const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
-    <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 py-2 md:block', collapsed && 'md:px-2')}>
+    <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 md:block', collapsed ? 'py-1 md:px-2' : 'py-2')}>
       {!collapsed && <h2 aria-label="Terminals"><SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle /></h2>}
       {collapsed && folded && (
-        <Button variant="ghost" size="icon" className="h-11 w-full text-muted-foreground" aria-label="Show Terminals"
+        <button type="button" className={cn(ROW, 'justify-center px-0 py-2', ROW_REST)} aria-label="Show Terminals"
           aria-expanded={false} title="Show Terminals" onClick={toggle}>
-          <SquareTerminal aria-hidden="true" />
-        </Button>
+          <SquareTerminal aria-hidden="true" className="size-4" />
+        </button>
       )}
       {!folded && [...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
         const win = windows.find((w) => w.hostId === hostId)
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
           <button key={hostId} type="button" aria-label={machine} aria-current={current ? 'page' : undefined}
-            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0', current ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -279,6 +280,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       >
         <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => setOpen(false)} onNewSession={onNewSession} />
         <Terminals collapsed={rail} tmux={tmux} />
+        {!rail && <SidebarUsage />}
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>

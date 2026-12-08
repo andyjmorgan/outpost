@@ -47,7 +47,7 @@ export function profileChoices(id: Harness, profiles?: string[]): HarnessChoice[
 }
 
 /** Preserve the provider's window labels. Google reports separate pools on one subscription. */
-function quotaGroups(limits: Limit[]) {
+export function quotaGroups(limits: Limit[]) {
   const groups = new Map<string, Limit[]>()
   for (const limit of limits) {
     const name = limit.group ?? ''
