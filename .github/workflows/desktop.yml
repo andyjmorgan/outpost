@@ -1,7 +1,7 @@
-# The desktop app (desktop/, docs/desktop.md): tests it, then packages it for macOS, Windows and
+# The desktop app (desktop/, AGENTS.md, Desktop app): tests it, then packages it for macOS, Windows and
 # Linux. A push to main that passes publishes the packages as a GitHub Release named
 # desktop-v0.1.N, never marked latest: "latest" stays the agents' release, which the server
-# image is built from (docs/releases.md). It then copies the release to R2 under desktop/v0.1.N/
+# image is built from (AGENTS.md, Releases). It then copies the release to R2 under desktop/v0.1.N/
 # and points desktop/latest.json at it, for the public site and the app's update check.
 name: desktop
 
@@ -114,7 +114,7 @@ jobs:
         working-directory: desktop
         run: go vet ./... && go test ./...
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
-      # Developer ID signing and notarization, when the repository has the secrets (docs/desktop.md).
+      # Developer ID signing and notarization, when the repository has the secrets (AGENTS.md, Desktop app).
       # Without them, as on a fork's pull request, the app is signed ad hoc.
       - if: matrix.target == 'darwin'
         name: macOS signing identity
@@ -152,7 +152,7 @@ jobs:
         working-directory: desktop
         run: scripts/package.sh ${{ matrix.target }} ${{ steps.version.outputs.version }}
       # Install the .deb as a user would and open the app. Ubuntu 24.04 restricts user
-      # namespaces, so this fails if the package's AppArmor profile is missing (docs/desktop.md).
+      # namespaces, so this fails if the package's AppArmor profile is missing (AGENTS.md, Desktop app).
       # The check is shown to fail without the profile, so a pass means something.
       - if: matrix.target == 'linux'
         name: install and start (.deb)
@@ -204,7 +204,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/releasesign" ./internal/tools/releasesign
           go build -o "$RUNNER_TEMP/desktopcatalog" ./internal/tools/desktopcatalog
-      # SHA256SUMS is signed exactly as the agents' is (docs/releases.md#signed-releases), so the
+      # SHA256SUMS is signed exactly as the agents' is (AGENTS.md, Releases), so the
       # app can check an update with the keys built into it. When the release exists already (a
       # re-run), its files are used as they are, so GitHub and R2 always hold the same bytes.
       - name: release
@@ -236,11 +236,11 @@ jobs:
           - Windows: Outpost-$VERSION-windows-amd64-setup.exe (or arm64). SmartScreen warns about an unknown publisher: choose More info, then Run anyway.
           - Linux: the .deb, .rpm, or the x86_64 AppImage.
 
-          SHA256SUMS.sig is the release key's signature over SHA256SUMS (docs/releases.md#signed-releases).
+          SHA256SUMS.sig is the release key's signature over SHA256SUMS (AGENTS.md, Releases).
           EOF
           gh release create "$tag" packages/* --target "$GITHUB_SHA" --title "Outpost desktop $VERSION" \
             --notes-file notes.md --latest=false
-      # The same bucket, account and token as the agents' upload in ci.yml (docs/releases.md):
+      # The same bucket, account and token as the agents' upload in ci.yml (AGENTS.md, Releases):
       #   vars.R2_ACCOUNT_ID, vars.R2_BUCKET, vars.OUTPOST_AGENT_RELEASES_URL (the public URL)
       #   secrets.R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
       # Packages, SHA256SUMS, SHA256SUMS.sig and catalog.json go to desktop/v0.1.N/ and never
@@ -260,7 +260,7 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$PUBLIC_URL" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
-            echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID, R2_BUCKET and OUTPOST_AGENT_RELEASES_URL and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish the desktop catalog (docs/desktop.md). desktop-$VERSION is on GitHub Releases only."
+            echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID, R2_BUCKET and OUTPOST_AGENT_RELEASES_URL and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish the desktop catalog (AGENTS.md, Desktop app). desktop-$VERSION is on GitHub Releases only."
             exit 0
           fi
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
