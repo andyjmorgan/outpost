@@ -108,6 +108,12 @@ func (f *fake) Notification(s *State, method string, params json.RawMessage) boo
 	return true
 }
 
+// The notification's own _meta comes with an update: here it says how the update is to be read.
+func (f *fake) Update(s *State, update, meta json.RawMessage) bool {
+	var m struct{ Hidden bool }
+	return !f.plain && json.Unmarshal(meta, &m) == nil && m.Hidden
+}
+
 func (f *fake) ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool {
 	if f.plain {
 		return false
@@ -509,6 +515,16 @@ func TestStdoutLineThatIsNotJSON(t *testing.T) {
 	}
 }
 
+func TestUpdateMetaReachesFlavour(t *testing.T) {
+	rt := connect(t, &fake{}, Config{})
+	if err := rt.StartTurn(session.TurnInput{Text: "meta"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := turn(t, rt); said(events) != "shown" {
+		t.Fatalf("said %q", said(events))
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
@@ -598,9 +614,12 @@ func TestImageBlocks(t *testing.T) {
 }
 
 func TestStartupAndReplacementCommands(t *testing.T) {
-	rt := connect(t, &fake{plain: true}, Config{})
+	rt := connect(t, &fake{plain: true}, Config{SkipCommands: []string{"context"}})
 	if !rt.HasSlashCommand("/compact") {
 		t.Fatal("lost command update before session identity")
+	}
+	if rt.HasSlashCommand("/context") {
+		t.Fatal("offered a command the adapter leaves out")
 	}
 	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"other","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}`)})
 	if !rt.HasSlashCommand("/compact") {

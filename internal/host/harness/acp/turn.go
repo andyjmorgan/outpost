@@ -121,6 +121,7 @@ func (rt *Runtime) active() bool { return len(rt.prompts) > 0 || rt.driven }
 
 func (rt *Runtime) beginTurn() {
 	rt.turnStatus = session.TurnCompleted
+	rt.interrupted = false
 	rt.failure = nil
 	rt.usage = nil
 	rt.result, rt.rpcError = nil, nil
@@ -139,7 +140,7 @@ func (rt *Runtime) Interrupt() error {
 	if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 		return err
 	}
-	rt.turnStatus = session.TurnInterrupted
+	rt.turnStatus, rt.interrupted = session.TurnInterrupted, true
 	rt.cancelRequests()
 	return nil
 }
@@ -192,7 +193,7 @@ func (rt *Runtime) cancelRequests() {
 func (rt *Runtime) end() {
 	rt.finishText()
 	rt.cancelRequests()
-	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Result: rt.result, Error: rt.rpcError}
+	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Interrupted: rt.interrupted, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
 	rt.closeTools(t.Status)
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})

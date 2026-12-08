@@ -52,6 +52,7 @@ type Runtime struct {
 	requests                map[string]pending
 	ended                   int
 	turnStatus              string
+	interrupted             bool // the person stopped this turn
 	failure                 *session.Failure
 	textKind, textKey, text string
 	planKey                 string // this turn's plan item, once the agent has sent a plan
@@ -150,8 +151,14 @@ func (rt *Runtime) Initialize(ctx context.Context, result any) error {
 }
 
 // MCPServers is Outpost's own MCP servers for s, as session/new takes them and as Inspect
-// reports them.
+// reports them, under the names every harness knows them by.
 func MCPServers(s session.Session) ([]Object, []session.MCPServer) {
+	return MCPServersNamed(s, "outpost-local", "outpost")
+}
+
+// MCPServersNamed is MCPServers under other names, for an agent that also loads servers from
+// the person's own configuration, where one of the usual names may already be taken.
+func MCPServersNamed(s session.Session, local, hosted string) ([]Object, []session.MCPServer) {
 	servers := []Object{}
 	var configured []session.MCPServer
 	addServer := func(name string, spec Object) {
@@ -160,10 +167,10 @@ func MCPServers(s session.Session) ([]Object, []session.MCPServer) {
 		configured = append(configured, session.MCPServer{Name: name, Status: "configured"})
 	}
 	if len(s.LocalMCP) > 0 {
-		addServer("outpost-local", Object{"command": s.LocalMCP[0], "args": append([]string{}, s.LocalMCP[1:]...), "env": []any{}})
+		addServer(local, Object{"command": s.LocalMCP[0], "args": append([]string{}, s.LocalMCP[1:]...), "env": []any{}})
 	}
 	if s.MCPURL != "" {
-		addServer("outpost", Object{"type": "http", "url": s.MCPURL, "headers": []any{}})
+		addServer(hosted, Object{"type": "http", "url": s.MCPURL, "headers": []any{}})
 	}
 	return servers, configured
 }

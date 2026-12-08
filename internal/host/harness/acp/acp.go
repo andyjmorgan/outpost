@@ -25,6 +25,9 @@ type Config struct {
 	// package nor the flavour has a mapping for (the shape flywheel).
 	OnUnknown func(where string, raw json.RawMessage)
 	Spawn     func(sessionID string) (env []string, started func(int), done func())
+	// SkipCommands are slash commands the agent lists that are not offered to the person, by
+	// name without the slash: ones that do nothing over ACP, or that this client sends itself.
+	SkipCommands []string
 }
 
 // Flavour is one ACP agent's own behaviour. Open is given one Flavour per session, so it may
@@ -50,9 +53,10 @@ type Flavour interface {
 	Request(s *State, id json.RawMessage, method string, params json.RawMessage) bool
 	// Notification is offered every notification other than session/update.
 	Notification(s *State, method string, params json.RawMessage) bool
-	// Update is offered each session/update for this session before this package maps it. True
-	// means the flavour has dealt with it and nothing more is done.
-	Update(s *State, update json.RawMessage) bool
+	// Update is offered each session/update for this session before this package maps it,
+	// with the notification's own _meta (nil when it has none). True means the flavour has
+	// dealt with it and nothing more is done.
+	Update(s *State, update, meta json.RawMessage) bool
 	// ForeignUpdate is given a session/update for another session on the same connection, such
 	// as a sub-agent's. This package never maps those itself.
 	ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool
@@ -84,6 +88,9 @@ type Turn struct {
 	Status  string
 	Failure *session.Failure
 	Usage   *session.Usage
+	// Interrupted: the person stopped the turn, with Interrupt or by cancelling a request.
+	// An interrupted Status without it is the agent's own doing.
+	Interrupted bool
 	// Result and Error are the answer to the turn's last session/prompt. Both are nil when
 	// the turn was not ended by one.
 	Result json.RawMessage
@@ -109,7 +116,7 @@ func (Standard) StopTask(rt *Runtime, _ string) error {
 }
 func (Standard) Request(*State, json.RawMessage, string, json.RawMessage) bool { return false }
 func (Standard) Notification(*State, string, json.RawMessage) bool             { return false }
-func (Standard) Update(*State, json.RawMessage) bool                           { return false }
+func (Standard) Update(*State, json.RawMessage, json.RawMessage) bool          { return false }
 func (Standard) ForeignUpdate(*State, string, json.RawMessage) bool            { return false }
 func (Standard) ToolCall(*State, string, *Tool, json.RawMessage) bool          { return false }
 func (Standard) TurnEnding(*State, *Turn)                                      {}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -167,6 +168,7 @@ func (rt *Runtime) receive(f frame) {
 		var head struct {
 			SessionID string
 			Update    json.RawMessage
+			Meta      json.RawMessage `json:"_meta"`
 		}
 		if json.Unmarshal(f.Params, &head) != nil {
 			return
@@ -175,7 +177,7 @@ func (rt *Runtime) receive(f frame) {
 		_ = json.Unmarshal(head.Update, &kind)
 		switch {
 		case head.SessionID == rt.sid && rt.sid != "":
-			if rt.flavour.Update(st, head.Update) {
+			if rt.flavour.Update(st, head.Update, head.Meta) {
 				return
 			}
 		case rt.sid != "" && head.SessionID != "":
@@ -209,6 +211,9 @@ func (rt *Runtime) receive(f frame) {
 		if u.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
 			list := make([]session.ComposerCommand, 0, len(u.AvailableCommands))
 			for _, c := range u.AvailableCommands {
+				if slices.Contains(rt.cfg.SkipCommands, c.Name) {
+					continue
+				}
 				list = append(list, session.ComposerCommand{Token: "/" + c.Name, Description: c.Description, ArgumentHint: c.Input.Hint})
 			}
 			if match {
@@ -484,7 +489,7 @@ func (rt *Runtime) Answer(key string, a session.Answer) error {
 			if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 				return err
 			}
-			rt.turnStatus = session.TurnInterrupted
+			rt.turnStatus, rt.interrupted = session.TurnInterrupted, true
 		}
 		return nil
 	}

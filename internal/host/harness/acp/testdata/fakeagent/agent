@@ -25,7 +25,8 @@ for line in sys.stdin:
         send(id=id, result={"protocolVersion": 1, "agentInfo": {"version": "9.9.9"}})
     elif method == "session/new":
         assert p["cwd"] == os.getcwd()
-        update("available_commands_update", availableCommands=[{"name": "compact", "description": "Compact the conversation"}])
+        update("available_commands_update", availableCommands=[{"name": "compact", "description": "Compact the conversation"},
+                                                               {"name": "context", "description": "Does nothing over ACP"}])
         send(id=id, result={"sessionId": sid, "configOptions": [{"id": "model", "currentValue": "fixture"}]})
     elif method == "session/cancel":
         if not asking:
@@ -90,6 +91,11 @@ for line in sys.stdin:
         elif word == "noise":
             print("warning: something that is not JSON", flush=True)
             text("after the noise")
+            finish(id)
+        elif word == "meta":
+            send(method="session/update", params={"sessionId": sid, "_meta": {"hidden": True}, "update": {
+                "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "not for the person"}}})
+            text("shown")
             finish(id)
         elif word == "plan":
             entries = [{"content": "Read the code", "priority": "medium", "status": "in_progress"},
