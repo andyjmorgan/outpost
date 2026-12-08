@@ -1217,7 +1217,12 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 			err = rt.StartTurn(in)
 		}
 		if err != nil {
-			s.failTurn(ctx, sessionID, turnID, &Failure{Class: "transport", Message: err.Error()})
+			failure := &Failure{Class: "transport", Message: err.Error()}
+			// An adapter that knows why it could not start says so (signed out, say).
+			if said := (*Failure)(nil); errors.As(err, &said) {
+				failure = &Failure{Class: said.Class, Message: said.Message, ResetAt: said.ResetAt}
+			}
+			s.failTurn(ctx, sessionID, turnID, failure)
 		}
 		return err
 	})

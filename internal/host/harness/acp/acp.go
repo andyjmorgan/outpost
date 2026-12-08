@@ -65,8 +65,9 @@ type Flavour interface {
 	// It is offered once more, with a nil update, for a call still running when its turn ends:
 	// t.Status is then how the call is being closed.
 	ToolCall(s *State, id string, t *Tool, update json.RawMessage) bool
-	// TurnEnding runs when a turn is over, before that is reported. The flavour may report
-	// what is still open, and change how the turn is said to have ended.
+	// TurnEnding runs when a turn is over and its open tool calls are closed, before that is
+	// reported. The flavour may report what else is still open, and change how the turn is
+	// said to have ended.
 	TurnEnding(s *State, t *Turn)
 }
 
@@ -126,6 +127,12 @@ func (Standard) TurnEnding(*State, *Turn)                                      {
 type State struct{ rt *Runtime }
 
 func (s *State) SessionID() string { return s.rt.sid }
+
+// Option is Runtime.Option for a flavour that already has the runtime locked.
+func (s *State) Option(id string) string { return s.rt.current[id] }
+
+// Unknown reports a message the flavour has no mapping for, as this package does its own.
+func (s *State) Unknown(where string, raw json.RawMessage) { s.rt.unknown(where, raw) }
 
 // Active reports whether a turn is open.
 func (s *State) Active() bool { return s.rt.active() }

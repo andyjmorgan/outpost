@@ -19,6 +19,7 @@ const (
 	HarnessAntigravity = "antigravity"
 	HarnessClaude      = "claude"
 	HarnessCodex       = "codex"
+	HarnessGrok        = "grok"
 )
 
 // Session status: the state of its latest turn. Whether a CLI process is alive is not status.
@@ -94,6 +95,10 @@ type Failure struct {
 	Message string     `json:"message"`
 	ResetAt *time.Time `json:"resetAt,omitempty"`
 }
+
+// Error makes a Failure an error an adapter can return from Open: the turn that needed the
+// session then fails with this class and message, not as a lost connection.
+func (f *Failure) Error() string { return f.Message }
 
 type ContextUsage struct {
 	Used   int64 `json:"used"`

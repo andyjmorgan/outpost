@@ -193,9 +193,11 @@ func (rt *Runtime) cancelRequests() {
 func (rt *Runtime) end() {
 	rt.finishText()
 	rt.cancelRequests()
+	// Calls are closed by how the agent ended the turn, before the flavour has its say on how
+	// the turn is reported.
+	rt.closeTools(rt.turnStatus)
 	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Interrupted: rt.interrupted, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
-	rt.closeTools(t.Status)
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})
 	rt.ended++
 }
