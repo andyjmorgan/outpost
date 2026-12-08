@@ -247,6 +247,11 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
 	}
+	// The MCP service is another process and reads no switches of its own: this tells it
+	// whether its tools may list and start Grok.
+	if s.Features.On(FeatureGrok) {
+		out["grok"] = true
+	}
 	writeJSON(w, out)
 }
 

@@ -53,6 +53,13 @@ const FeaturePresence = "presence"
 // alert, and shows none over itself while it is on screen.
 const FeaturePresenceOnly = "presence_only"
 
+// FeatureGrok offers the Grok harness: the web client shows it where a machine has the Grok CLI,
+// and the MCP tools list and start it (/api/v1/mcp-access carries the switch to the MCP
+// service). A machine advertises Grok in host.info whenever the CLI is installed, whatever this
+// says, so a client from before Grok must already ignore it; this hides it from the rest until
+// they can draw a Grok session.
+const FeatureGrok = "grok"
+
 // FeatureDef describes a switch beyond on and off.
 type FeatureDef struct {
 	// PerUser lets each person opt in or out in Preferences.
