@@ -1,0 +1,183 @@
+// Package acp is a client for the Agent Client Protocol: JSON-RPC 2.0, a message a line, on a
+// coding agent's stdin and stdout. It holds what every ACP agent shares. What differs between
+// them (the program, sign-in, how a session is made, how modes are chosen, and any extensions)
+// is a Flavour.
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
+)
+
+type Object = map[string]any
+
+// Config is what an adapter gives every session it opens.
+type Config struct {
+	Name string // what the person calls the agent, as in "Gemini is running a turn"
+	CLI  string // what the program is called, as in "Antigravity exited"
+
+	OnWire func(sessionID, direction string, line []byte)
+	// OnUnknown is told about a request, notification or session/update kind neither this
+	// package nor the flavour has a mapping for (the shape flywheel).
+	OnUnknown func(where string, raw json.RawMessage)
+	Spawn     func(sessionID string) (env []string, started func(int), done func())
+}
+
+// Flavour is one ACP agent's own behaviour. Open is given one Flavour per session, so it may
+// keep that session's state.
+//
+// Command, Open, Apply, Steer and StopTask run on the caller's goroutine and may wait on the
+// agent with Runtime.Call. The rest run on the reader's, with the runtime locked: they are
+// given a State, and must not wait on the agent, since its answer could not be read.
+type Flavour interface {
+	// Command is the process for s, not yet started: the binary, its arguments and environment.
+	Command(ctx context.Context, s session.Session) (*exec.Cmd, error)
+	// Open shakes hands on a new connection and makes, resumes or forks the native session.
+	Open(ctx context.Context, rt *Runtime, s session.Session) (Setup, error)
+	// Apply makes the session's mode, model and effort match c. It runs before each turn that
+	// StartTurn opens, once the turn before it is over; an error stops the prompt being sent.
+	Apply(ctx context.Context, rt *Runtime, c session.Config) error
+	// Steer delivers a message into the running turn, or returns a session.TurnEndedError.
+	Steer(rt *Runtime, in session.TurnInput, blocks []Object) error
+	StopTask(rt *Runtime, taskID string) error
+
+	// Request is offered every request from the agent before this package looks at it. True
+	// means the flavour has answered it, or will (State.Reply, State.OpenRequest).
+	Request(s *State, id json.RawMessage, method string, params json.RawMessage) bool
+	// Notification is offered every notification other than session/update.
+	Notification(s *State, method string, params json.RawMessage) bool
+	// Update is offered each session/update for this session before this package maps it. True
+	// means the flavour has dealt with it and nothing more is done.
+	Update(s *State, update json.RawMessage) bool
+	// ForeignUpdate is given a session/update for another session on the same connection, such
+	// as a sub-agent's. This package never maps those itself.
+	ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool
+	// ToolCall is offered a tool_call or tool_call_update once t holds what is known of the
+	// call, before the item is reported. True means the flavour reported it, or hid it.
+	ToolCall(s *State, id string, t *Tool, update json.RawMessage) bool
+	// TurnEnding runs when a turn is over, before that is reported. The flavour may report
+	// what is still open, and change how the turn is said to have ended.
+	TurnEnding(s *State, t *Turn)
+}
+
+// Setup is the session a Flavour opened. It decodes the result of session/new and its kin.
+type Setup struct {
+	ID      string              `json:"sessionId"`
+	Options []Selection         `json:"configOptions"`
+	Servers []session.MCPServer `json:"-"` // what Inspect reports: the MCP servers the session was given
+}
+
+// Selection is one session config option and its current value.
+type Selection struct {
+	ID      string
+	Current string `json:"currentValue"`
+}
+
+// Turn is how a turn ended.
+type Turn struct {
+	Status  string
+	Failure *session.Failure
+	Usage   *session.Usage
+	// Result and Error are the answer to the turn's last session/prompt. Both are nil when
+	// the turn was not ended by one.
+	Result json.RawMessage
+	Error  *RPCError
+}
+
+// RPCError is a JSON-RPC error from the agent.
+type RPCError struct {
+	Message string
+	Code    int
+	Data    json.RawMessage
+}
+
+// Standard is the standard protocol's answer to the parts of a Flavour an agent with no
+// extensions leaves alone. Embed it and define the rest.
+type Standard struct{}
+
+func (Standard) Steer(rt *Runtime, in session.TurnInput, blocks []Object) error {
+	return rt.SteerPrompt(in, blocks)
+}
+func (Standard) StopTask(rt *Runtime, _ string) error {
+	return errors.New(rt.cfg.Name + " cannot stop an individual background task")
+}
+func (Standard) Request(*State, json.RawMessage, string, json.RawMessage) bool { return false }
+func (Standard) Notification(*State, string, json.RawMessage) bool             { return false }
+func (Standard) Update(*State, json.RawMessage) bool                           { return false }
+func (Standard) ForeignUpdate(*State, string, json.RawMessage) bool            { return false }
+func (Standard) ToolCall(*State, string, *Tool, json.RawMessage) bool          { return false }
+func (Standard) TurnEnding(*State, *Turn)                                      {}
+
+// State is the runtime while it is locked: what a Flavour may do from the reader's goroutine,
+// or inside Runtime.Do.
+type State struct{ rt *Runtime }
+
+func (s *State) SessionID() string { return s.rt.sid }
+
+// Active reports whether a turn is open.
+func (s *State) Active() bool { return s.rt.active() }
+
+// Send reports an event. FinishText first when it should follow the text streamed so far.
+func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
+
+// FinishText completes the assistant message or reasoning item being streamed, if there is one.
+func (s *State) FinishText() { s.rt.finishText() }
+
+// BeginTurn opens a turn the agent started by itself, which no session/prompt reply will end.
+// It reports false, and does nothing, when a turn is already open.
+func (s *State) BeginTurn() bool {
+	rt := s.rt
+	if rt.active() {
+		return false
+	}
+	rt.driven = true
+	rt.beginTurn()
+	return true
+}
+
+// EndTurn ends the turn BeginTurn opened. Prompts steered into it keep it open until they
+// are answered too.
+func (s *State) EndTurn(status string, failure *session.Failure, usage *session.Usage) {
+	rt := s.rt
+	if !rt.driven {
+		return
+	}
+	rt.driven = false
+	// A user interrupt wins here as it does over a prompt's reply.
+	if rt.turnStatus != session.TurnInterrupted {
+		rt.turnStatus, rt.failure = status, failure
+	}
+	if usage != nil {
+		rt.usage = usage
+	}
+	if !rt.active() {
+		rt.end()
+	}
+}
+
+// Steerable is nil when in may be steered into the open turn: there is one, it has not been
+// interrupted or failed, and it is the turn the service chose.
+func (s *State) Steerable(in session.TurnInput) error { return s.rt.steerable(in) }
+
+// Reply answers a request from the agent.
+func (s *State) Reply(id json.RawMessage, result Object) {
+	s.rt.reply(Object{"id": id, "result": result})
+}
+
+// OpenRequest puts a request from the agent to the person, under open.Key or else the
+// request's id. answer turns the person's answer into the result sent back; its error refuses
+// the answer and leaves the request open. cancelled is the result sent if the turn ends or is
+// interrupted first.
+func (s *State) OpenRequest(id json.RawMessage, open *session.RequestOpen, answer func(session.Answer) (Object, error), cancelled Object) {
+	rt := s.rt
+	if open.Key == "" {
+		open.Key = string(id)
+	}
+	rt.requests[open.Key] = pending{id: id, kind: "extension", answer: answer, cancelled: cancelled}
+	rt.finishText()
+	rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
+}

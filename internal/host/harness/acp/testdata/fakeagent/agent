@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""ACP peer with made-up extensions (_fake/...), for the acp package's tests. Reads only stdio."""
+import json
+import os
+import sys
+
+def send(**msg):
+    print(json.dumps({"jsonrpc": "2.0", **msg}), flush=True)
+
+sid = "native"
+def update(session_update, session=None, **fields):
+    send(method="session/update", params={"sessionId": session or sid, "update": {"sessionUpdate": session_update, **fields}})
+def finish(id, reason="end_turn", **extra):
+    send(id=id, result={"stopReason": reason, "usage": {"inputTokens": 17, "outputTokens": 6}, **extra})
+def text(value, session=None):
+    update("agent_message_chunk", session, content={"type": "text", "text": value})
+
+held = None
+asking = False
+for line in sys.stdin:
+    msg = json.loads(line)
+    id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
+    if method == "initialize":
+        assert p["protocolVersion"] == 1
+        send(id=id, result={"protocolVersion": 1, "agentInfo": {"version": "9.9.9"}})
+    elif method == "session/new":
+        assert p["cwd"] == os.getcwd()
+        update("available_commands_update", availableCommands=[{"name": "compact", "description": "Compact the conversation"}])
+        send(id=id, result={"sessionId": sid, "configOptions": [{"id": "model", "currentValue": "fixture"}]})
+    elif method == "session/cancel":
+        if not asking:
+            finish(held, "cancelled")
+            held = None
+    elif method == "_fake/interject":
+        assert p["sessionId"] == sid
+        send(id=id, result={"status": "queued"})
+        text("interjected " + p["text"])
+        finish(held)
+        held = None
+    elif method == "session/prompt":
+        assert p["sessionId"] == sid
+        word = p["prompt"][0]["text"]
+        if word == "hold":
+            held = id
+            update("tool_call", toolCallId="t1", name="checkpoint", status="in_progress", rawInput={"n": 1})
+        elif word == "ask":
+            held, asking = id, True
+            text("thinking")
+            # "mode" is a string in the standard requests: an extension's parameters need not fit them.
+            send(id="x1", method="_fake/ask", params={"question": "Which colour?", "mode": {"free": True}})
+        elif word == "child":
+            text("from the child", session="child")
+            text("parent")
+            finish(id)
+        elif word == "wake":
+            finish(id)
+            send(method="_fake/wake_started", params={})
+            text("woke")
+            send(method="_fake/wake_ended", params={"outputTokens": 3})
+        elif word == "odd":
+            held = id
+            update("mystery_update", detail=1)
+            send(method="_fake/mystery", params={"n": 1})
+            send(id="u1", method="_fake/unasked", params={"n": 2})
+        elif word == "tool":
+            update("tool_call", toolCallId="s1", title="search", status="in_progress")
+            update("tool_call_update", toolCallId="s1", status="completed", rawInput={"query": "weather"},
+                   _meta={"fake/tool": "search"})
+            update("tool_call", toolCallId="s2", name="plain", status="completed")
+            finish(id, _meta={"fake/tokens": 99})
+        else:
+            text("done")
+            finish(id)
+    elif method is None and id == "x1":
+        asking = False
+        if msg["result"] == {"outcome": "cancelled"}:
+            finish(held, "cancelled")
+        else:
+            text("answer " + json.dumps(msg["result"], sort_keys=True))
+            finish(held)
+        held = None
+    elif method is None and id == "u1":
+        assert msg["error"]["code"] == -32601, msg
+        finish(held)
+        held = None
+    else:
+        raise ValueError(method)
