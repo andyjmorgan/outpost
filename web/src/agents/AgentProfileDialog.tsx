@@ -158,8 +158,8 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 </Row>
                 <Row label="Harness">
                   {profile ? <HarnessLabel harness={draft.harness} /> : <>
-                    <span className="sm:hidden"><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessName(h)])} onChange={(h) => chooseHarness(h as Harness)} /></span>
-                    <div role="radiogroup" aria-label="Harness" className="hidden items-center rounded-lg border border-border bg-background p-0.5 sm:inline-flex">
+                    <span className={harnesses.length > 3 ? undefined : 'sm:hidden'}><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessName(h)])} onChange={(h) => chooseHarness(h as Harness)} /></span>
+                    <div role="radiogroup" aria-label="Harness" className={`hidden items-center rounded-lg border border-border bg-background p-0.5 ${harnesses.length > 3 ? '' : 'sm:inline-flex'}`}>
                       {harnesses.map((harness) => (
                         <label key={harness} className="relative cursor-pointer">
                           <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => chooseHarness(harness)} />

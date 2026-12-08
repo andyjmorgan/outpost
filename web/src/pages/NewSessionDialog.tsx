@@ -410,6 +410,8 @@ export function NewSessionDialog({
   const home = info?.host.home ?? "";
   const grokOffered = useFeature("grok");
   const harnesses = useMemo(() => harnessesOf(info, grokOffered), [info, grokOffered]);
+  // Three agents sit side by side. More than that is a list to pick from, at any width.
+  const manyAgents = harnesses.length > 3;
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
@@ -756,13 +758,13 @@ export function NewSessionDialog({
                       )}
                     </span>
                   }>
-                    <span aria-hidden className="flex items-center gap-1.5 text-sm sm:hidden">
+                    <span aria-hidden className={cn("flex items-center gap-1.5 text-sm", manyAgents ? "sm:font-medium" : "sm:hidden")}>
                       {usable && <HarnessGlyph harness={harness.id} px={16} />}
                       {harnessId && info ? harness.name : "Choose agent"}
                       <ChevronsUpDown className="size-3.5 text-faint-foreground" />
                     </span>
                     <div
-                      className="hidden min-w-0 rounded-lg border border-border p-0.5 sm:flex"
+                      className={cn("hidden min-w-0 rounded-lg border border-border p-0.5", !manyAgents && "sm:flex")}
                       role="radiogroup"
                       aria-label="Agent"
                       aria-describedby="new-session-agent-usage"
@@ -803,7 +805,7 @@ export function NewSessionDialog({
                     </div>
                   </Row>
                   <select aria-label="Agent" aria-describedby="new-session-agent-usage"
-                    className="absolute inset-0 size-full cursor-pointer opacity-0 sm:hidden"
+                    className={cn("absolute inset-0 size-full cursor-pointer opacity-0", !manyAgents && "sm:hidden")}
                     value={harnessId ?? ""} disabled={!info}
                     onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
                     <option value="" disabled>Choose agent</option>
