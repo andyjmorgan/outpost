@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-// API v2 (docs/relay-mux.md): one WebSocket to the relay, one channel on it per machine.
+// API v2 (docs/contract.md section 14): one WebSocket to the relay, one channel on it per machine.
 // A channel is a FrameSocket, so HostChannel speaks to it exactly as to a v1 socket.
 
 enum MuxMessage: Sendable, Equatable {

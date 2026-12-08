@@ -1,4 +1,4 @@
-// The one socket this browser shares between its machines (API v2, docs/relay-mux.md). Each
+// The one socket this browser shares between its machines (API v2, docs/contract.md section 14). Each
 // machine is reached on a channel of it, and a channel carries the frames HostConnection speaks.
 // When no socket can be had, a dial fails as host_offline and the caller's recovery tries again.
 

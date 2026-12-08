@@ -1,5 +1,5 @@
 // Command releasesign signs a release's SHA256SUMS and checks the signature. CI runs it; it is
-// not shipped. See docs/releases.md.
+// not shipped. See AGENTS.md "Releases".
 //
 //	releasesign sign   -version v0.1.90 -sums dist/SHA256SUMS -out dist/SHA256SUMS.sig
 //	releasesign verify -version v0.1.90 -sums dist/SHA256SUMS -sig dist/SHA256SUMS.sig [-key current]

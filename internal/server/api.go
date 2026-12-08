@@ -50,7 +50,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/shapes", s.reportShapes)
 	mux.HandleFunc("POST /api/v1/auth/token", s.exchangeToken)
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
-	// A client's one socket, with a channel per machine (clientmux.go, docs/relay-mux.md). The
+	// A client's one socket, with a channel per machine (clientmux.go, docs/contract.md section 14). The
 	// socket per machine of API v1 (POST /api/v1/ws-ticket, GET /api/v1/clients/connect) is gone.
 	mux.HandleFunc("POST /api/v2/ws-ticket", s.newTicket)
 	mux.HandleFunc("GET /api/v2/clients/connect", s.muxSocket)

@@ -1,5 +1,5 @@
 // Package webapp serves the built web client for outpost-web, which runs it apart from the
-// server (docs/web-deploy.md).
+// server (AGENTS.md "Deploying the web client").
 package webapp
 
 import (
@@ -11,7 +11,7 @@ import (
 )
 
 // ServerPath reports whether the Outpost server answers this path rather than the web client:
-// what the tunnel in front of dash.agentoutpost.app routes to the server (docs/web-deploy.md).
+// what the tunnel in front of dash.agentoutpost.app routes to the server (AGENTS.md "Deploying the web client").
 // web/vite.config.ts proxies the same paths in development.
 func ServerPath(p string) bool {
 	return strings.HasPrefix(p, "/api/") || p == "/install.sh" || strings.HasPrefix(p, "/download/")

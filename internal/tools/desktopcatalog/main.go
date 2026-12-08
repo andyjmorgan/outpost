@@ -1,5 +1,5 @@
 // Command desktopcatalog writes the catalog of a desktop release, the JSON the public site and
-// the desktop app read from R2 (docs/desktop.md#releases). CI runs it; it is not shipped.
+// the desktop app read from R2 (AGENTS.md "Desktop app"). CI runs it; it is not shipped.
 //
 //	desktopcatalog -dir packages -version v0.1.408 -base https://releases.example \
 //	  -notes https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.408 \

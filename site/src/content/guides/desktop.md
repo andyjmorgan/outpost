@@ -74,4 +74,4 @@ Outpost checks for a newer release every few hours. When there is one, the tray 
 
 Desktop releases use tags such as `desktop-v0.1.N`. GitHub’s **Latest** release is for host agents, so use the desktop list to find app updates.
 
-For source, build instructions and the desktop connection design, see the repository’s [desktop app documentation](https://github.com/andyjmorgan/outpost/blob/main/docs/desktop.md).
+For source, build instructions and the desktop connection design, see the repository’s [notes for contributors](https://github.com/andyjmorgan/outpost/blob/main/AGENTS.md#desktop-app).

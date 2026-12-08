@@ -1,7 +1,7 @@
 # Checks every pull request and every push to main, running only what the change touched (the
 # changes job below). A push to main that changes the server or the agent, and passes, is
-# released: see docs/releases.md. A change to the web client alone is not: it ships in its own
-# image (docs/web-deploy.md) and leaves the agents and the server as they are.
+# released: see AGENTS.md, Releases. A change to the web client alone is not: it ships in its own
+# image (AGENTS.md, Deploying the web client) and leaves the agents and the server as they are.
 name: ci
 
 on:
@@ -175,9 +175,10 @@ jobs:
           path: web/dist
           retention-days: 7
 
-  # The web client's own image (Dockerfile.web, docs/web-deploy.md). Images are pushed to Nexus
-  # from the workstation, which runners can't reach; this proves the image builds, carries an
-  # earlier build's assets and serves what the routing in front of it expects.
+  # The web client's own image (Dockerfile.web, AGENTS.md, Deploying the web client). Production
+  # images are built and pushed to Nexus by the office cluster's builder after this workflow
+  # passes on main; this proves the image builds, carries an earlier build's assets and serves
+  # what the routing in front of it expects.
   web-image:
     name: Web image (build, carry assets, serve)
     needs: changes
@@ -196,9 +197,10 @@ jobs:
           printf 'FROM scratch\nCOPY web /web\n' > "$prev/Dockerfile"
           docker build -t outpost-web-previous:ci "$prev"
           docker build -f Dockerfile.web --build-arg VERSION=ci-2 --build-arg PREVIOUS=outpost-web-previous:ci -t outpost-web:ci-2 .
-      # Production builds this with kaniko in the cluster, which fails on things Docker allows
-      # (copying / from a stage: it snapshots its own /proc). Same flags, from a local registry.
-      - name: Build with kaniko, as production does
+      # Kaniko fails on things Docker allows (copying / from a stage: it snapshots its own /proc).
+      # Production builds with BuildKit now, but Dockerfile.web stays kaniko-safe; same flags as
+      # the in-cluster kaniko Jobs used, from a local registry.
+      - name: Build with kaniko
         run: |
           docker run -d --name registry -p 5000:5000 registry:2
           docker tag outpost-web-previous:ci localhost:5000/previous:ci
@@ -394,7 +396,7 @@ jobs:
       - name: Checksums
         if: steps.version.outputs.publish == 'true'
         run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
-      # Agents install only what SHA256SUMS.sig vouches for (docs/releases.md). Signing fails
+      # Agents install only what SHA256SUMS.sig vouches for (AGENTS.md, Releases). Signing fails
       # without the secret, and the signature is checked against the key built into the agent,
       # so a missing or wrong secret fails here instead of on every machine.
       - name: Sign
@@ -414,7 +416,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --latest
       # The servers fetch agents from Cloudflare R2 when a target version is set, so a new agent
-      # ships without a new server image (docs/releases.md#shipping-an-agent). The bucket gets
+      # ships without a new server image (AGENTS.md, Releases). The bucket gets
       # <version>/ with the six agents, SHA256SUMS and SHA256SUMS.sig. The servers check the
       # signature and every checksum themselves, so the bucket is not trusted. Until the R2
       # settings below exist this is skipped with a notice, and the release is still published.
@@ -438,7 +440,7 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
-            echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID and R2_BUCKET and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish agents to R2 (docs/releases.md). $VERSION is on GitHub Releases only."
+            echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID and R2_BUCKET and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish agents to R2 (AGENTS.md, Releases). $VERSION is on GitHub Releases only."
             exit 0
           fi
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"

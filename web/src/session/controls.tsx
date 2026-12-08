@@ -1,4 +1,4 @@
-// A control for every shape the session contract can send (docs/contract.md, docs/ux.md).
+// A control for every shape the session contract can send (docs/contract.md).
 // Each item type and request kind has one here; anything else falls to <Unknown>, which the
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 

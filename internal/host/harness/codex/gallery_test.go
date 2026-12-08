@@ -10,7 +10,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-// The web client's gallery draws real sessions as well as examples (docs/ux.md). This writes
+// The web client's gallery draws real sessions as well as examples (web/src/pages/GalleryPage.tsx). This writes
 // the Codex ones, from the recordings run through the translator. UPDATE_GALLERY=1 rewrites the
 // file; otherwise the test fails when the translator's output has moved on from it.
 func TestGalleryFixtures(t *testing.T) {

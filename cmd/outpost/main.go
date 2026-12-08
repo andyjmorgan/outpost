@@ -1,6 +1,6 @@
 // Command outpost is the Outpost server: the relay hosts dial out to, the socket browsers
 // connect to, the small API around them, and the agent downloads. The web client is served on
-// its own by outpost-web (docs/web-deploy.md); any other path here is a plain 404.
+// its own by outpost-web (AGENTS.md "Deploying the web client"); any other path here is a plain 404.
 package main
 
 import (

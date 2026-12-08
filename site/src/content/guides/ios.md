@@ -111,4 +111,4 @@ A named agent can use `notify_operator` to send you a note. While you use Outpos
 
 <span id="native-client-protocol"></span>
 
-For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/relay-mux.md). Supporting iOS builds use one relay connection for all machines, with an encrypted channel for each. Older builds and fallback connections may still use one socket per machine.
+For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/contract.md#14-the-client-socket-api-v2). Supporting iOS builds use one relay connection for all machines, with an encrypted channel for each. Older builds and fallback connections may still use one socket per machine.

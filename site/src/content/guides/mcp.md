@@ -73,6 +73,8 @@ The coding CLIs use the account signed in on each selected host and consume its 
 
 **Allow steering** includes starting sessions in full access, which run commands and edit files without asking. To stop new assignments while keeping read access, turn off **Allow steering**.
 
+If the MCP client is itself a coding agent, steering lets it start other sessions, including ones that do not ask before acting. Outpost cannot tell that caller from your own client. Where that matters, add a confirmation rule for `session_start` and `session_answer` in the client or gateway, or leave steering off.
+
 These account settings control the external MCP connection. Use **Device security** for calls from agents on your own machines. If a tool refuses access, follow its link to the relevant setting.
 
 The Agent Outpost MCP server can read the session information it returns to the delegating agent. The connection between that server and your machine is end-to-end encrypted through Outpost Cloud. See [how the encrypted connection works](/docs/security/).
