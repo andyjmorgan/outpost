@@ -168,12 +168,39 @@ function rememberFolder(hostId: string, path: string) {
   }
 }
 
+// Where the last session started: a folder, or a GitHub repository (by name). Kept in this
+// browser like the folder above.
+const LAST_ORIGIN_KEY = "outpost-last-origin";
+interface LastOrigin {
+  origin: "folder" | "github";
+  repo?: string;
+}
+function lastOrigin(): LastOrigin {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_ORIGIN_KEY) ?? "{}");
+    if (v?.origin === "github")
+      return { origin: "github", repo: typeof v.repo === "string" ? v.repo : undefined };
+  } catch {
+    // Unreadable: start from a folder.
+  }
+  return { origin: "folder" };
+}
+function rememberOrigin(v: LastOrigin) {
+  try {
+    localStorage.setItem(LAST_ORIGIN_KEY, JSON.stringify(v));
+  } catch {
+    // As above.
+  }
+}
+
 /** A session start as sent, kept to send again unchanged if its answer was lost. */
 interface Start {
   hostId: string;
   id: string;
   args: CommandArgs;
   folder: string;
+  /** The GitHub repository it starts from, if it does. */
+  github?: string;
   harness: Harness["id"];
   model: string;
 }
@@ -241,9 +268,10 @@ export function NewSessionDialog({
   // Where the session works: a folder on the machine, or a GitHub repository the machine
   // clones into its own folder (only when the server has GitHub, the account is connected,
   // and the machine can clone).
-  const [origin, setOrigin] = useState<"folder" | "github">("folder");
+  const [last] = useState(lastOrigin);
+  const [origin, setOrigin] = useState<"folder" | "github">(last.origin);
   const [gh, setGh] = useState<GitHubStatus | null>(null);
-  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
+  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: last.repo ?? "", base: "" });
   const githubFeature = useFeature("github");
   useEffect(() => {
     if (githubFeature) githubStatus().then(setGh, () => setGh(null));
@@ -599,6 +627,7 @@ export function NewSessionDialog({
             first || firstImages ? "msg_" + crypto.randomUUID() : undefined,
         },
         folder: fromGitHub ? "" : folder,
+        github: fromGitHub ? ghChoice.repo : undefined,
         harness: harness.id,
         model: model.trim(),
       });
@@ -629,6 +658,7 @@ export function NewSessionDialog({
     }
     pending();
     if (start.folder) rememberFolder(start.hostId, start.folder);
+    rememberOrigin(start.github ? { origin: "github", repo: start.github } : { origin: "folder" });
     // Remember the agent's model for next time; a failure to save is not worth stopping for.
     const remembered = getPreferences().defaultModel ?? {};
     if ((remembered[start.harness] ?? "") !== start.model)
