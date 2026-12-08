@@ -191,8 +191,14 @@ func (rt *Runtime) promptResult(id int64, f frame) {
 		rt.end()
 	}
 }
-func (rt *Runtime) cancelRequests() {
+func (rt *Runtime) cancelRequests() { rt.cancelOwned("") }
+
+// cancelOwned answers and closes the open requests of one owner: "" is the turn.
+func (rt *Runtime) cancelOwned(owner string) {
 	for k, p := range rt.requests {
+		if p.owner != owner {
+			continue
+		}
 		switch p.kind {
 		case "permission":
 			rt.reply(Object{"id": p.id, "result": Object{"outcome": Object{"outcome": "cancelled"}}})
