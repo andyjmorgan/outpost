@@ -383,6 +383,40 @@ func TestFlavourSteerToolAndTurnEnd(t *testing.T) {
 	}
 }
 
+// items is the latest state of each item in events, by key, as "type status body".
+func items(events []session.AdapterEvent) map[string]string {
+	got := map[string]string{}
+	for _, e := range events {
+		if e.Item != nil {
+			got[e.Item.Key] = e.Item.Type + " " + e.Item.Status + " " + string(e.Item.Body)
+		}
+	}
+	return got
+}
+
+func TestPlanUpdateIsOnePlanItem(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	var keys []string
+	for range 2 {
+		if err := rt.StartTurn(session.TurnInput{Text: "plan"}); err != nil {
+			t.Fatal(err)
+		}
+		events := turn(t, rt)
+		if len(events) != 3 || events[0].Item == nil || events[0].Item.Status != session.ItemRunning || events[0].Item.Key != events[1].Item.Key {
+			t.Fatalf("plan: %+v", events)
+		}
+		// The second list replaces the first in the same item, which is done when every step is.
+		want := `plan completed {"steps":[{"status":"completed","text":"Read the code"},{"status":"completed","text":"Fix the bug"}]}`
+		if got := items(events); len(got) != 1 || got[events[0].Item.Key] != want {
+			t.Fatalf("plan: %v", got)
+		}
+		keys = append(keys, events[0].Item.Key)
+	}
+	if keys[0] == keys[1] {
+		t.Fatal("a later turn's plan overwrote an earlier one's")
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string

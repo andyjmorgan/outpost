@@ -70,6 +70,12 @@ for line in sys.stdin:
                    _meta={"fake/tool": "search"})
             update("tool_call", toolCallId="s2", name="plain", status="completed")
             finish(id, _meta={"fake/tokens": 99})
+        elif word == "plan":
+            entries = [{"content": "Read the code", "priority": "medium", "status": "in_progress"},
+                       {"content": "Fix the bug", "priority": "medium", "status": "pending"}]
+            update("plan", entries=entries)
+            update("plan", entries=[{**e, "status": "completed"} for e in entries])
+            finish(id)
         else:
             text("done")
             finish(id)

@@ -54,6 +54,7 @@ type Runtime struct {
 	turnStatus              string
 	failure                 *session.Failure
 	textKind, textKey, text string
+	planKey                 string // this turn's plan item, once the agent has sent a plan
 	tools                   map[string]*Tool
 	usage                   *session.Usage
 	config                  session.Config

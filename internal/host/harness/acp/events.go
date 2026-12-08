@@ -48,6 +48,7 @@ type update struct {
 	Locations                                            []location
 	Content                                              json.RawMessage
 	RawInput, RawOutput                                  json.RawMessage
+	Entries                                              []struct{ Content, Status string }
 }
 
 func (rt *Runtime) receive(f frame) {
@@ -434,6 +435,27 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 		if u.Title != "" {
 			rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, Title: &u.Title})
 		}
+	case "plan":
+		// The agent's to-do list, whole each time. One item a turn holds the latest.
+		if !rt.active() {
+			return
+		}
+		rt.finishText()
+		if rt.planKey == "" {
+			rt.planKey = "plan:" + wire.NewUUID()
+		}
+		steps := make([]Object, 0, len(u.Entries))
+		status := session.ItemCompleted
+		for _, e := range u.Entries {
+			if e.Status != "in_progress" && e.Status != "completed" {
+				e.Status = "pending"
+			}
+			if e.Status != "completed" {
+				status = session.ItemRunning
+			}
+			steps = append(steps, Object{"text": e.Content, "status": e.Status})
+		}
+		rt.item(rt.planKey, "plan", status, Object{"steps": steps})
 	case "agent_message_chunk", "agent_thought_chunk":
 		if !rt.active() {
 			return

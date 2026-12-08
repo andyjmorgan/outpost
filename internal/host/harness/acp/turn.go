@@ -125,6 +125,7 @@ func (rt *Runtime) beginTurn() {
 	rt.usage = nil
 	rt.result, rt.rpcError = nil, nil
 	rt.tools = map[string]*Tool{}
+	rt.planKey = ""
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnStarted})
 }
 func (rt *Runtime) Interrupt() error {
