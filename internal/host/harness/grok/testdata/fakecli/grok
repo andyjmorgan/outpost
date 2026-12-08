@@ -80,13 +80,21 @@ def commands(total=None):
     update("available_commands_update", availableCommands=COMMANDS, meta={"totalTokens": total} if total else False,
            _meta={"tools": ["run_terminal_command", "read_file", "search_replace"]})
 
+queue = []  # the turns Grok has made of steered messages and not yet run: {"id", "text"}
+def queue_changed(running=None):
+    """Sent whenever the queue or what is running changes, and as every turn ends."""
+    params = {"sessionId": sid, "entries": [{"id": e["id"], "version": 0, "kind": "prompt", "text": e["text"], "position": i} for i, e in enumerate(queue)]}
+    if running:
+        params.update(runningPromptId=running, runningKind="prompt")
+    send(method="_x.ai/queue/changed", params=params)
+
 USAGE = {"inputTokens": 131566, "outputTokens": 239, "totalTokens": 131805, "cachedReadTokens": 107520, "cacheCreationTokens": 1000,
          "reasoningTokens": 88, "modelCalls": 5}
 def finish(id, reason="end_turn", **extra):
     """How every turn ends: two notifications that repeat the answer, then the answer."""
     note("turn_completed", prompt_id=prompt_id, stop_reason=reason, usage={**USAGE, "apiDurationMs": 0})
     send(method="_x.ai/session/prompt_complete", params={"sessionId": sid, "promptId": prompt_id, "stopReason": reason, "agentResult": None, **extra})
-    send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": []})
+    queue_changed()
     send(id=id, result={"stopReason": reason, "_meta": {"sessionId": sid, "requestId": prompt_id, "promptId": prompt_id, "totalTokens": 26488,
                                                         "modelId": state["model"], "inputTokens": 131566, "outputTokens": 239,
                                                         "cachedReadTokens": 107520, "reasoningTokens": 88, "usage": USAGE, **extra}})
@@ -237,16 +245,40 @@ def present_plan(id, content=PLAN):
 def leave_plan():
     update("current_mode_update", currentModeId="default", meta=False)
     state["mode"] = "default"
-def remote_turn(said):
-    """A turn Grok makes of a steered message: no prompt, no answer, an id of its own."""
-    rid = "remote-turn-2c21fa14-1eba-4fda-91ad-df79b198859a"
-    send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": rid, "runningKind": "prompt"})
-    text(said, meta={"promptId": rid, "turnStartMs": 1796762471680})
-    note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
-    send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": []})
+remotes = 0
+lingering = None  # the turn of Grok's own that runs until it is cancelled
+def remote_id():
+    global remotes
+    remotes += 1
+    return f"remote-turn-2c21fa14-1eba-4fda-91ad-df79b198859{remotes}"
+def remote_turn(rid, said, named=False):
+    """A turn Grok makes of a steered message: no prompt, no answer, an id of its own. What the
+    message says picks how it goes."""
+    global lingering
+    if not named:
+        queue_changed(rid)
+    if said not in ("silent", "fail"):  # these two end without an update
+        text("late: " + said, meta={"promptId": rid, "turnStartMs": 1796762471680})
+    if said == "linger":
+        lingering = rid
+        return
+    if said == "die":
+        sys.exit()
+    queue_changed()
+    if said.endswith("fail"):
+        error = {"code": -32603, "message": "Internal error", "data": {"message": "The model stopped answering.", "error_kind": "http"}}
+        note("turn_completed", prompt_id=rid, stop_reason="error", error=error, usage=USAGE, elapsed_ms=585)
+    else:
+        note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+def run_queue():
+    """Grok runs what is queued, one turn after another, when nothing else is running."""
+    while queue and lingering is None:
+        entry = queue.pop(0)
+        remote_turn(entry["id"], entry["text"])
 
 held = None
-holding = ""  # which of the held turns is running
+holding = ""  # the word of the turn that is running, or of the last one
+steers = 0    # messages steered into it
 asked = {}    # our request id -> what to do with the answer
 withdrawn = set()  # requests whose turn was cancelled: their answers end nothing
 for line in sys.stdin:
@@ -318,43 +350,87 @@ for line in sys.stdin:
         stale = before
         send(id=id, result={"configOptions": options()})
     elif method == "session/cancel":
-        if held is not None:
-            # The interrupted call gets no last update.
+        if lingering:
+            queue_changed()
+            note("turn_completed", prompt_id=lingering, stop_reason="cancelled", elapsed_ms=5552)
+            lingering = None
+            run_queue()
+        elif held is not None and holding == "ask-late":
+            # Grok asks once more before it winds the stopped turn up, and waits for the answer.
+            withdrawn.update(asked)
+            asked.clear()
+            ask(8, "_x.ai/exit_plan_mode", "late-plan", planContent=PLAN)
+        elif held is not None:
+            # The interrupted call gets no last update. What is queued stays queued, and runs.
             withdrawn.update(asked)
             asked.clear()
             finish(held, "cancelled", cancellationCategory="MidTurnAbort")
             held = None
+            run_queue()
     elif method == "_x.ai/interject":
         assert set(p) == {"sessionId", "text"} and p["sessionId"] == sid, p
         said = p["text"]
-        if holding == "hold-race" and held is not None:
-            # The turn ended as the message was on its way: it is a turn of its own, at once.
+        steers += 1
+        if holding.startswith("hold-race") and held is not None:
+            # The turn ended as the message was on its way.
             finish(held)
             held = None
+        if holding == "hold-race-refused":
+            send(id=id, error={"code": -32603, "message": "Internal error", "data": {"message": "The session is closing."}})
+            continue
         send(method="_x.ai/session/interjection", params={"sessionId": sid, "text": said})
-        if held is None:
-            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": "remote-turn-2c21fa14-1eba-4fda-91ad-df79b198859a", "runningKind": "prompt"})
-        send(id=id, result={"result": {"status": "queued"}})
-        if held is None:
-            remote_turn("late: " + said)
-        elif holding == "hold-late":
+        if lingering:
+            # Into the turn Grok started by itself: read at its next step, like any other.
+            send(id=id, result={"result": {"status": "queued"}})
+            text("steered: " + said, meta={"promptId": lingering, "turnStartMs": 1796762471680})
+        elif held is None and said == "unseen":
+            # Taken, and nothing started for it.
+            send(id=id, result={"result": {"status": "queued"}})
+        elif held is None and said == "woken":
+            # A turn for a background task started as it arrived: named as running the way a
+            # steered message's is, and the message is read in it.
+            wake = "task-completed-bg1#6a4d861d-3ce1-4f2a-8dea-13725a3520c5"
+            queue_changed("remote-turn-6a4d861d-3ce1-4f2a-8dea-13725a3520c5")
+            send(id=id, result={"result": {"status": "queued"}})
+            text("the wake turn's text", meta={"promptId": wake, "turnStartMs": 1796749731330})
+            queue_changed()
+            note("turn_completed", prompt_id=wake, stop_reason="end_turn", usage=USAGE)
+        elif held is None:
+            # Nothing is running: it is a turn of its own at once, named before the answer.
+            rid = remote_id()
+            queue_changed(rid)
+            send(id=id, result={"result": {"status": "queued"}})
+            remote_turn(rid, said, named=True)
+            run_queue()
+        elif holding == "hold-late" or (holding == "hold-twice" and steers > 1):
             # The turn was stopping: the message waits in the queue and runs once it has.
-            entry = {"id": "remote-turn-2c21fa14-1eba-4fda-91ad-df79b198859a", "version": 0, "kind": "prompt", "text": said, "position": 0}
-            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [entry], "runningPromptId": prompt_id, "runningKind": "prompt"})
-            if said == "stay":
-                continue  # the person stops the turn first
+            send(id=id, result={"result": {"status": "queued"}})
+            queue.append({"id": remote_id(), "text": said})
+            queue_changed(prompt_id)
+            if said in ("stay", "and stay"):
+                continue  # more is sent, or the person stops the turn first
             text("too late for it")
             finish(held)
             held = None
-            remote_turn("late: " + said)
+            if not said.startswith("wait"):  # "wait": the next prompt arrives before it has said anything
+                run_queue()
         else:
             # Read at the model's next step, in the same turn.
+            send(id=id, result={"result": {"status": "queued"}})
             text("steered: " + said)
+            if holding == "hold-twice":
+                continue
             finish(held)
             held = None
     elif method == "session/prompt":
         assert p["sessionId"] == sid
         word = p["prompt"][0]["text"]
+        holding, steers = word, 0
+        if queue:
+            # A prompt waits behind what Grok has queued: that runs first.
+            waiting = {"id": prompt_id, "version": 0, "kind": "prompt", "text": word, "position": 0}
+            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [waiting], "runningPromptId": queue[0]["id"], "runningKind": "prompt"})
+            run_queue()
         if word in ("/always-approve on", "/always-approve off"):
             # Handled by the CLI itself: no model call, and an answer with nothing but the prompt id.
             state["yolo"] = word.endswith("on")
@@ -381,8 +457,8 @@ for line in sys.stdin:
                             {"optionId": "allow-once", "name": "Yes", "kind": "allow_once"},
                             {"optionId": "reject-once", "name": "No, and tell Grok what to do differently", "kind": "reject_once"}],
                 "_meta": {"approvalId": "56ca1aee-3b91-4e1a-93c6-0eb16beedd5b:host:1"}})
-        elif word in ("hold", "hold-late", "hold-race"):
-            held, holding = id, word
+        elif word.startswith("hold") or word == "ask-late":
+            held = id
             announce(2, "run_terminal_command", "execute", "Run Command", {"command": "sleep 30", "description": "Sleep 30 seconds in foreground"})
             update("tool_call_update", toolCallId=tool_id(2), kind="execute", title="Execute `sleep 30`",
                    content=[{"type": "content", "content": {"type": "text", "text": "Sleep 30 seconds in foreground"}}],
@@ -409,10 +485,14 @@ for line in sys.stdin:
         elif word == "questions":
             held = id
             ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS, mode="default")
+        elif word == "questions-same":
+            # Two questions with the same words: Grok reads one answer for both.
+            held = id
+            ask(5, "_x.ai/ask_user_question", word, questions=[QUESTIONS[1], {**QUESTIONS[1], "id": "again", "multiSelect": True}], mode="default")
         elif word == "question-exit":
             ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS[1:], mode="default")
             sys.exit()
-        elif word == "plan-exit":
+        elif word in ("plan-exit", "plan-same"):
             held = id
             present_plan(5)
         elif word == "plan-leave":
@@ -471,6 +551,24 @@ for line in sys.stdin:
                        cancellationContext={"tool_name": "search_replace", "reason": "User rejected the execution"})
         elif what == "child-question":
             assert msg["result"] == {"outcome": "cancelled"}, msg
+        elif what == "late-plan":
+            # Asked of a turn the person had stopped: each is answered as nobody having seen it.
+            assert msg["result"] == {"outcome": "abandoned"}, msg
+            ask(9, "_x.ai/ask_user_question", "late-question", questions=QUESTIONS[1:], mode="default")
+            continue
+        elif what == "late-question":
+            assert msg["result"] == {"outcome": "cancelled"}, msg
+            ask(10, "_x.ai/mcp/elicit", "late-form", serverName="probe", message="How old are you?", mode="form", requestedSchema=FORM)
+            continue
+        elif what == "late-form":
+            assert msg["result"] == {"outcome": "cancel"}, msg
+            asked[11] = "late-edit"
+            send(id=11, method="session/request_permission", params={"sessionId": sid, "toolCall": {"toolCallId": tool_id(1), "kind": "edit", "title": "Edit `/repo/calc.py`"},
+                                                                     "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}]})
+            continue
+        elif what == "late-edit":
+            assert msg["result"] == {"outcome": {"outcome": "cancelled"}}, msg
+            finish(held, "cancelled", cancellationCategory="MidTurnAbort")
         elif what == "unasked":
             assert msg["error"]["code"] == -32601, msg
             finish(held)
@@ -480,7 +578,8 @@ for line in sys.stdin:
             if outcome == "revise":
                 # Plan mode is kept and the plan presented again, in the same turn.
                 text("revising: " + msg["result"].get("feedback", "(nothing said)") + ". ")
-                present_plan(id + 1, PLAN.replace("multiply", "times"))
+                # "plan-same": under the number the first one had.
+                present_plan(id if holding == "plan-same" else id + 1, PLAN.replace("multiply", "times"))
                 continue
             assert msg["result"] == {"outcome": outcome} and outcome in ("approved", "abandoned"), msg
             if outcome == "approved":

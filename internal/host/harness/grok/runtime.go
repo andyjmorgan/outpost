@@ -26,7 +26,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		// Named for the harness, as the other adapters' reports are.
 		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("grok "+where, raw) }
 	}
-	rt, err := acp.Open(ctx, cfg, &flavour{a: a, calls: map[string]*call{}, owed: map[string]bool{}}, s)
+	rt, err := acp.Open(ctx, cfg, &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}}, s)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +53,13 @@ type flavour struct {
 
 	// What is kept with the runtime locked: by the reader's goroutine, and by Steer inside
 	// Runtime.Do.
-	calls  map[string]*call // this turn's tool calls, by Grok's id
-	steers []*steer         // messages steered into this turn
-	owed   map[string]bool  // turns of Grok's own that the service has been told are coming
-	remote string           // the turn of Grok's own that is open here, when one is
+	calls   map[string]*call // this turn's tool calls, by Grok's id
+	steers  []*steer         // steered messages Grok has not been seen to deal with, oldest first
+	queue   []string         // the turns of its own in Grok's queue, as it last listed them
+	running string           // the turn of its own Grok last said it was running
+	remote  string           // the turn of Grok's own that is open here, when one is
+	inside  map[string]bool  // turns of Grok's own running inside the turn of a prompt
+	extra   *session.Usage   // what those used, to count with the turn they ran in
 }
 
 // launchMode is the --permission-mode a session in mode has to be started with.

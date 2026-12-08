@@ -5,6 +5,7 @@ package grok
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,6 +90,9 @@ func TestQuestion(t *testing.T) {
 			`{"answers":{"Which colour?":"Red","Which fruits do you like?":["Apple","also mango"]},"outcome":"accepted"}`},
 		{"one of several", "questions", session.Answer{Decision: "accept", Answers: map[string][]string{"q0": {"Banana"}}},
 			`{"answers":{"Which fruits do you like?":["Banana"]},"outcome":"accepted"}`},
+		// Grok reads one answer for both, so the person is asked once.
+		{"the same words twice", "questions-same", session.Answer{Decision: "accept", Answers: map[string][]string{"q0": {"Blue"}, "q1": {"Red"}}},
+			`{"answers":{"Which colour?":"Blue"},"outcome":"accepted"}`},
 		{"skipped", "question", session.Answer{Decision: "decline"}, `{"outcome":"cancelled"}`},
 		{"nothing given", "question", session.Answer{Decision: "accept"}, `{"outcome":"cancelled"}`},
 	} {
@@ -109,7 +113,7 @@ func TestQuestion(t *testing.T) {
 				got = append(got, strings.Join([]string{q.ID, q.Text, map[bool]string{true: "many", false: "one"}[q.Multi], map[bool]string{true: "typed"}[q.FreeText]}, "|")+labels)
 			}
 			want := []string{"q0|Which fruits do you like?|many|typed Apple(Crisp) Banana()", "q1|Which colour?|one|typed Red() Blue()"}
-			if tc.word == "question" {
+			if tc.word != "questions" {
 				want = []string{"q0|Which colour?|one|typed Red() Blue()"}
 			}
 			if !slices.Equal(got, want) {
@@ -177,6 +181,33 @@ func TestPlanApproval(t *testing.T) {
 		// next turn puts it back: once to enter it at the start, and once now.
 		if got := report(t, rt); !strings.Contains(got, "mode=plan") || len(w.with(`"modeId":"plan"`)) != 2 {
 			t.Fatalf("after an approved plan: %s, set %q", got, w.with("session/set_mode"))
+		}
+	})
+	// Were Grok to present the plan again under the number the first had, the second showing
+	// is still a request of its own: an answer meant for the first does not reach it.
+	t.Run("the same number again", func(t *testing.T) {
+		a := fixture(t)
+		w := tap(a)
+		rt := connect(t, a, session.Session{Mode: session.ModeAsk, Plan: true})
+		req := asked(t, rt, "plan-same")
+		if err := rt.Answer(req.Key, session.Answer{Decision: "decline"}); err != nil {
+			t.Fatal(err)
+		}
+		again := until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		if again.Key == req.Key || !strings.Contains(plan(again), "`times(a, b)`") {
+			t.Fatalf("second plan: %+v %s", again, again.Detail)
+		}
+		if err := rt.Answer(req.Key, session.Answer{Decision: "accept"}); err == nil || !strings.Contains(err.Error(), "no longer pending") {
+			t.Fatalf("an answer to the first plan: %v", err)
+		}
+		if err := rt.Answer(again.Key, session.Answer{Decision: "accept"}); err != nil {
+			t.Fatal(err)
+		}
+		events := rest(t, rt, false)
+		told := w.with(`{"id":5,"jsonrpc":"2.0","result":`)
+		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "plan approved" ||
+			len(told) != 2 || !strings.Contains(told[0], "revise") || !strings.Contains(told[1], "approved") {
+			t.Fatalf("turn: %+v %q, told %q", e, saidIn(events), told)
 		}
 	})
 	t.Run("abandon", func(t *testing.T) {
@@ -317,36 +348,82 @@ func TestExitWithAnOpenRequest(t *testing.T) {
 	}
 }
 
-func TestSteer(t *testing.T) {
-	// held starts a turn that waits, and returns once it is running.
-	held := func(t *testing.T, word string) (session.Runtime, *written) {
-		a := fixture(t)
-		w := tap(a)
-		rt := connect(t, a, session.Session{Mode: session.ModeFullAccess})
-		if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
+// Grok may ask again after the person has stopped the turn and before it has wound it up: a
+// plan it was told to revise, a question already on its way. Nobody is waiting for those, so
+// each is answered at once as unseen and none is shown. Shown, it would hold Grok for ever.
+func TestARequestAfterTheTurnIsStopped(t *testing.T) {
+	a := fixture(t)
+	w := tap(a)
+	rt := connect(t, a, session.Session{Mode: session.ModeAsk})
+	if err := rt.StartTurn(session.TurnInput{Text: "ask-late"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
+	if err := rt.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	events := rest(t, rt, false)
+	for _, e := range events {
+		if e.Request != nil || e.Kind == session.EventRequestClosed || (e.Item != nil && e.Item.Type == "notice") {
+			t.Fatalf("shown after the turn was stopped: %+v", e)
+		}
+	}
+	if e := end(t, events); e.Status != session.TurnInterrupted {
+		t.Fatalf("turn: %+v", e)
+	}
+	for id, want := range map[string]string{"8": `{"outcome":"abandoned"}`, "9": `{"outcome":"cancelled"}`, "10": `{"outcome":"cancel"}`, "11": `{"outcome":{"outcome":"cancelled"}}`} {
+		if got := w.answer(t, id); got != want {
+			t.Errorf("request %s: Grok was told %s", id, got)
+		}
+	}
+	if got := report(t, rt); !strings.Contains(got, "mode=") {
+		t.Fatalf("the session did not go on: %s", got)
+	}
+}
+
+// used is the stand-in's usage for one turn, as a turn reports it.
+var used = session.Usage{Input: 23046, Output: 239, CacheRead: 107520, CacheWrite: 1000, Reasoning: 88}
+
+// held starts a turn that waits, and returns once it is running.
+func held(t *testing.T, word string) (session.Runtime, *written) {
+	t.Helper()
+	a := fixture(t)
+	w := tap(a)
+	rt := connect(t, a, session.Session{Mode: session.ModeFullAccess})
+	if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
+	return rt, w
+}
+
+// send steers each of texts into the running turn, as messages m1, m2 and so on.
+func send(t *testing.T, rt session.Runtime, texts ...string) {
+	t.Helper()
+	for i, text := range texts {
+		if err := rt.Steer(session.TurnInput{MessageID: fmt.Sprintf("m%d", i+1), Text: text}); err != nil {
 			t.Fatal(err)
 		}
-		until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
-		return rt, w
 	}
-	// own reads the turn Grok starts by itself for a message it did not take into the turn.
-	own := func(t *testing.T, rt session.Runtime) {
-		t.Helper()
-		events := rest(t, rt, true)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "late: more" || len(e.Steered) != 0 {
-			t.Fatalf("Grok's own turn: %+v %q", e, saidIn(events))
-		}
-	}
+}
 
+// ended reads to the end of the turn that is open, or of the one about to start, and checks how
+// it ended: its status, what was said in it and the messages its end says Grok answers next.
+func ended(t *testing.T, rt session.Runtime, start bool, status, said string, steered ...string) session.AdapterEvent {
+	t.Helper()
+	events := rest(t, rt, start)
+	e := end(t, events)
+	if e.Status != status || saidIn(events) != said || !slices.Equal(e.Steered, steered) {
+		t.Fatalf("turn: %+v, said %q, want %s %q then %v", e, saidIn(events), status, said, steered)
+	}
+	return e
+}
+
+func TestSteer(t *testing.T) {
 	t.Run("into the turn", func(t *testing.T) {
 		rt, w := held(t, "hold")
-		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
-			t.Fatal(err)
-		}
-		events := rest(t, rt, false)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "steered: more" || len(e.Steered) != 0 {
-			t.Fatalf("turn: %+v %q", e, saidIn(events))
-		}
+		send(t, rt, "more")
+		ended(t, rt, false, session.TurnCompleted, "steered: more")
 		if got := w.with("_x.ai/interject"); len(got) != 1 || !strings.Contains(got[0], `"method":"_x.ai/interject","params":{"sessionId":"9d0b2a51-6f0e-4c58-9a35-0c1f6f1a7e10","text":"more"}`) {
 			t.Fatalf("sent %q", got)
 		}
@@ -369,45 +446,187 @@ func TestSteer(t *testing.T) {
 			t.Fatalf("steer: %v, sent %q", err, w.with("_x.ai/interject"))
 		}
 	})
-	// Sent as the turn was stopping, the message is queued by Grok and run as a turn of its
-	// own. The turn's end names it, so the service gives it the turn that is coming.
-	t.Run("as the turn stops", func(t *testing.T) {
+}
+
+// A message Grok does not read in the turn it was sent into is answered next, in a turn Grok
+// starts by itself. The end of the turn before names the message, so the service gives it that
+// turn and holds what else is waiting behind it.
+func TestSteerAnsweredInATurnOfItsOwn(t *testing.T) {
+	// Sent as the turn was stopping: Grok puts it in its queue.
+	t.Run("queued as the turn stops", func(t *testing.T) {
 		rt, _ := held(t, "hold-late")
-		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
-			t.Fatal(err)
-		}
-		events := rest(t, rt, false)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "too late for it" || !slices.Equal(e.Steered, []string{"m1"}) {
-			t.Fatalf("turn: %+v %q", e, saidIn(events))
-		}
-		own(t, rt)
+		send(t, rt, "more")
+		ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
+		ended(t, rt, true, session.TurnCompleted, "late: more")
 		if got := report(t, rt); !strings.Contains(got, "mode=default") {
 			t.Fatalf("the session did not go on: %s", got)
 		}
 	})
-	// Sent as the turn ended at Grok's end, before this side knew: Grok starts a turn for it
-	// at once, which is shown as a turn Grok started.
+	// Two queued: each is a turn of its own, and each turn's end names the one that is next.
+	t.Run("two queued", func(t *testing.T) {
+		rt, _ := held(t, "hold-late")
+		send(t, rt, "and stay", "more")
+		ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
+		ended(t, rt, true, session.TurnCompleted, "late: and stay", "m2")
+		ended(t, rt, true, session.TurnCompleted, "late: more")
+	})
+	// Two messages that say the same: the first was read in the turn and the second queued.
+	// The queue gives only the words, so it is the order they were sent in that tells them apart.
+	t.Run("the same words twice", func(t *testing.T) {
+		rt, _ := held(t, "hold-twice")
+		send(t, rt, "more", "more")
+		ended(t, rt, false, session.TurnCompleted, "steered: moretoo late for it", "m2")
+		ended(t, rt, true, session.TurnCompleted, "late: more")
+	})
+	// Stopping a turn does not empty Grok's queue: what is in it still runs.
+	t.Run("queued, then the turn is stopped", func(t *testing.T) {
+		rt, _ := held(t, "hold-late")
+		send(t, rt, "stay")
+		if err := rt.Interrupt(); err != nil {
+			t.Fatal(err)
+		}
+		ended(t, rt, false, session.TurnInterrupted, "", "m1")
+		ended(t, rt, true, session.TurnCompleted, "late: stay")
+	})
+	// Sent as the turn ended at Grok's end, before this side knew: Grok has nothing running
+	// when it takes the message, and starts a turn for it at once.
 	t.Run("as the turn ends", func(t *testing.T) {
 		rt, _ := held(t, "hold-race")
-		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "more"}); err != nil {
-			t.Fatal(err)
-		}
-		if e := end(t, rest(t, rt, false)); e.Status != session.TurnCompleted || len(e.Steered) != 0 {
-			t.Fatalf("turn: %+v", e)
-		}
-		own(t, rt)
+		send(t, rt, "more")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		ended(t, rt, true, session.TurnCompleted, "late: more")
 	})
-	// Stopped by the person with a message still in Grok's queue: no turn is promised for it.
-	t.Run("then stopped", func(t *testing.T) {
-		rt, _ := held(t, "hold-late")
-		if err := rt.Steer(session.TurnInput{MessageID: "m1", Text: "stay"}); err != nil {
+	// A turn of Grok's own that fails or finishes without a word is a turn all the same.
+	t.Run("and it fails without a word", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, "fail")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		e := ended(t, rt, true, session.TurnFailed, "")
+		if e.Failure == nil || e.Failure.Class != "transport" || e.Failure.Message != "The model stopped answering." || e.Usage == nil || *e.Usage != used {
+			t.Fatalf("turn: %+v %+v %+v", e, e.Failure, e.Usage)
+		}
+	})
+	t.Run("and it says nothing", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, "silent")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		ended(t, rt, true, session.TurnCompleted, "")
+	})
+	// The service waits for the turn it was told is coming. When none comes, the turn is opened
+	// and closed here so that it does not wait for ever.
+	t.Run("and Grok refuses the message", func(t *testing.T) {
+		rt, _ := held(t, "hold-race-refused")
+		send(t, rt, "more")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		e := ended(t, rt, true, session.TurnFailed, "")
+		if e.Failure == nil || !strings.Contains(e.Failure.Message, "Grok did not take the message") || !strings.Contains(e.Failure.Message, "The session is closing.") {
+			t.Fatalf("turn: %+v %+v", e, e.Failure)
+		}
+	})
+	t.Run("and Grok starts nothing for it", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, "unseen")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		ended(t, rt, true, session.TurnCompleted, "")
+	})
+	// A turn for a background task starts as the message arrives. Grok names it as running the
+	// way it names a message's, and reads the message in it. Those turns are not shown yet.
+	t.Run("and a background task's turn takes it", func(t *testing.T) {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, "woken")
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		ended(t, rt, true, session.TurnCompleted, "")
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("the session did not go on: %s", got)
+		}
+	})
+}
+
+// A turn Grok started by itself has no prompt whose answer ends it: turn_completed does, and
+// so do the person and the end of the process.
+func TestATurnOfGroksOwn(t *testing.T) {
+	// own starts one that goes on until it is stopped.
+	own := func(t *testing.T, how string) session.Runtime {
+		rt, _ := held(t, "hold-race")
+		send(t, rt, how)
+		ended(t, rt, false, session.TurnCompleted, "", "m1")
+		if e := next(t, rt); e.Kind != session.EventTurnStarted {
+			t.Fatalf("Grok's turn did not start: %+v", e)
+		}
+		return rt
+	}
+	t.Run("steered and stopped", func(t *testing.T) {
+		rt := own(t, "linger")
+		// A message sent into it is read in it, like any other turn's.
+		if err := rt.Steer(session.TurnInput{MessageID: "m2", Text: "more", TurnsEnded: 1}); err != nil {
 			t.Fatal(err)
 		}
+		until(t, rt, func(e session.AdapterEvent) bool {
+			return e.Item != nil && e.Item.Type == "assistant_message" && strings.Contains(string(e.Item.Body), "late: lingersteered: more")
+		})
 		if err := rt.Interrupt(); err != nil {
 			t.Fatal(err)
 		}
 		if e := end(t, rest(t, rt, false)); e.Status != session.TurnInterrupted || len(e.Steered) != 0 {
 			t.Fatalf("turn: %+v", e)
 		}
+		if got := report(t, rt); !strings.Contains(got, "mode=default") {
+			t.Fatalf("the session did not go on: %s", got)
+		}
 	})
+	t.Run("the process exits", func(t *testing.T) {
+		rt := own(t, "die")
+		for {
+			e := next(t, rt)
+			if e.Kind == session.EventTurnEnded {
+				t.Fatalf("ended as a turn: %+v", e)
+			}
+			if e.Kind == session.EventExit {
+				if e.Status != session.TurnFailed || e.Failure == nil || e.Failure.Class != "transport" {
+					t.Fatalf("exit: %+v %+v", e, e.Failure)
+				}
+				break
+			}
+		}
+		<-rt.Done()
+	})
+}
+
+// A prompt sent while Grok still has a turn of its own to run waits behind it at Grok's end.
+// Here they are one turn, the prompt's: what Grok says for the earlier message, a notice where
+// that ends and how, then the prompt's answer. The prompt's answer ends the turn, and what the
+// earlier one used is counted with it.
+func TestPromptSentBeforeATurnOfGroksOwn(t *testing.T) {
+	for _, tc := range []struct {
+		name, steer string
+		notice      string
+		usage       session.Usage
+	}{
+		{"which finishes", "wait", `{"level":"info","text":"Grok answered a message sent earlier first. This turn's message is next."}`, used},
+		{"which fails", "wait-fail", `{"level":"warning","text":"Grok's answer to a message sent earlier failed: The model stopped answering."}`,
+			session.Usage{Input: 2 * used.Input, Output: 2 * used.Output, CacheRead: 2 * used.CacheRead, CacheWrite: 2 * used.CacheWrite, Reasoning: 2 * used.Reasoning}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, _ := held(t, "hold-late")
+			send(t, rt, tc.steer)
+			ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
+			events := turn(t, rt, "report")
+			var texts []string
+			for _, e := range events {
+				if e.Item != nil && e.Item.Status == session.ItemCompleted && (e.Item.Type == "assistant_message" || e.Item.Type == "notice") {
+					texts = append(texts, e.Item.Type+" "+string(e.Item.Body))
+				}
+			}
+			if len(texts) != 3 || !strings.Contains(texts[0], "late: "+tc.steer) || texts[1] != "notice "+tc.notice || !strings.Contains(texts[2], "mode=default") {
+				t.Fatalf("shown: %q", texts)
+			}
+			if e := end(t, events); e.Status != session.TurnCompleted || e.Failure != nil || e.Usage == nil || *e.Usage != tc.usage || len(e.Steered) != 0 {
+				t.Fatalf("turn: %+v %+v", e, e.Usage)
+			}
+			// Nothing of the earlier turn is left to end the next one.
+			if got := report(t, rt); !strings.Contains(got, "mode=default") {
+				t.Fatalf("the session did not go on: %s", got)
+			}
+		})
+	}
 }

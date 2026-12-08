@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
@@ -40,24 +41,27 @@ func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, param
 		return false
 	}
 	// A sub-agent's request, or one made with no turn open, has no turn of this session to be
-	// shown in. Nothing is said of it in a turn that did not ask.
+	// shown in. Nothing is said of it in a turn that did not ask. Nor is one shown that arrives
+	// once the person has stopped the turn: Grok may ask again before it winds the turn up (a
+	// plan it was told to revise, say), and nobody is there to answer.
 	var p struct {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(params, &p)
-	if !s.Active() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
+	if !s.Asking() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
 		s.Reply(id, a.unseen)
 		return true
 	}
 	open, answer, notice := a.open(params)
 	if open == nil {
 		s.Reply(id, a.unseen)
-		s.FinishText()
-		body, _ := json.Marshal(object{"text": notice, "level": "warning"})
-		s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
+		f.notice(s, notice, "warning")
 		return true
 	}
-	open.Answer = session.AnswerLive
+	// Grok numbers its requests, and the number is all its answer goes by. What the person
+	// answers is this one showing of it: were a number ever used again in the turn (a plan
+	// presented once more), an answer meant for the old card could not reach the new one.
+	open.Key, open.Answer = "ask:"+wire.NewUUID(), session.AnswerLive
 	s.OpenRequest(id, open, answer, a.unseen)
 	return true
 }
@@ -78,8 +82,13 @@ func question(params json.RawMessage) (*session.RequestOpen, func(session.Answer
 	}
 	open := &session.RequestOpen{Kind: "question", Title: "Grok has a question",
 		Options: []session.Option{{Decision: "accept", Label: "Answer"}, {Decision: "decline", Label: "Skip"}}}
-	for i, q := range p.Questions {
-		sq := session.Question{ID: fmt.Sprintf("q%d", i), Text: q.Question, Multi: q.MultiSelect, FreeText: true}
+	for _, q := range p.Questions {
+		// Grok reads each answer by its question's words, so two questions that say the same
+		// can have one answer between them. They are asked once.
+		if slices.ContainsFunc(open.Questions, func(asked session.Question) bool { return asked.Text == q.Question }) {
+			continue
+		}
+		sq := session.Question{ID: fmt.Sprintf("q%d", len(open.Questions)), Text: q.Question, Multi: q.MultiSelect, FreeText: true}
 		for _, o := range q.Options {
 			sq.Options = append(sq.Options, session.QuestionOption{Label: o.Label, Description: o.Description})
 		}
