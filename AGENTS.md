@@ -42,11 +42,30 @@ A release carries `outpost-host-{linux,darwin}-{amd64,arm64}`,
 `outpost-host-windows-{amd64,arm64}.exe`, `outpost-linux-amd64` (the server), `SHA256SUMS` and
 `SHA256SUMS.sig`.
 
-**The server image** is `docker build --build-arg VERSION=v0.1.N .`, using the latest published
-release (`gh release view --json tagName --jq .tagName`): when the newest commits were web-only,
-the commit count names a release that was never made. The build compiles only the server. It
-downloads that release's agents, checks the signature and checksums, and bakes them into
-`/downloads` as the fallback the server offers. The image carries no web client.
+### Images
+
+**Nobody builds images.** The `outpost-builder` CronJob in the office cluster
+(`clusters/office/applications/outpost-build` in the lab repo) builds the server and web images
+from each `main` commit on GitHub. A commit is built once its CI run passed, its Release job
+passed, or every required check passed or was skipped; a commit whose CI failed gets no images.
+Images go to Nexus as `192.168.0.140:5555/outpost/{server,web}:<short sha>`, plus `:v0.1.N` for
+a release commit. Digests are in ConfigMap `outpost-images` in namespace `outpost-build`:
+
+    kubectl --context=office -n outpost-build get cm outpost-images -o jsonpath='{.data.latest\.md}'
+
+**A roll is a digest bump in the lab manifests, not a build.** The builder pulls from GitHub
+rather than CI pushing to the lab because the repo is public and a self-hosted runner would be
+reachable from fork pull requests.
+
+- **Server image:** compiles only the server, with `VERSION` set to the newest published, signed
+  release at or before the commit. It downloads that release's agents, checks the signature and
+  checksums, and bakes them into `/downloads` as the fallback the server offers. It carries no
+  web client. By hand, only as a fallback: `docker build --build-arg VERSION=v0.1.N .` with the
+  latest release (`gh release view --json tagName --jq .tagName`), since after web-only commits
+  the commit count names a release that was never made.
+- **Web image:** `PREVIOUS` is the builder's newest web image if the live `outpost-web` image is
+  among its last nine builds, else the live image, so every image built since the last roll
+  carries the live build and any of them can be rolled. See the next section.
 
 ### Signed releases
 
@@ -133,15 +152,13 @@ socket; rolling the server drains each pod and moves its machines.
   as immutable and `index.html` with `no-cache`, and probes on `/livez` and `/readyz`. The
   server's `/healthz` and `/readyz` are for the kubelet only.
 - **Old assets.** Each web image carries the hashed assets of its last `KEEP_BUILDS` builds
-  (default 10), copied from the `PREVIOUS` image, so open tabs can still lazy-load chunks. Always
-  build with `PREVIOUS` set to the web image actually running. A missing chunk makes the tab
-  offer a reload (`web/src/staleBuild.ts`).
-- **Building.** Production images are built in-cluster with kaniko (a Job
-  `build-outpost-web-<sha>` in `outpost`) from the GitHub commit, with
-  `--build-arg VERSION=v0.1.N --build-arg PREVIOUS=<running image>`, pushed to
-  `192.168.0.140:5555/outpost/web:<sha>`. `Dockerfile.web` must never copy `/` from another
-  stage (kaniko fails snapshotting `/proc`); test Dockerfile changes with kaniko too. Docker
-  builds the same image from a workstation.
+  (default 10), copied from the `PREVIOUS` image, so open tabs can still lazy-load chunks.
+  `PREVIOUS` must chain back to the build browsers actually loaded; leaving it out makes every
+  open tab offer a reload (`web/src/staleBuild.ts`) when it next lazy-loads a chunk.
+- **Building** is automatic (see Images). Build args are `VERSION` (only names the build in
+  `/web-builds`) and `PREVIOUS`. `Dockerfile.web` must copy only `/web` and `/web-builds` from
+  `PREVIOUS`, never `/` (kaniko, used by CI, fails snapshotting `/proc`). By hand, only as a
+  fallback, `docker build -f Dockerfile.web` with both args and the commit as the tag.
 - When a change needs both images, roll the server first, then the client.
 - **Rollback:** `kubectl -n outpost rollout undo deploy/outpost-web`, or redeploy the previous
   server image.
