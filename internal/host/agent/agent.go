@@ -225,7 +225,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		debug.record(id, direction, line)
 		a.journal.record(id, direction, line)
 	}
-	googleAdapter := &antigravity.Adapter{Env: opts.Env, OnWire: onWire}
+	googleAdapter := &antigravity.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	if links := a.OpenURL; links != nil {

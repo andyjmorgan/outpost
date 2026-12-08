@@ -93,6 +93,9 @@ for line in sys.stdin:
         elif word == "report-options":
             text(f"model={config['model']} thought_level={config['thought_level']}")
             finish(id)
+        elif word == "odd":
+            update("mystery_update", detail=1)
+            finish(id)
         elif word == "crash":
             sys.exit(4)
         else:

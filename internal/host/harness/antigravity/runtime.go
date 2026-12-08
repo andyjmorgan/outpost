@@ -15,8 +15,12 @@ import (
 type object = acp.Object
 
 func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime, error) {
-	// Unknown shapes are not reported yet, so OnUnknown stays unset.
-	rt, err := acp.Open(ctx, acp.Config{Name: "Gemini", CLI: "Antigravity", OnWire: a.OnWire, Spawn: a.Spawn}, &flavour{a: a}, s)
+	cfg := acp.Config{Name: "Gemini", CLI: "Antigravity", OnWire: a.OnWire, Spawn: a.Spawn}
+	if a.OnUnknown != nil {
+		// Named for the harness, as the other adapters' reports are.
+		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("gemini "+where, raw) }
+	}
+	rt, err := acp.Open(ctx, cfg, &flavour{a: a}, s)
 	if err != nil {
 		return nil, err
 	}
