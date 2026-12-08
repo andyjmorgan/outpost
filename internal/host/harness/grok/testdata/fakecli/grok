@@ -445,7 +445,7 @@ for line in sys.stdin:
         send(id=id, result=result)
         send(method="_x.ai/mcp_initialized", params={"sessionId": sid})
     elif method == "_x.ai/session/fork":
-        assert set(p) == {"sourceSessionId", "sourceCwd", "newCwd"} and p["sourceCwd"] == p["newCwd"] == os.getcwd(), p
+        assert set(p) == {"sourceSessionId", "sourceCwd", "newCwd"} and p["sourceCwd"] == p["newCwd"] and os.path.realpath(p["newCwd"]) == os.path.realpath(os.getcwd()), p
         if p["sourceSessionId"] == "gone":
             send(id=id, error={"code": -32002, "message": "Resource not found", "data": "No session 'gone' found in this folder."})
             continue
