@@ -23,7 +23,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
   effort?: string
 }
 
-export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose }: {
+export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab }: {
   profile?: AgentProfile
   schedule?: ScheduleState
   machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[] }[]
@@ -33,10 +33,12 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   /** Offered on an existing agent whose machine allows it. */
   onDelete?: () => void
   onClose: () => void
+  /** The tab it opens on; the schedule's when it is all there is. */
+  initialTab?: 'Profile' | 'Schedule'
 }) {
   const scheduleOnly = !!schedule && !profile
   const editing = !!(profile || schedule)
-  const [tab, setTab] = useState<'Profile' | 'Schedule'>(scheduleOnly ? 'Schedule' : 'Profile')
+  const [tab, setTab] = useState<'Profile' | 'Schedule'>(scheduleOnly ? 'Schedule' : initialTab ?? 'Profile')
   const [timing, setTiming] = useState(() => scheduleDraft(schedule?.schedule))
   const [removedWakes, setRemovedWakes] = useState<string[]>([])
   const tabsId = useId()

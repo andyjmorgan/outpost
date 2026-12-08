@@ -342,7 +342,7 @@ func (a *Agent) Capabilities() []string {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {
-		methods = append(methods, session.ReloadCapability, session.RemindCapability)
+		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability)
 	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,

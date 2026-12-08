@@ -3058,7 +3058,8 @@
           "hours": { "type": "integer", "minimum": 1, "description": "Elapsed hours between interval runs." },
           "time": { "type": "string", "description": "daily: HH:MM local." },
           "zone": { "type": "string", "description": "daily: an IANA zone." },
-          "task": { "type": "string", "description": "Optional assignment text." }
+          "task": { "type": "string", "description": "Optional assignment text." },
+          "paused": { "type": "boolean", "description": "Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running." }
         },
         "required": ["kind"]
       },

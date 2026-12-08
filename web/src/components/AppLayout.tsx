@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -283,6 +283,16 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <Terminals collapsed={rail} tmux={tmux} />
         {!rail && <SidebarUsage />}
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
+          <NavLink
+            to="/triggers"
+            onClick={() => setOpen(false)}
+            title={collapsed ? 'Triggers' : undefined}
+            aria-label="Triggers"
+            className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+          >
+            <Timer className="size-4 shrink-0" />
+            <span className={cn('truncate', collapsed && 'md:hidden')}>Triggers</span>
+          </NavLink>
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
             <NavLink

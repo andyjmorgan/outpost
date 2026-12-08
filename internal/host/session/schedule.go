@@ -22,7 +22,14 @@ type AgentSchedule struct {
 	Time  string `json:"time,omitempty"`
 	Zone  string `json:"zone,omitempty"`
 	Task  string `json:"task,omitempty"`
+	// Paused keeps the schedule without running it: no next run, and no timer at the control
+	// plane, so a paused schedule leaves nothing there.
+	Paused bool `json:"paused,omitempty"`
 }
+
+// PauseScheduleCapability says this host keeps a paused schedule (AgentSchedule.Paused). A host
+// without it drops the field, so a client must not offer pause to one.
+const PauseScheduleCapability = "agents.pauseSchedule"
 
 // ScheduleState is a named agent's schedule and its pending wakes. Only the opaque tokens and
 // their times go to the control plane.
@@ -115,12 +122,23 @@ func (s *Store) loadSchedule(ctx context.Context, query, value string) (*schedul
 	if err = json.Unmarshal(definition, &r.Schedule); err != nil {
 		return nil, err
 	}
+	if stamp == "" { // paused
+		return &r, nil
+	}
 	due, err := time.Parse(time.RFC3339Nano, stamp)
 	if err != nil {
 		return nil, err
 	}
 	r.NextAt = &due
 	return &r, nil
+}
+
+// dueStamp is the stored next run: empty for a paused schedule, which has none.
+func (r *scheduleRow) dueStamp() string {
+	if r.NextAt == nil {
+		return ""
+	}
+	return ts(*r.NextAt)
 }
 
 // The token comparison also guards against a replay after another process has
@@ -138,10 +156,10 @@ func (c scheduleChange) apply(ctx context.Context, tx *sql.Tx) error {
 		res, err = tx.ExecContext(ctx, "DELETE FROM agent_schedules WHERE session_id=? AND token=?", c.id, c.previous)
 	case c.previous == "":
 		r := c.next
-		res, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO agent_schedules(session_id,token,caller,definition,due_at,revision) VALUES(?,?,?,?,?,?)", c.id, r.token, r.caller, string(body(r.Schedule)), ts(*r.NextAt), r.Revision)
+		res, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO agent_schedules(session_id,token,caller,definition,due_at,revision) VALUES(?,?,?,?,?,?)", c.id, r.token, r.caller, string(body(r.Schedule)), r.dueStamp(), r.Revision)
 	default:
 		r := c.next
-		res, err = tx.ExecContext(ctx, "UPDATE agent_schedules SET token=?,caller=?,definition=?,due_at=?,revision=? WHERE session_id=? AND token=?", r.token, r.caller, string(body(r.Schedule)), ts(*r.NextAt), r.Revision, c.id, c.previous)
+		res, err = tx.ExecContext(ctx, "UPDATE agent_schedules SET token=?,caller=?,definition=?,due_at=?,revision=? WHERE session_id=? AND token=?", r.token, r.caller, string(body(r.Schedule)), r.dueStamp(), r.Revision, c.id, c.previous)
 	}
 	if err != nil {
 		return err
@@ -229,11 +247,17 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 		if len(definition.Task) > 64<<10 {
 			return state, errf("invalid", "assignment exceeds 64 KiB")
 		}
+		now := time.Now()
 		var previous *time.Time
 		if old != nil && definition.Kind == "interval" && old.Schedule.Kind == "interval" && old.Schedule.At == definition.At {
 			previous = old.NextAt // Editing an existing interval may keep its original first run.
+			if previous == nil {
+				// Resuming a paused interval: keep its phase, from now on.
+				previous = &now
+			}
 		}
-		at, err := nextOccurrence(definition, time.Now(), previous)
+		// A paused schedule is still checked, so it can be resumed as it is.
+		at, err := nextOccurrence(definition, now, previous)
 		if err != nil {
 			return state, err
 		}
@@ -241,18 +265,20 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 			session: id, caller: callerStr, token: wire.NewUUID(),
 			ScheduleState: ScheduleState{Schedule: definition, NextAt: &at, Revision: wire.NewUUID()},
 		}
-		if err = s.ChangeWake(ctx, next.token, &at); err != nil {
+		if definition.Paused {
+			next.NextAt = nil
+		} else if err = s.ChangeWake(ctx, next.token, &at); err != nil {
 			return state, err
 		}
 		change.next = next
 	}
 	if _, err = s.store.Commit(ctx, Write{schedule: &change}); err != nil {
-		if change.next != nil {
+		if change.next != nil && change.next.NextAt != nil {
 			_ = s.ChangeWake(ctx, change.next.token, nil)
 		}
 		return state, err
 	}
-	if prev != "" && s.ChangeWake != nil {
+	if prev != "" && old.NextAt != nil && s.ChangeWake != nil {
 		_ = s.ChangeWake(ctx, prev, nil)
 	}
 	result := ScheduleState{Wakes: state.Wakes}
@@ -269,6 +295,9 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 	r, err := s.store.loadSchedule(ctx, scheduleByToken, token)
 	if err != nil || r == nil {
 		return err
+	}
+	if r.NextAt == nil {
+		return errors.New("schedule is paused")
 	}
 	now := time.Now()
 	if now.Before(*r.NextAt) {
@@ -338,7 +367,7 @@ func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 	if in == nil {
 		return nil
 	}
-	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Hours: wire.Val(in.Hours, 0), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, "")}
+	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Hours: wire.Val(in.Hours, 0), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, ""), Paused: wire.Val(in.Paused, false)}
 }
 
 // scheduleWire is a schedule's state as the contract sends it.
@@ -348,7 +377,7 @@ func scheduleWire(st ScheduleState) wire.AgentScheduleState {
 		out.Wakes = append(out.Wakes, wire.AgentWake{ID: w.ID, At: wire.Time(w.At), Message: wire.Opt(w.Message)})
 	}
 	if a := st.Schedule; a != nil {
-		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task)}
+		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task), Paused: wire.Opt(a.Paused)}
 	}
 	return out
 }

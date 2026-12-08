@@ -559,3 +559,13 @@ export function explain(reason: string): string {
 
 export const reasonOf = (e: unknown) =>
   e instanceof ChannelClosed ? e.reason : e instanceof IdentityError ? e.code : 'error: ' + ((e as Error)?.message ?? String(e))
+
+/** How many timers the server holds for a machine, and when the next is due: all it knows of the
+ *  machine's schedules, wakes and reminders. Shown for machines that are offline. */
+export interface TimerSummary { device: string; count: number; nextAt: string }
+
+export async function listTimers(): Promise<TimerSummary[]> {
+  const res = await api('/api/v1/timers', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+  if (!res.ok) throw new Error(`the server answered ${res.status}`)
+  return ((await res.json()) as { machines: TimerSummary[] }).machines
+}
