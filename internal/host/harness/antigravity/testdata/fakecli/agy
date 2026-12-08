@@ -90,6 +90,9 @@ for line in sys.stdin:
         elif word == "report-mode":
             text(f"mode={config['mode']} skip={skip_permissions}")
             finish(id)
+        elif word == "report-options":
+            text(f"model={config['model']} thought_level={config['thought_level']}")
+            finish(id)
         elif word == "crash":
             sys.exit(4)
         else:

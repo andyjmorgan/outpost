@@ -1,4 +1,4 @@
-package antigravity
+package acp
 
 import (
 	"cmp"
@@ -14,12 +14,16 @@ import (
 )
 
 type pending struct {
-	id      json.RawMessage
-	kind    string // "elicitation" | "permission"
-	form    *mcpform.Form
-	options map[string]string // Outpost decision -> ACP optionId
+	id        json.RawMessage
+	kind      string // "elicitation" | "permission" | "extension"
+	form      *mcpform.Form
+	options   map[string]string                    // Outpost decision -> ACP optionId
+	answer    func(session.Answer) (Object, error) // extension: the result for the person's answer
+	cancelled Object                               // extension: the result when the turn ends first
 }
-type tool struct {
+
+// Tool is what the session/update stream has said so far about one tool call.
+type Tool struct {
 	Kind, Name, Title, Status, Output string
 	ExitCode                          *int
 	Input                             json.RawMessage
@@ -39,35 +43,83 @@ type update struct {
 	}
 	SessionUpdate, ToolCallID, Title, Name, Kind, Status string
 	CurrentModeID                                        string      `json:"currentModeId"`
-	ConfigOptions                                        []selection `json:"configOptions"`
+	ConfigOptions                                        []Selection `json:"configOptions"`
 	Used, Size                                           int64
 	Locations                                            []location
 	Content                                              json.RawMessage
 	RawInput, RawOutput                                  json.RawMessage
 }
 
-func (rt *runtime) receive(f frame) {
+func (rt *Runtime) receive(f frame) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	st := &State{rt}
+	// The flavour sees first whatever the agent asks or announces outside session/update: its
+	// extensions' parameters need not fit the standard shapes decoded below.
+	if len(f.ID) > 0 {
+		if rt.flavour.Request(st, f.ID, f.Method, f.Params) {
+			return
+		}
+	} else if f.Method != "session/update" && rt.flavour.Notification(st, f.Method, f.Params) {
+		return
+	}
 	var p struct {
 		SessionID       string
-		Update          update
+		Update          json.RawMessage
 		ToolCall        update
 		Options         []permissionOption
 		Mode, Message   string
 		RequestedSchema json.RawMessage
 	}
-	if err := json.Unmarshal(f.Params, &p); err != nil {
+	var u update
+	if f.Method == "session/update" && len(f.ID) == 0 {
+		// The flavour is offered an update as it arrived, before the standard fields are
+		// decoded: an extension's update may reuse one of their names with another type.
+		var head struct {
+			SessionID string
+			Update    json.RawMessage
+		}
+		if json.Unmarshal(f.Params, &head) != nil {
+			return
+		}
+		var kind struct{ SessionUpdate string }
+		_ = json.Unmarshal(head.Update, &kind)
+		switch {
+		case head.SessionID == rt.sid && rt.sid != "":
+			if rt.flavour.Update(st, head.Update) {
+				return
+			}
+		case rt.sid != "" && head.SessionID != "":
+			// Another session on this connection, such as a sub-agent's. Its updates are the
+			// flavour's to place; taking them as this session's would mix two conversations.
+			if !rt.flavour.ForeignUpdate(st, head.SessionID, head.Update) {
+				rt.unknown("foreign update "+kind.SessionUpdate, head.Update)
+			}
+			return
+		}
+		if len(head.Update) > 0 && json.Unmarshal(head.Update, &u) != nil {
+			// Not one of the standard shapes, and the flavour did not want it.
+			if head.SessionID == rt.sid && rt.sid != "" {
+				rt.unknown("update "+kind.SessionUpdate, head.Update)
+			}
+			return
+		}
+	}
+	err := json.Unmarshal(f.Params, &p)
+	if err == nil && len(p.Update) > 0 && f.Method != "session/update" {
+		err = json.Unmarshal(p.Update, &u)
+	}
+	if err != nil {
 		if len(f.ID) > 0 {
-			rt.reply(object{"id": f.ID, "error": object{"code": -32602, "message": "Invalid parameters"}})
+			rt.reply(Object{"id": f.ID, "error": Object{"code": -32602, "message": "Invalid parameters"}})
 		}
 		return
 	}
 	match := p.SessionID == rt.sid && rt.sid != ""
 	if f.Method == "session/update" && len(f.ID) == 0 {
-		if p.Update.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
-			list := make([]session.ComposerCommand, 0, len(p.Update.AvailableCommands))
-			for _, c := range p.Update.AvailableCommands {
+		if u.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
+			list := make([]session.ComposerCommand, 0, len(u.AvailableCommands))
+			for _, c := range u.AvailableCommands {
 				list = append(list, session.ComposerCommand{Token: "/" + c.Name, Description: c.Description, ArgumentHint: c.Input.Hint})
 			}
 			if match {
@@ -80,17 +132,18 @@ func (rt *runtime) receive(f frame) {
 				rt.pendingCommands[p.SessionID] = list
 			}
 		} else if match {
-			rt.update(p.Update)
+			rt.update(u, p.Update)
 		}
 		return
 	}
 	if len(f.ID) == 0 {
+		rt.unknown("notification "+f.Method, f.Params)
 		return
 	}
 	switch f.Method {
 	case "session/request_permission":
-		if (p.SessionID != "" && !match) || len(rt.prompts) == 0 {
-			rt.reply(object{"id": f.ID, "result": object{"outcome": object{"outcome": "cancelled"}}})
+		if (p.SessionID != "" && !match) || !rt.active() {
+			rt.reply(Object{"id": f.ID, "result": Object{"outcome": Object{"outcome": "cancelled"}}})
 			return
 		}
 		key := string(f.ID)
@@ -100,21 +153,22 @@ func (rt *runtime) receive(f frame) {
 		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
 	case "elicitation/create":
 		fm, ok := mcpform.Parse(p.RequestedSchema)
-		if !ok || (p.Mode != "" && p.Mode != "form") || (p.SessionID != "" && !match) || len(rt.prompts) == 0 {
-			rt.reply(object{"id": f.ID, "result": object{"action": "decline"}})
+		if !ok || (p.Mode != "" && p.Mode != "form") || (p.SessionID != "" && !match) || !rt.active() {
+			rt.reply(Object{"id": f.ID, "result": Object{"action": "decline"}})
 			return
 		}
 		key := string(f.ID)
 		rt.requests[key] = pending{id: f.ID, kind: "elicitation", form: fm}
 		rt.finishText()
-		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, "Gemini has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}})
+		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, rt.cfg.Name+" has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}})
 	default:
-		rt.reply(object{"id": f.ID, "error": object{"code": -32601, "message": "Unsupported ACP client method"}})
+		rt.unknown("request "+f.Method, f.Params)
+		rt.reply(Object{"id": f.ID, "error": Object{"code": -32601, "message": "Unsupported ACP client method"}})
 	}
 }
 
-func (rt *runtime) permissionRequest(key string, tc update, opts []permissionOption) (*session.RequestOpen, map[string]string) {
-	var prior *tool
+func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOption) (*session.RequestOpen, map[string]string) {
+	var prior *Tool
 	if tc.ToolCallID != "" && rt.tools != nil {
 		prior = rt.tools[tc.ToolCallID]
 	}
@@ -176,7 +230,7 @@ func (rt *runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		addPath(strField(k))
 	}
 	open := &session.RequestOpen{Key: key, Answer: session.AnswerLive}
-	detail := object{}
+	detail := Object{}
 	switch kind {
 	case "execute":
 		open.Kind = "command"
@@ -227,7 +281,7 @@ func (rt *runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		case name != "":
 			open.Title = "Use " + name
 		default:
-			open.Title = "Allow Gemini action"
+			open.Title = "Allow " + rt.cfg.Name + " action"
 		}
 		if name != "" {
 			detail["tool"] = name
@@ -288,67 +342,78 @@ func (rt *runtime) permissionRequest(key string, tc update, opts []permissionOpt
 	open.Detail, _ = json.Marshal(detail)
 	return open, optionIDs
 }
-func (rt *runtime) reply(o object) {
+func (rt *Runtime) reply(o Object) {
 	if err := rt.write(o); err != nil {
 		rt.kill()
 	}
 }
-func (rt *runtime) Answer(key string, a session.Answer) error {
+func (rt *Runtime) Answer(key string, a session.Answer) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	p, ok := rt.requests[key]
 	if !ok {
-		return errors.New("Gemini request is no longer pending")
+		return errors.New(rt.cfg.Name + " request is no longer pending")
+	}
+	if p.kind == "extension" {
+		result, err := p.answer(a)
+		if err != nil {
+			return err
+		}
+		if err := rt.write(Object{"id": p.id, "result": result}); err != nil {
+			return err
+		}
+		delete(rt.requests, key)
+		return nil
 	}
 	if p.kind == "permission" {
-		var outcome object
+		var outcome Object
 		cancelTurn := false
 		switch a.Decision {
 		case "accept", "accept_session":
 			optID := p.options[a.Decision]
 			if optID == "" {
-				return fmt.Errorf("Gemini permission option %q was not offered", a.Decision)
+				return fmt.Errorf("%s permission option %q was not offered", rt.cfg.Name, a.Decision)
 			}
-			outcome = object{"outcome": "selected", "optionId": optID}
+			outcome = Object{"outcome": "selected", "optionId": optID}
 		case "decline":
 			if optID := p.options["decline"]; optID != "" {
-				outcome = object{"outcome": "selected", "optionId": optID}
+				outcome = Object{"outcome": "selected", "optionId": optID}
 			} else {
-				outcome = object{"outcome": "cancelled"}
+				outcome = Object{"outcome": "cancelled"}
 			}
 		case "cancel":
-			outcome = object{"outcome": "cancelled"}
+			outcome = Object{"outcome": "cancelled"}
 			cancelTurn = true
 		default:
-			return fmt.Errorf("unknown Gemini answer %q", a.Decision)
+			return fmt.Errorf("unknown %s answer %q", rt.cfg.Name, a.Decision)
 		}
-		if err := rt.write(object{"id": p.id, "result": object{"outcome": outcome}}); err != nil {
+		if err := rt.write(Object{"id": p.id, "result": Object{"outcome": outcome}}); err != nil {
 			return err
 		}
 		delete(rt.requests, key)
-		if cancelTurn && len(rt.prompts) > 0 {
-			if err := rt.write(object{"method": "session/cancel", "params": object{"sessionId": rt.sid}}); err != nil {
+		if cancelTurn && rt.active() {
+			if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 				return err
 			}
 			rt.turnStatus = session.TurnInterrupted
 		}
 		return nil
 	}
-	r := object{"action": a.Decision}
+	r := Object{"action": a.Decision}
 	switch a.Decision {
 	case "accept":
 		r["content"] = p.form.Content(a.Answers)
 	case "decline", "cancel":
 	default:
-		return fmt.Errorf("unknown Gemini answer %q", a.Decision)
+		return fmt.Errorf("unknown %s answer %q", rt.cfg.Name, a.Decision)
 	}
-	if err := rt.write(object{"id": p.id, "result": r}); err != nil {
+	if err := rt.write(Object{"id": p.id, "result": r}); err != nil {
 		return err
 	}
 	delete(rt.requests, key)
 	return nil
 }
-func (rt *runtime) update(u update) {
+func (rt *Runtime) update(u update, raw json.RawMessage) {
 	switch u.SessionUpdate {
 	case "current_mode_update":
 		if u.CurrentModeID != "" {
@@ -370,7 +435,7 @@ func (rt *runtime) update(u update) {
 			rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, Title: &u.Title})
 		}
 	case "agent_message_chunk", "agent_thought_chunk":
-		if len(rt.prompts) == 0 {
+		if !rt.active() {
 			return
 		}
 		var c content
@@ -383,16 +448,16 @@ func (rt *runtime) update(u update) {
 		}
 		rt.appendText(kind, c.Text)
 	case "tool_call", "tool_call_update":
-		if len(rt.prompts) == 0 || u.ToolCallID == "" {
+		if !rt.active() || u.ToolCallID == "" {
 			return
 		}
 		rt.finishText()
 		t := rt.tools[u.ToolCallID]
 		if t == nil {
-			t = &tool{Status: session.ItemRunning}
+			t = &Tool{Status: session.ItemRunning}
 			rt.tools[u.ToolCallID] = t
 		}
-		t.Name = cmp.Or(u.Name, t.Name, u.Title, "Gemini tool")
+		t.Name = cmp.Or(u.Name, t.Name, u.Title, rt.cfg.Name+" tool")
 		t.Title = cmp.Or(u.Title, t.Title)
 		t.Kind = cmp.Or(u.Kind, t.Kind)
 		if len(u.Locations) > 0 {
@@ -439,6 +504,9 @@ func (rt *runtime) update(u update) {
 				t.Output = strings.Join(parts, "\n")
 			}
 		}
+		if rt.flavour.ToolCall(&State{rt}, u.ToolCallID, t, raw) {
+			return
+		}
 		out, cut := boundedTail(t.Output)
 		if t.Kind == "execute" {
 			var in struct{ CommandLine, Cwd, ToolSummary string }
@@ -446,15 +514,24 @@ func (rt *runtime) update(u update) {
 				if t.ExitCode != nil && *t.ExitCode != 0 {
 					t.Status = session.ItemFailed
 				}
-				rt.item(u.ToolCallID, "command", t.Status, object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
+				rt.item(u.ToolCallID, "command", t.Status, Object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
 				return
 			}
 		}
 		var input any = t.Input
 		if len(t.Input) > itemTextLimit {
-			input = object{"omitted": true, "bytes": len(t.Input)}
+			input = Object{"omitted": true, "bytes": len(t.Input)}
 		}
-		rt.item(u.ToolCallID, "tool", t.Status, object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+		rt.item(u.ToolCallID, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+	default:
+		rt.unknown("update "+u.SessionUpdate, raw)
+	}
+}
+
+// unknown reports a message this code has no mapping for (the shape flywheel).
+func (rt *Runtime) unknown(where string, raw json.RawMessage) {
+	if rt.cfg.OnUnknown != nil {
+		rt.cfg.OnUnknown(where, raw)
 	}
 }
 
@@ -474,7 +551,7 @@ func boundedTail(s string) (string, bool) {
 
 // Split long assistant responses on UTF-8 boundaries so the session store
 // retains all the text, even when the CLI sends it in a single large frame.
-func (rt *runtime) appendText(kind, delta string) {
+func (rt *Runtime) appendText(kind, delta string) {
 	if rt.textKind != kind {
 		rt.finishText()
 	}
@@ -495,28 +572,28 @@ func (rt *runtime) appendText(kind, delta string) {
 			rt.finishText()
 			continue
 		}
-		rt.item(rt.textKey, kind, session.ItemRunning, object{"text": rt.text, "streaming": true})
+		rt.item(rt.textKey, kind, session.ItemRunning, Object{"text": rt.text, "streaming": true})
 	}
 }
-func (rt *runtime) item(key, kind, status string, body object) {
+func (rt *Runtime) item(key, kind, status string, body Object) {
 	raw, _ := json.Marshal(body)
 	rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: kind, Status: status, Body: raw}})
 }
-func (rt *runtime) finishText() {
+func (rt *Runtime) finishText() {
 	if rt.textKey == "" {
 		return
 	}
-	rt.item(rt.textKey, rt.textKind, session.ItemCompleted, object{"text": rt.text, "streaming": false})
+	rt.item(rt.textKey, rt.textKind, session.ItemCompleted, Object{"text": rt.text, "streaming": false})
 	rt.textKey, rt.textKind, rt.text = "", "", ""
 }
 
-func (rt *runtime) ComposerCommands() ([]session.ComposerCommand, error) {
+func (rt *Runtime) ComposerCommands() ([]session.ComposerCommand, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.commands, nil
 }
 
-func (rt *runtime) HasSlashCommand(token string) bool {
+func (rt *Runtime) HasSlashCommand(token string) bool {
 	list, _ := rt.ComposerCommands()
 	return session.HasCommand(list, token)
 }

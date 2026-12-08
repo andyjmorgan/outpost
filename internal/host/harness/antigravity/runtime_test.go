@@ -7,13 +7,12 @@ package antigravity
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
+	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
@@ -160,75 +159,47 @@ func TestModelAndUsageCatalog(t *testing.T) {
 	}
 }
 
-func TestLongAssistantTextAndCommand(t *testing.T) {
-	rt := &runtime{out: feed.New(), prompts: map[int64]bool{1: true}, tools: map[string]*tool{}}
-	defer rt.out.Stop()
-	want := strings.Repeat("👩🏽‍💻<&", 6000)
-	rt.appendText("assistant_message", want)
-	rt.finishText()
-	rt.update(update{SessionUpdate: "tool_call", ToolCallID: "shell", Kind: "execute", RawInput: json.RawMessage(`{"CommandLine":"pwd"}`)})
-	rt.update(update{SessionUpdate: "tool_call_update", ToolCallID: "shell", Status: "completed", RawOutput: json.RawMessage(`{"exit_code":1,"output":"a message"}`)})
-	var got strings.Builder
-	for {
-		e := next(t, rt)
-		if e.Item == nil || len(e.Item.Body) > session.MaxItemBody {
-			t.Fatalf("invalid item %v", e.Kind)
-		}
-		if e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-			var body struct{ Text string }
-			if err := json.Unmarshal(e.Item.Body, &body); err != nil {
-				t.Fatal(err)
-			}
-			got.WriteString(body.Text)
-		}
-		if e.Item.Type == "command" && e.Item.Status == session.ItemFailed {
-			var b struct {
-				Command, Output string
-				ExitCode        int
-			}
-			if err := json.Unmarshal(e.Item.Body, &b); err != nil {
-				t.Fatal(err)
-			}
-			if b.Command != "pwd" || b.Output != "a message" || b.ExitCode != 1 {
-				t.Fatal(b)
-			}
-			break
-		}
-	}
-	if got.String() != want {
-		t.Fatal("long text was lost across item boundaries")
-	}
-}
-func TestImageBlocks(t *testing.T) {
-	path := filepath.Join(testdir.New(t), "photo")
-	if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	blocks, err := promptBlocks(session.TurnInput{Text: "check", Images: []string{path}})
-	if err != nil || len(blocks) != 2 || blocks[1]["mimeType"] != "image/png" {
-		t.Fatalf("attachment: %v %v", blocks, err)
-	}
-	if err := os.WriteFile(path, []byte("plain text"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := promptBlocks(session.TurnInput{Images: []string{path}}); err == nil {
-		t.Fatal("accepted a non-image")
-	}
-}
-
-func TestStartupAndReplacementCommands(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*runtime)
+// What the shared ACP code makes of the stream is tested in package acp. These tests keep to
+// what is Antigravity's own: its launch arguments, sign-in, session parameters and modes.
+func TestStartupCommands(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*acp.Runtime)
 	if !rt.HasSlashCommand("/compact") {
 		t.Fatal("lost command update before session identity")
 	}
-	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"other","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}`)})
-	if !rt.HasSlashCommand("/compact") {
-		t.Fatal("accepted another session's commands")
+}
+
+// Effort is Antigravity's thought_level option. An empty choice goes back to what the session
+// started with.
+func TestModelAndEffortOptions(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	if e := next(t, rt); e.NativeSessionID == nil {
+		t.Fatal("missing identity")
 	}
-	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"google-native","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"plan","description":"Plan a task","input":{"hint":"topic"}}]}}`)})
-	list, _ := rt.ComposerCommands()
-	if len(list) != 1 || list[0].Token != "/plan" || list[0].ArgumentHint != "topic" {
-		t.Fatal(list)
+	model, low, unset := "partner", "low", ""
+	for _, tc := range []struct {
+		cfg  session.Config
+		want string
+	}{
+		{session.Config{Mode: session.ModeAsk, Model: &model, Effort: &low}, "model=partner thought_level=low"},
+		{session.Config{Mode: session.ModeAsk, Model: &unset, Effort: &unset}, "model=gemini-fixture thought_level=high"},
+	} {
+		if err := rt.Configure(tc.cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := rt.StartTurn(session.TurnInput{Text: "report-options"}); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for e := next(t, rt); e.Kind != session.EventTurnEnded; e = next(t, rt) {
+			if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
+				var b struct{ Text string }
+				_ = json.Unmarshal(e.Item.Body, &b)
+				got += b.Text
+			}
+		}
+		if got != tc.want {
+			t.Fatalf("got %q, want %q", got, tc.want)
+		}
 	}
 }
 
