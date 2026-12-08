@@ -495,6 +495,20 @@ func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
 	}
 }
 
+func TestStdoutLineThatIsNotJSON(t *testing.T) {
+	var seen []string // written on the reader's goroutine before the turn's end is sent
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, raw json.RawMessage) { seen = append(seen, where+" "+string(raw)) }})
+	if err := rt.StartTurn(session.TurnInput{Text: "noise"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := turn(t, rt); said(events) != "after the noise" || events[len(events)-1].Status != session.TurnCompleted {
+		t.Fatalf("the session did not outlive the line: %+v", events)
+	}
+	if !slices.Equal(seen, []string{`stdout line "warning: something that is not JSON"`}) {
+		t.Fatalf("reported %q", seen)
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string

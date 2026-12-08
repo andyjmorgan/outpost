@@ -245,7 +245,11 @@ func (rt *Runtime) read(output io.Reader, gone func()) {
 		}
 		var f frame
 		if json.Unmarshal(scan.Bytes(), &f) != nil {
-			break
+			// Something else written to stdout: a warning, a progress line. It is not the
+			// protocol failing, so the session goes on. It is reported as a JSON string.
+			line, _ := json.Marshal(string(scan.Bytes()))
+			rt.unknown("stdout line", line)
+			continue
 		}
 		if f.Method != "" {
 			rt.receive(f)

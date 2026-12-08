@@ -87,6 +87,10 @@ for line in sys.stdin:
             update("tool_call", toolCallId="d1", name="blocked", status="in_progress")
             update("tool_call_update", toolCallId="d2", title="unannounced", status="failed")
             finish(id)
+        elif word == "noise":
+            print("warning: something that is not JSON", flush=True)
+            text("after the noise")
+            finish(id)
         elif word == "plan":
             entries = [{"content": "Read the code", "priority": "medium", "status": "in_progress"},
                        {"content": "Fix the bug", "priority": "medium", "status": "pending"}]
