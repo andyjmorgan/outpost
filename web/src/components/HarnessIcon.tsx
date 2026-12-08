@@ -8,7 +8,7 @@ import type { Harness } from '@wire/hostWire'
 export type { Harness }
 
 const NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Gemini', grok: 'Grok' }
-// Codex uses the OpenAI mark: white on dark, ink on light. Grok's is Outpost's own lettermark.
+// Codex uses the OpenAI mark: white on dark, ink on light. So does Grok's.
 const MARK: Record<Harness, { dark: string; light: string }> = {
   claude: { dark: 'claude', light: 'claude' },
   antigravity: { dark: 'gemini', light: 'gemini' },
