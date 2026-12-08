@@ -588,13 +588,15 @@ func cmdRun(args []string) error {
 	// The owner's other machines count only as far as a trusted browser vouched for them.
 	directory.SetTrusted(peers.Store.Machines())
 	var wake func(context.Context, string) error
+	var timers func(context.Context) (map[string]time.Time, error)
 	var watchLifecycle func(context.Context, func(wire.HostLifecycleParams))
 	if a.Sessions2 != nil {
 		wake = a.Sessions2.DeliverWake
+		timers = a.Sessions2.PendingTimers
 		watchLifecycle = a.Sessions2.WatchLifecycle
 		a.Sessions2.CanWake = peer.CanWake(store, directory)
 	}
-	client := conn.New(conn.Config{Wake: wake, WatchLifecycle: watchLifecycle, Directory: directory,
+	client := conn.New(conn.Config{Wake: wake, Timers: timers, WatchLifecycle: watchLifecycle, Directory: directory,
 		// The control plane asks on every connection: proving the key lets it list this
 		// machine to the account's others under a key it knows is this machine's.
 		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) {

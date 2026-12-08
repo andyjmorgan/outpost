@@ -84,6 +84,10 @@ type Config struct {
 	// Wake runs a due wake. The control plane sends only its opaque id; the device looks up
 	// what it was for in its own records. Nil: the device takes no wakes.
 	Wake func(context.Context, string) error
+	// Timers lists the device's own timers, by opaque id. Each socket that becomes active sets
+	// them all again at the control plane before host.wake.ready: a machine removed and enrolled
+	// again had them deleted there, and would otherwise never be woken for them.
+	Timers func(context.Context) (map[string]time.Time, error)
 	// WatchLifecycle emits live, content-free attention signals while the relay has a subscriber.
 	WatchLifecycle func(context.Context, func(wire.HostLifecycleParams))
 	// Announce, when set, sends further notifications right after host.hello.
@@ -611,13 +615,37 @@ func (s *session) activate() {
 	s.activated.Do(func() {
 		c := s.c
 		if c.cfg.Wake != nil {
-			_ = s.Notify(wire.MethodHostWakeReady, struct{}{})
+			go func() {
+				s.rearm()
+				_ = s.Notify(wire.MethodHostWakeReady, struct{}{})
+			}()
 		}
 		go s.pingLoop()
 		if c.cfg.Tokens != nil {
 			go s.authLoop()
 		}
 	})
+}
+
+// rearm sets every timer the device holds at the control plane again. Setting one it already has
+// changes nothing, so this is safe on every connection. A timer it refuses (too many) is left
+// for the next connection.
+func (s *session) rearm() {
+	if s.c.cfg.Timers == nil {
+		return
+	}
+	timers, err := s.c.cfg.Timers(s.ctx)
+	if err != nil {
+		return
+	}
+	for id, at := range timers {
+		if s.ctx.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		_, _ = s.call(ctx, wire.MethodHostWakeSet, wire.HostWakeSetParams{At: wire.Time(at), ID: id})
+		cancel()
+	}
 }
 
 // result is why the socket ended, as Run acts on it.
