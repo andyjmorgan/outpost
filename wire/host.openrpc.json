@@ -551,7 +551,7 @@
     },
     {
       "name": "host.wake.ready",
-      "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.",
+      "summary": "Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due. Before it, the agent sends host.wake.set for every timer it holds, so a control plane that lost them (the machine was removed and enrolled again) has them back.",
       "x-direction": "agent",
       "x-notification": true,
       "x-transport": "socket",

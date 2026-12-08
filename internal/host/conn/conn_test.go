@@ -128,3 +128,56 @@ func TestNotifyOperatorOnARelayFromBeforeKinds(t *testing.T) {
 		t.Fatalf("sent %q", got)
 	}
 }
+
+// Each connection sets every timer the device holds again before it says it is ready for wakes:
+// a machine removed and enrolled again had them deleted at the control plane.
+func TestEachConnectionSetsTheDevicesTimersAgainBeforeWakeReady(t *testing.T) {
+	hub := hubtest.New()
+	t.Cleanup(hub.Close)
+	var mu sync.Mutex
+	set := map[string]string{}
+	hub.Answer = func(msg *wire.Message) *wire.Message {
+		if msg.Method != wire.MethodHostWakeSet {
+			return nil
+		}
+		var p wire.HostWakeSetParams
+		_ = json.Unmarshal(msg.Params, &p)
+		mu.Lock()
+		set[p.ID] = p.At
+		mu.Unlock()
+		resp, _ := wire.NewResult(msg.ID, wire.EmptyResult{})
+		return resp
+	}
+	at := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+	held := map[string]time.Time{"00000000-0000-4000-8000-000000000001": at, "00000000-0000-4000-8000-000000000002": at.Add(time.Hour)}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	client := conn.New(conn.Config{URL: hub.URL, DeviceID: "d", Router: rpc.NewRouter(),
+		Hello:   func() wire.HostHelloParams { return wire.HostHelloParams{DeviceID: "d", Protocol: wire.Protocol} },
+		Wake:    func(context.Context, string) error { return nil },
+		Timers:  func(context.Context) (map[string]time.Time, error) { return held, nil },
+		Backoff: []time.Duration{20 * time.Millisecond}, Logf: t.Logf})
+	go func() { _ = client.Run(ctx) }()
+	for round := range 2 {
+		host, err := hub.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := host.Notification(ctx, wire.MethodHostWakeReady); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		if len(set) != len(held) {
+			t.Fatalf("connection %d: ready after setting %v", round, set)
+		}
+		for id, when := range held {
+			if set[id] != wire.Time(when) {
+				t.Fatalf("connection %d: %s set to %q", round, id, set[id])
+			}
+		}
+		clear(set)
+		mu.Unlock()
+		// The next connection, as after a removal and enrolment again, sets them all again.
+		_ = host.Close(1001, "going away")
+	}
+}
