@@ -21,7 +21,7 @@ import (
 )
 
 // Both cases run the registered host RPC handlers with an isolated state store. The live one
-// spends two short prompts of the machine's own Grok subscription, so it is asked for by name
+// spends four short prompts of the machine's own Grok subscription, so it is asked for by name
 // and still skips where grok is missing or signed out.
 func TestGrokSessionAPI(t *testing.T) { checkGrokHost(t, false) }
 func TestLiveGrokSessionAPI(t *testing.T) {
@@ -47,7 +47,7 @@ func checkGrokHost(t *testing.T, live bool) {
 		must(t, err)
 		env = []string{"HOME=" + home, "PATH=" + dir + ":/usr/bin:/bin"}
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	a := agent.New(agent.Options{Home: home, StateDir: testdir.New(t), DetectTools: true, Env: func() []string { return env }})
 	defer a.Shutdown(2 * time.Second)
@@ -156,5 +156,106 @@ func checkGrokHost(t *testing.T, live bool) {
 	if snap.Session.Mode != session.ModeAcceptEdits || *snap.Session.NativeID != native {
 		t.Fatalf("after the mode change: mode %s, id %s (was %s)", snap.Session.Mode, *snap.Session.NativeID, native)
 	}
-	t.Logf("grok %s: %d models, %d limits, two turns of one conversation across a restart into accept-edits", hello.Version, len(models), len(limits))
+	// watch reads the session until done says it has what it was waiting for.
+	watch := func(what string, done func(*session.Snapshot) bool) *session.Snapshot {
+		for {
+			sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
+			must(t, err)
+			sub.Close()
+			if snap.Session.Status == session.StatusFailed {
+				t.Fatalf("session failed: %+v", snap.Session.LastError)
+			}
+			if done(snap) {
+				return snap
+			}
+			select {
+			case <-ctx.Done():
+				// What the session did get to, for a live run that stalled.
+				for _, turn := range snap.Turns {
+					t.Logf("turn %d: %s", turn.Ordinal, turn.Status)
+				}
+				for _, item := range snap.Items {
+					t.Logf("%s %s %.200s", item.Type, item.Status, item.Body)
+				}
+				t.Fatalf("waiting for %s: %v", what, ctx.Err())
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}
+
+	// A question of Grok's own is put to the person, and their answer is what Grok is given.
+	ask := "question"
+	if live {
+		ask = "Test of your question tool: in ONE call ask me one question, 'Which colour?', single-select with the options Red and Blue. Then reply with exactly the raw answer text you received, verbatim, and nothing else."
+	}
+	must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": ask}, "steer"))
+	var open *session.Request
+	watch("Grok's question", func(snap *session.Snapshot) bool {
+		for _, r := range snap.Requests {
+			if r.Status == session.RequestPending {
+				open = r
+			}
+		}
+		return open != nil
+	})
+	if open.Kind != "question" || len(open.Questions) != 1 || open.Questions[0].Text != "Which colour?" || len(open.Questions[0].Options) != 2 {
+		t.Fatalf("question: %+v", open)
+	}
+	must(t, cmd("request.answer", map[string]any{"requestId": open.ID, "decision": "accept", "answers": map[string][]string{open.Questions[0].ID: {"Blue"}}}, "steer"))
+	// Grok words the answer its own way, and may name the option in lower case.
+	if got := reply(3); !strings.Contains(strings.ToLower(got), "blue") {
+		t.Fatalf("after the answer Grok said %q", got)
+	}
+
+	// A message sent while Grok is working goes into the turn it is working on.
+	work, marker := "hold", "OUTPOST-"+wire.NewUUID()[:8]
+	if live {
+		work = "Write a story of about 150 words about a lighthouse. Use no tools."
+	}
+	must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": work}, "steer"))
+	watch("the fourth turn to run", func(snap *session.Snapshot) bool {
+		return len(snap.Turns) == 4 && snap.Turns[3].Status == session.TurnRunning
+	})
+	steered := wire.NewUUID()
+	must(t, cmd("turn.send", map[string]any{"messageId": steered, "text": "End your reply with the line " + marker + ".", "delivery": "steer"}, "steer"))
+	snap = watch("the steered message's answer", func(snap *session.Snapshot) bool {
+		last := snap.Turns[len(snap.Turns)-1]
+		if last.Status != session.TurnCompleted || snap.Session.ActiveTurnID != nil {
+			return false
+		}
+		for _, item := range snap.Items {
+			if item.Type == "assistant_message" && strings.Contains(string(item.Body), marker) {
+				return true
+			}
+		}
+		// Grok may still be about to answer it in a turn of its own.
+		return false
+	})
+	where := "the turn it was sent into"
+	if len(snap.Turns) != 4 {
+		// Sent as the turn was ending, Grok answers it in a turn it starts itself.
+		where = "a turn of its own"
+		if !live {
+			t.Fatalf("the steered message got %d turns", len(snap.Turns))
+		}
+	}
+	if !live {
+		// The stand-in can be told to take a message too late for the turn. Grok then answers
+		// it in a turn it starts itself, and the message moves to that turn.
+		must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": "hold-late"}, "steer"))
+		watch("the fifth turn to run", func(snap *session.Snapshot) bool {
+			return len(snap.Turns) == 5 && snap.Turns[4].Status == session.TurnRunning
+		})
+		late := wire.NewUUID()
+		must(t, cmd("turn.send", map[string]any{"messageId": late, "text": "more", "delivery": "steer"}, "steer"))
+		if got := reply(6); !strings.Contains(got, "late: more") {
+			t.Fatalf("Grok's own turn said %q", got)
+		}
+		snap = watch("the session to settle", func(snap *session.Snapshot) bool { return snap.Session.ActiveTurnID == nil })
+		moved := slices.ContainsFunc(snap.Items, func(item *session.Item) bool { return item.ID == late && item.TurnID == snap.Turns[5].ID })
+		if !moved || snap.Turns[5].Trigger != "steer" || snap.Turns[4].Status != session.TurnCompleted {
+			t.Fatalf("the late message moved %v; turns %+v %+v", moved, snap.Turns[4], snap.Turns[5])
+		}
+	}
+	t.Logf("grok %s: %d models, %d limits, a conversation across a restart into accept-edits, a question answered, and a message steered into %s", hello.Version, len(models), len(limits), where)
 }
