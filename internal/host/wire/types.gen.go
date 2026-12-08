@@ -946,9 +946,10 @@ type HostHelloParams struct {
 	Claude       *ToolVersion `json:"claude,omitempty"`
 	Codex        *ToolVersion `json:"codex,omitempty"`
 	// uuid v4 minted at enrolment
-	DeviceID string `json:"deviceId"`
-	Home     string `json:"home"`
-	Hostname string `json:"hostname"`
+	DeviceID string       `json:"deviceId"`
+	Grok     *ToolVersion `json:"grok,omitempty"`
+	Home     string       `json:"home"`
+	Hostname string       `json:"hostname"`
 	// uuid of this agent run; a new one means processes from an earlier run are gone
 	InstanceID string `json:"instanceId"`
 	// GOOS: linux, darwin
@@ -1759,7 +1760,7 @@ type ToolStatus struct {
 }
 
 type ToolsUpdateParams struct {
-	// claude | codex | antigravity
+	// claude | codex | antigravity | grok
 	Tool string `json:"tool"`
 }
 
@@ -1945,6 +1946,7 @@ const (
 	HarnessAntigravity Harness = "antigravity"
 	HarnessClaude      Harness = "claude"
 	HarnessCodex       Harness = "codex"
+	HarnessGrok        Harness = "grok"
 )
 
 // What a request asks the user for.

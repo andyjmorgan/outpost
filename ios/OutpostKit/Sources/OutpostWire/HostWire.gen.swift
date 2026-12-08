@@ -7,6 +7,7 @@ public enum Harness: Codable, Hashable, Sendable {
     case claude
     case codex
     case antigravity
+    case grok
     case unknown(String)
 
     public init(rawValue: String) {
@@ -14,6 +15,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case "claude": self = .claude
         case "codex": self = .codex
         case "antigravity": self = .antigravity
+        case "grok": self = .grok
         default: self = .unknown(rawValue)
         }
     }
@@ -23,6 +25,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case .claude: "claude"
         case .codex: "codex"
         case .antigravity: "antigravity"
+        case .grok: "grok"
         case .unknown(let value): value
         }
     }
@@ -441,6 +444,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var codex: ToolVersion?
     public var claude: ToolVersion?
     public var antigravity: ToolVersion?
+    public var grok: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -458,10 +462,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case codex
         case claude
         case antigravity
+        case grok
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -476,6 +481,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.codex = codex
         self.claude = claude
         self.antigravity = antigravity
+        self.grok = grok
         self.python = python
     }
 
@@ -495,6 +501,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.codex = try c.decodeIfPresent(ToolVersion.self, forKey: .codex)
         self.claude = try c.decodeIfPresent(ToolVersion.self, forKey: .claude)
         self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
+        self.grok = try c.decodeIfPresent(ToolVersion.self, forKey: .grok)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -514,6 +521,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(codex, forKey: .codex)
         try c.encodeIfPresent(claude, forKey: .claude)
         try c.encodeIfPresent(antigravity, forKey: .antigravity)
+        try c.encodeIfPresent(grok, forKey: .grok)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -8220,6 +8228,8 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     public var zone: String?
     /// Optional assignment text.
     public var task: String?
+    /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
+    public var paused: Bool?
 
     enum CodingKeys: String, CodingKey {
         case kind
@@ -8228,15 +8238,17 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         case time
         case zone
         case task
+        case paused
     }
 
-    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil) {
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil) {
         self.kind = kind
         self.at = at
         self.hours = hours
         self.time = time
         self.zone = zone
         self.task = task
+        self.paused = paused
     }
 
     public init(from decoder: Decoder) throws {
@@ -8247,6 +8259,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.time = try c.decodeIfPresent(String.self, forKey: .time)
         self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
         self.task = try c.decodeIfPresent(String.self, forKey: .task)
+        self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -8257,6 +8270,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         try c.encodeIfPresent(time, forKey: .time)
         try c.encodeIfPresent(zone, forKey: .zone)
         try c.encodeIfPresent(task, forKey: .task)
+        try c.encodeIfPresent(paused, forKey: .paused)
     }
 }
 
@@ -8600,7 +8614,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex | antigravity
+    /// claude | codex | antigravity | grok
     public var tool: String
 
     enum CodingKeys: String, CodingKey {
