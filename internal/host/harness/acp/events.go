@@ -72,8 +72,41 @@ func (rt *Runtime) receive(f frame) {
 		RequestedSchema json.RawMessage
 	}
 	var u update
+	if f.Method == "session/update" && len(f.ID) == 0 {
+		// The flavour is offered an update as it arrived, before the standard fields are
+		// decoded: an extension's update may reuse one of their names with another type.
+		var head struct {
+			SessionID string
+			Update    json.RawMessage
+		}
+		if json.Unmarshal(f.Params, &head) != nil {
+			return
+		}
+		var kind struct{ SessionUpdate string }
+		_ = json.Unmarshal(head.Update, &kind)
+		switch {
+		case head.SessionID == rt.sid && rt.sid != "":
+			if rt.flavour.Update(st, head.Update) {
+				return
+			}
+		case rt.sid != "" && head.SessionID != "":
+			// Another session on this connection, such as a sub-agent's. Its updates are the
+			// flavour's to place; taking them as this session's would mix two conversations.
+			if !rt.flavour.ForeignUpdate(st, head.SessionID, head.Update) {
+				rt.unknown("foreign update "+kind.SessionUpdate, head.Update)
+			}
+			return
+		}
+		if len(head.Update) > 0 && json.Unmarshal(head.Update, &u) != nil {
+			// Not one of the standard shapes, and the flavour did not want it.
+			if head.SessionID == rt.sid && rt.sid != "" {
+				rt.unknown("update "+kind.SessionUpdate, head.Update)
+			}
+			return
+		}
+	}
 	err := json.Unmarshal(f.Params, &p)
-	if err == nil && len(p.Update) > 0 {
+	if err == nil && len(p.Update) > 0 && f.Method != "session/update" {
 		err = json.Unmarshal(p.Update, &u)
 	}
 	if err != nil {
@@ -84,19 +117,6 @@ func (rt *Runtime) receive(f frame) {
 	}
 	match := p.SessionID == rt.sid && rt.sid != ""
 	if f.Method == "session/update" && len(f.ID) == 0 {
-		switch {
-		case match:
-			if rt.flavour.Update(st, p.Update) {
-				return
-			}
-		case rt.sid != "" && p.SessionID != "":
-			// Another session on this connection, such as a sub-agent's. Its updates are the
-			// flavour's to place; taking them as this session's would mix two conversations.
-			if !rt.flavour.ForeignUpdate(st, p.SessionID, p.Update) {
-				rt.unknown("foreign update "+u.SessionUpdate, p.Update)
-			}
-			return
-		}
 		if u.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
 			list := make([]session.ComposerCommand, 0, len(u.AvailableCommands))
 			for _, c := range u.AvailableCommands {

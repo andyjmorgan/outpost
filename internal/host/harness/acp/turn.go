@@ -78,6 +78,10 @@ func (rt *Runtime) dispatch(in session.TurnInput, steer bool) error {
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	// The agent may have opened a turn of its own while the choices were being applied.
+	if rt.active() {
+		return errors.New(rt.cfg.Name + " is running a turn")
+	}
 	if err := rt.prompt(blocks); err != nil {
 		return err
 	}

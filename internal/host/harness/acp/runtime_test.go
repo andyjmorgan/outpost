@@ -28,6 +28,8 @@ type fake struct {
 	Standard
 	plain bool
 	home  string
+	// applying, when set, runs inside Apply: what the agent does while choices are applied.
+	applying func(*Runtime)
 }
 
 func (f *fake) Command(ctx context.Context, _ session.Session) (*exec.Cmd, error) {
@@ -52,7 +54,12 @@ func (f *fake) Open(ctx context.Context, rt *Runtime, s session.Session) (Setup,
 	return result, err
 }
 
-func (f *fake) Apply(context.Context, *Runtime, session.Config) error { return nil }
+func (f *fake) Apply(_ context.Context, rt *Runtime, _ session.Config) error {
+	if f.applying != nil {
+		f.applying(rt)
+	}
+	return nil
+}
 
 // Steer with a request of the agent's own, not a second prompt.
 func (f *fake) Steer(rt *Runtime, in session.TurnInput, blocks []Object) error {
@@ -312,6 +319,35 @@ func TestFlavourOpensAndEndsTurn(t *testing.T) {
 	})
 }
 
+func TestAgentTurnOpenedWhileApplying(t *testing.T) {
+	f := &fake{}
+	rt := connect(t, f, Config{})
+	f.applying = func(rt *Runtime) { rt.Do(func(s *State) { s.BeginTurn() }) }
+	// The agent's own turn opened first: the prompt must not start a second one over it.
+	if err := rt.StartTurn(session.TurnInput{Text: "plain"}); err == nil || !strings.Contains(err.Error(), "running a turn") {
+		t.Fatalf("prompt sent into the agent's turn: %v", err)
+	}
+	f.applying = nil
+	rt.Do(func(s *State) { s.EndTurn(session.TurnCompleted, nil, nil) })
+	if events := turn(t, rt); len(events) != 1 {
+		t.Fatalf("the agent's turn: %+v", events)
+	}
+}
+
+func TestSteeredFailureOutlastsEndTurn(t *testing.T) {
+	rt := connect(t, &fake{}, Config{})
+	rt.Do(func(s *State) {
+		s.BeginTurn()
+		// A prompt steered into the turn has failed; the flavour then ends the turn as usual.
+		rt.turnStatus, rt.failure = session.TurnFailed, &session.Failure{Class: "provider", Message: "steered prompt failed"}
+		s.EndTurn(session.TurnCompleted, nil, nil)
+	})
+	events := turn(t, rt)
+	if end := events[len(events)-1]; end.Status != session.TurnFailed || end.Failure == nil || end.Failure.Message != "steered prompt failed" {
+		t.Fatalf("the failure was lost: %+v", end)
+	}
+}
+
 func TestFlavourSteerToolAndTurnEnd(t *testing.T) {
 	rt := connect(t, &fake{}, Config{})
 	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
@@ -369,6 +405,7 @@ func TestUnknownShapesReported(t *testing.T) {
 	defer mu.Unlock()
 	want := []string{
 		`update mystery_update {"sessionUpdate": "mystery_update", "detail": 1}`,
+		`update shaped_update {"sessionUpdate": "shaped_update", "status": {"percent": 50}}`,
 		`notification _fake/mystery {"n": 1}`,
 		`request _fake/unasked {"n": 2}`,
 		`foreign update agent_message_chunk {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "from the child"}}`,

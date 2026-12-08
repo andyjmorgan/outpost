@@ -147,8 +147,9 @@ func (s *State) EndTurn(status string, failure *session.Failure, usage *session.
 		return
 	}
 	rt.driven = false
-	// A user interrupt wins here as it does over a prompt's reply.
-	if rt.turnStatus != session.TurnInterrupted {
+	// A user interrupt wins here as it does over a prompt's reply, and so does the failure of a
+	// prompt steered into the turn: which of the two endings arrives first is the agent's timing.
+	if rt.turnStatus == session.TurnCompleted {
 		rt.turnStatus, rt.failure = status, failure
 	}
 	if usage != nil {

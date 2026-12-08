@@ -60,6 +60,8 @@ for line in sys.stdin:
         elif word == "odd":
             held = id
             update("mystery_update", detail=1)
+            # "status" is a string in the standard updates.
+            update("shaped_update", status={"percent": 50})
             send(method="_fake/mystery", params={"n": 1})
             send(id="u1", method="_fake/unasked", params={"n": 2})
         elif word == "tool":
