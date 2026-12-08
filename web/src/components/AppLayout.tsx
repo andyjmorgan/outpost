@@ -14,7 +14,6 @@ import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
-import { SidebarUsage } from './SidebarUsage'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
@@ -32,7 +31,7 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
   return (
     <h2 className="min-w-0 flex-1">
       <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
-        className={rail ? cn(ROW, 'justify-center px-0 py-2') : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
+        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
         {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
       </NavLink>
     </h2>
@@ -213,7 +212,7 @@ function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: b
       to="/machines" end={fill}
       onClick={onOpen}
       title={title} aria-label={label}
-      className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
+      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
     >
       <span className="relative shrink-0">
         <Server className="size-4" />
@@ -280,7 +279,6 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       >
         <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => setOpen(false)} onNewSession={onNewSession} />
         <Terminals collapsed={rail} tmux={tmux} />
-        <SidebarUsage collapsed={rail} />
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
@@ -289,7 +287,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               onClick={() => setOpen(false)}
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
-              className={cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
+              className={({ isActive }) => cn(SUB, 'min-h-8 w-full min-w-0 flex-1 gap-3 px-3', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
             >
               <SlidersHorizontal className="size-4 shrink-0" />
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
@@ -297,7 +295,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             <Button
               variant="outline"
               size="iconSm"
-              className="hidden shrink-0 md:inline-flex"
+              className="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
               onClick={toggleCollapsed}
               aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
               aria-expanded={!collapsed}

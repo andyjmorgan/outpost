@@ -13,6 +13,8 @@ import { HarnessIcon, SessionIcon, harnessNames } from '../components/HarnessIco
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { chatPath, command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { setAgentFavorite } from '../agents/profiles'
+import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
+import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
@@ -242,6 +244,11 @@ function SessionPage() {
     if (reminderFired && canRemind) void command(hostId, 'session.remind', sessionId, {}).catch(() => {})
   }, [reminderFired, canRemind, hostId, sessionId])
   const navigate = useNavigate()
+  // A named agent's profile and schedule are edited from its own menu, as from the Agents page.
+  const activity = useActivity()
+  const agentRow = activity.rows.find((r) => r.hostId === hostId && r.session.id === sessionId && r.session.agent)
+  const agentHost = activity.hosts.find((h) => h.hostId === hostId)
+  const agentEditor = useAgentEditor(() => navigate('/agents'))
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
   const [forking, setForking] = useState<{ itemId: string; title: string } | null>(null)
@@ -578,6 +585,11 @@ function SessionPage() {
                     )}
                   </>
                 )}
+                {agentRow && agentHost && canEditAgent(agentHost) && (
+                  <DropdownMenuItem disabled={!!agentEditor.opening || agentRow.stale} onSelect={() => void agentEditor.edit(agentRow, agentHost)}>
+                    {agentEditor.opening ? <LoaderCircle className="animate-spin" /> : <Pencil />} Edit agent
+                  </DropdownMenuItem>
+                )}
                 {session?.agent && host.status === 'ready' && host.info.scopes.includes('admin') && machine?.capabilities?.includes('agents.setFavorite') && (
                   <DropdownMenuItem onSelect={() => void setAgentFavorite(hostId, sessionId, !session.agent?.favoritedAt).catch((e) => toast.error(refusal(e)))}>
                     <Star fill={session.agent.favoritedAt ? 'currentColor' : 'none'} /> {session.agent.favoritedAt ? 'Unfavorite' : 'Favorite'}
@@ -893,6 +905,7 @@ function SessionPage() {
           </label>
         )}
       </ConfirmDialog>
+      {agentEditor.dialogs}
       {!desktop && child}
     </div>
     </AgentNavigation.Provider>
