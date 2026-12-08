@@ -320,13 +320,13 @@ Event { seq: number, at: string, commandId: string | null,
 `backgroundTasks` is what the harness lists as running, each with `status: 'running'`. A command
 that leaves the list moves to `recentTasks` (at most 12, newest first, kept with the session). Its
 `status` is `completed`, `failed` or `stopped` only on the harness's own word: Claude Code's
-`task_updated` and `task_notification`, a Codex command item that completed with an exit code, or a
-Codex terminal Outpost terminated on `task.stop`. Without that word it is `unknown`; leaving the
+`task_updated` and `task_notification`, a Codex command item that completed with an exit code, a
+Codex terminal Outpost terminated on `task.stop`, or Grok's `_x.ai/task_completed`. Without that word it is `unknown`; leaving the
 list, or the process exiting, is never taken as success; word that arrives after a task went
 `unknown` still settles it, and a list that still names a task the harness said ended does not
 start it again. `exitCode` is present only when the harness reported one. `endedAt` is present only
-with that word: the harness's own time when it gives one (Claude Code), otherwise when the host
-received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
+with that word: the harness's own time when it gives one (Claude Code, Grok), otherwise when the
+host received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
 completion with a non-zero exit code, or a later `failed` without one, is `failed`; a stop stands
 whatever code follows it. A task id is one task at a time: when the harness lists an id the session
 holds for a different item (Codex process ids can repeat after its app-server restarts), the older
@@ -538,6 +538,9 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
     latest turn, and only while the session is not working. (The CLI has a hidden
     `--resume-session-at`; it is not in `--help`, so it is not relied on.)
   - Gemini supports `latest` through ACP `session/fork` on an idle conversation.
+  - Grok, `latest`: `_x.ai/session/fork` copies the whole conversation. (It takes a
+    `targetPromptIndex`, but Outpost holds no index of Grok's prompts it could trust, with the turns
+    Grok starts itself among them.)
   - A turn with no native id can be forked while it is the latest. Anything else is `conflict`.
   A client offers the fork on the last reply of each turn that qualifies.
 - **History is copied.** The source's turns, items and requests up to the fork point are written into
@@ -784,7 +787,31 @@ session on it.
   usage of both is counted.
 - A turn Grok started itself is ended by its `turn_completed`, by the person (Grok answers
   `session/cancel` with `turn_completed`, `stop_reason: "cancelled"`) or by the process exiting.
-- No forking yet, and no stopping of a single background task.
+- A turn Grok starts when background work finishes is the same kind of turn, shown with
+  `trigger: 'background'`. Its updates carry a prompt id of their own
+  (`task-completed-…#<uuid>` or `subagent-completed-…#<uuid>`); the `<uuid>` is the one in
+  `remote-turn-<uuid>`, which is how the two names are known to be one turn. One that runs before a
+  prompt Outpost has sent is taken into that prompt's turn, with a notice saying so.
+- A command Grok leaves in the background (`_x.ai/task_backgrounded`) is one of the session's
+  background tasks, under its tool call's id. What it prints arrives as updates to that call with no
+  prompt id and replaces the output kept so far. `_x.ai/task_completed` ends it with Grok's exit
+  code and end time: `stopped` when it was killed, `failed` on a signal or a non-zero code.
+  `task.stop` sends `_x.ai/task/kill {sessionId, taskId}`.
+- A sub-agent (`spawn_subagent`) is a `subagent` item. It runs in a session of its own on the same
+  process, whose first message names the call that started it (`_meta.taskCallId`); its text,
+  reasoning and tool calls are items under the card. `subagent_spawned` gives its id, kind and
+  model, `subagent_finished` its result, status and counts of tool calls and turns. One started in
+  the background is also a background task until it finishes, and its card stays open after the
+  turn. `task.stop` with the card's `agentId` sends `_x.ai/subagent/cancel {sessionId, subagentId}`;
+  Grok then starts a turn to say so. A sub-agent's permission request arrives on the parent's
+  session with `_meta["x.ai/requestingSessionId"]`, is shown under its card, and stays open across
+  the parent's turns until it is answered or the sub-agent ends. A sub-agent cannot be messaged, and
+  Grok reports no token count for one.
+- `auto_compact_started` and `auto_compact_completed` are a `compaction` item with the context size
+  before and after. `retry_state` is one `notice` item that stays `running` while Grok tries its
+  model again, and closes when the turn goes on, fails or is stopped.
+- A fork is `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}`, then `session/resume` of the
+  session it names. It copies the whole conversation, so only the latest turn can be forked.
 - Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
   `GET /api/v1/features`). With it off the MCP tools neither list nor start Grok. A host's local MCP
   server reads the same variable from the host agent's environment.
