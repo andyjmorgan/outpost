@@ -532,28 +532,6 @@ func TestFailureClasses(t *testing.T) {
 	}
 }
 
-// Requests Outpost cannot show yet are answered at once, so that the turn cannot hang, and
-// the person is told.
-func TestUnshownRequestsAreAnswered(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk, Plan: true})
-	for word, notice := range map[string]string{"question": "asked a question", "plan-exit": "plan was not approved", "elicit": "tool server asked"} {
-		// The stand-in ends the turn only once it has read the answer it expects.
-		events := turn(t, rt, word)
-		order, got := items(events)
-		if len(order) != 1 || !strings.HasPrefix(got[order[0]], "notice completed ") || !strings.Contains(got[order[0]], notice) || !strings.Contains(got[order[0]], `"level":"warning"`) {
-			t.Errorf("%s: %v", word, got)
-		}
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "answered "+word {
-			t.Errorf("%s: %+v %q", word, e, saidIn(events))
-		}
-	}
-	// Abandoning a plan left plan mode. The session is still set to plan, so the next turn
-	// goes back into it.
-	if got := report(t, rt); !strings.Contains(got, "mode=plan") {
-		t.Fatalf("after an abandoned plan: %s", got)
-	}
-}
-
 func TestUnknownShapesReported(t *testing.T) {
 	a := fixture(t)
 	var seen []string // written on the reader's goroutine before the turn's end is sent
@@ -580,6 +558,13 @@ func TestWakeTurnAndChildSessionStayOut(t *testing.T) {
 	events := turn(t, rt, "wake")
 	if order, _ := items(events); saidIn(events) != "the person's turn" || len(order) != 0 {
 		t.Fatalf("said %q, items %q", saidIn(events), order)
+	}
+	// The sub-agent's question was answered for it (the stand-in checks how), and nothing of it
+	// was put to the person.
+	for _, e := range events {
+		if e.Request != nil || e.Kind == session.EventRequestClosed {
+			t.Fatalf("a sub-agent's request reached the person: %+v", e)
+		}
 	}
 	if err := rt.Steer(session.TurnInput{Text: "more"}); err == nil {
 		t.Fatal("steered with a second prompt, which Grok queues as a turn of its own")

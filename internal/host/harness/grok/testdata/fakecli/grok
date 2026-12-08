@@ -217,8 +217,29 @@ def work(id):
     note("hook_run_started", event_name="stop", count=1)
     finish(id)
 
+PLAN = "---\nname: Add multiply\noverview: \"Add multiply(a, b) to calc.py.\"\ntodos:\n  - id: add\n    content: \"Add multiply\"\n    status: pending\nisProject: false\n---\n\n# Add multiply\n\nAdd `multiply(a, b)`."
+QUESTIONS = [{"id": "fruits", "question": "Which fruits do you like?", "multiSelect": True, "options": [
+                 {"id": "apple", "label": "Apple", "description": "Crisp"}, {"id": "banana", "label": "Banana", "description": ""}]},
+             {"id": "colour", "question": "Which colour?", "multiSelect": False, "options": [
+                 {"id": "red", "label": "Red", "description": ""}, {"id": "blue", "label": "Blue", "description": ""}]}]
+FORM = {"type": "object", "required": ["age", "colour"], "properties": {
+    "age": {"type": "integer", "title": "Age", "minimum": 1, "maximum": 150},
+    "colour": {"type": "string", "title": "Colour", "enum": ["red", "green"]}}}
+
+def ask(id, method, what, **params):
+    """A request of Grok's own, made under the tool call that wants the answer."""
+    asked[id] = what
+    send(id=id, method=method, params={"sessionId": sid, "toolCallId": tool_id(1), **params})
+def present_plan(id, content=PLAN):
+    update("current_mode_update", currentModeId="plan", meta=False)
+    state["mode"] = "plan"
+    ask(id, "_x.ai/exit_plan_mode", "plan-exit", planContent=content)
+def leave_plan():
+    update("current_mode_update", currentModeId="default", meta=False)
+    state["mode"] = "default"
 held = None
 asked = {}  # our request id -> what to do with the answer
+withdrawn = set()  # requests whose turn was cancelled: their answers end nothing
 for line in sys.stdin:
     msg = json.loads(line)
     id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
@@ -290,6 +311,8 @@ for line in sys.stdin:
     elif method == "session/cancel":
         if held is not None:
             # The interrupted call gets no last update.
+            withdrawn.update(asked)
+            asked.clear()
             finish(held, "cancelled", cancellationCategory="MidTurnAbort")
             held = None
     elif method == "session/prompt":
@@ -343,20 +366,29 @@ for line in sys.stdin:
             fail(id, -32603, "Internal error", {"message": "Connection failed repeatedly", "error_kind": "http"})
         elif word == "fail-filter":
             fail(id, -32602, "Invalid params", {"message": "The provider refused this content.", "failure": "content_filter"})
-        elif word in ("question", "plan-exit", "elicit"):
+        elif word == "question":
             held = id
-            tid = tool_id(1)
-            asked[5] = word
-            if word == "question":
-                send(id=5, method="_x.ai/ask_user_question", params={"sessionId": sid, "toolCallId": tid, "questions": [
-                    {"id": "q1", "question": "Which colour?", "multiSelect": False, "options": [{"id": "a", "label": "Blue", "description": ""}]}]})
-            elif word == "plan-exit":
-                update("current_mode_update", currentModeId="plan", meta=False)
-                state["mode"] = "plan"
-                send(id=5, method="_x.ai/exit_plan_mode", params={"sessionId": sid, "toolCallId": tid, "planContent": "# Add multiply\n\nAdd `multiply(a, b)`."})
-            else:
-                send(id=5, method="_x.ai/mcp/elicit", params={"sessionId": sid, "serverName": "probe", "message": "Your name?", "mode": "form",
-                                                              "requestedSchema": {"type": "object", "properties": {"name": {"type": "string"}}}})
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS[1:], mode="default")
+        elif word == "questions":
+            held = id
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS, mode="default")
+        elif word == "question-exit":
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS[1:], mode="default")
+            sys.exit()
+        elif word == "plan-exit":
+            held = id
+            present_plan(5)
+        elif word == "plan-leave":
+            # Asked to stop planning with no plan written.
+            held = id
+            present_plan(5, None)
+        elif word == "elicit":
+            held = id
+            ask(5, "_x.ai/mcp/elicit", word, serverName="probe", message="How old are you?", mode="form", requestedSchema=FORM)
+        elif word == "elicit-url":
+            held = id
+            ask(5, "_x.ai/mcp/elicit", word, serverName="probe", message="Please authorize the probe.", mode="url",
+                url="https://example.com/authorize?state=abc", elicitationId="elic-123")
         elif word == "odd":
             held = id
             note("brand_new_kind", detail=1)
@@ -405,15 +437,28 @@ for line in sys.stdin:
         elif what == "unasked":
             assert msg["error"]["code"] == -32601, msg
             finish(held)
+        elif what == "plan-exit":
+            note("interaction_resolved", tool_call_id=tool_id(1))
+            outcome = msg["result"]["outcome"]
+            if outcome == "revise":
+                # Plan mode is kept and the plan presented again, in the same turn.
+                text("revising: " + msg["result"].get("feedback", "(nothing said)") + ". ")
+                present_plan(id + 1, PLAN.replace("multiply", "times"))
+                continue
+            assert msg["result"] == {"outcome": outcome} and outcome in ("approved", "abandoned"), msg
+            if outcome == "approved":
+                note("plan_executing")
+            leave_plan()
+            text("plan " + outcome)
+            finish(held)
         else:
-            want = {"question": {"outcome": "cancelled"}, "plan-exit": {"outcome": "abandoned"}, "elicit": {"outcome": "cancel"}}[what]
-            assert msg["result"] == want, msg
-            if what == "plan-exit":
-                # Abandoning a plan leaves plan mode.
-                update("current_mode_update", currentModeId="default", meta=False)
-                state["mode"] = "default"
-            text("answered " + what)
+            if what == "elicit-url":
+                assert msg["result"] == {"outcome": "cancel"}, msg
+            note("interaction_resolved", tool_call_id=tool_id(1))
+            text(what + ": " + json.dumps(msg["result"], sort_keys=True))
             finish(held)
         held = None
+    elif method is None and id in withdrawn:
+        withdrawn.discard(id)
     else:
         raise ValueError(method)

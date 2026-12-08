@@ -7,45 +7,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
-	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
-
-// Requests Grok makes with its own extensions. They are not shown yet, and a request with no
-// answer holds its turn for ever, so each is given the answer that is safest for a person who
-// cannot see it, with a notice of what happened.
-var unshown = map[string]struct {
-	result object
-	notice string
-}{
-	// The question goes unanswered; Grok carries on without the answer.
-	"_x.ai/ask_user_question": {object{"outcome": "cancelled"}, "Grok asked a question that Outpost cannot show yet. It was told there was no answer."},
-	// Approving would let a plan nobody read be built. Asking for a revision has Grok present it
-	// again in the same turn, for ever. Abandoning builds nothing, ends the turn and leaves plan
-	// mode; the next turn goes back into it if the session is still set to plan.
-	"_x.ai/exit_plan_mode": {object{"outcome": "abandoned"}, "Grok presented a plan for approval, which Outpost cannot show yet. The plan was not approved and nothing was built. Send a message to carry on."},
-	"_x.ai/mcp/elicit":     {object{"outcome": "cancel"}, "A tool server asked for input that Outpost cannot show for Grok yet. The request was cancelled."},
-}
-
-func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
-	r, ok := unshown[method]
-	if !ok {
-		return false
-	}
-	s.Reply(id, r.result)
-	// A sub-agent's request, or one made with no turn open, is answered the same way. The notice
-	// belongs to a turn of this session, and is not put into one that did not ask.
-	var p struct {
-		SessionID string `json:"sessionId"`
-	}
-	_ = json.Unmarshal(params, &p)
-	if !s.Active() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
-		return true
-	}
-	s.FinishText()
-	body, _ := json.Marshal(object{"text": r.notice, "level": "warning"})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
-	return true
-}
 
 // Notifications that need nothing done. The first group is Grok keeping its own apps' chrome up
 // to date. prompt_complete repeats what the answer to session/prompt says, which is what ends
@@ -66,7 +28,8 @@ var quietMethods = map[string]bool{
 // The kinds of _x.ai/session_notification that need nothing done. turn_completed and
 // response_completed repeat usage the prompt's answer carries; the title comes as a standard
 // session_info_update as well as session_summary_generated; model_changed reports the choice
-// before the one just made, so the answer to session/set_config_option is what is believed.
+// before the one just made, so the answer to session/set_config_option is what is believed;
+// interaction_resolved and plan_executing follow an answer this client gave.
 var quietKinds = map[string]bool{
 	"turn_completed": true, "response_started": true, "response_completed": true,
 	"session_summary_generated": true, "last_turn_summary": true, "model_changed": true,
