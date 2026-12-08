@@ -40,6 +40,7 @@ var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": t
 func shownPreferences(saved map[string]any) map[string]any {
 	out := maps.Clone(defaultPreferences)
 	maps.Copy(out, saved)
+	delete(out, featuresPreference) // served by /api/v1/features/options
 	out["mcpFullAccess"] = out["mcp"] == true && out["mcpSteer"] == true
 	return out
 }
@@ -145,6 +146,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		// machines can refuse a browser applying a setting older than one they already took.
 		if _, ok := patch["mcpRevision"]; ok {
 			return nil, refuse(http.StatusUnprocessableEntity, "mcpRevision is set by the server")
+		}
+		if _, ok := patch[featuresPreference]; ok {
+			return nil, refuse(http.StatusUnprocessableEntity, "features are set at /api/v1/features/options")
 		}
 		mcpChanged := false
 		for _, k := range []string{"mcp", "mcpSteer"} {

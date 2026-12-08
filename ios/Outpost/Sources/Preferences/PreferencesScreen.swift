@@ -6,6 +6,7 @@ struct PreferencesScreen: View {
     let navigation: AppNavigation
     @State private var mcp: MCPAccess
     @State private var github: GitHubIntegration
+    @State private var labs: LabsFeatures
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.op) private var c
 
@@ -14,6 +15,7 @@ struct PreferencesScreen: View {
         self.navigation = navigation
         _mcp = State(initialValue: MCPAccess(app: app))
         _github = State(initialValue: GitHubIntegration { app.transport.relay })
+        _labs = State(initialValue: LabsFeatures { app.transport.relay })
     }
 
     var body: some View {
@@ -25,6 +27,7 @@ struct PreferencesScreen: View {
                            integrations: AnyView(Group {
                                GitHubSection(github: github, server: app.transport.server, toasts: app.toasts)
                                NotificationsSection(relay: app.transport.relay)
+                               LabsSection(labs: labs, toasts: app.toasts)
                            })) {
             #if DEBUG
             OPFormSection(title: "Developer") {
@@ -53,8 +56,10 @@ struct PreferencesScreen: View {
             }
             #endif
         }
-        .task { await github.load() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await github.load() } } }
+        .task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) } }
+        }
     }
 }
 

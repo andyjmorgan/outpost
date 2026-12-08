@@ -26,9 +26,31 @@ changes. A change to `ci.yml` runs everything.
 
 ## Feature switches
 
-Server switches are `OUTPOST_FEATURE_<NAME>=true` (`internal/server/features.go`). Clients read
-them from `GET /api/v1/features` and hide what is off. `client_mux` is always reported true and
-`OUTPOST_FEATURE_CLIENT_MUX` is ignored.
+Clients read switches from `GET /api/v1/features` (`{"name": true}`, absent is off) and hide what
+is off: `useFeature`/`<Feature>` on the web, `relay.features()` on iOS. `client_mux` is always
+reported true and `OUTPOST_FEATURE_CLIENT_MUX` is ignored.
+
+- **For everyone:** `OUTPOST_FEATURE_<NAME>=true` (or `1`, `on`, `yes`), or `=false` (`0`, `off`,
+  `no`). Without a setting a switch is off, unless `featureDefs` gives it a default.
+- **Defaults and per-user:** define the switch in `featureDefs` (`internal/server/features.go`):
+
+  ```go
+  "new_composer": {PerUser: true, EnabledByDefault: false, Label: "New composer", Description: "…", Reload: false},
+  ```
+
+  `PerUser` lists it under Preferences → Labs on web and iOS. `EnabledByDefault` false makes it
+  opt-in, true opt-out. `Reload` says the apps only read it at start-up.
+- **The environment wins.** Setting `OUTPOST_FEATURE_<NAME>` forces a per-user switch for
+  everyone and removes it from Labs (a kill switch). Remove the setting and earlier choices apply
+  again.
+- **Storage:** choices are kept in the account's preferences under `features`, so they follow the
+  person to every device. Only `GET /api/v1/features/options` and
+  `PUT /api/v1/features/options/{name}` (`{"on": true|false|null}`, null is back to the default)
+  read and write them; `PUT /api/v1/preferences` refuses the key.
+- `GET /api/v1/features` with a token answers with that person's values; without one (the
+  sign-in page), with everyone's.
+- **On the server:** `s.Features.On(name)` knows only the environment and defaults. Check a
+  per-user switch with `s.featureFor(ctx, owner, name)`.
 
 ## Releases
 
