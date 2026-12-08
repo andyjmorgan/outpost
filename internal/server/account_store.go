@@ -107,7 +107,7 @@ func (p *PostgresStore) DeleteAccount(ctx context.Context, owner string, until t
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 7411002))`, owner); err != nil {
 			return err
 		}
-		a, err := scanGitHubAccount(tx.QueryRow(ctx, readGitHubAccount+" FOR UPDATE", owner))
+		a, err := p.scanGitHubAccount(owner, tx.QueryRow(ctx, readGitHubAccount+" FOR UPDATE", owner))
 		if err != nil {
 			return err
 		}

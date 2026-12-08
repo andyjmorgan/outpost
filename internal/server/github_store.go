@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -76,7 +77,12 @@ func (m *MemoryStore) ChangeGitHubCredentials(_ context.Context, owner, token st
 const githubAccountColumns = `login, token, scope, connected_at, refresh_token, expires_at`
 const readGitHubAccount = `SELECT ` + githubAccountColumns + ` FROM github_accounts WHERE owner = $1`
 
-func scanGitHubAccount(row pgx.Row) (*GitHubAccount, error) {
+// The associated data a GitHub token is sealed with: its column and its account.
+func githubTokenContext(column, owner string) string {
+	return "github_accounts." + column + "\x00" + owner
+}
+
+func (p *PostgresStore) scanGitHubAccount(owner string, row pgx.Row) (*GitHubAccount, error) {
 	var a GitHubAccount
 	err := row.Scan(&a.Login, &a.Token, &a.Scope, &a.ConnectedAt, &a.RefreshToken, &a.ExpiresAt)
 	if isNoRows(err) {
@@ -85,11 +91,27 @@ func scanGitHubAccount(row pgx.Row) (*GitHubAccount, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.Token, err = p.sealer.Open(a.Token, githubTokenContext("token", owner)); err != nil {
+		return nil, err
+	}
+	if a.RefreshToken, err = p.sealer.Open(a.RefreshToken, githubTokenContext("refresh_token", owner)); err != nil {
+		return nil, err
+	}
 	return &a, nil
 }
 
+// sealGitHubTokens returns the token and refresh token as they are stored.
+func (p *PostgresStore) sealGitHubTokens(owner, token, refresh string) (string, string, error) {
+	t, err := p.sealer.seal(token, githubTokenContext("token", owner))
+	if err != nil {
+		return "", "", err
+	}
+	r, err := p.sealer.seal(refresh, githubTokenContext("refresh_token", owner))
+	return t, r, err
+}
+
 func (p *PostgresStore) GitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error) {
-	return scanGitHubAccount(p.pool.QueryRow(ctx, readGitHubAccount, owner))
+	return p.scanGitHubAccount(owner, p.pool.QueryRow(ctx, readGitHubAccount, owner))
 }
 
 func (p *PostgresStore) SetGitHubAccount(ctx context.Context, owner string, a *GitHubAccount) error {
@@ -102,31 +124,73 @@ func (p *PostgresStore) ConnectGitHubAccount(ctx context.Context, owner string, 
 		if err != nil {
 			return err
 		}
+		token, refresh, err := p.sealGitHubTokens(owner, a.Token, a.RefreshToken)
+		if err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO github_accounts (owner, login, token, scope, connected_at, refresh_token, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (owner) DO UPDATE SET login = EXCLUDED.login, token = EXCLUDED.token, scope = EXCLUDED.scope, connected_at = EXCLUDED.connected_at,
 		refresh_token = EXCLUDED.refresh_token, expires_at = EXCLUDED.expires_at`,
-			owner, a.Login, a.Token, a.Scope, a.ConnectedAt, a.RefreshToken, a.ExpiresAt)
+			owner, a.Login, token, a.Scope, a.ConnectedAt, refresh, a.ExpiresAt)
 		return err
 	})
 }
 
 func (p *PostgresStore) RemoveGitHubAccount(ctx context.Context, owner string) (*GitHubAccount, error) {
-	return scanGitHubAccount(p.pool.QueryRow(ctx, `DELETE FROM github_accounts WHERE owner = $1 RETURNING `+githubAccountColumns, owner))
+	return p.scanGitHubAccount(owner, p.pool.QueryRow(ctx, `DELETE FROM github_accounts WHERE owner = $1 RETURNING `+githubAccountColumns, owner))
 }
 
 func (p *PostgresStore) ChangeGitHubCredentials(ctx context.Context, owner, token string, change func(*GitHubAccount) error) (*GitHubAccount, error) {
 	var a *GitHubAccount
 	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
 		var err error
-		a, err = scanGitHubAccount(tx.QueryRow(ctx, readGitHubAccount+" FOR UPDATE", owner))
+		a, err = p.scanGitHubAccount(owner, tx.QueryRow(ctx, readGitHubAccount+" FOR UPDATE", owner))
 		if err != nil || a == nil || a.Token != token {
 			return err
 		}
 		if err := change(a); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE github_accounts SET token = $2, refresh_token = $3, expires_at = $4 WHERE owner = $1`, owner, a.Token, a.RefreshToken, a.ExpiresAt)
+		token, refresh, err := p.sealGitHubTokens(owner, a.Token, a.RefreshToken)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE github_accounts SET token = $2, refresh_token = $3, expires_at = $4 WHERE owner = $1`, owner, token, refresh, a.ExpiresAt)
 		return err
 	})
 	return a, err
+}
+
+// UseSealer makes the store seal the secrets it writes and open those it reads with s, and seals
+// any stored in plain. It runs at every start, not once: while a deploy rolls, a server from
+// before sealing may still write a plain token, and the next start seals it.
+func (p *PostgresStore) UseSealer(ctx context.Context, s *Sealer) error {
+	p.sealer = s
+	rows, err := p.pool.Query(ctx, `SELECT owner FROM github_accounts
+		WHERE (token <> '' AND token NOT LIKE 'v1:%') OR (refresh_token <> '' AND refresh_token NOT LIKE 'v1:%')`)
+	if err != nil {
+		return err
+	}
+	owners, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, owner := range owners {
+		err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+			a, err := p.scanGitHubAccount(owner, tx.QueryRow(ctx, readGitHubAccount+" FOR UPDATE", owner))
+			if err != nil || a == nil {
+				return err
+			}
+			token, refresh, err := p.sealGitHubTokens(owner, a.Token, a.RefreshToken)
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE github_accounts SET token = $2, refresh_token = $3 WHERE owner = $1`, owner, token, refresh)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("sealing GitHub tokens: %w", err)
+		}
+	}
+	return nil
 }

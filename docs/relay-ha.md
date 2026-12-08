@@ -146,6 +146,12 @@ of one stopping; a copy with a different key is still refused (1013).
   process keeps working beside a newer one during the first roll. In that first roll the older
   process does not know about the newer ones, so expect ordinary reconnects once; every roll
   after it is the quiet kind.
+- Every process needs the same `OUTPOST_DATA_KEY` (`openssl rand -base64 32`). It seals the
+  GitHub tokens kept in PostgreSQL (AES-256-GCM, `internal/server/sealer.go`), and the server
+  will not start without it. A process seals any plain tokens it finds when it starts. During the
+  first roll onto sealing, an older process reads sealed tokens as gibberish, so GitHub listings
+  can fail there until it is replaced, and a token it writes stays plain until the next start.
+  Losing the key loses the tokens: people connect GitHub again.
 - The MCP service is separate and already runs as several copies; they need the same
   `OUTPOST_MCP_SECRET`.
 
