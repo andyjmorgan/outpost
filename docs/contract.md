@@ -740,7 +740,7 @@ session on it.
 
   | Grok asks | Request | Answers sent back |
   |---|---|---|
-  | `_x.ai/ask_user_question` | `question`; every question also takes typed text | `accept`: `{outcome: "accepted", answers}`, keyed by each question's text, a string or (multi-select) a list. `decline`: `{outcome: "cancelled"}` |
+  | `_x.ai/ask_user_question` | `question`; every question also takes typed text | `accept`: `{outcome: "accepted", answers}`, keyed by each question's text, a string or (multi-select) a list. `decline`: `{outcome: "cancelled"}`. Questions with the same text can have one answer between them, and are asked once |
   | `_x.ai/exit_plan_mode` | `plan`, with the plan in `detail.plan` | `accept`: `{outcome: "approved"}`. `decline`: `{outcome: "revise", feedback?}`. `cancel`: `{outcome: "abandoned"}` |
   | `_x.ai/mcp/elicit`, a form | `elicitation`, its fields as questions | `accept`: `{outcome: "accept", content}`. `decline` and `cancel`: `{outcome}` |
 
@@ -749,17 +749,35 @@ session on it.
   plan mode and builds nothing. The session's `plan` setting is the person's and does not follow:
   while it is on, the next turn starts in plan mode again. A request still open when its turn is
   stopped or ends gets the answer of someone who never saw it (`cancelled`, `abandoned`,
-  `cancel`) and closes as `cancelled`. So does one from a sub-agent, or one made with no turn
-  open, which is not shown at all. A tool server's link to open (`_x.ai/mcp/elicit` in URL mode)
-  and a form that cannot be drawn are cancelled at once, with a notice.
-- A message is steered into the running turn with `_x.ai/interject {sessionId, text}`, which Grok
-  answers `{result: {status: "queued"}}` and reads at the model's next step. It takes text only: a
-  message with images becomes the next turn. A message that arrives as a turn is stopping is not
-  lost: Grok queues it (`_x.ai/queue/changed` lists it as `remote-turn-<uuid>`) and answers it in a
-  turn it starts itself, which the end of the first turn names in `Steered`. That turn has no
-  `session/prompt`: its updates carry `_meta.promptId: "remote-turn-…"` and a `turn_completed`
-  notification ends it. `session/cancel` stops the running turn only, so a message still in
-  Grok's queue runs after it, as a turn Grok started.
+  `cancel`) and closes as `cancelled`. So does one from a sub-agent, one made with no turn open,
+  and one Grok makes after its turn was stopped and before it has wound the turn up (a permission
+  request too): those are not shown at all. A tool server's link to open (`_x.ai/mcp/elicit` in
+  URL mode) and a form that cannot be drawn are cancelled at once, with a notice. A request's
+  `key` is made for each showing of it and is not Grok's request id.
+- A message is steered into the running turn with `_x.ai/interject {sessionId, text}`. Grok says it
+  back in `_x.ai/session/interjection`, answers `{result: {status: "queued"}}` and reads it at the
+  model's next step. It takes text only: a message with images becomes the next turn.
+- A message Grok does not read in the turn is answered in a turn Grok starts itself. One that
+  arrives where the turn stops (it is ending, or a plan was just approved) goes in Grok's queue,
+  which `_x.ai/queue/changed` lists (`remote-turn-<uuid>`, with the message's text). One that
+  arrives when the turn is already over at Grok's end starts its turn at once, named as running in
+  `_x.ai/queue/changed` before the interject is answered. Such a turn has no `session/prompt`: its
+  updates carry `_meta.promptId: "remote-turn-…"` and a `turn_completed` notification ends it,
+  with its stop reason, error and usage. One that ends without an update is reported all the same.
+- The end of each turn names in `Steered` the message Grok answers next (the first in its queue, or
+  one still on its way when the turn ended), and the service gives it the coming turn. This holds
+  for a stopped turn too: `session/cancel` stops the running turn only and leaves the queue. Grok
+  names neither the message a queue entry was made of nor an interject, so they are matched by
+  order: messages go one at a time, and once Grok queues one of a turn it queues those after it.
+  When the turn that was named does not come (Grok refused the message, or read it somewhere
+  else), the host opens and ends it itself, as failed or as empty.
+- Grok runs one turn at a time, and a `session/prompt` sent while it has a turn of its own to run
+  waits behind that. The host does not send one while it knows such a turn is coming. If one was
+  sent first, the person sees a single turn, the prompt's: Grok's answer to the earlier message, a
+  notice where that ends (a warning with the error if it failed), then the prompt's answer. The
+  prompt's answer alone ends the turn; the usage of both is counted.
+- A turn Grok started itself is ended by its `turn_completed`, by the person (Grok answers
+  `session/cancel` with `turn_completed`, `stop_reason: "cancelled"`) or by the process exiting.
 - No forking yet, and no stopping of a single background task.
 - Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
   `GET /api/v1/features`). With it off the MCP tools neither list nor start Grok. A host's local MCP
