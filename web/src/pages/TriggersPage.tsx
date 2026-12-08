@@ -49,7 +49,7 @@ function Group({ label, count, children }: { label: string; count: number; child
   )
 }
 
-/** A list row after the Agents page (docs/ux.md, "A list row"). */
+/** A list row after the Agents page: on the page, not in a card; hairline dividers; actions in a kebab menu; dimmed when off. */
 function Row({ mark, title, sub, machine, time, control, menu, onOpen, dim }: {
   mark: ReactNode; title: string; sub?: ReactNode; machine?: string; time: string; control?: ReactNode; menu?: ReactNode; onOpen?: () => void; dim?: boolean
 }) {

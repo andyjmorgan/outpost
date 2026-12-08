@@ -715,7 +715,7 @@ because the agent is one Go binary; the SDK's type definitions are the reference
 Google login. The wire ID is `antigravity`. ACP `session/resume` must return the stored native ID.
 A steer sends another `session/prompt` to the same conversation while the original is pending.
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
-changes apply before the next turn. [Host tests and proposed web surfaces](design/gemini/README.md)
+changes apply before the next turn.
 
 ## 7. Permission modes
 
@@ -1061,7 +1061,7 @@ erase a newer one's settings.
 ```ts
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
-  quiet: boolean                                                 // default: true; see docs/ux.md
+  quiet: boolean                                                 // default: true; folds a turn's steps and thinking into one run line
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'

@@ -115,6 +115,10 @@ Use a key authorized for the topic and the environment you want to test. The rel
 HTTP/2 over port 443 to `api.sandbox.push.apple.com` for sandbox tokens and
 `api.push.apple.com` for production tokens, including TestFlight.
 
+For App Review, set `OUTPOST_FEATURE_PASSWORD_SIGNIN=true` so the sign-in screen offers "Use a
+password", and give the reviewer a demo account made by hand in the `outpost` Keycloak realm
+(verified email, a password, no required actions) with a machine left online.
+
 ### iOS registration contract
 
 When `GET /api/v1/features` reports `"apns": true`, the signed-in app can register after

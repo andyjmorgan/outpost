@@ -11,7 +11,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-// The web client's gallery draws a control for every shape (docs/ux.md). Its data is made here,
+// The web client's gallery draws a control for every shape (web/src/pages/GalleryPage.tsx). Its data is made here,
 // from the recorded transcripts (testdata/recorded) run through the translator, so the controls are looked at with
 // what the CLI really sends. UPDATE_GALLERY=1 rewrites the file; otherwise this test fails when
 // the translator's output has moved on from it.
