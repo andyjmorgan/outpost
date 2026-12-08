@@ -65,27 +65,39 @@ reload. It lasts while old and new pods overlap (a few seconds with the settings
 
 ## Build and push
 
-Production images are built in the cluster with kaniko: a Job in the `outpost` namespace
-(`build-outpost-web-<sha>`) builds `Dockerfile.web` from the commit on GitHub and pushes to
-Nexus. Its arguments are the same build args as below:
+Production images are built automatically. When CI passes on a push to `main`, the office
+cluster's builder (`clusters/office/applications/outpost-build` in the lab repo) builds
+`Dockerfile.web` with BuildKit straight from the commit on GitHub and pushes
+`192.168.0.140:5555/outpost/web:<short sha>` (and `:v0.1.N` for a release commit). Its build
+args:
 
 ```
---context=git://github.com/andyjmorgan/outpost.git#refs/heads/main#<commit>
---dockerfile=Dockerfile.web
---build-arg=VERSION=v0.1.<commits on main>
---build-arg=PREVIOUS=<the web image running now>
---destination=192.168.0.140:5555/outpost/web:<sha>
---insecure-pull --insecure-registry=192.168.0.140:5555 --insecure --skip-tls-verify
+VERSION=v0.1.<commits on main>
+PREVIOUS=<see below>
 ```
 
-Kaniko builds in its own container's file system, so `Dockerfile.web` must not copy `/` from
-another stage: kaniko would try to snapshot its own `/proc` and fail (`read
-/proc/1/clear_refs: invalid argument`). It copies only `/web` and `/web-builds` from
-`PREVIOUS`, by name, and gives every `PREVIOUS` a `/web-builds` first so a server image works
-too. Keep it that way, and test a change to the Dockerfile with kaniko as well as Docker.
-`VERSION` only names the build in `/web-builds`, so it need not be a published release.
+The digests are in ConfigMap `outpost-images` in namespace `outpost-build`, along with the
+carry line each build printed:
 
-From the workstation, Docker builds the same image. The tag is the commit.
+```sh
+kubectl --context=office -n outpost-build get cm outpost-images -o jsonpath='{.data.latest\.md}'
+```
+
+`PREVIOUS` must carry the build browsers actually loaded. The builder reads the image
+`outpost-web` runs now. If that image is one of the builder's last nine builds, `PREVIOUS` is
+the builder's newest web image, which chains back through the live one; otherwise it is the
+live image itself. Either way every image built since the last roll carries the live build, so
+any of them can be rolled. Leaving `PREVIOUS` out carries nothing. That is fine for
+development, but in production every open tab gets the reload prompt the first time it
+lazy-loads a chunk.
+
+`Dockerfile.web` copies only `/web` and `/web-builds` from `PREVIOUS`, by name, and gives every
+`PREVIOUS` a `/web-builds` first so a server image works too. Keep it that way: copying `/`
+from another stage breaks kaniko (`read /proc/1/clear_refs: invalid argument`), which CI and
+earlier production builds use. `VERSION` only names the build in `/web-builds`, so it need not
+be a published release.
+
+By hand, only as a fallback, Docker builds the same image. The tag is the commit.
 
 ```sh
 sha=$(git rev-parse --short HEAD)
@@ -100,11 +112,6 @@ docker build -f Dockerfile.web \
   -t "$reg/web:$sha" .
 docker push "$reg/web:$sha"
 ```
-
-Build from the image that is actually running, not one that was never deployed, so the chain
-of carried builds follows what browsers actually loaded. Leaving `PREVIOUS` out carries
-nothing. That is fine for development, but in production every open tab gets the reload
-prompt the first time it lazy-loads a chunk.
 
 When a change needs both images, roll the server out first and the client second. A new
 client may call an API the old server does not have; an old client keeps working against a

@@ -31,8 +31,24 @@ A release carries:
 - `SHA256SUMS`: a SHA-256 of each of the above
 - `SHA256SUMS.sig`: the release key's signature over `SHA256SUMS` and the version (see below)
 
+Both images are built for you. When CI passes on a push to `main`, a builder in the office
+cluster (`clusters/office/applications/outpost-build` in the lab repo) builds the server and
+web images from that commit within a few minutes and pushes them to Nexus as
+`outpost/server:<short sha>` and `outpost/web:<short sha>`, plus `v0.1.N` when the commit is
+release `v0.1.N`. It records each commit's digests in ConfigMap `outpost-images`:
+
+```sh
+kubectl --context=office -n outpost-build get cm outpost-images -o jsonpath='{.data.latest\.md}'
+```
+
+So rolling is a lookup and a digest bump in the deployment manifests; nobody builds. A commit
+whose CI failed gets no images. The builder pulls from GitHub, rather than CI pushing to the
+lab, because this repo is public and a self-hosted runner could be reached by fork pull
+requests.
+
 The server image is built from the `Dockerfile` with `--build-arg VERSION=v0.1.N`, after CI has
-published that release. Use the latest release (`gh release view --json tagName --jq .tagName`):
+published that release. The builder uses the newest published, signed release at or before the
+commit. By hand, use the latest release (`gh release view --json tagName --jq .tagName`):
 when the newest commits on `main` changed only the web client, `v0.1.$(git rev-list --count
 HEAD)` names a release that was never made. The build compiles the server and stamps it with the version. It does
 not compile agents: it downloads `SHA256SUMS` and `SHA256SUMS.sig` from GitHub and checks the
@@ -42,7 +58,7 @@ their checksums, and puts them in `/downloads` with a `VERSION` file. The build 
 signed. The server serves those files under `/download/`, so an agent following the server gets
 exactly the bytes CI built and signed.
 
-    docker build --build-arg VERSION=v0.1.N .
+    docker build --build-arg VERSION=v0.1.N .   # by hand, only as a fallback
 
 That baked-in release is now only the fallback. Once a target version is set, the server offers
 that release instead, fetched from Cloudflare R2, with no new image and no restart. See
