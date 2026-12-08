@@ -156,6 +156,7 @@ struct PhoneShell: View {
                     .ignoresSafeArea(.container, edges: .bottom)
                     .background(c.sidebar.ignoresSafeArea())
                     .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
+                    .geometryGroup()
                     .transition(reduceMotion ? .opacity : .move(edge: .leading))
                     .accessibilityAddTraits(.isModal)
             }

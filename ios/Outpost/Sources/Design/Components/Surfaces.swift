@@ -401,7 +401,7 @@ struct OPAgentIcon: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image = image ?? url.flatMap(AgentIcons.shared.cached) {
                 Image(uiImage: image).renderingMode(url?.isAgentSVG == true ? .template : .original).resizable().scaledToFit()
                     .foregroundStyle(ink)
                     .padding(side * 0.06)
@@ -432,6 +432,8 @@ final class AgentIcons {
     private var done: [URL: UIImage] = [:]
     private var failed: Set<URL> = []
     private var running: [URL: Task<UIImage?, Never>] = [:]
+
+    func cached(_ url: URL) -> UIImage? { done[url] }
 
     func image(_ url: URL) async -> UIImage? {
         if let hit = done[url] { return hit }
