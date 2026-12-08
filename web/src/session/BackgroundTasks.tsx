@@ -21,7 +21,7 @@ const STATUS: Record<TaskStatus, { label: string; color: string; dot: string }> 
   unknown: { label: 'Outcome unknown', color: 'text-warning', dot: 'bg-warning' },
 }
 
-const HARNESS_NAME = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini CLI' } as Record<string, string>
+const HARNESS_NAME = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok', gemini: 'Gemini CLI' } as Record<string, string>
 
 function ProviderMark({ harness }: { harness: TaskView['harness'] }) {
   if (harness !== 'gemini') return <HarnessGlyph harness={harness} px={16} className="shrink-0" />

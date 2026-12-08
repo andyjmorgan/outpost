@@ -48,7 +48,11 @@ const PROGRAMS: [RegExp, ToolIcon][] = [
 const TERMINAL: ToolIcon = { key: 'terminal', Icon: SquareTerminal }
 
 // The agents' own tools, by name. Reading a file looks the same whether a tool or cat did it.
-const BUILTIN: Record<string, ToolIcon> = { Read: READ, NotebookRead: READ, Grep: SEARCH, Glob: FIND, LS: FIND, WebFetch: WEB }
+// Grok's go by the label it gives each (Read, Search, List Files), or its own name when it gives none.
+const BUILTIN: Record<string, ToolIcon> = {
+  Read: READ, NotebookRead: READ, Grep: SEARCH, Glob: FIND, LS: FIND, WebFetch: WEB,
+  Search: SEARCH, 'List Files': FIND, read_file: READ, grep: SEARCH, glob: FIND,
+}
 
 // Words in front of the program that are not the program.
 const WRAPPERS = new Set(['sudo', 'env', 'time', 'nohup', 'nice', 'exec', 'command'])
