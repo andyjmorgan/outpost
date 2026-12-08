@@ -10,6 +10,7 @@ type Host = Activity['hosts'][number]
 type Editor = {
   row: ActivityRow
   host: Host
+  tab?: 'Profile' | 'Schedule'
   definition?: Awaited<ReturnType<typeof readProfile>>
   schedule?: Awaited<ReturnType<typeof readSchedule>>
 }
@@ -19,21 +20,22 @@ export const canEditAgent = (host?: Host) => !!(host?.manageAgents || host?.mana
 
 /**
  * Editing and deleting a named agent: `edit` reads its profile and schedule and opens the dialog,
- * `remove` asks before deleting it, and `dialogs` renders both. `onDeleted` runs once it is gone.
+ * `remove` asks before deleting it, and `dialogs` renders both. `onDeleted` runs once it is gone,
+ * `onSaved` once an edit is saved.
  */
-export function useAgentEditor(onDeleted?: (row: ActivityRow) => void) {
+export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?: (row: ActivityRow) => void) {
   const [editor, setEditor] = useState<Editor>()
   const [opening, setOpening] = useState<string>()
   const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
 
-  const edit = async (row: ActivityRow, host: Host) => {
+  const edit = async (row: ActivityRow, host: Host, tab?: Editor['tab']) => {
     setOpening(row.hostId + '/' + row.session.id)
     try {
       const [definition, schedule] = await Promise.all([
         host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
         host.manageSchedules ? readSchedule(row.hostId, row.session.id) : undefined,
       ])
-      setEditor({ row, host, definition, schedule })
+      setEditor({ row, host, tab, definition, schedule })
     } catch (e) {
       toast.error(refusal(e))
     } finally {
@@ -55,7 +57,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void) {
 
   const dialogs: ReactNode = (
     <>
-      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
+      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} initialTab={editor.tab}
         machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: editor.host.gemini, geminiModes: editor.host.geminiModes }]}
         onClose={() => setEditor(undefined)}
         onDelete={editor.host.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
@@ -69,6 +71,8 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void) {
             profileSaved = true
           }
           if (editor.schedule && (schedule !== undefined || removedWakes.length)) {
+            // Editing a paused schedule keeps it paused; the switch on the Triggers page resumes it.
+            if (schedule && editor.schedule.schedule?.paused) schedule = { ...schedule, paused: true }
             try {
               if (schedule !== undefined) await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
               for (const id of removedWakes) await cancelWake(row.hostId, row.session.id, id)
@@ -78,6 +82,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void) {
             }
           }
           setEditor(undefined)
+          onSaved?.(row)
         }} />}
       <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.row.title ?? 'this agent'}?`}
         description="Its profile, standing prompt, schedule and permanent chat are removed from the machine for good. Files it changed stay as they are."

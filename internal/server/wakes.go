@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"regexp"
+	"sort"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -22,6 +24,35 @@ type wakeStore interface {
 	putWake(context.Context, string, string, wake) error
 	clearWake(context.Context, string, string, string) error
 	dueWakes(context.Context, string, string, time.Time) ([]string, error)
+	timerSummary(context.Context, string) ([]TimerSummary, error)
+}
+
+// TimerSummary is how many timers a machine has waiting here and when the next is due. It is all
+// the control plane knows of a machine's schedules, wakes and reminders: what each one is, and
+// for whom, stays on the machine.
+type TimerSummary struct {
+	Device string    `json:"device"`
+	Count  int       `json:"count"`
+	NextAt time.Time `json:"nextAt"`
+}
+
+// listTimers answers GET /api/v1/timers: the summary for each of the account's machines that has
+// a timer. A client shows it for machines that are offline, whose own lists it cannot read.
+func (s *Server) listTimers(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.relayClient(w, r)
+	if !ok {
+		return
+	}
+	timers, err := s.Devices.timerSummary(r.Context(), owner)
+	if err != nil {
+		s.logf("summarizing timers: %v", err)
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	if timers == nil {
+		timers = []TimerSummary{}
+	}
+	writeJSON(w, map[string]any{"machines": timers})
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -114,6 +145,18 @@ func (p *PostgresStore) dueWakes(ctx context.Context, owner, device string, now 
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+func (p *PostgresStore) timerSummary(ctx context.Context, owner string) ([]TimerSummary, error) {
+	rows, err := p.pool.Query(ctx, `SELECT device_id, count(*), min(due_at) FROM agent_wakes WHERE owner=$1 GROUP BY device_id ORDER BY device_id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (TimerSummary, error) {
+		var t TimerSummary
+		err := row.Scan(&t.Device, &t.Count, &t.NextAt)
+		return t, err
+	})
+}
+
 func (m *MemoryStore) putWake(_ context.Context, owner, device string, w wake) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -157,4 +200,24 @@ func (m *MemoryStore) dueWakes(_ context.Context, owner, device string, now time
 		}
 	}
 	return ids, nil
+}
+
+func (m *MemoryStore) timerSummary(_ context.Context, owner string) ([]TimerSummary, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []TimerSummary
+	for device, timers := range m.wakes {
+		if d, ok := m.devices[device]; !ok || d.Owner != owner || len(timers) == 0 {
+			continue
+		}
+		t := TimerSummary{Device: device, Count: len(timers)}
+		for _, at := range timers {
+			if t.NextAt.IsZero() || at.Before(t.NextAt) {
+				t.NextAt = at
+			}
+		}
+		out = append(out, t)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Device < out[j].Device })
+	return out, nil
 }

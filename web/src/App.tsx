@@ -6,6 +6,7 @@ import { AgentsPage } from './pages/AgentsPage'
 import { SessionsPage } from './pages/SessionsPage'
 import { NewSessionDialog } from './pages/NewSessionDialog'
 import { MachinesPage } from './pages/MachinesPage'
+import { TriggersPage } from './pages/TriggersPage'
 import { MachinePage } from './pages/MachinePage'
 import { SessionRoute } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
@@ -21,6 +22,7 @@ export function App() {
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/agents/:hostId/:sessionId" element={<SessionRoute />} />
         <Route path="/activity" element={<SessionsPage onNewSession={newSession} />} />
+        <Route path="/triggers" element={<TriggersPage />} />
         <Route path="/machines" element={<MachinesPage />} />
         <Route path="/machines/:hostId" element={<MachinePage />} />
         <Route path="/machines/:hostId/sessions/:sessionId" element={<SessionRoute />} />

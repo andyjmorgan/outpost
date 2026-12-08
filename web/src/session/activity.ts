@@ -25,7 +25,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; terminal: boolean; remind?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; terminal: boolean; remind?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -166,6 +166,8 @@ function start(): () => void {
         favoriteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.setFavorite')),
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
+        // Only a machine that keeps a paused schedule: an older one would drop the flag and run it.
+        pauseSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.pauseSchedule')),
         terminal: info.scopes?.includes('terminal') ?? false,
         remind: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('session.remind')),
       } }
