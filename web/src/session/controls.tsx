@@ -462,11 +462,11 @@ function Step({
         disabled={!has}
         aria-expanded={has ? open : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={cn('-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
+        className={cn('-mx-1.5 flex w-fit max-w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
       >
         <Icon className={cn('size-3.5 shrink-0', red ? 'text-danger' : 'text-faint-foreground')} />
         <span className={cn('shrink-0 text-xs font-medium', red ? 'text-danger' : 'text-foreground')}>{label}</span>
-        <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
+        <span className={cn('min-w-0 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
         <State status={status} />
         {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>

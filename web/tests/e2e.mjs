@@ -447,7 +447,7 @@ for (const engine of engines) {
     }
     await shot('1-sessions-empty')
     await page.getByRole('link', { name: 'Machines' }).click()
-    await page.getByText('1 of 1 online').waitFor()
+    await page.locator('main').getByText('Online', { exact: true }).first().waitFor()
     await page.getByRole('button', { name: 'Add a machine' }).click()
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
     ok('adding a machine is one command', true)
@@ -1953,7 +1953,7 @@ for (const engine of engines) {
 
     // The machine page: its files can be browsed and read.
     await page.getByRole('link', { name: 'Machines' }).click()
-    await page.locator('main').getByText(/online/).first().waitFor()
+    await page.locator('main').getByText('Online', { exact: true }).first().waitFor()
     // Machine access is set in one place: Preferences, with outside apps. Machines has no levels.
     ok('Machines has no access column', await page.locator('main').getByText('Access', { exact: true }).count() === 0)
     // A refusal links straight to the setting: the page opens at that section.
@@ -1989,7 +1989,7 @@ for (const engine of engines) {
     if (shots) await page.screenshot({ path: join(shots, `${engine}-machine-access-preferences.png`), animations: 'disabled', fullPage: true })
     ok('Device security omits the activity log', await page.locator('#device-security').getByRole('heading', { name: 'Activity', exact: true }).count() === 0)
     await page.getByRole('link', { name: 'Machines' }).click()
-    await page.locator('main').getByText(/online/).first().waitFor()
+    await page.locator('main').getByText('Online', { exact: true }).first().waitFor()
     const machineAdd = page.getByRole('button', { name: 'Add a machine', exact: true })
     const addBorder = await borderOf(machineAdd)
     await page.locator('main').getByText(/^Agent /).last().click()

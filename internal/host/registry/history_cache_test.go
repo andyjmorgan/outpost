@@ -319,6 +319,22 @@ func TestHistoryCacheIndexesARewrittenFileAgain(t *testing.T) {
 			t.Fatalf("%d messages, indexed again %d times", n, c.resets(c.path))
 		}
 	})
+	t.Run("the same bytes, another modification time", func(t *testing.T) {
+		// An append halfway: Linux sets the modification time before the size, so for a moment
+		// the file has its old size and bytes and a new time. It is not rewritten.
+		c := start(t)
+		later := modified(t, c.path).Add(2 * time.Second)
+		if err := os.Chtimes(c.path, later, later); err != nil {
+			t.Fatal(err)
+		}
+		if n := c.same("touched"); n != 7 || c.resets(c.path) != 0 {
+			t.Fatalf("%d messages, indexed again %d times", n, c.resets(c.path))
+		}
+		appendLines(t, c.path, own("m6", 6))
+		if n := c.same("appended"); n != 8 || c.resets(c.path) != 0 {
+			t.Fatalf("%d messages, indexed again %d times", n, c.resets(c.path))
+		}
+	})
 	t.Run("longer, other bytes before the old end", func(t *testing.T) {
 		c := start(t)
 		was := modified(t, c.path)
