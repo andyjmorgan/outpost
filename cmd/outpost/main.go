@@ -103,7 +103,7 @@ func main() {
 		auth.OtherClients = *otherClients
 		id, secret := os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID"), os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET")
 		if id != "" && secret != "" {
-			s.Keycloak, err = server.NewKeycloakAdmin(*issuer, id, secret)
+			s.Keycloak, err = server.NewKeycloakAdmin(*issuer, os.Getenv("OUTPOST_KEYCLOAK_ADMIN_URL"), id, secret)
 			if err != nil {
 				log.Fatal(err)
 			}
