@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc64"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,6 +30,8 @@ const (
 	fingerprintBytes = 256
 	entryBytes       = 48
 )
+
+var crcTable = crc64.MakeTable(crc64.ECMA)
 
 // source is one transcript file of a session: its own, or a sub-agent's (parent is the Agent
 // tool_use that spawned it; its sidechain entries are kept and tagged with it).
@@ -83,6 +86,7 @@ type fileIndex struct {
 	info    os.FileInfo // the file as it was at the last read
 	end     int64       // past the last whole line read
 	tail    []byte      // the fingerprintBytes before end
+	sum     uint64      // the CRC-64 of the bytes before end
 	last    string      // the at of the last entry
 	entries []entry
 	strings int64 // the bytes of the entries' strings
@@ -128,6 +132,7 @@ func (x *fileIndex) refresh(src source) (changed, ok bool) {
 			changed = true
 		}
 		x.end += int64(len(line))
+		x.sum = crc64.Update(x.sum, crcTable, line)
 		if len(line) >= fingerprintBytes {
 			x.tail = append(x.tail[:0], line[len(line)-fingerprintBytes:]...)
 		} else {
@@ -139,14 +144,19 @@ func (x *fileIndex) refresh(src source) (changed, ok bool) {
 }
 
 // continuedBy says whether the file now at the path is the one indexed, with at most more
-// appended: the same file (device and inode), not shorter than what was read, not rewritten at
-// the same size (same size, another modification time), and with the same bytes before end.
+// appended: the same file (device and inode), not shorter than what was read, and with the same
+// bytes before end. Those bytes are checked by their last fingerprintBytes, or all of them when
+// the file kept its size but not its modification time: it was rewritten at the same size, or a
+// write appending to it is halfway (Linux sets the modification time before the size), and only
+// the bytes tell which.
 func (x *fileIndex) continuedBy(f *os.File, st os.FileInfo) bool {
 	if !os.SameFile(x.info, st) || st.Size() < x.end {
 		return false
 	}
 	if st.Size() == x.info.Size() && !st.ModTime().Equal(x.info.ModTime()) {
-		return false
+		h := crc64.New(crcTable)
+		n, err := io.Copy(h, io.NewSectionReader(f, 0, x.end))
+		return err == nil && n == x.end && h.Sum64() == x.sum
 	}
 	got := make([]byte, len(x.tail))
 	_, err := f.ReadAt(got, x.end-int64(len(got)))
