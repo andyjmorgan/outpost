@@ -208,6 +208,6 @@ func (rt *Runtime) end() {
 	rt.closeTools(rt.turnStatus)
 	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Interrupted: rt.interrupted, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
-	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})
+	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage, Steered: t.Steered})
 	rt.ended++
 }

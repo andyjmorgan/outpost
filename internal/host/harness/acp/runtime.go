@@ -282,6 +282,8 @@ func (rt *Runtime) read(output io.Reader, gone func()) {
 	// would let the service dispatch queued work to a process that has died.
 	exit := session.AdapterEvent{Kind: session.EventExit}
 	rt.mu.Lock()
+	// Nothing the agent asked can be answered now. The exit closes each request for the person.
+	clear(rt.requests)
 	if rt.active() {
 		clear(rt.prompts)
 		rt.driven = false

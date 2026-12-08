@@ -99,6 +99,9 @@ type Turn struct {
 	// the turn was not ended by one.
 	Result json.RawMessage
 	Error  *RPCError
+	// Steered is for the flavour to fill in: the ids of messages steered into the turn that it
+	// ended without taking in, when the agent answers them next in a turn it starts itself.
+	Steered []string
 }
 
 // RPCError is a JSON-RPC error from the agent.
