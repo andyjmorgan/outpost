@@ -1,4 +1,4 @@
-// Which of the account's machines each machine trusts (docs/mcp.md).
+// Which of the account's machines each machine trusts (AGENTS.md "MCP service").
 // The server lists the machines, their keys and their levels, and is not trusted to: a machine
 // that believed the list would let in any key the server chose to add. So a machine honours
 // another only when a browser it trusts has vouched for it (machines.set), by the key that

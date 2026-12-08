@@ -1,6 +1,6 @@
 // Package clienttest is a stand-in for the relay and one machine, for tests of what a client
 // does with a machine that misbehaves: it issues a ticket, takes the client's socket (API v2,
-// docs/relay-mux.md), says relay.hello, takes the dial, completes the handshake as the machine
+// docs/contract.md section 14), says relay.hello, takes the dial, completes the handshake as the machine
 // on that channel and then says whatever the test has it say.
 package clienttest
 

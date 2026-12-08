@@ -2,7 +2,7 @@
 // contract the browser speaks. The tests and the MCP service use it, and a native client can be
 // checked against it.
 //
-// It reaches the machine through the relay's client socket (API v2, docs/relay-mux.md). Each
+// It reaches the machine through the relay's client socket (API v2, docs/contract.md section 14). Each
 // Conn opens a socket of its own and uses one channel on it. The callers open a connection per
 // task and close it when done, so a socket each costs about what a channel would, and no Conn
 // depends on another.
@@ -63,7 +63,7 @@ type Options struct {
 	PrologueHostID string
 }
 
-// The client socket (docs/relay-mux.md).
+// The client socket (docs/contract.md section 14).
 const (
 	// TicketPath buys a ticket, and ConnectPath opens the socket with it.
 	TicketPath  = "/api/v2/ws-ticket"

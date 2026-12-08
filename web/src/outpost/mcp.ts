@@ -1,4 +1,4 @@
-// Outpost MCP access (docs/mcp.md). The account has one MCP key, held by the Outpost MCP
+// Outpost MCP access (AGENTS.md "MCP service"). The account has one MCP key, held by the Outpost MCP
 // service. Whether it may reach the account's machines, and whether it may steer or only read, is
 // a Preferences setting; but the setting itself grants nothing. Each machine trusts the key
 // only when a browser it already trusts tells it to (mcp.set), and the machine fetches the key

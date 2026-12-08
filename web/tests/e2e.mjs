@@ -74,7 +74,7 @@ esac
 env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
-// The one socket a browser reaches all its machines on (API v2, docs/relay-mux.md).
+// The one socket a browser reaches all its machines on (API v2, docs/contract.md section 14).
 const clientSocket = /\/api\/v2\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
 if (checkoutTest) {
@@ -2694,7 +2694,7 @@ for (const engine of engines) {
     ok('the resumed harness takes the edited model and permissions', resume?.params.model === undefined && resume?.params.sandbox === 'workspace-write')
     const sidebarIcon = page.getByRole('link', { name: renamed, exact: true }).locator('img')
     ok('the sidebar renders the 18px SVG', await sidebarIcon.evaluate((img) => img.naturalWidth > 0 && img.getBoundingClientRect().width === 18))
-    // A server restart moves this browser's path (docs/relay-ha.md): the server says relay_moved
+    // A server restart moves this browser's path (docs/contract.md section 14): the server says relay_moved
     // and closes it, and the machine never left. The sidebar keeps its agents and the Activity
     // page its sessions, frame by frame, and nothing says it reconnected.
     {

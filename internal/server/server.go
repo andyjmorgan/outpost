@@ -34,7 +34,7 @@ import (
 const (
 	closeUnauthorized websocket.StatusCode = 4401
 	closeRevoked      websocket.StatusCode = 4403
-	// 4409 is never sent: an agent stops for good on it (docs/relay-ha.md).
+	// 4409 is never sent: an agent stops for good on it (docs/contract.md section 14).
 	// closeFenced: a newer connection of this device has taken over, here or at another
 	// process. The agent treats it as any other close and connects again, which is right when
 	// the newer connection was its own (the usual case: a reconnect, or a move off a process

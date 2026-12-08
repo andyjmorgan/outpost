@@ -6,7 +6,7 @@
 #
 # Without a display it runs under xvfb-run. CI installs the .deb and runs this, because a window
 # that fails to start passes every other test: on Ubuntu 24.04 WebKitGTK's sandbox needs the
-# package's AppArmor profile (build/linux/apparmor-profile, docs/desktop.md). It only stops the
+# package's AppArmor profile (build/linux/apparmor-profile, AGENTS.md "Desktop app"). It only stops the
 # processes it started, and refuses to run while another copy of the app holds the port.
 set -u
 bin=${1:-/usr/bin/outpost-desktop}

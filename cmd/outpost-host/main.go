@@ -448,7 +448,7 @@ func cmdRun(args []string) error {
 	defer release()
 	bin, binErr := binaryPath()
 	// A version that was just installed is on probation: before anything that could fail, count
-	// this start, and go back to the previous binary if it keeps failing (docs/releases.md).
+	// this start, and go back to the previous binary if it keeps failing (AGENTS.md "Releases").
 	guard := &update.Guard{StateDir: dir, Binary: bin, Current: version, Logf: log.Printf}
 	if binErr == nil && guard.Start() {
 		return restartInto(bin)

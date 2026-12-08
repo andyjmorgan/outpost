@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the AppArmor profile (apparmor-profile) where AppArmor 4 is present: only it knows the
-# userns rule, and it is what restricts user namespaces (Ubuntu 24.04). See docs/desktop.md.
+# userns rule, and it is what restricts user namespaces (Ubuntu 24.04). See AGENTS.md "Desktop app".
 #
 # The profile in /etc/apparmor.d is replaced only if it is the one this package put there: a
 # checksum of what was installed is kept beside the package's copy. An administrator's own
@@ -26,6 +26,6 @@ if [ -e /etc/apparmor.d/disable/outpost-desktop ]; then
 fi
 if command -v apparmor_parser >/dev/null 2>&1 && [ -d /sys/kernel/security/apparmor ]; then
   apparmor_parser -r -W "$dst" ||
-    echo "outpost-desktop: the AppArmor profile did not load; the window may not start (docs/desktop.md)" >&2
+    echo "outpost-desktop: the AppArmor profile did not load; the window may not start (see AGENTS.md, Desktop app)" >&2
 fi
 exit 0

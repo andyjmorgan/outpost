@@ -1,4 +1,4 @@
-// Command outpost-desktop is Outpost's desktop app for macOS, Windows and Linux (docs/desktop.md).
+// Command outpost-desktop is Outpost's desktop app for macOS, Windows and Linux (AGENTS.md "Desktop app").
 //
 // It is the web client in a native window. A loopback server (server.go) serves the client
 // built into the app and passes the Outpost server's paths through, so the client runs exactly

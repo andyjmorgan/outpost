@@ -14,7 +14,7 @@ import (
 
 // AgentVersions is which agent release the server offers: one target for every machine, and
 // pins that give single machines another (a canary). It is kept in the database, so every
-// server process answers the same and a change needs no restart (docs/releases.md).
+// server process answers the same and a change needs no restart (AGENTS.md "Releases").
 type AgentVersions interface {
 	// AgentTarget is the release machines are offered ("" when none is set).
 	AgentTarget(ctx context.Context) (string, error)

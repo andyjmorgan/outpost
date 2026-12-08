@@ -19,7 +19,7 @@ const FeatureGitHub = "github"
 const FeatureAPNS = "apns"
 
 // FeatureClientMux is announced by every server: it serves API v2, one socket per client with
-// a channel per machine (clientmux.go, docs/relay-mux.md), and nothing else. It is not a switch
+// a channel per machine (clientmux.go, docs/contract.md section 14), and nothing else. It is not a switch
 // any more, and OUTPOST_FEATURE_CLIENT_MUX changes nothing. It stays listed because web, desktop
 // and iOS builds from before v1 was removed check for it, and without it would try the v1
 // paths, which are gone.

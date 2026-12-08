@@ -30,7 +30,7 @@ const maxPreferences = 16 << 10
 // is how this is used; it is shown and changeable for every session.
 //
 // mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
-// not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
+// not read them from here; a trusted browser applies them to each machine (AGENTS.md "MCP service").
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
 	"mcp": false, "mcpSteer": false}
 

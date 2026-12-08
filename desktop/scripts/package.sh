@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and packages the desktop app (docs/desktop.md). Run from desktop/.
+# Builds and packages the desktop app (AGENTS.md "Desktop app"). Run from desktop/.
 #
 #   scripts/package.sh <target> <version>
 #
@@ -15,7 +15,7 @@
 # they are notarized and stapled. Without them the app is signed ad hoc.
 #
 # The web client is built from ../web and embedded, unless SKIP_WEB=1 and frontend/dist is
-# already there. Packages land in dist/. Windows and Linux are not signed yet: see docs/desktop.md.
+# already there. Packages land in dist/. Windows and Linux are not signed yet: see AGENTS.md "Desktop app".
 set -euo pipefail
 
 target=${1:?target: darwin, linux or windows}
