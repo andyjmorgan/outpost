@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import { HarnessIcon, harnessNames, type Harness } from '../components/HarnessIcon'
+import { HarnessIcon, harnessName, type Harness } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
 import type { HostConnection } from '../outpost/connection'
-import type { HostInfo } from '../outpost/hosts'
+import { offeredHarnesses, type HostInfo } from '../outpost/hosts'
+import { useFeature } from '../features'
 
 // The coding agents on a machine and their versions. When the machine finds a newer version
 // of one, a button runs that agent's own updater there. A session already running keeps its version; the next one gets the new one.
@@ -12,6 +13,7 @@ import type { HostInfo } from '../outpost/hosts'
 const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, '') ?? ''
 
 export function Software({ conn, info }: { conn: HostConnection; info: HostInfo }) {
+  const grok = useFeature('grok')
   const [busy, setBusy] = useState<string | null>(null)
   const [versions, setVersions] = useState<Record<string, string>>({})
   // What the machine found when it looked for newer versions. Update is only offered for one
@@ -36,15 +38,15 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
       // An update can take minutes on a slow link.
       const res = await conn.call('tools.update', { tool }, 330000)
       setVersions((v) => ({ ...v, [tool]: res.after }))
-      if (res.changed) toast.success(`${harnessNames[tool]} updated to ${res.after}`, { description: 'Sessions started from now on use it.' })
-      else toast.success(`${harnessNames[tool]} is up to date`, { description: res.after })
+      if (res.changed) toast.success(`${harnessName(tool)} updated to ${res.after}`, { description: 'Sessions started from now on use it.' })
+      else toast.success(`${harnessName(tool)} is up to date`, { description: res.after })
     } catch (e) {
-      toast.error(`${harnessNames[tool]} was not updated`, { description: (e as Error).message })
+      toast.error(`${harnessName(tool)} was not updated`, { description: (e as Error).message })
     }
     setBusy(null)
     void check()
   }
-  const tools = (['claude', 'codex', 'antigravity'] as const).filter((t) => versions[t] || info.host[t]?.version)
+  const tools = offeredHarnesses(grok).filter((t) => versions[t] || info.host[t]?.version)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
     <section aria-label="Software" className="overflow-hidden rounded-lg border border-border bg-card">
@@ -52,12 +54,12 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
         {tools.map((t) => (
           <li key={t} className="flex items-center gap-2.5 px-4 py-2">
             <HarnessIcon harness={t} size="xs" />
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{harnessNames[t]}</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{harnessName(t)}</span>
             <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground" data-testid={`version-${t}`}>
               {versions[t] ?? clean(info.host[t]?.version)}
             </span>
             {(newer[t] || busy === t) && (
-              <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null} onClick={() => void update(t)} aria-label={`Update ${harnessNames[t]}`} title={newer[t] ? `Update to ${newer[t]}` : undefined}>
+              <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null} onClick={() => void update(t)} aria-label={`Update ${harnessName(t)}`} title={newer[t] ? `Update to ${newer[t]}` : undefined}>
                 {busy === t ? <LoaderCircle className="animate-spin" /> : `Update to ${newer[t]}`}
               </Button>
             )}

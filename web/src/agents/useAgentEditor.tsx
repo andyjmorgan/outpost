@@ -58,7 +58,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const dialogs: ReactNode = (
     <>
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} initialTab={editor.tab}
-        machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: editor.host.gemini, geminiModes: editor.host.geminiModes }]}
+        machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: editor.host.gemini, geminiModes: editor.host.geminiModes, grok: editor.host.grok, grokModes: editor.host.grokModes }]}
         onClose={() => setEditor(undefined)}
         onDelete={editor.host.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
         onSave={async (draft, schedule, removedWakes = []) => {

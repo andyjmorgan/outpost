@@ -31,6 +31,19 @@ describe('modesForHarness', () => {
   })
 })
 
+describe('modesForHarness for Grok', () => {
+  it('offers all four modes and Plan on a host that can run it', () => {
+    const all = ['full-access', 'auto', 'accept-edits', 'ask', 'plan']
+    expect(modesForHarness('grok', ['full-access', 'auto', 'accept-edits', 'ask']).map((m) => m.id)).toEqual(all)
+    // A session is shown before its machine has said what it runs.
+    expect(modesForHarness('grok').map((m) => m.id)).toEqual(all)
+  })
+
+  it('follows a host that advertises fewer', () => {
+    expect(modesForHarness('grok', ['full-access', 'accept-edits']).map((m) => m.id)).toEqual(['full-access', 'accept-edits'])
+  })
+})
+
 describe('resolveMode', () => {
   it('inherits every saved default permission mode on a capable Gemini host', () => {
     const gemini = modesForHarness('antigravity', ['full-access', 'auto', 'accept-edits', 'ask'])

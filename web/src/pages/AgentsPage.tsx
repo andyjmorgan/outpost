@@ -20,7 +20,7 @@ export function AgentsPage() {
   const [creating, setCreating] = useState('')
   const { edit: openEditor, remove, opening, dialogs } = useAgentEditor()
   const navigate = useNavigate()
-  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes }))
+  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes }))
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>

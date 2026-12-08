@@ -40,6 +40,7 @@ import {
   type RelayHost,
   machineLabel,
   supportsGemini,
+  supportsGrok,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
@@ -61,7 +62,8 @@ interface Harness {
   modes: Mode[];
 }
 
-function harnessesOf(info: HostInfo | null): Harness[] {
+/** The agents the picker lists for a machine. Grok only while the server's grok switch is on. */
+export function harnessesOf(info: HostInfo | null, grok: boolean): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   const agents: Harness[] = [
     {
@@ -87,6 +89,13 @@ function harnessesOf(info: HostInfo | null): Harness[] {
     agents.push({
       id: "antigravity", name: "Gemini", version: clean(google?.version),
       installed: true, supported: true, modes: modesForHarness("antigravity", google?.permissionModes),
+    });
+  }
+  const xai = info?.host.grok;
+  if (grok && supportsGrok(info?.host)) {
+    agents.push({
+      id: "grok", name: "Grok", version: clean(xai?.version),
+      installed: true, supported: true, modes: modesForHarness("grok", xai?.permissionModes),
     });
   }
   return agents;
@@ -399,7 +408,8 @@ export function NewSessionDialog({
   const conn = here?.conn;
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
-  const harnesses = useMemo(() => harnessesOf(info), [info]);
+  const grokOffered = useFeature("grok");
+  const harnesses = useMemo(() => harnessesOf(info, grokOffered), [info, grokOffered]);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
@@ -711,7 +721,7 @@ export function NewSessionDialog({
                       label="Machine"
                       value={hostId ?? ""}
                       onChange={(id) => {
-                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
+                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity" || pickedHarness === "grok") setPickedHarness(undefined);
                         setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
