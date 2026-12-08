@@ -28,6 +28,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, s.Auth.Public()) })
 	mux.HandleFunc("GET /api/v1/features", s.listFeatures)
+	mux.HandleFunc("GET /api/v1/features/options", s.getFeatureOptions)
+	mux.HandleFunc("PUT /api/v1/features/options/{name}", s.putFeatureOption)
 	mux.HandleFunc("GET /api/v1/agents/stable-prompt", agentStablePrompt)
 	mux.HandleFunc("GET /api/v1/hosts", s.listHosts)
 	mux.HandleFunc("GET /api/v1/timers", s.listTimers)

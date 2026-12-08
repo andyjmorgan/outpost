@@ -170,3 +170,38 @@ private final class GitHubStub: URLProtocol, @unchecked Sendable {
     while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: 512); if n <= 0 { break }; data.append(buffer, count: n) }
     #expect(try JSONSerialization.jsonObject(with: data) as? [String: String] == ["level": "steer"])
 }
+
+@Test func featureOptionsListAndSet() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [FeatureStub.self]
+    let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
+    let options = try await api.featureOptions()
+    #expect(options.map(\.name) == ["beta"])
+    #expect(options.first?.on == false && options.first?.choice == nil && options.first?.reload == true)
+    let after = try await api.setFeatureOption("beta", on: true)
+    #expect(after.first?.choice == true)
+    let put = try #require(FeatureStub.seen.last)
+    #expect(put.httpMethod == "PUT")
+    #expect(put.url?.path == "/api/v1/features/options/beta")
+    #expect(put.value(forHTTPHeaderField: "Content-Type") == "application/json")
+}
+
+private final class FeatureStub: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var seen: [URLRequest] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.seen.append(request)
+        let body = request.httpMethod == "PUT"
+            ? #"{"features":[{"name":"beta","label":"Beta","perUser":true,"enabledByDefault":false,"reload":true,"on":true,"choice":true}]}"#
+            : #"{"features":[{"name":"beta","label":"Beta","perUser":true,"enabledByDefault":false,"reload":true,"on":false}]}"#
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

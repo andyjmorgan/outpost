@@ -179,6 +179,7 @@ Capture records new messages in both directions, including while your browser is
 | Monitor connections and relay traffic | [Relay telemetry](AGENTS.md#telemetry) |
 | Run your own MCP service | [MCP service](AGENTS.md#mcp-service), [service entry point](cmd/outpost-mcp) |
 | Install a released build or manage host updates | [GitHub releases](https://github.com/andyjmorgan/outpost/releases), [software updates guide](https://agentoutpost.app/docs/updates/) |
+| Add a feature flag, or let people opt in or out of one | [Feature switches](AGENTS.md#feature-switches) |
 | Ship a new host agent without a server deploy | [Shipping an agent](AGENTS.md#shipping-an-agent): publish, pin a canary, set the target |
 
 To run the Go and browser tests after building the local app, install tmux and run the following from the repository root. The browser suite uses stand-in coding CLIs.
