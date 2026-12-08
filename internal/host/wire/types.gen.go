@@ -1085,6 +1085,7 @@ type Session struct {
 	// When an explicit harness reload last succeeded.
 	ReloadedAt *string            `json:"reloadedAt,omitempty"`
 	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
+	Reminder   *SessionReminder   `json:"reminder,omitempty"`
 }
 
 // Set on a named agent's permanent session.
@@ -1187,6 +1188,14 @@ type SessionPullRequest struct {
 	State  PullRequestState `json:"state"`
 	// Empty until the title is known.
 	Title string `json:"title"`
+}
+
+// The owner's reminder about a session. When due, their devices are notified; the agent is
+// not woken.
+type SessionReminder struct {
+	At string `json:"at"`
+	// Set once it has gone off, until cleared (session.remind with no at).
+	FiredAt *string `json:"firedAt,omitempty"`
 }
 
 type SessionRepository struct {
@@ -1394,7 +1403,9 @@ type Command struct {
 	// }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
 	// same conversation in a fresh harness once idle (session.reload capability).
 	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-	// sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+	// sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's
+	// reminder (a future time), or with no at clears it, including one that has gone off
+	// (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt,
 	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
 	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
@@ -1418,9 +1429,9 @@ type Command struct {
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.rename, session.configure, session.reload, session.archive,
-	// session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
-	// task.stop. Anything else is 422.
+	// session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send,
+	// turn.interrupt, message.send_now, message.remove, request.answer, subagent.send,
+	// subagent.stop or task.stop. Anything else is 422.
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start, which names its session in args.
 	SessionID *string `json:"sessionId,omitempty"`

@@ -624,6 +624,7 @@ func cmdRun(args []string) error {
 	})
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
+		a.Sessions2.Notify = client.NotifyOperator
 	}
 	local.serve(ctx, a, peers, owner, client)
 	// A client on this computer (the desktop app) reaches the agent over a socket of the user's

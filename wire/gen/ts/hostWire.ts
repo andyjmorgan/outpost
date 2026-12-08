@@ -1437,6 +1437,7 @@ export interface Session {
      * When an explicit harness reload last succeeded.
      */
     reloadedAt?: string;
+    reminder?:   SessionReminder;
     /**
      * Confirmed repositories in first-touch order. The first is primary.
      */
@@ -1608,6 +1609,18 @@ export interface SessionPullRequest {
  * Last observed state of a GitHub pull request.
  */
 export type PullRequestState = "draft" | "open" | "closed" | "merged" | "unknown";
+
+/**
+ * The owner's reminder about a session. When due, their devices are notified; the agent is
+ * not woken.
+ */
+export interface SessionReminder {
+    at: string;
+    /**
+     * Set once it has gone off, until cleared (session.remind with no at).
+     */
+    firedAt?: string;
+}
 
 export interface SessionRepository {
     /**
@@ -1911,7 +1924,9 @@ export interface Command {
      * }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
      * same conversation in a fresh harness once idle (session.reload capability).
      * session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-     * sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+     * sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's
+     * reminder (a future time), or with no at clears it, including one that has gone off
+     * (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt,
      * branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
      * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
      * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
@@ -1939,9 +1954,9 @@ export interface Command {
     id: string;
     /**
      * session.start, session.rename, session.configure, session.reload, session.archive,
-     * session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-     * message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
-     * task.stop. Anything else is 422.
+     * session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send,
+     * turn.interrupt, message.send_now, message.remove, request.answer, subagent.send,
+     * subagent.stop or task.stop. Anything else is 422.
      */
     op: string;
     /**
