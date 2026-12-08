@@ -1255,12 +1255,12 @@ for (const engine of engines) {
     ok('the next session picks the agent with the lower usage and shows its remaining quota', true)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
-    // The machine keeps the recent folders: the sessions started above are in the strip, the
+    // The machine keeps the recent folders: the sessions started above are in the list, the
     // worktree one as its repository.
-    const recentStrip = page.getByLabel('Recent folders')
-    await recentStrip.locator(`button[title="${join(home, 'work')}"]`).waitFor()
+    const recentList = page.getByLabel('Recent folders')
+    await recentList.locator(`option[value="${join(home, 'work')}"]`).waitFor({ state: 'attached' })
     ok('the folders of started sessions are offered as recent folders',
-      (await recentStrip.locator(`button[title="${repo}"]`).count()) === 1 && (await recentStrip.locator('button[title*="/.claude/worktrees/"]').count()) === 0)
+      (await recentList.locator(`option[value="${repo}"]`).count()) === 1 && (await recentList.locator('option[value*="/.claude/worktrees/"]').count()) === 0)
     await page.getByLabel('Folder path').fill(home)
     await page.getByRole('treeitem', { name: 'work', exact: true }).click()
     await page.getByRole('button', { name: 'Use this folder' }).click()
