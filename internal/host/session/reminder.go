@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -158,34 +156,11 @@ func (s *Service) deliverReminder(ctx context.Context, token string) (bool, erro
 		return true, err
 	}
 	if s.Notify != nil {
-		message := reminderMessage(sessionName(sess))
-		if err := s.Notify(ctx, wire.HostNotifyOperatorParams{SessionID: &sess.ID, Message: &message, Kind: wire.Ptr(wire.NoticeKindSteer)}); err != nil {
+		// No words: each device says it in its own language, and no title leaves the machine
+		// except over the owner's own encrypted channels.
+		if err := s.Notify(ctx, wire.HostNotifyOperatorParams{SessionID: &sess.ID, Reason: wire.Ptr(wire.NoticeReasonReminder), Kind: wire.Ptr(wire.NoticeKindSteer)}); err != nil {
 			s.Logf("session %s: reminder notification: %v", sess.ID, err)
 		}
 	}
 	return true, nil
-}
-
-// reminderMessage is the lock-screen line: one line of at most 200 characters.
-func reminderMessage(title string) string {
-	title = strings.Join(strings.FieldsFunc(title, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
-	if title == "" {
-		return "Reminder"
-	}
-	if r := []rune(title); len(r) > 180 {
-		title = string(r[:179]) + "…"
-	}
-	return "Reminder: " + title
-}
-
-// sessionName is what a person calls the session: its title, else its folder.
-func sessionName(sess *Session) string {
-	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
-		return *sess.Title
-	}
-	if sess.Preparation != nil && sess.Preparation.Branch != "" {
-		return sess.Preparation.Branch
-	}
-	parts := strings.Split(strings.TrimRight(sess.Cwd, "/"), "/")
-	return parts[len(parts)-1]
 }

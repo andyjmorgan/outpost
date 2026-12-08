@@ -548,19 +548,22 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     /// For a generic ping, the current host-minted pending request ID, when present.
     public var requestId: String?
     public var kind: NoticeKind?
+    public var reason: NoticeReason?
 
     enum CodingKeys: String, CodingKey {
         case message
         case sessionId
         case requestId
         case kind
+        case reason
     }
 
-    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil) {
         self.message = message
         self.sessionId = sessionId
         self.requestId = requestId
         self.kind = kind
+        self.reason = reason
     }
 
     public init(from decoder: Decoder) throws {
@@ -569,6 +572,7 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.kind = try c.decodeIfPresent(NoticeKind.self, forKey: .kind)
+        self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -577,6 +581,36 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(reason, forKey: .reason)
+    }
+}
+
+/// A notice Outpost itself sends, in place of a message: each device words it in its own language, and no text passes through the relay or the push service. reminder: the owner's reminder about the session (sessionId) went off. Never with message or requestId; needs sessionId. A push for one carries the alert as loc-key notice.<reason>.
+public enum NoticeReason: Codable, Hashable, Sendable {
+    case reminder
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "reminder": self = .reminder
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .reminder: "reminder"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -620,6 +654,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
     public var kind: NoticeKind
     /// The agent's own words. Absent for the generic alert.
     public var message: String?
+    public var reason: NoticeReason?
     /// The session's pending request, when the notice is about one.
     public var requestId: String?
     public var at: String
@@ -629,15 +664,17 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         case sessionId
         case kind
         case message
+        case reason
         case requestId
         case at
     }
 
-    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, requestId: String? = nil, at: String) {
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, reason: NoticeReason? = nil, requestId: String? = nil, at: String) {
         self.id = id
         self.sessionId = sessionId
         self.kind = kind
         self.message = message
+        self.reason = reason
         self.requestId = requestId
         self.at = at
     }
@@ -648,6 +685,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         self.kind = try c.decode(NoticeKind.self, forKey: .kind)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
+        self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.at = try c.decode(String.self, forKey: .at)
     }
@@ -658,6 +696,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(reason, forKey: .reason)
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encode(at, forKey: .at)
     }

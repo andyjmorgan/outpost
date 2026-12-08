@@ -4,7 +4,6 @@ package session
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,11 +69,9 @@ func TestAReminderNotifiesTheOwnerWithoutWakingTheAgent(t *testing.T) {
 	if sess.Reminder == nil || sess.Reminder.FiredAt == nil {
 		t.Fatalf("reminder after going off = %+v", sess.Reminder)
 	}
-	if len(sent) != 1 || *sent[0].SessionID != id || *sent[0].Message != "Reminder: Ship the release" || *sent[0].Kind != wire.NoticeKindSteer {
+	// No words, and so no title, leave the machine for the relay.
+	if len(sent) != 1 || *sent[0].SessionID != id || sent[0].Message != nil || *sent[0].Reason != wire.NoticeReasonReminder || *sent[0].Kind != wire.NoticeKindSteer || sent[0].RequestID != nil {
 		t.Fatalf("notifications = %+v", sent)
-	}
-	if err := wire.ValidatePushMessage(sent[0].Message); err != nil {
-		t.Fatal(err)
 	}
 	if after := r.sessionNow(id); len(r.texts(id)) != texts || after.Status != before.Status || !after.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Fatal("a reminder must not give the agent a turn")
@@ -140,15 +137,5 @@ func TestAReminderForAMissingSessionIsRefusedWithoutATimer(t *testing.T) {
 	}
 	if len(tm) != 0 {
 		t.Fatalf("timers = %v", tm)
-	}
-}
-
-func TestReminderMessageIsOneShortLine(t *testing.T) {
-	long := strings.Repeat("word ", 100)
-	for _, title := range []string{"", "  ", "a b\tc", long} {
-		m := reminderMessage(title)
-		if err := wire.ValidatePushMessage(&m); err != nil {
-			t.Fatalf("%q: %v", m, err)
-		}
 	}
 }

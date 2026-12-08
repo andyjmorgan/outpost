@@ -10,6 +10,7 @@ export interface HostNotifyOperatorParams {
      * Explicit lock-screen text.
      */
     message?: string;
+    reason?:  NoticeReason;
     /**
      * For a generic ping, the current host-minted pending request ID, when present.
      */
@@ -27,6 +28,14 @@ export interface HostNotifyOperatorParams {
  */
 export type NoticeKind = "steer" | "info";
 
+/**
+ * A notice Outpost itself sends, in place of a message: each device words it in its own
+ * language, and no text passes through the relay or the push service. reminder: the owner's
+ * reminder about the session (sessionId) went off. Never with message or requestId; needs
+ * sessionId. A push for one carries the alert as loc-key notice.<reason>.
+ */
+export type NoticeReason = "reminder";
+
 export interface OperatorNoticeParams {
     at: string;
     /**
@@ -38,6 +47,7 @@ export interface OperatorNoticeParams {
      * The agent's own words. Absent for the generic alert.
      */
     message?: string;
+    reason?:  NoticeReason;
     /**
      * The session's pending request, when the notice is about one.
      */

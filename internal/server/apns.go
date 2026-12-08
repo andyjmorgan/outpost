@@ -85,9 +85,11 @@ var alertText = map[wire.Attention]string{
 	wire.AttentionCompleted: "A session finished",
 }
 
-// Only an explicit operator alert carries caller-supplied lock-screen text.
+// Only an explicit operator alert carries caller-supplied lock-screen text. One with a reason
+// carries none: the phone words it from the loc-key notice.<reason>, in its own language.
 type pushAlert struct {
 	text      string
+	reason    wire.NoticeReason
 	attention wire.Attention
 	hostID    string
 	sessionID *string
@@ -101,14 +103,19 @@ func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (i
 	if r.Environment == "sandbox" {
 		host = "api.sandbox.push.apple.com"
 	}
+	var text any = alert.text
+	if alert.reason != "" {
+		text = map[string]string{"loc-key": "notice." + string(alert.reason)}
+	}
 	payload := struct {
-		APS       map[string]string `json:"aps"`
+		APS       map[string]any    `json:"aps"`
 		HostID    string            `json:"hostId,omitempty"`
 		SessionID *string           `json:"sessionId,omitempty"`
 		RequestID *string           `json:"requestId,omitempty"`
 		Attention wire.Attention    `json:"attention,omitempty"`
-	}{APS: map[string]string{"alert": alert.text, "sound": "default"}, HostID: alert.hostID,
-		SessionID: alert.sessionID, RequestID: alert.requestID, Attention: alert.attention}
+		Reason    wire.NoticeReason `json:"reason,omitempty"`
+	}{APS: map[string]any{"alert": text, "sound": "default"}, HostID: alert.hostID,
+		SessionID: alert.sessionID, RequestID: alert.requestID, Attention: alert.attention, Reason: alert.reason}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return false, err

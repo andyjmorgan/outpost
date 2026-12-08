@@ -5,7 +5,7 @@
 // the desktop app shows a system notification, for a notice that needs them (steer) only.
 // Otherwise nothing here: the server alerts the phone.
 
-import type { OperatorNoticeParams } from '@wire/hostWire'
+import type { NoticeReason, OperatorNoticeParams } from '@wire/hostWire'
 import type { DesktopNotice } from '../desktop'
 
 export interface OperatorNotice extends OperatorNoticeParams {
@@ -27,12 +27,18 @@ export interface NoticeEnv {
   nearby(notice: DesktopNotice, n: OperatorNotice): void
 }
 
+/** What a notice Outpost itself sends says (its reason), worded here rather than on the wire. */
+const REASONS: Record<NoticeReason, string> = {
+  reminder: 'Reminder',
+}
+
 /** Shows a notice where the person is. Says where: 'app', 'computer' or nowhere. */
 export function showOperatorNotice(n: OperatorNotice, env: NoticeEnv): 'app' | 'computer' | null {
   const steer = n.kind === 'steer'
   const session = n.sessionId ? env.session(n.hostId, n.sessionId) : undefined
   const title = session?.title ?? 'Your agent'
-  const text = `${n.message ?? (steer ? 'Needs your attention' : 'Sent you a note')} · ${n.machine}`
+  const words = n.reason ? REASONS[n.reason] : n.message
+  const text = `${words ?? (steer ? 'Needs your attention' : 'Sent you a note')} · ${n.machine}`
   if (env.active()) {
     env.toast({ id: n.id, title, text, steer, path: session?.path })
     // Without a session the server has nothing to match this to, and alerts the phone.

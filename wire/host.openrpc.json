@@ -1070,9 +1070,15 @@
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Explicit lock-screen text." },
           "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
           "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." },
-          "kind": { "$ref": "#/components/schemas/NoticeKind" }
+          "kind": { "$ref": "#/components/schemas/NoticeKind" },
+          "reason": { "$ref": "#/components/schemas/NoticeReason" }
         },
         "additionalProperties": false
+      },
+      "NoticeReason": {
+        "type": "string",
+        "enum": ["reminder"],
+        "description": "A notice Outpost itself sends, in place of a message: each device words it in its own language, and no text passes through the relay or the push service. reminder: the owner's reminder about the session (sessionId) went off. Never with message or requestId; needs sessionId. A push for one carries the alert as loc-key notice.<reason>."
       },
       "NoticeKind": {
         "type": "string",
@@ -1086,6 +1092,7 @@
           "sessionId": { "type": "string", "description": "The session whose agent sent it, when the caller is one." },
           "kind": { "$ref": "#/components/schemas/NoticeKind" },
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The agent's own words. Absent for the generic alert." },
+          "reason": { "$ref": "#/components/schemas/NoticeReason" },
           "requestId": { "type": "string", "description": "The session's pending request, when the notice is about one." },
           "at": { "type": "string", "format": "date-time" }
         },

@@ -15,7 +15,8 @@ type HostPingParams struct {
 type HostNotifyOperatorParams struct {
 	Kind *NoticeKind `json:"kind,omitempty"`
 	// Explicit lock-screen text.
-	Message *string `json:"message,omitempty"`
+	Message *string       `json:"message,omitempty"`
+	Reason  *NoticeReason `json:"reason,omitempty"`
 	// For a generic ping, the current host-minted pending request ID, when present.
 	RequestID *string `json:"requestId,omitempty"`
 	// Opaque session ID attributed by the host.
@@ -28,7 +29,8 @@ type OperatorNoticeParams struct {
 	ID   string     `json:"id"`
 	Kind NoticeKind `json:"kind"`
 	// The agent's own words. Absent for the generic alert.
-	Message *string `json:"message,omitempty"`
+	Message *string       `json:"message,omitempty"`
+	Reason  *NoticeReason `json:"reason,omitempty"`
 	// The session's pending request, when the notice is about one.
 	RequestID *string `json:"requestId,omitempty"`
 	// The session whose agent sent it, when the caller is one.
@@ -1865,6 +1867,16 @@ type NoticeKind string
 const (
 	NoticeKindInfo  NoticeKind = "info"
 	NoticeKindSteer NoticeKind = "steer"
+)
+
+// A notice Outpost itself sends, in place of a message: each device words it in its own
+// language, and no text passes through the relay or the push service. reminder: the owner's
+// reminder about the session (sessionId) went off. Never with message or requestId; needs
+// sessionId. A push for one carries the alert as loc-key notice.<reason>.
+type NoticeReason string
+
+const (
+	NoticeReasonReminder NoticeReason = "reminder"
 )
 
 // What the session needs, or cleared: the pending request named by requestId was answered

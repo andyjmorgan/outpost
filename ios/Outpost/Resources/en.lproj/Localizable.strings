@@ -1,0 +1,4 @@
+/* Push notifications Outpost words on the phone: the server sends only the key (aps.alert.loc-key), so no text passes through it or Apple. Keys are notice.<NoticeReason> from wire/host.openrpc.json. */
+
+/* A reminder the owner set on a session went off. Tapping opens that session. */
+"notice.reminder" = "Reminder about a session";
