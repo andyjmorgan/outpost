@@ -3,6 +3,7 @@
 // account seen from two machines is shown once.
 
 import { useEffect, useState } from 'react'
+import { whileVisible } from '../lib'
 import { profileChoices, readUsage, type Usage } from '../outpost/catalog'
 import { connect, listRelayHosts, machineLabel, type HostInfo } from '../outpost/hosts'
 import type { Harness } from '../outpost/sessions'
@@ -76,11 +77,17 @@ export function useAccounts(): Account[] | null {
         if (live) setAccounts((a) => a ?? [])
       }
     }
-    void load()
-    const timer = setInterval(load, REFRESH_MS)
+    // Only while the page is shown: a reading can start the agents' CLIs on every machine. Coming
+    // back reads again only once the last reading is due.
+    let last = 0
+    const stop = whileVisible(() => {
+      if (Date.now() - last < REFRESH_MS - 1000) return
+      last = Date.now()
+      void load()
+    }, REFRESH_MS)
     return () => {
       live = false
-      clearInterval(timer)
+      stop()
     }
   }, [])
   return accounts

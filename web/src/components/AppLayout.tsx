@@ -257,7 +257,8 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   }, [open, desktop])
   useEffect(() => {
     if (!open || desktop) return
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // A dialog over the drawer handles its own Escape (and marks it so); that one stays with it.
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && setOpen(false)
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [open, desktop])
