@@ -328,6 +328,11 @@ for line in sys.stdin:
                    content=[{"type": "content", "content": {"type": "text", "text": "Sleep 30 seconds in foreground"}}],
                    rawInput={"variant": "Bash", "command": "sleep 30", "description": "Sleep 30 seconds in foreground", "is_background": False},
                    _meta=xtool("run_terminal_command", "execute", "Run Command"))
+        elif word == "dangle":
+            # A command still running when the turn ends, with an exit code that means nothing.
+            announce(3, "run_terminal_command", "execute", "Run Command", {"command": "make", "description": "Build"})
+            update("tool_call_update", toolCallId=tool_id(3), status="in_progress", rawOutput=bash("go", 0, "make"))
+            finish(id)
         elif word == "fail-limit":
             fail(id, -32003, "Rate limited", {"message": "GPT-5.4 Mini is not included in your weekly usage: Buy credits or switch to a Grok model to continue.",
                                               "failure": "usage_pricing_required"}, "rate_limit")
@@ -368,6 +373,10 @@ for line in sys.stdin:
             text("the wake turn's text", meta=wake)
             update("tool_call", toolCallId=tool_id(8), title="read_file", rawInput={"target_file": "/repo/x"}, meta=wake, _meta=xtool("read_file", "read", "Read", True))
             text("the sub-agent's text", session=child, meta=False)
+            # The sub-agent asks a question of its own: answered, and not the person's turn's.
+            asked[7] = "child-question"
+            send(id=7, method="_x.ai/ask_user_question", params={"sessionId": child, "toolCallId": tool_id(9), "questions": [
+                {"id": "q1", "question": "Which file?", "multiSelect": False, "options": []}]})
             note("subagent_spawned", subagent_id="sa1", parent_session_id=sid, child_session_id=child, description="count lines", model="grok-4.7")
             send(method="_x.ai/task_completed", params={"sessionId": sid, "task_snapshot": {"exit_code": 0, "signal": None, "output": "bgdone", "kind": "bash"}})
             note("turn_completed", prompt_id=wake["promptId"], stop_reason="end_turn", usage=USAGE)
@@ -391,6 +400,8 @@ for line in sys.stdin:
                        _meta={"toolNotRun": "rejected"})
                 finish(held, "cancelled", cancellationCategory="PermissionRejected",
                        cancellationContext={"tool_name": "search_replace", "reason": "User rejected the execution"})
+        elif what == "child-question":
+            assert msg["result"] == {"outcome": "cancelled"}, msg
         elif what == "unasked":
             assert msg["error"]["code"] == -32601, msg
             finish(held)

@@ -15,9 +15,13 @@ import (
 )
 
 func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime, error) {
-	// /context prints nothing over ACP, and /always-approve is how full access is switched: the
-	// mode picker sends it, so that the session's mode and Grok's cannot disagree.
-	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", OnWire: a.OnWire, Spawn: a.Spawn, SkipCommands: []string{"context", "always-approve"}}
+	// /context prints nothing over ACP. /always-approve is how full access is switched: only the
+	// mode picker sends it, so that the session's mode and Grok's cannot disagree, and so that
+	// a message cannot take full access without the right to set it.
+	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", OnWire: a.OnWire, Spawn: a.Spawn,
+		SkipCommands: []string{"context", "always-approve"}, RefuseCommands: map[string]string{
+			"always-approve": "Full access is set with the permission mode, not with /always-approve",
+		}}
 	if a.OnUnknown != nil {
 		// Named for the harness, as the other adapters' reports are.
 		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("grok "+where, raw) }

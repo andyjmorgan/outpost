@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -56,6 +58,14 @@ func (rt *Runtime) Steer(in session.TurnInput) error     { return rt.dispatch(in
 func (rt *Runtime) dispatch(in session.TurnInput, steer bool) error {
 	rt.control.Lock()
 	defer rt.control.Unlock()
+	if name, ok := strings.CutPrefix(strings.TrimSpace(in.Text), "/"); ok {
+		if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+			name = name[:i]
+		}
+		if why := rt.cfg.RefuseCommands[strings.ToLower(name)]; why != "" {
+			return errors.New(why)
+		}
+	}
 	blocks, err := promptBlocks(in)
 	if err != nil {
 		return err

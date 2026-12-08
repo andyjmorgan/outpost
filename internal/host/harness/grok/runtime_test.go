@@ -358,7 +358,7 @@ func TestTurn(t *testing.T) {
 
 	order, got := items(events)
 	key := func(n int) string {
-		return fmt.Sprintf("call-14aff42a-3b8b-4cd4-9389-124884014e4d-%d/fc_0e972f39-3624-9415-8185-d44455b0752%d_0", n, n)
+		return fmt.Sprintf("call-14aff42a-3b8b-4cd4-9389-124884014e4d-%d%%0Afc_0e972f39-3624-9415-8185-d44455b0752%d_0", n, n)
 	}
 	hunk := `@@ -2,1 +2,1 @@\n-    return a - b\n+    return a + b\n`
 	want := []struct{ key, item string }{
@@ -483,6 +483,37 @@ func TestInterruptClosesTheRunningCall(t *testing.T) {
 	}
 	if e := end(t, events); e.Status != session.TurnInterrupted {
 		t.Fatalf("turn: %+v", e)
+	}
+}
+
+// A command the turn ended without: Grok's last word on it was a snapshot whose exit code of 0
+// means nothing, so none is given.
+func TestDanglingCommandHasNoExitCode(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
+	order, got := items(turn(t, rt, "dangle"))
+	if len(order) != 1 || !strings.HasPrefix(got[order[0]], "command ") || !strings.Contains(got[order[0]], `"exitCode":null`) || !strings.Contains(got[order[0]], `"output":"go"`) {
+		t.Fatalf("dangling command: %v", got)
+	}
+}
+
+func TestItemKeysAreDistinct(t *testing.T) {
+	if a, b := itemKey("a\nb/c"), itemKey("a/b\nc"); a == b || strings.ContainsAny(a+b, "\n") {
+		t.Fatalf("%q %q", a, b)
+	}
+	if a, b := itemKey("a\nb"), itemKey("a%0Ab"); a == b {
+		t.Fatalf("%q %q", a, b)
+	}
+}
+
+// /always-approve is the adapter's to send. As a message it would take full access without
+// the session's mode knowing.
+func TestAlwaysApproveIsNotAMessage(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk})
+	if err := rt.StartTurn(session.TurnInput{Text: "/always-approve on"}); err == nil || !strings.Contains(err.Error(), "permission mode") {
+		t.Fatalf("sent: %v", err)
+	}
+	if got := report(t, rt); !strings.Contains(got, "yolo=False") {
+		t.Fatalf("after a refused command: %s", got)
 	}
 }
 

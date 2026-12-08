@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -458,10 +459,53 @@ func TestUnifiedDiff(t *testing.T) {
 		{"a\nb\n", "b\n", 0, 0, "@@ -1,2 +1,1 @@\n-a\n b\n"},
 		{"", "a\n", 0, 0, "@@ -0,0 +1,1 @@\n+a\n"},
 		{"same\n", "same\n", 0, 0, ""},
+		// A newline added to or taken from the last line is a change, and the only one.
+		{"hello", "hello\n", 0, 0, "@@ -1,1 +1,1 @@\n-hello\n\\ No newline at end of file\n+hello\n"},
+		{"a\nb\n", "a\nb", 0, 0, "@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n"},
+		// Part of a file, neither side ending in a newline: nothing is said about the end.
+		{"x\ny", "x\nz", 5, 5, "@@ -5,2 +5,2 @@\n x\n-y\n+z\n"},
 	} {
-		if got := unified(c.old, c.new, c.oldLine, c.newLn); got != c.want {
+		if got := unified(c.old, c.new, c.oldLine, c.newLn, itemTextLimit); got != c.want {
 			t.Errorf("unified(%q, %q) = %q", c.old, c.new, got)
 		}
+	}
+	// A hunk too long to keep is cut at a line, and its header counts the lines that are left.
+	if got, want := unified("a\nb\nc\n", "a\nB\nC\n", 0, 0, 9), "@@ -1,3 +1,1 @@\n a\n-b\n-c\n"; got != want {
+		t.Errorf("cut hunk = %q", got)
+	}
+}
+
+func TestFileChangesShareOneAllowance(t *testing.T) {
+	big := strings.Repeat(strings.Repeat("x", 99)+"\n", session.MaxItemBody/100/10)
+	empty := ""
+	tool := &Tool{}
+	for i := range 30 {
+		tool.Diffs = append(tool.Diffs, Diff{Path: fmt.Sprintf("/repo/%d", i), New: big})
+	}
+	// A file that was there and empty is changed, not added.
+	tool.Diffs = append(tool.Diffs, Diff{Path: "/repo/empty", Old: &empty, New: "a\n"})
+	body, err := json.Marshal(tool.Changes(""))
+	if err != nil || len(body) > session.MaxItemBody {
+		t.Fatalf("body is %d bytes of %d: %v", len(body), session.MaxItemBody, err)
+	}
+	changes := tool.Changes("")["changes"].([]Object)
+	if first := changes[0]["diff"].(string); changes[0]["kind"] != "add" || !strings.HasSuffix(first, "\n") || len(first) > itemTextLimit {
+		t.Errorf("first change: %v, %d bytes", changes[0]["kind"], len(first))
+	}
+	if last := changes[len(changes)-1]; last["kind"] != "update" {
+		t.Errorf("an empty file's change is %v", last["kind"])
+	}
+}
+
+func TestRefusedCommandIsNotSent(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{RefuseCommands: map[string]string{"always-approve": "set with the mode"}})
+	for _, text := range []string{"/always-approve on", "  /Always-Approve", "/always-approve\ton"} {
+		if err := rt.StartTurn(session.TurnInput{Text: text}); err == nil || err.Error() != "set with the mode" {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	if err := rt.StartTurn(session.TurnInput{Text: "/always-approved is a word"}); err != nil {
+		t.Errorf("another command: %v", err)
 	}
 }
 

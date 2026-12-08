@@ -26,12 +26,21 @@ var unshown = map[string]struct {
 	"_x.ai/mcp/elicit":     {object{"outcome": "cancel"}, "A tool server asked for input that Outpost cannot show for Grok yet. The request was cancelled."},
 }
 
-func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, _ json.RawMessage) bool {
+func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
 	r, ok := unshown[method]
 	if !ok {
 		return false
 	}
 	s.Reply(id, r.result)
+	// A sub-agent's request, or one made with no turn open, is answered the same way. The notice
+	// belongs to a turn of this session, and is not put into one that did not ask.
+	var p struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if !s.Active() || (p.SessionID != "" && p.SessionID != s.SessionID()) {
+		return true
+	}
 	s.FinishText()
 	body, _ := json.Marshal(object{"text": r.notice, "level": "warning"})
 	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})

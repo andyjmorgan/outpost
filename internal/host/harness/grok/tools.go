@@ -21,6 +21,7 @@ type call struct {
 	text  string         // the text of the content shown last
 	why   string         // the text that came with the failure
 	out   json.RawMessage
+	ended bool // out came with the update that ended the call, so its exit code is the real one
 	// notRun is why a call that failed never ran: "rejected" when the person declined it.
 	notRun string
 }
@@ -36,9 +37,11 @@ var variants = map[string]string{
 var kinds = map[string]string{"execute": "run_terminal_command", "edit": "search_replace", "delete": "Delete", "fetch": "web_fetch"}
 
 // itemKey is the item key for one of Grok's tool call ids. An id is two parts with a newline
-// between them. Nothing needs the id back from the key, and a key with a control character in
-// it is one log line or header away from a fault, so the newline is not kept.
-func itemKey(id string) string { return strings.ReplaceAll(id, "\n", "/") }
+// between them. A key with a control character in it is one log line or header away from a
+// fault, so the newline is not kept; and two ids never make one key.
+func itemKey(id string) string { return keyEscaper.Replace(id) }
+
+var keyEscaper = strings.NewReplacer("%", "%25", "\n", "%0A")
 
 // ToolCall reports every Grok tool call itself: what a call is comes from Grok's own name for
 // it (_meta["x.ai/tool"].name), which the standard fields do not carry.
@@ -92,6 +95,9 @@ func (f *flavour) ToolCall(s *acp.State, id string, t *acp.Tool, update json.Raw
 	c.notRun = cmp.Or(u.Meta.ToolNotRun, c.notRun)
 	if len(u.RawOutput) > 0 {
 		c.out = u.RawOutput
+		// Only the update that ends a call says how it ended. A turn can close a call that never
+		// had one.
+		c.ended = u.Status == "completed" || u.Status == "failed"
 	}
 	var parts []string
 	diffs := 0
@@ -240,7 +246,7 @@ func (c *call) command(status string) (object, string) {
 		text = c.why // it never ran: its input did not validate, say
 	}
 	var exit *int
-	if status == session.ItemCompleted || status == session.ItemFailed {
+	if c.ended && (status == session.ItemCompleted || status == session.ItemFailed) {
 		exit = out.ExitCode
 		if exit != nil && *exit != 0 {
 			status = session.ItemFailed

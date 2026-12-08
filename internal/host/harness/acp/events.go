@@ -45,23 +45,29 @@ type Diff struct {
 }
 
 // Changes is a file_change item's body for a call that showed diffs. failure is why the call
-// failed, when it did.
+// failed, when it did. The changes share one allowance, so that a call with many large diffs
+// still makes an item that can be kept.
 func (t *Tool) Changes(failure string) Object {
 	changes := make([]Object, 0, len(t.Diffs))
+	left := changesLimit
 	for _, d := range t.Diffs {
 		kind, old := "update", ""
 		if d.Old != nil {
 			old = *d.Old
 		}
-		// A client draws an added or deleted file from its whole text, not from a diff.
-		diff := unified(old, d.New, d.OldLine, d.NewLine)
+		room := min(itemTextLimit, left)
+		var diff string
+		// A client draws an added or deleted file from its whole text, not from a diff. A file
+		// that was there and empty is changed, not added.
 		switch {
 		case t.Kind == "delete":
-			kind, diff = "delete", old
-		case old == "":
-			kind, diff = "add", d.New
+			kind, diff = "delete", boundedHead(old, room)
+		case d.Old == nil:
+			kind, diff = "add", boundedHead(d.New, room)
+		default:
+			diff = unified(old, d.New, d.OldLine, d.NewLine, room)
 		}
-		diff, _ = boundedTail(diff)
+		left -= len(diff)
 		changes = append(changes, Object{"path": d.Path, "kind": kind, "diff": diff})
 	}
 	body := Object{"changes": changes}
@@ -71,14 +77,42 @@ func (t *Tool) Changes(failure string) Object {
 	return body
 }
 
-// unified is one hunk taking old to new, with up to three unchanged lines either side. It is
-// not a minimal diff: everything between the first and last changed line is replaced.
-func unified(old, new string, oldLine, newLine int) string {
+// All of one item's diffs together: half of what an item may hold, the rest being for JSON
+// escaping and the item's other fields.
+const changesLimit = session.MaxItemBody / 2
+
+// boundedHead is s, or as many of its first whole lines as fit in limit bytes.
+func boundedHead(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	if i := strings.LastIndexByte(s[:max(limit, 0)], '\n'); i >= 0 {
+		return s[:i+1]
+	}
+	return ""
+}
+
+// What diff prints under a last line that does not end in a newline.
+const noNewline = "\\ No newline at end of file\n"
+
+// unified is one hunk taking old to new, with up to three unchanged lines either side, and no
+// more than limit bytes of lines: a longer hunk is cut short and its header counts what is left,
+// so it is still a hunk a client can draw. It is not a minimal diff: everything between the first
+// and last changed line is replaced.
+func unified(old, new string, oldLine, newLine, limit int) string {
+	// The texts are often part of a file, so a last line without a newline is only marked when
+	// the two sides differ in it: that is a change, and the only one a newline at the end makes.
+	const open = "\x00"
+	ragged := old != "" && new != "" && strings.HasSuffix(old, "\n") != strings.HasSuffix(new, "\n")
 	lines := func(s string) []string {
 		if s == "" {
 			return nil
 		}
-		return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		l := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		if ragged && !strings.HasSuffix(s, "\n") {
+			l[len(l)-1] += open
+		}
+		return l
 	}
 	a, b := lines(old), lines(new)
 	head := 0
@@ -95,27 +129,38 @@ func unified(old, new string, oldLine, newLine int) string {
 	const context = 3
 	from, after := max(head-context, 0), min(tail, context)
 	var out strings.Builder
+	oldN, newN := 0, 0
+	full := false
+	put := func(sign string, ls []string) {
+		for _, l := range ls {
+			text, mark := strings.CutSuffix(l, open)
+			line := sign + text + "\n"
+			if mark {
+				line += noNewline
+			}
+			if full = full || out.Len()+len(line) > limit; full {
+				return
+			}
+			out.WriteString(line)
+			if sign != "+" {
+				oldN++
+			}
+			if sign != "-" {
+				newN++
+			}
+		}
+	}
+	put(" ", a[from:head])
+	put("-", a[head:len(a)-tail])
+	put("+", b[head:len(b)-tail])
+	put(" ", a[len(a)-tail:len(a)-tail+after])
 	start := func(line, n int) int {
 		if n == 0 {
 			return 0 // an empty side is numbered from nothing, as diff does
 		}
 		return max(line, 1) + from
 	}
-	oldN, newN := len(a)-tail+after-from, len(b)-tail+after-from
-	fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", start(oldLine, oldN), oldN, start(newLine, newN), newN)
-	for _, l := range a[from:head] {
-		out.WriteString(" " + l + "\n")
-	}
-	for _, l := range a[head : len(a)-tail] {
-		out.WriteString("-" + l + "\n")
-	}
-	for _, l := range b[head : len(b)-tail] {
-		out.WriteString("+" + l + "\n")
-	}
-	for _, l := range a[len(a)-tail : len(a)-tail+after] {
-		out.WriteString(" " + l + "\n")
-	}
-	return out.String()
+	return fmt.Sprintf("@@ -%d,%d +%d,%d @@\n", start(oldLine, oldN), oldN, start(newLine, newN), newN) + out.String()
 }
 
 type location struct{ Path string }
