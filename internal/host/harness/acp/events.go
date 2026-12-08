@@ -28,7 +28,95 @@ type Tool struct {
 	ExitCode                          *int
 	Input                             json.RawMessage
 	Locations                         []string
+	// Diffs are the file changes the call's content showed last. A later update whose content
+	// has none (a failure's message, say) leaves them, so the call stays a file change.
+	Diffs []Diff
 }
+
+// Diff is one file's change as a tool call's content gives it: the text before and after.
+// Old is nil for a file that did not exist. The lines are where each text starts in its
+// file, when the flavour knows; the protocol does not say.
+type Diff struct {
+	Path             string
+	Old              *string `json:"oldText"`
+	New              string  `json:"newText"`
+	OldLine, NewLine int     `json:"-"`
+}
+
+// Changes is a file_change item's body for a call that showed diffs. failure is why the call
+// failed, when it did.
+func (t *Tool) Changes(failure string) Object {
+	changes := make([]Object, 0, len(t.Diffs))
+	for _, d := range t.Diffs {
+		kind, old := "update", ""
+		if d.Old != nil {
+			old = *d.Old
+		}
+		// A client draws an added or deleted file from its whole text, not from a diff.
+		diff := unified(old, d.New, d.OldLine, d.NewLine)
+		switch {
+		case t.Kind == "delete":
+			kind, diff = "delete", old
+		case old == "":
+			kind, diff = "add", d.New
+		}
+		diff, _ = boundedTail(diff)
+		changes = append(changes, Object{"path": d.Path, "kind": kind, "diff": diff})
+	}
+	body := Object{"changes": changes}
+	if failure != "" {
+		body["error"] = failure
+	}
+	return body
+}
+
+// unified is one hunk taking old to new, with up to three unchanged lines either side. It is
+// not a minimal diff: everything between the first and last changed line is replaced.
+func unified(old, new string, oldLine, newLine int) string {
+	lines := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	}
+	a, b := lines(old), lines(new)
+	head := 0
+	for head < len(a) && head < len(b) && a[head] == b[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	if head == len(a) && head == len(b) {
+		return ""
+	}
+	const context = 3
+	from, after := max(head-context, 0), min(tail, context)
+	var out strings.Builder
+	start := func(line, n int) int {
+		if n == 0 {
+			return 0 // an empty side is numbered from nothing, as diff does
+		}
+		return max(line, 1) + from
+	}
+	oldN, newN := len(a)-tail+after-from, len(b)-tail+after-from
+	fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", start(oldLine, oldN), oldN, start(newLine, newN), newN)
+	for _, l := range a[from:head] {
+		out.WriteString(" " + l + "\n")
+	}
+	for _, l := range a[head : len(a)-tail] {
+		out.WriteString("-" + l + "\n")
+	}
+	for _, l := range b[head : len(b)-tail] {
+		out.WriteString("+" + l + "\n")
+	}
+	for _, l := range a[len(a)-tail : len(a)-tail+after] {
+		out.WriteString(" " + l + "\n")
+	}
+	return out.String()
+}
+
 type location struct{ Path string }
 type permissionOption struct {
 	OptionID string `json:"optionId"`
@@ -514,10 +602,18 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 				}
 			}
 		}
-		var blocks []struct{ Content content }
+		var blocks []struct {
+			Type string
+			Diff
+			Content content
+		}
 		if json.Unmarshal(u.Content, &blocks) == nil {
 			var parts []string
+			var diffs []Diff
 			for _, b := range blocks {
+				if b.Type == "diff" && b.Path != "" {
+					diffs = append(diffs, b.Diff)
+				}
 				if b.Content.Type == "text" {
 					parts = append(parts, b.Content.Text)
 				}
@@ -525,11 +621,22 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 			if len(parts) > 0 && (t.Kind != "execute" || t.Output == "") {
 				t.Output = strings.Join(parts, "\n")
 			}
+			if len(diffs) > 0 {
+				t.Diffs = diffs
+			}
 		}
 		if rt.flavour.ToolCall(&State{rt}, u.ToolCallID, t, raw) {
 			return
 		}
 		out, cut := boundedTail(t.Output)
+		if len(t.Diffs) > 0 {
+			failure := ""
+			if t.Status == session.ItemFailed {
+				failure = out
+			}
+			rt.item(u.ToolCallID, "file_change", t.Status, t.Changes(failure))
+			return
+		}
 		if t.Kind == "execute" {
 			var in struct{ CommandLine, Cwd, ToolSummary string }
 			if json.Unmarshal(t.Input, &in) == nil && in.CommandLine != "" {

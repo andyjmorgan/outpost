@@ -70,6 +70,17 @@ for line in sys.stdin:
                    _meta={"fake/tool": "search"})
             update("tool_call", toolCallId="s2", name="plain", status="completed")
             finish(id, _meta={"fake/tokens": 99})
+        elif word == "edit":
+            before = "".join(f"line {n}\n" for n in range(1, 11))
+            diff = {"type": "diff", "path": "/repo/calc.py", "oldText": before, "newText": before.replace("line 6", "line six")}
+            update("tool_call", toolCallId="e1", title="Edit calc.py", kind="edit", status="in_progress", content=[diff])
+            update("tool_call_update", toolCallId="e1", status="completed", content=[diff])
+            update("tool_call", toolCallId="e2", title="Write new.py", kind="edit", status="completed",
+                   content=[{"type": "diff", "path": "/repo/new.py", "oldText": None, "newText": "print(1)\n"}])
+            update("tool_call", toolCallId="e3", title="Edit calc.py", kind="edit", status="in_progress", content=[diff])
+            update("tool_call_update", toolCallId="e3", status="failed",
+                   content=[{"type": "content", "content": {"type": "text", "text": "old text not found"}}])
+            finish(id)
         elif word == "plan":
             entries = [{"content": "Read the code", "priority": "medium", "status": "in_progress"},
                        {"content": "Fix the bug", "priority": "medium", "status": "pending"}]

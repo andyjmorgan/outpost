@@ -417,6 +417,48 @@ func TestPlanUpdateIsOnePlanItem(t *testing.T) {
 	}
 }
 
+func TestDiffContentIsFileChange(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{})
+	if err := rt.StartTurn(session.TurnInput{Text: "edit"}); err != nil {
+		t.Fatal(err)
+	}
+	events := turn(t, rt)
+	if first := events[0].Item; first == nil || first.Type != "file_change" || first.Status != session.ItemRunning {
+		t.Fatalf("a call is a file change from the first diff it shows: %+v", events[0])
+	}
+	got := items(events)
+	hunk := `@@ -3,7 +3,7 @@\n line 3\n line 4\n line 5\n-line 6\n+line six\n line 7\n line 8\n line 9\n`
+	for key, want := range map[string]string{
+		"e1": `file_change completed {"changes":[{"diff":"` + hunk + `","kind":"update","path":"/repo/calc.py"}]}`,
+		// A file that did not exist is sent whole, as a client draws an added file.
+		"e2": `file_change completed {"changes":[{"diff":"print(1)\n","kind":"add","path":"/repo/new.py"}]}`,
+		// The failure's content has no diff: the call is still that file change, with the reason.
+		"e3": `file_change failed {"changes":[{"diff":"` + hunk + `","kind":"update","path":"/repo/calc.py"}],"error":"old text not found"}`,
+	} {
+		if got[key] != want {
+			t.Errorf("%s: %s", key, got[key])
+		}
+	}
+}
+
+func TestUnifiedDiff(t *testing.T) {
+	for _, c := range []struct {
+		old, new       string
+		oldLine, newLn int
+		want           string
+	}{
+		{"    return a - b", "    return a + b", 2, 2, "@@ -2,1 +2,1 @@\n-    return a - b\n+    return a + b\n"},
+		{"a\nb\n", "a\nb\nc\n", 0, 0, "@@ -1,2 +1,3 @@\n a\n b\n+c\n"},
+		{"a\nb\n", "b\n", 0, 0, "@@ -1,2 +1,1 @@\n-a\n b\n"},
+		{"", "a\n", 0, 0, "@@ -0,0 +1,1 @@\n+a\n"},
+		{"same\n", "same\n", 0, 0, ""},
+	} {
+		if got := unified(c.old, c.new, c.oldLine, c.newLn); got != c.want {
+			t.Errorf("unified(%q, %q) = %q", c.old, c.new, got)
+		}
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
