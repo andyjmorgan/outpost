@@ -1257,6 +1257,7 @@ export interface HostHelloParams {
      * uuid v4 minted at enrolment
      */
     deviceId: string;
+    grok?:    ToolVersion;
     home:     string;
     hostname: string;
     /**
@@ -1551,7 +1552,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex" | "antigravity";
+export type Harness = "claude" | "codex" | "antigravity" | "grok";
 
 export interface SessionFailure {
     /**
@@ -2413,7 +2414,7 @@ export interface ToolStatus {
 
 export interface ToolsUpdateParams {
     /**
-     * claude | codex | antigravity
+     * claude | codex | antigravity | grok
      */
     tool: string;
 }

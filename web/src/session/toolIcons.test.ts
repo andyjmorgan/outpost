@@ -39,4 +39,9 @@ describe('toolIcon', () => {
     expect(toolIcon({ id: 'g', type: 'tool', status: 'completed', body: { name: 'Read', server: null } } as unknown as Item)?.key).toBe('read')
     expect(toolIcon({ id: 'r', type: 'reasoning', status: 'completed', body: {} } as unknown as Item)).toBeNull()
   })
+
+  it("draws Grok's own tools by the label it gives them, or by name when it gives none", () => {
+    const grok = (name: string) => toolIcon({ id: 'g', type: 'tool', status: 'completed', body: { name, server: null } } as unknown as Item)?.key
+    expect(['Read', 'Search', 'List Files', 'read_file', 'grep', 'glob', 'Generate Image'].map(grok)).toEqual(['read', 'text-search', 'find', 'read', 'text-search', 'find', 'tool'])
+  })
 })

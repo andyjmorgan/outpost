@@ -71,7 +71,8 @@ export async function readHarnessUsage(hostId: string, choice: HarnessChoice): P
   const limits = (usage?.limits ?? []).filter(limit => Number.isFinite(limit.usedPercent))
   const windows = limits.filter(limit => {
     if (id === 'antigravity') return limit.id.startsWith('gemini-')
-    return id === 'codex' || limit.id === 'five_hour' || limit.id === 'seven_day'
+    // Codex and Grok report only the windows a session draws on; Grok has the one, by the week.
+    return id === 'codex' || id === 'grok' || limit.id === 'five_hour' || limit.id === 'seven_day'
   })
   return {
     ...choice,

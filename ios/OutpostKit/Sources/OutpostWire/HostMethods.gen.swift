@@ -151,7 +151,7 @@ public enum HostMethods {
     public static let usageRead = HostMethod<HarnessParams, UsageReadResult>("usage.read", scope: "view")
     /// The installed coding CLIs, their versions and whether a newer one is published.
     public static let toolsCheck = HostMethod<NoParams, ToolsCheckResult>("tools.check", scope: "view")
-    /// Run a CLI's own updater (claude, codex or antigravity). A running session keeps its version; the next one gets the new one.
+    /// Run a CLI's own updater (claude, codex, antigravity or grok). A running session keeps its version; the next one gets the new one.
     public static let toolsUpdate = HostMethod<ToolsUpdateParams, ToolsUpdateResult>("tools.update", scope: "admin")
     /// The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
     public static let shapesList = HostMethod<NoParams, ShapesListResult>("shapes.list", scope: "view")
@@ -186,7 +186,7 @@ public enum HostNotifications {
     public static let hostLifecycle = HostNotification<HostLifecycleParams>("host.lifecycle")
     /// A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.
     public static let operatorNotice = HostNotification<OperatorNoticeParams>("operator.notice")
-    /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
+    /// Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due. Before it, the agent sends host.wake.set for every timer it holds, so a control plane that lost them (the machine was removed and enrolled again) has them back.
     public static let hostWakeReady = HostNotification<NoParams>("host.wake.ready")
     /// Changes to the list of sessions for a sessions.watch subscription, in seq order, up to 64 per notification.
     public static let sessionsEvents = HostNotification<SessionEventsParams>("sessions.events")

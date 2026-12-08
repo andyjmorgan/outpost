@@ -21,8 +21,10 @@ import (
 
 type Adapter struct {
 	OnWire func(sessionID, direction string, line []byte)
-	Env    func() []string
-	Spawn  func(sessionID string) (env []string, started func(int), done func())
+	// OnUnknown is told about a message from the CLI that has no mapping (the shape flywheel).
+	OnUnknown func(where string, raw json.RawMessage)
+	Env       func() []string
+	Spawn     func(sessionID string) (env []string, started func(int), done func())
 }
 
 // SupportsACP reports whether this CLI version supports third-party personal ACP clients.

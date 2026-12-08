@@ -9,8 +9,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -56,6 +58,14 @@ func (rt *Runtime) Steer(in session.TurnInput) error     { return rt.dispatch(in
 func (rt *Runtime) dispatch(in session.TurnInput, steer bool) error {
 	rt.control.Lock()
 	defer rt.control.Unlock()
+	if name, ok := strings.CutPrefix(strings.TrimSpace(in.Text), "/"); ok {
+		if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+			name = name[:i]
+		}
+		if why := rt.cfg.RefuseCommands[strings.ToLower(name)]; why != "" {
+			return errors.New(why)
+		}
+	}
 	blocks, err := promptBlocks(in)
 	if err != nil {
 		return err
@@ -121,10 +131,12 @@ func (rt *Runtime) active() bool { return len(rt.prompts) > 0 || rt.driven }
 
 func (rt *Runtime) beginTurn() {
 	rt.turnStatus = session.TurnCompleted
+	rt.interrupted = false
 	rt.failure = nil
 	rt.usage = nil
 	rt.result, rt.rpcError = nil, nil
-	rt.tools = map[string]*Tool{}
+	rt.tools, rt.toolOrder = map[string]*Tool{}, nil
+	rt.planKey = ""
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnStarted})
 }
 func (rt *Runtime) Interrupt() error {
@@ -138,7 +150,7 @@ func (rt *Runtime) Interrupt() error {
 	if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 		return err
 	}
-	rt.turnStatus = session.TurnInterrupted
+	rt.turnStatus, rt.interrupted = session.TurnInterrupted, true
 	rt.cancelRequests()
 	return nil
 }
@@ -191,7 +203,10 @@ func (rt *Runtime) cancelRequests() {
 func (rt *Runtime) end() {
 	rt.finishText()
 	rt.cancelRequests()
-	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Result: rt.result, Error: rt.rpcError}
+	// Calls are closed by how the agent ended the turn, before the flavour has its say on how
+	// the turn is reported.
+	rt.closeTools(rt.turnStatus)
+	t := Turn{Status: rt.turnStatus, Failure: rt.failure, Usage: rt.usage, Interrupted: rt.interrupted, Result: rt.result, Error: rt.rpcError}
 	rt.flavour.TurnEnding(&State{rt}, &t)
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnEnded, Status: t.Status, Failure: t.Failure, Usage: t.Usage})
 	rt.ended++

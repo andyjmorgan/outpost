@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,12 @@ func (f *fake) Notification(s *State, method string, params json.RawMessage) boo
 		return false
 	}
 	return true
+}
+
+// The notification's own _meta comes with an update: here it says how the update is to be read.
+func (f *fake) Update(s *State, update, meta json.RawMessage) bool {
+	var m struct{ Hidden bool }
+	return !f.plain && json.Unmarshal(meta, &m) == nil && m.Hidden
 }
 
 func (f *fake) ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool {
@@ -383,6 +390,185 @@ func TestFlavourSteerToolAndTurnEnd(t *testing.T) {
 	}
 }
 
+// items is the latest state of each item in events, by key, as "type status body".
+func items(events []session.AdapterEvent) map[string]string {
+	got := map[string]string{}
+	for _, e := range events {
+		if e.Item != nil {
+			got[e.Item.Key] = e.Item.Type + " " + e.Item.Status + " " + string(e.Item.Body)
+		}
+	}
+	return got
+}
+
+func TestPlanUpdateIsOnePlanItem(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	var keys []string
+	for range 2 {
+		if err := rt.StartTurn(session.TurnInput{Text: "plan"}); err != nil {
+			t.Fatal(err)
+		}
+		events := turn(t, rt)
+		if len(events) != 3 || events[0].Item == nil || events[0].Item.Status != session.ItemRunning || events[0].Item.Key != events[1].Item.Key {
+			t.Fatalf("plan: %+v", events)
+		}
+		// The second list replaces the first in the same item, which is done when every step is.
+		want := `plan completed {"steps":[{"status":"completed","text":"Read the code"},{"status":"completed","text":"Fix the bug"}]}`
+		if got := items(events); len(got) != 1 || got[events[0].Item.Key] != want {
+			t.Fatalf("plan: %v", got)
+		}
+		keys = append(keys, events[0].Item.Key)
+	}
+	if keys[0] == keys[1] {
+		t.Fatal("a later turn's plan overwrote an earlier one's")
+	}
+}
+
+func TestDiffContentIsFileChange(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{})
+	if err := rt.StartTurn(session.TurnInput{Text: "edit"}); err != nil {
+		t.Fatal(err)
+	}
+	events := turn(t, rt)
+	if first := events[0].Item; first == nil || first.Type != "file_change" || first.Status != session.ItemRunning {
+		t.Fatalf("a call is a file change from the first diff it shows: %+v", events[0])
+	}
+	got := items(events)
+	hunk := `@@ -3,7 +3,7 @@\n line 3\n line 4\n line 5\n-line 6\n+line six\n line 7\n line 8\n line 9\n`
+	for key, want := range map[string]string{
+		"e1": `file_change completed {"changes":[{"diff":"` + hunk + `","kind":"update","path":"/repo/calc.py"}]}`,
+		// A file that did not exist is sent whole, as a client draws an added file.
+		"e2": `file_change completed {"changes":[{"diff":"print(1)\n","kind":"add","path":"/repo/new.py"}]}`,
+		// The failure's content has no diff: the call is still that file change, with the reason.
+		"e3": `file_change failed {"changes":[{"diff":"` + hunk + `","kind":"update","path":"/repo/calc.py"}],"error":"old text not found"}`,
+	} {
+		if got[key] != want {
+			t.Errorf("%s: %s", key, got[key])
+		}
+	}
+}
+
+func TestUnifiedDiff(t *testing.T) {
+	for _, c := range []struct {
+		old, new       string
+		oldLine, newLn int
+		want           string
+	}{
+		{"    return a - b", "    return a + b", 2, 2, "@@ -2,1 +2,1 @@\n-    return a - b\n+    return a + b\n"},
+		{"a\nb\n", "a\nb\nc\n", 0, 0, "@@ -1,2 +1,3 @@\n a\n b\n+c\n"},
+		{"a\nb\n", "b\n", 0, 0, "@@ -1,2 +1,1 @@\n-a\n b\n"},
+		{"", "a\n", 0, 0, "@@ -0,0 +1,1 @@\n+a\n"},
+		{"same\n", "same\n", 0, 0, ""},
+		// A newline added to or taken from the last line is a change, and the only one.
+		{"hello", "hello\n", 0, 0, "@@ -1,1 +1,1 @@\n-hello\n\\ No newline at end of file\n+hello\n"},
+		{"a\nb\n", "a\nb", 0, 0, "@@ -1,2 +1,2 @@\n a\n-b\n+b\n\\ No newline at end of file\n"},
+		// Part of a file, neither side ending in a newline: nothing is said about the end.
+		{"x\ny", "x\nz", 5, 5, "@@ -5,2 +5,2 @@\n x\n-y\n+z\n"},
+	} {
+		if got := unified(c.old, c.new, c.oldLine, c.newLn, itemTextLimit); got != c.want {
+			t.Errorf("unified(%q, %q) = %q", c.old, c.new, got)
+		}
+	}
+	// A hunk too long to keep is cut at a line, and its header counts the lines that are left.
+	if got, want := unified("a\nb\nc\n", "a\nB\nC\n", 0, 0, 9), "@@ -1,3 +1,1 @@\n a\n-b\n-c\n"; got != want {
+		t.Errorf("cut hunk = %q", got)
+	}
+}
+
+func TestFileChangesShareOneAllowance(t *testing.T) {
+	big := strings.Repeat(strings.Repeat("x", 99)+"\n", session.MaxItemBody/100/10)
+	empty := ""
+	tool := &Tool{}
+	for i := range 30 {
+		tool.Diffs = append(tool.Diffs, Diff{Path: fmt.Sprintf("/repo/%d", i), New: big})
+	}
+	// A file that was there and empty is changed, not added.
+	tool.Diffs = append(tool.Diffs, Diff{Path: "/repo/empty", Old: &empty, New: "a\n"})
+	body, err := json.Marshal(tool.Changes(""))
+	if err != nil || len(body) > session.MaxItemBody {
+		t.Fatalf("body is %d bytes of %d: %v", len(body), session.MaxItemBody, err)
+	}
+	changes := tool.Changes("")["changes"].([]Object)
+	if first := changes[0]["diff"].(string); changes[0]["kind"] != "add" || !strings.HasSuffix(first, "\n") || len(first) > itemTextLimit {
+		t.Errorf("first change: %v, %d bytes", changes[0]["kind"], len(first))
+	}
+	if last := changes[len(changes)-1]; last["kind"] != "update" {
+		t.Errorf("an empty file's change is %v", last["kind"])
+	}
+}
+
+func TestRefusedCommandIsNotSent(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{RefuseCommands: map[string]string{"always-approve": "set with the mode"}})
+	for _, text := range []string{"/always-approve on", "  /Always-Approve", "/always-approve\ton"} {
+		if err := rt.StartTurn(session.TurnInput{Text: text}); err == nil || err.Error() != "set with the mode" {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	if err := rt.StartTurn(session.TurnInput{Text: "/always-approved is a word"}); err != nil {
+		t.Errorf("another command: %v", err)
+	}
+}
+
+func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	if err := rt.StartTurn(session.TurnInput{Text: "dangle"}); err != nil {
+		t.Fatal(err)
+	}
+	events := turn(t, rt)
+	got := items(events)
+	// The turn completed without the call's result, so the call failed. The update for a call
+	// that was never announced is still an item.
+	if !strings.HasPrefix(got["d1"], "tool failed ") || !strings.HasPrefix(got["d2"], `tool failed {"input":null,"isError":true,"name":"unannounced"`) {
+		t.Fatalf("items: %v", got)
+	}
+	if last := events[len(events)-2]; last.Item == nil || last.Item.Key != "d1" {
+		t.Fatalf("the open call was not closed before the turn ended: %+v", last)
+	}
+
+	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, rt); e.Kind != session.EventTurnStarted {
+		t.Fatal(e)
+	}
+	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemRunning {
+		t.Fatal(e)
+	}
+	if err := rt.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemInterrupted {
+		t.Fatalf("the interrupted call was left running: %+v", e)
+	}
+	if e := next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
+		t.Fatal(e)
+	}
+}
+
+func TestStdoutLineThatIsNotJSON(t *testing.T) {
+	var seen []string // written on the reader's goroutine before the turn's end is sent
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, raw json.RawMessage) { seen = append(seen, where+" "+string(raw)) }})
+	if err := rt.StartTurn(session.TurnInput{Text: "noise"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := turn(t, rt); said(events) != "after the noise" || events[len(events)-1].Status != session.TurnCompleted {
+		t.Fatalf("the session did not outlive the line: %+v", events)
+	}
+	if !slices.Equal(seen, []string{`stdout line "warning: something that is not JSON"`}) {
+		t.Fatalf("reported %q", seen)
+	}
+}
+
+func TestUpdateMetaReachesFlavour(t *testing.T) {
+	rt := connect(t, &fake{}, Config{})
+	if err := rt.StartTurn(session.TurnInput{Text: "meta"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := turn(t, rt); said(events) != "shown" {
+		t.Fatalf("said %q", said(events))
+	}
+}
+
 func TestUnknownShapesReported(t *testing.T) {
 	var mu sync.Mutex
 	var seen []string
@@ -472,9 +658,12 @@ func TestImageBlocks(t *testing.T) {
 }
 
 func TestStartupAndReplacementCommands(t *testing.T) {
-	rt := connect(t, &fake{plain: true}, Config{})
+	rt := connect(t, &fake{plain: true}, Config{SkipCommands: []string{"context"}})
 	if !rt.HasSlashCommand("/compact") {
 		t.Fatal("lost command update before session identity")
+	}
+	if rt.HasSlashCommand("/context") {
+		t.Fatal("offered a command the adapter leaves out")
 	}
 	rt.receive(frame{Method: "session/update", Params: json.RawMessage(`{"sessionId":"other","update":{"sessionUpdate":"available_commands_update","availableCommands":[]}}`)})
 	if !rt.HasSlashCommand("/compact") {

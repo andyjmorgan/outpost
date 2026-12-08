@@ -4,7 +4,7 @@ import { quotaGroups, type Limit } from '../outpost/catalog'
 import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { HarnessGlyph, harnessNames } from './HarnessIcon'
+import { HarnessGlyph, harnessName } from './HarnessIcon'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 
 const clamp = (p: number) => Math.max(0, Math.min(100, p))
@@ -13,7 +13,7 @@ const ink = (p: number) => (p >= 90 ? 'text-danger' : p >= 75 ? 'text-warning' :
 const RINGS = [13.5, 8.5, 3.5]
 
 function accountLabel(a: Account) {
-  return [harnessNames[a.harness], ...a.machines].join(' · ')
+  return [harnessName(a.harness), ...a.machines].join(' · ')
 }
 
 function summaryLimits(a: Account) {
@@ -80,7 +80,7 @@ function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTML
     <div className="flex items-center gap-2.5">
       <HarnessGlyph harness={a.harness} px={28} />
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold">{harnessNames[a.harness]}</h3>
+        <h3 className="text-sm font-semibold">{harnessName(a.harness)}</h3>
         <p className="break-words text-xs text-muted-foreground">{[a.usage.plan, ...a.machines].filter(Boolean).join(' · ')}</p>
       </div>
     </div>

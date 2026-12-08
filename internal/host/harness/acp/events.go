@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -28,7 +29,140 @@ type Tool struct {
 	ExitCode                          *int
 	Input                             json.RawMessage
 	Locations                         []string
+	// Diffs are the file changes the call's content showed last. A later update whose content
+	// has none (a failure's message, say) leaves them, so the call stays a file change.
+	Diffs []Diff
 }
+
+// Diff is one file's change as a tool call's content gives it: the text before and after.
+// Old is nil for a file that did not exist. The lines are where each text starts in its
+// file, when the flavour knows; the protocol does not say.
+type Diff struct {
+	Path             string
+	Old              *string `json:"oldText"`
+	New              string  `json:"newText"`
+	OldLine, NewLine int     `json:"-"`
+}
+
+// Changes is a file_change item's body for a call that showed diffs. failure is why the call
+// failed, when it did. The changes share one allowance, so that a call with many large diffs
+// still makes an item that can be kept.
+func (t *Tool) Changes(failure string) Object {
+	changes := make([]Object, 0, len(t.Diffs))
+	left := changesLimit
+	for _, d := range t.Diffs {
+		kind, old := "update", ""
+		if d.Old != nil {
+			old = *d.Old
+		}
+		room := min(itemTextLimit, left)
+		var diff string
+		// A client draws an added or deleted file from its whole text, not from a diff. A file
+		// that was there and empty is changed, not added.
+		switch {
+		case t.Kind == "delete":
+			kind, diff = "delete", boundedHead(old, room)
+		case d.Old == nil:
+			kind, diff = "add", boundedHead(d.New, room)
+		default:
+			diff = unified(old, d.New, d.OldLine, d.NewLine, room)
+		}
+		left -= len(diff)
+		changes = append(changes, Object{"path": d.Path, "kind": kind, "diff": diff})
+	}
+	body := Object{"changes": changes}
+	if failure != "" {
+		body["error"] = failure
+	}
+	return body
+}
+
+// All of one item's diffs together: half of what an item may hold, the rest being for JSON
+// escaping and the item's other fields.
+const changesLimit = session.MaxItemBody / 2
+
+// boundedHead is s, or as many of its first whole lines as fit in limit bytes.
+func boundedHead(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	if i := strings.LastIndexByte(s[:max(limit, 0)], '\n'); i >= 0 {
+		return s[:i+1]
+	}
+	return ""
+}
+
+// What diff prints under a last line that does not end in a newline.
+const noNewline = "\\ No newline at end of file\n"
+
+// unified is one hunk taking old to new, with up to three unchanged lines either side, and no
+// more than limit bytes of lines: a longer hunk is cut short and its header counts what is left,
+// so it is still a hunk a client can draw. It is not a minimal diff: everything between the first
+// and last changed line is replaced.
+func unified(old, new string, oldLine, newLine, limit int) string {
+	// The texts are often part of a file, so a last line without a newline is only marked when
+	// the two sides differ in it: that is a change, and the only one a newline at the end makes.
+	const open = "\x00"
+	ragged := old != "" && new != "" && strings.HasSuffix(old, "\n") != strings.HasSuffix(new, "\n")
+	lines := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		l := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+		if ragged && !strings.HasSuffix(s, "\n") {
+			l[len(l)-1] += open
+		}
+		return l
+	}
+	a, b := lines(old), lines(new)
+	head := 0
+	for head < len(a) && head < len(b) && a[head] == b[head] {
+		head++
+	}
+	tail := 0
+	for tail < len(a)-head && tail < len(b)-head && a[len(a)-1-tail] == b[len(b)-1-tail] {
+		tail++
+	}
+	if head == len(a) && head == len(b) {
+		return ""
+	}
+	const context = 3
+	from, after := max(head-context, 0), min(tail, context)
+	var out strings.Builder
+	oldN, newN := 0, 0
+	full := false
+	put := func(sign string, ls []string) {
+		for _, l := range ls {
+			text, mark := strings.CutSuffix(l, open)
+			line := sign + text + "\n"
+			if mark {
+				line += noNewline
+			}
+			if full = full || out.Len()+len(line) > limit; full {
+				return
+			}
+			out.WriteString(line)
+			if sign != "+" {
+				oldN++
+			}
+			if sign != "-" {
+				newN++
+			}
+		}
+	}
+	put(" ", a[from:head])
+	put("-", a[head:len(a)-tail])
+	put("+", b[head:len(b)-tail])
+	put(" ", a[len(a)-tail:len(a)-tail+after])
+	start := func(line, n int) int {
+		if n == 0 {
+			return 0 // an empty side is numbered from nothing, as diff does
+		}
+		return max(line, 1) + from
+	}
+	return fmt.Sprintf("@@ -%d,%d +%d,%d @@\n", start(oldLine, oldN), oldN, start(newLine, newN), newN) + out.String()
+}
+
 type location struct{ Path string }
 type permissionOption struct {
 	OptionID string `json:"optionId"`
@@ -48,6 +182,7 @@ type update struct {
 	Locations                                            []location
 	Content                                              json.RawMessage
 	RawInput, RawOutput                                  json.RawMessage
+	Entries                                              []struct{ Content, Status string }
 }
 
 func (rt *Runtime) receive(f frame) {
@@ -78,6 +213,7 @@ func (rt *Runtime) receive(f frame) {
 		var head struct {
 			SessionID string
 			Update    json.RawMessage
+			Meta      json.RawMessage `json:"_meta"`
 		}
 		if json.Unmarshal(f.Params, &head) != nil {
 			return
@@ -86,7 +222,7 @@ func (rt *Runtime) receive(f frame) {
 		_ = json.Unmarshal(head.Update, &kind)
 		switch {
 		case head.SessionID == rt.sid && rt.sid != "":
-			if rt.flavour.Update(st, head.Update) {
+			if rt.flavour.Update(st, head.Update, head.Meta) {
 				return
 			}
 		case rt.sid != "" && head.SessionID != "":
@@ -120,6 +256,9 @@ func (rt *Runtime) receive(f frame) {
 		if u.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
 			list := make([]session.ComposerCommand, 0, len(u.AvailableCommands))
 			for _, c := range u.AvailableCommands {
+				if slices.Contains(rt.cfg.SkipCommands, c.Name) {
+					continue
+				}
 				list = append(list, session.ComposerCommand{Token: "/" + c.Name, Description: c.Description, ArgumentHint: c.Input.Hint})
 			}
 			if match {
@@ -395,7 +534,7 @@ func (rt *Runtime) Answer(key string, a session.Answer) error {
 			if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 				return err
 			}
-			rt.turnStatus = session.TurnInterrupted
+			rt.turnStatus, rt.interrupted = session.TurnInterrupted, true
 		}
 		return nil
 	}
@@ -434,6 +573,27 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 		if u.Title != "" {
 			rt.out.Send(session.AdapterEvent{Kind: session.EventMeta, Title: &u.Title})
 		}
+	case "plan":
+		// The agent's to-do list, whole each time. One item a turn holds the latest.
+		if !rt.active() {
+			return
+		}
+		rt.finishText()
+		if rt.planKey == "" {
+			rt.planKey = "plan:" + wire.NewUUID()
+		}
+		steps := make([]Object, 0, len(u.Entries))
+		status := session.ItemCompleted
+		for _, e := range u.Entries {
+			if e.Status != "in_progress" && e.Status != "completed" {
+				e.Status = "pending"
+			}
+			if e.Status != "completed" {
+				status = session.ItemRunning
+			}
+			steps = append(steps, Object{"text": e.Content, "status": e.Status})
+		}
+		rt.item(rt.planKey, "plan", status, Object{"steps": steps})
 	case "agent_message_chunk", "agent_thought_chunk":
 		if !rt.active() {
 			return
@@ -454,8 +614,10 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 		rt.finishText()
 		t := rt.tools[u.ToolCallID]
 		if t == nil {
+			// An update for a call never announced (one that failed validation, say) opens it.
 			t = &Tool{Status: session.ItemRunning}
 			rt.tools[u.ToolCallID] = t
+			rt.toolOrder = append(rt.toolOrder, u.ToolCallID)
 		}
 		t.Name = cmp.Or(u.Name, t.Name, u.Title, rt.cfg.Name+" tool")
 		t.Title = cmp.Or(u.Title, t.Title)
@@ -492,10 +654,18 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 				}
 			}
 		}
-		var blocks []struct{ Content content }
+		var blocks []struct {
+			Type string
+			Diff
+			Content content
+		}
 		if json.Unmarshal(u.Content, &blocks) == nil {
 			var parts []string
+			var diffs []Diff
 			for _, b := range blocks {
+				if b.Type == "diff" && b.Path != "" {
+					diffs = append(diffs, b.Diff)
+				}
 				if b.Content.Type == "text" {
 					parts = append(parts, b.Content.Text)
 				}
@@ -503,28 +673,61 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 			if len(parts) > 0 && (t.Kind != "execute" || t.Output == "") {
 				t.Output = strings.Join(parts, "\n")
 			}
-		}
-		if rt.flavour.ToolCall(&State{rt}, u.ToolCallID, t, raw) {
-			return
-		}
-		out, cut := boundedTail(t.Output)
-		if t.Kind == "execute" {
-			var in struct{ CommandLine, Cwd, ToolSummary string }
-			if json.Unmarshal(t.Input, &in) == nil && in.CommandLine != "" {
-				if t.ExitCode != nil && *t.ExitCode != 0 {
-					t.Status = session.ItemFailed
-				}
-				rt.item(u.ToolCallID, "command", t.Status, Object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
-				return
+			if len(diffs) > 0 {
+				t.Diffs = diffs
 			}
 		}
-		var input any = t.Input
-		if len(t.Input) > itemTextLimit {
-			input = Object{"omitted": true, "bytes": len(t.Input)}
-		}
-		rt.item(u.ToolCallID, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+		rt.reportTool(u.ToolCallID, t, raw)
 	default:
 		rt.unknown("update "+u.SessionUpdate, raw)
+	}
+}
+
+// reportTool reports a tool call as it now stands: the flavour's item for it, or else the
+// standard one.
+func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
+	if rt.flavour.ToolCall(&State{rt}, id, t, raw) {
+		return
+	}
+	out, cut := boundedTail(t.Output)
+	if len(t.Diffs) > 0 {
+		failure := ""
+		if t.Status == session.ItemFailed {
+			failure = out
+		}
+		rt.item(id, "file_change", t.Status, t.Changes(failure))
+		return
+	}
+	if t.Kind == "execute" {
+		var in struct{ CommandLine, Cwd, ToolSummary string }
+		if json.Unmarshal(t.Input, &in) == nil && in.CommandLine != "" {
+			if t.ExitCode != nil && *t.ExitCode != 0 {
+				t.Status = session.ItemFailed
+			}
+			rt.item(id, "command", t.Status, Object{"command": in.CommandLine, "cwd": in.Cwd, "description": in.ToolSummary, "output": out, "outputTruncated": cut, "exitCode": t.ExitCode, "background": false})
+			return
+		}
+	}
+	var input any = t.Input
+	if len(t.Input) > itemTextLimit {
+		input = Object{"omitted": true, "bytes": len(t.Input)}
+	}
+	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+}
+
+// closeTools settles each tool call the agent never finished reporting: one cut off by an
+// interrupt, or refused without a word, gets no last update. A call left open in a turn that
+// completed did not produce a result, so it failed; in any other turn it was cut off with it.
+func (rt *Runtime) closeTools(turn string) {
+	status := session.ItemInterrupted
+	if turn == session.TurnCompleted {
+		status = session.ItemFailed
+	}
+	for _, id := range rt.toolOrder {
+		if t := rt.tools[id]; t != nil && t.Status == session.ItemRunning {
+			t.Status = status
+			rt.reportTool(id, t, nil)
+		}
 	}
 }
 

@@ -168,6 +168,22 @@ func TestStartupCommands(t *testing.T) {
 	}
 }
 
+// A shape nothing maps is reported under the harness's name, as Claude's and Codex's are.
+func TestUnknownShapeReported(t *testing.T) {
+	a := fixture(t)
+	var seen []string // written on the reader's goroutine before the turn's end is sent
+	a.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
+	rt := connect(t, a, session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	if err := rt.StartTurn(session.TurnInput{Text: "odd"}); err != nil {
+		t.Fatal(err)
+	}
+	for e := next(t, rt); e.Kind != session.EventTurnEnded; e = next(t, rt) {
+	}
+	if len(seen) != 1 || seen[0] != "gemini update mystery_update" {
+		t.Fatalf("reported %q", seen)
+	}
+}
+
 // Effort is Antigravity's thought_level option. An empty choice goes back to what the session
 // started with.
 func TestModelAndEffortOptions(t *testing.T) {

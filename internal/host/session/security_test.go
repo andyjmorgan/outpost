@@ -168,6 +168,29 @@ func TestCrossingFullAccessReplacesAProcessWhoseApprovalsAreFixed(t *testing.T) 
 	if rt3 := turn(fa, id, "fourth", rt2); rt3.session.Mode != ModeFullAccess {
 		t.Fatalf("FullAccessAtStart did not restart entering full-access: mode=%q", rt3.session.Mode)
 	}
+
+	// A harness with modes that are launch flags (ModesAtStart) restarts into, out of and
+	// between them, and keeps the process between two modes it takes live or for a plan.
+	ms := newRig(t, false)
+	ms.fake.modesAtStart = []string{ModeAcceptEdits, ModeAuto}
+	id = ms.start("first") // full access, which this harness takes live
+	live := ms.untilCalls(1)
+	end(ms, id, live)
+	ms.must(ms.cmd(id, "session.configure", map[string]any{"mode": ModeAsk, "plan": true}))
+	if same := turn(ms, id, "second", nil); same != live {
+		t.Fatal("ModesAtStart restarted between two modes taken live")
+	}
+	end(ms, id, live)
+	prev := live
+	for _, mode := range []string{ModeAcceptEdits, ModeAuto, ModeAsk} {
+		ms.must(ms.cmd(id, "session.configure", map[string]any{"mode": mode, "plan": false}))
+		next := turn(ms, id, "to "+mode, prev)
+		if next.session.Mode != mode || !slices.Contains(prev.Calls(), "close") {
+			t.Fatalf("ModesAtStart did not restart for %s: mode=%q calls=%v", mode, next.session.Mode, prev.Calls())
+		}
+		end(ms, id, next)
+		prev = next
+	}
 }
 
 // A message cannot name a file the fence keeps every client out of as an image, however the

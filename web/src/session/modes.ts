@@ -52,6 +52,7 @@ export const MODES: Mode[] = [
  * The permission modes a harness offers on a machine. When the machine advertises a restricted
  * permissionModes list (for instance an older host that only runs Gemini in full-access, or an
  * older CLI without Auto), follow that list; Plan is available whenever a Gemini host supports Ask.
+ * Grok goes by its list the same way: a host that can run it advertises all four, so Plan too.
  */
 export function modesForHarness(harness: Harness, permissionModes?: readonly SessionMode[]): Mode[] {
   if (harness === "claude") return MODES;

@@ -8,9 +8,11 @@ import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'r
 import { api, hasSession } from './auth'
 
 // password_signin: a link to Keycloak's own page, for accounts given a password by hand.
+// grok: Grok is offered as an agent, on machines whose Grok CLI can run sessions. Sessions that
+// already run Grok are shown either way.
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-export type FeatureName = 'github' | 'machine_levels' | 'password_signin' | 'presence'
+export type FeatureName = 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

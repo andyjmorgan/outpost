@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GITHUB_CAPABILITY } from '../outpost/github'
-import { canOfferGitHub, defaultSessionBranch, validBranch, worktreePath } from './NewSessionDialog'
+import type { HostInfo } from '../outpost/hosts'
+import { canOfferGitHub, defaultSessionBranch, harnessesOf, validBranch, worktreePath } from './NewSessionDialog'
 
 describe('NewSessionDialog branch defaults', () => {
   it('uses an agent-neutral outpost/ prefix and places the leaf in .claude/worktrees', () => {
@@ -30,5 +31,29 @@ describe('canOfferGitHub', () => {
   it('offers GitHub when connected or awaiting reconnect on a capable machine', () => {
     expect(canOfferGitHub(true, { available: true, connected: true }, caps)).toBe(true)
     expect(canOfferGitHub(true, { available: true, connected: false, needsReconnect: true, login: 'octo' }, caps)).toBe(true)
+  })
+})
+
+describe('harnessesOf', () => {
+  const modes = ['full-access', 'auto', 'accept-edits', 'ask'] as const
+  const machine = (grok?: { version: string; permissionModes?: typeof modes }) =>
+    ({ scopes: [], host: { claude: { version: '2.1.0' }, codex: { version: '0.170.0' }, grok } }) as unknown as HostInfo
+  const ids = (info: HostInfo | null, flag: boolean) => harnessesOf(info, flag).map((h) => h.id)
+
+  it('leaves Grok out while its switch is off, whatever the machine reports', () => {
+    expect(ids(machine({ version: '2.0.15', permissionModes: modes }), false)).toEqual(['claude', 'codex'])
+    expect(harnessesOf(machine({ version: '2.0.15', permissionModes: modes }), false)).toEqual(harnessesOf(machine(), false))
+  })
+
+  it('offers Grok with its five modes when the switch is on and the machine can run it', () => {
+    const grok = harnessesOf(machine({ version: '2.0.15', permissionModes: modes }), true).find((h) => h.id === 'grok')
+    expect(grok).toMatchObject({ name: 'Grok', version: '2.0.15', installed: true, supported: true })
+    expect(grok?.modes.map((m) => m.id)).toEqual(['full-access', 'auto', 'accept-edits', 'ask', 'plan'])
+  })
+
+  it('leaves out a Grok CLI too old to drive, and a machine without one', () => {
+    expect(ids(machine({ version: '2.0.3' }), true)).toEqual(['claude', 'codex'])
+    expect(ids(machine(), true)).toEqual(['claude', 'codex'])
+    expect(ids(null, true)).toEqual(['claude', 'codex'])
   })
 })

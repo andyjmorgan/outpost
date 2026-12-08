@@ -42,6 +42,18 @@ it('keeps the Google and partner rings in their slots when windows are reordered
   expect(render([partnerOnly, ...others])).toMatch(/data-ring="3p-weekly"><circle[^>]+r="8.5"/)
 })
 
+it("draws Grok's one weekly window as one bar, and as one outer ring among wheels", () => {
+  const grok: Account = { key: 'grok', machines: ['Laptop'], harness: 'grok', usage: { fetchedAt: google.usage.fetchedAt, plan: 'SuperGrok', limits: [{ id: 'weekly', label: 'Weekly', usedPercent: 37, windowSeconds: 604800 }] } }
+  const bars = render([codex, grok])
+  expect(bars).toContain('aria-label="Grok · Laptop usage"')
+  expect(bars.match(/role="meter"/g)).toHaveLength(2)
+  expect(bars).toMatch(/aria-label="Weekly"[^>]+aria-valuenow="37"/)
+  const wheels = render([codex, { ...codex, key: 'codex-2' }, grok])
+  expect(wheels).toMatch(/aria-label="Grok · Laptop usage"[^>]+aria-valuenow="37" aria-valuetext="Weekly 37%"/)
+  expect(wheels.match(/data-ring="weekly"/g)).toHaveLength(1)
+  expect(wheels).toMatch(/data-ring="weekly"><circle[^>]+r="13.5"/)
+})
+
 it('shows four seats directly and reserves the fourth slot for overflow from five onwards', () => {
   const seats = Array.from({ length: 5 }, (_, i) => ({ ...codex, key: String(i), machines: [`Machine ${i}`] }))
   expect(render(seats.slice(0, 4)).match(/data-testid="usage-pair"/g)).toHaveLength(4)

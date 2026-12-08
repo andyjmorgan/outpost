@@ -1217,7 +1217,12 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 			err = rt.StartTurn(in)
 		}
 		if err != nil {
-			s.failTurn(ctx, sessionID, turnID, &Failure{Class: "transport", Message: err.Error()})
+			failure := &Failure{Class: "transport", Message: err.Error()}
+			// An adapter that knows why it could not start says so (signed out, say).
+			if said := (*Failure)(nil); errors.As(err, &said) {
+				failure = &Failure{Class: said.Class, Message: said.Message, ResetAt: said.ResetAt}
+			}
+			s.failTurn(ctx, sessionID, turnID, failure)
 		}
 		return err
 	})
@@ -1285,6 +1290,11 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		// How Outpost's tools are configured for the process also says whether it may call
 		// them all without asking, which only a session in full access may.
 		localKey += "\x00" + ModeFullAccess
+	}
+	if slices.Contains(caps.ModesAtStart, sess.Mode) {
+		// The mode is a launch flag of the process, so a process started for another mode
+		// cannot take it.
+		localKey += "\x00mode:" + sess.Mode
 	}
 	if l.rt != nil {
 		if revision == l.agentRevision && localKey == l.localMCP && (!caps.EffortAtStart || l.effort == effort) {

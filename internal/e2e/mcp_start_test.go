@@ -212,6 +212,9 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		{"from alone", func(i *mcptools.SessionStartInput) { i.From = "main" }, "from needs branch"},
 		{"empty prompt", func(i *mcptools.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
 		{"bad permissions", func(i *mcptools.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
+		{"no such agent", func(i *mcptools.SessionStartInput) { i.Agent = "gemini" }, "claude, codex, antigravity or grok"},
+		// The server's Grok switch is off here.
+		{"grok switched off", func(i *mcptools.SessionStartInput) { i.Agent = "grok" }, "Grok is not turned on"},
 		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
 		}, "update Outpost"},
