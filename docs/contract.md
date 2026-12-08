@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio
                         ▲
                     relay (ciphertext)
 ```
@@ -131,7 +131,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -653,8 +653,9 @@ Models and usage limits are not on the adapter: each harness has a separate cata
 (section 10).
 
 Capabilities are a handful of values, not a matrix: `Steer`, `QueueFirst` (section 5, "Commands"),
-`External`, `EffortAtStart` (a new effort needs the process restarted) and `Fork` (`turn`, `latest`
-or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
+`External`, `EffortAtStart` (a new effort needs the process restarted), `ModesAtStart` (the
+permission modes a launch flag selects, so moving into, out of or between them needs the process
+restarted; section 7) and `Fork` (`turn`, `latest` or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
 source's native conversation instead of starting one.
 
 Rules every adapter obeys:
@@ -717,25 +718,61 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
+**Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
+and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the
+client Gemini uses, plus xAI's `_x.ai/…` extensions. The wire ID is `grok`. It needs Grok CLI 2.0.15
+or later: an older one is reported in `host.info` with no permission modes, and nothing starts a
+session on it.
+
+- `session/new` and `session/resume` carry Outpost's notes to the agent in `_meta.rules`, and
+  Outpost's MCP servers as `outpost-session-local` and `outpost-session` (Grok also loads the MCP
+  servers of the user's Claude and Codex settings, where `outpost-local` and `outpost` may already
+  be). The hosted server needs a sign-in Grok cannot do for a server passed this way, so only the
+  local one answers.
+- The answer to `session/resume` carries the session ID only in `_meta.sessionId`; it must be the
+  stored native ID. A conversation the CLI no longer has is started again only when nothing was
+  said in it yet; with history it fails, so nothing is lost without a word.
+- A tool call arrives in two steps (its bare name, then a title, kind and input) under an ID with a
+  line break in it; `_meta["x.ai/tool"].name` says which tool it is. Shell commands become
+  `command` items, edits `file_change` items from ACP diffs, web searches `web_search`, and the
+  ACP plan a `plan` item.
+- No steering and no forking yet: a message sent while a turn runs is queued.
+- Grok's own questions (`_x.ai/ask_user_question`, `_x.ai/exit_plan_mode`, `_x.ai/mcp/elicit`) have
+  no Outpost request to become yet. Each is declined at once and a notice says so, so a turn never
+  waits on something nobody can see.
+- Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
+  `GET /api/v1/features`). With it off the MCP tools neither list nor start Grok. A host's local MCP
+  server reads the same variable from the host agent's environment.
+
 ## 7. Permission modes
 
-The table gives the Claude, Codex and Gemini mappings. Clients discover a host's supported Gemini
-modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or later;
-Plan is available whenever the host advertises `ask`).
+The table gives the Claude, Codex, Gemini and Grok mappings. Clients discover a host's supported
+Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
+later; Plan is available whenever the host advertises `ask`) and its Grok modes in
+`host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini |
-|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` |
-| plan | `plan` | not available | ACP mode `plan` |
+| Mode | Claude | Codex | Gemini | Grok |
+|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
 conversation before the next idle turn; switching among `ask`, `accept-edits`, `auto` and `plan`
 applies in place through `session/set_config_option`. ACP `session/request_permission` requests are
 forwarded as Outpost permission requests.
+
+Grok's `accept-edits` and `auto` are launch flags of `grok agent stdio` (`ModesAtStart`), so moving a
+Grok session into, out of or between them restarts its process and resumes its conversation before
+the next idle turn. Full access and Plan apply in place: full access is the CLI's own
+`/always-approve on` (and `off` to leave it), sent as a prompt that makes no model call and shows no
+turn, and Plan is `session/set_mode`. A resumed conversation does not say whether it was left in
+full access, so the first turn after a resume sets it either way. Grok's "always allow" answer to a
+command or an MCP tool is remembered for the project, not only the session; Outpost offers it under
+Grok's own wording.
 
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
 should still see. The Codex column differs from Fabric's presets, which left the sandbox at
@@ -1017,6 +1054,9 @@ the phone whoever is in an app, as it always did.
 - Claude: the `initialize` control response carries `models[]` (`value`, `displayName`,
   `supportsEffort`, `supportedEffortLevels`), `commands[]` and `account`.
 - Gemini reads the ID and label from `agy models` and groups the advertised reasoning levels by model.
+- Grok: `_x.ai/models/list` on a short-lived `grok agent stdio` gives `modelId`, `name`,
+  `description` and `_meta.reasoningEfforts`. Only xAI's own models are offered (`default`,
+  `grok-…`, `composer-…`): the list also names other providers' models that a standard plan cannot use.
 
 ```ts
 ModelsResult { models: Model[], fetchedAt }
@@ -1036,6 +1076,7 @@ UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, w
 Gemini uses the host's default sign-in. Its `agy usage --json` buckets carry a provider group,
 such as Gemini models or Claude and GPT models. Each group has separate five-hour and weekly
 windows. A missing reset time is omitted. Session context size travels in `Session.contextUsage`.
+Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name.
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
 (the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed
