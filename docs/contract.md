@@ -803,9 +803,12 @@ resumed (`thread/resume`).
 ## 9. What the server can see
 
 Session content is encrypted. An explicit `notify_operator` call can supply a separate
-lock-screen message that the relay forwards to Apple. The server also sees which machine a client
+lock-screen message that the relay forwards to Apple. A notice Outpost sends itself (a session
+reminder) carries a `reason` instead: the push holds only the key `notice.<reason>` (`aps.alert.loc-key`),
+and the phone words it from the app's own strings, so no text reaches the server or Apple. The
+server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
-name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
+name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
 With Apple push enabled and an app installation registered, the relay includes
@@ -971,8 +974,11 @@ encrypted channel, as an `operator.notice` notification (scope `view`):
 
 ```ts
 { id: string, sessionId?: string, kind: 'steer' | 'info', message?: string,
-  requestId?: string, at: string }
+  reason?: 'reminder', requestId?: string, at: string }
 ```
+
+`reason` marks a notice Outpost sends itself, in place of `message`: `reminder` when the owner's
+reminder about the session goes off (`session.remind`). Each client words it in its own language.
 
 And to the relay, as the `host.notifyOperator` request it has always sent, now with `kind`.
 A relay from before kinds refuses the field, and the agent sends again without it. The relay

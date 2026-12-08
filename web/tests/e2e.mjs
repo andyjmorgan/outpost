@@ -1880,12 +1880,13 @@ for (const engine of engines) {
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
     ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
-    // A session can be marked complete straight from the list, and reopened from the Complete group.
+    // A session can be marked complete from its row's menu, and reopened from the Complete group.
     await page.goto(base + '/activity')
     await page.locator('[data-group="idle"]').waitFor()
     await page.locator('[data-current-sessions] a').first().waitFor()
     const listed = await page.locator('[data-current-sessions] a').count()
-    const inPlay = await page.locator('[data-group="active"] [aria-label="Mark complete"]:visible, [data-group="idle"] [aria-label="Mark complete"]:visible').count()
+    const rowMenus = (group) => `[data-group="${group}"] [aria-label^="More for "]`
+    const inPlay = await page.locator(`${rowMenus('active')}:visible, ${rowMenus('idle')}:visible`).count()
     ok('on a desk the sidebar lists every session still in play', listed === inPlay, `${listed} of ${inPlay}`)
     // Resting the mouse on a sidebar row shows a card with what the session is, in full.
     await page.locator('[data-current-sessions] a').first().hover()
@@ -1896,15 +1897,17 @@ for (const engine of engines) {
     await page.mouse.move(600, 400)
     await peek.waitFor({ state: 'detached' })
     ok('every row says what its agent is doing', (await page.locator('[data-group="idle"] [data-state]').count()) > 0 || (await page.getByText('Idle', { exact: true }).count()) > 0)
-    const idleBefore = await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()
-    await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').first().click()
+    const idleBefore = await page.locator(`${rowMenus('idle')}:visible`).count()
+    await page.locator(`${rowMenus('idle')}:visible`).first().click()
+    await page.getByRole('menuitem', { name: 'Mark complete' }).click()
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
-    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label="Mark complete"]').length < n, idleBefore)
-    ok('a session is marked complete from the list', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore - 1)
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label^="More for "]').length < n, idleBefore)
+    ok('a session is marked complete from the list', (await page.locator(`${rowMenus('idle')}:visible`).count()) === idleBefore - 1)
     await page.getByRole('button', { name: /^Complete/ }).click()
-    await page.locator('[data-group="complete"] [aria-label="Reopen"]:visible').first().click()
+    await page.locator(`${rowMenus('complete')}:visible`).first().click()
+    await page.getByRole('menuitem', { name: 'Reopen' }).click()
     await page.waitForFunction(() => !document.querySelector('[data-group="complete"]'))
-    ok('and reopened from the Complete group', (await page.locator('[data-group="idle"] [aria-label="Mark complete"]:visible').count()) === idleBefore)
+    ok('and reopened from the Complete group', (await page.locator(`${rowMenus('idle')}:visible`).count()) === idleBefore)
 
     // Preferences belong to the account: what new sessions start with. They are a page of their own.
     const account = async () => {

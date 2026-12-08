@@ -32,6 +32,12 @@ describe('a notice from a session\'s agent', () => {
     expect(did).toEqual(['toast Fix the build | Nightly job finished. · studio | info | /m/box/s/ses_1', 'seen box ses_1 -'])
   })
 
+  it('words a reminder itself, with the session it is about', () => {
+    const { env, did } = fake({ active: () => false, desktop: true })
+    showOperatorNotice(notice({ message: undefined, reason: 'reminder' }), env)
+    expect(did).toEqual(['nearby notice/n1 | Fix the build | Reminder · studio | /m/box/s/ses_1'])
+  })
+
   it('has words of its own when the agent gave none', () => {
     const { env, did } = fake()
     showOperatorNotice(notice({ message: undefined }), env)

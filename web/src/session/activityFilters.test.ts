@@ -50,3 +50,11 @@ it('summarizes actual values and disambiguates repositories sharing a name', () 
   expect(activityFilterSummary(['alpha/outpost'], options.repositories).short).toBe('alpha/outpost')
   expect(activityFilterSummary([], options.repositories)).toEqual({ short: '', full: '' })
 })
+
+it('keeps only flagged sessions when asked, alongside the other filters', () => {
+  const flagged = (r: ActivityRow) => ['a', 'c'].includes(r.session.id)
+  expect(ids(filterActivity(rows, { machines: [], repositories: [], flagged: true }, flagged))).toEqual(['a', 'c'])
+  expect(ids(filterActivity(rows, { machines: ['two'], repositories: [], flagged: true }, flagged))).toEqual(['c'])
+  // Without a way to tell, nothing counts as flagged.
+  expect(filterActivity(rows, { machines: [], repositories: [], flagged: true })).toEqual([])
+})

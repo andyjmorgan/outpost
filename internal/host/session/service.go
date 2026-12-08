@@ -45,6 +45,8 @@ type Service struct {
 	wakeMu      sync.Mutex
 	ChangeWake  func(context.Context, string, *time.Time) error
 	CanWake     func(string) bool
+	// Notify sends the owner's devices a notification about a session (a reminder going off).
+	Notify func(context.Context, wire.HostNotifyOperatorParams) error
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
@@ -296,7 +298,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 var CommandOps = []string{
 	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
-	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry",
+	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry", RemindCapability,
 }
 
 // ExecuteAs carries out a command for a caller allowed only what may says. The same command id
@@ -325,6 +327,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	if cmd.SessionID == "" {
 		return 0, errf("invalid", "%s needs a session", cmd.Op)
+	}
+	if cmd.Op == RemindCapability {
+		return s.remind(ctx, cmd)
 	}
 	var withdrawTokens []string
 	defer func() {
@@ -524,7 +529,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
-		pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID)
+		// The session's wakes and its reminder go with it.
+		pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=? UNION ALL SELECT token FROM session_reminders WHERE session_id=?", sess.ID, sess.ID)
 		w.Changes = append(w.Changes, Removed{SessionID: sess.ID})
 	default:
 		return 0, errf("invalid", "unknown command %q", cmd.Op)

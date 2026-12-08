@@ -281,6 +281,30 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing linked operator push")
 	}
+	// A reminder carries no words: the phone takes them from its own strings, by loc-key.
+	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":20,"method":"host.notifyOperator","params":{"reason":"reminder","sessionId":%q}}`, id))
+	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), `"result":{}`) {
+		t.Fatalf("reminder: %s %v", b, err)
+	}
+	select {
+	case got := <-sent:
+		if got != `/3/device/aa {"aps":{"alert":{"loc-key":"notice.reminder"},"sound":"default"},"hostId":"machine","sessionId":"`+id+`","reason":"reminder"}` {
+			t.Fatal(got)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing reminder push")
+	}
+	for n, params := range []string{
+		`{"reason":"reminder"}`, // about no session
+		fmt.Sprintf(`{"reason":"reminder","sessionId":%q,"message":"words"}`, id),
+		fmt.Sprintf(`{"reason":"reminder","sessionId":%q,"requestId":%q}`, id, requestID),
+		fmt.Sprintf(`{"reason":"birthday","sessionId":%q}`, id),
+	} {
+		write(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"host.notifyOperator","params":%s}`, 30+n, params))
+		if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "invalid operator notification") {
+			t.Fatalf("%s: %s %v", params, b, err)
+		}
+	}
 	// An agent that pings about the request it is waiting on, a moment after the request's own
 	// alert went out: once is enough.
 	write(fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"host.notifyOperator","params":{"sessionId":%q,"requestId":%q}}`, id, requestID))

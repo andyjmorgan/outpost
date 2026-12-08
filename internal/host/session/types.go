@@ -209,6 +209,8 @@ type Session struct {
 	ReloadedAt   *time.Time       `json:"reloadedAt,omitempty"`
 	// ForkedFrom is set on a session that was branched off another one.
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
+	// Reminder is the owner's reminder about this session, while one is set.
+	Reminder *Reminder `json:"reminder,omitempty"`
 }
 
 // ForkedFrom says where a forked session came from. The fork carries the source's conversation

@@ -233,6 +233,9 @@ func (s *Store) strings(ctx context.Context, query string, args ...any) ([]strin
 func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
+	if ok, err := s.deliverReminder(ctx, token); ok {
+		return err
+	}
 	var id, stamp, caller, message string
 	err := s.store.db.QueryRowContext(ctx, "SELECT session_id,due_at,caller,message FROM agent_pending_wakes WHERE token=?", token).Scan(&id, &stamp, &caller, &message)
 	if errors.Is(err, sql.ErrNoRows) {

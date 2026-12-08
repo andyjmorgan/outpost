@@ -20,6 +20,7 @@ import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
+import { ForkDialog } from '../session/ForkDialog'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
@@ -234,28 +235,21 @@ function SessionPage() {
   const [deleteError, setDeleteError] = useState('')
   const cleanup = sessionWorktree(session)
   const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
+  // Opening a session whose reminder has gone off is seeing it: the reminder is done.
+  const reminderFired = snap.session?.reminder?.firedAt
+  const canRemind = canSteer && !!machine?.capabilities?.includes('session.remind')
+  useEffect(() => {
+    if (reminderFired && canRemind) void command(hostId, 'session.remind', sessionId, {}).catch(() => {})
+  }, [reminderFired, canRemind, hostId, sessionId])
   const navigate = useNavigate()
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
-  const [forking, setForking] = useState<{ itemId: string; name: string; busy?: boolean } | null>(null)
+  const [forking, setForking] = useState<{ itemId: string; title: string } | null>(null)
   // Read when the button is pressed, so a row kept from an earlier render still names the fork
   // after the session's current title.
   const titleNow = useRef('')
   titleNow.current = snap.session ? sessionTitle(snap.session) : ''
-  const forkFrom = useCallback((item: Item) => (forkable.has(item.id) ? () => setForking({ itemId: item.id, name: forkName(titleNow.current) }) : undefined), [forkable])
-  const fork = async () => {
-    if (!forking?.name.trim() || forking.busy) return
-    const id = 'ses_' + crypto.randomUUID()
-    setForking({ ...forking, busy: true })
-    try {
-      await command(hostId, 'session.fork', sessionId, { sessionId: id, fromItemId: forking.itemId, title: forking.name.trim() })
-      setForking(null)
-      navigate(chatPath(hostId, { id }))
-    } catch (e) {
-      toast.error(refusal(e))
-      setForking((f) => f && { ...f, busy: false })
-    }
-  }
+  const forkFrom = useCallback((item: Item) => (forkable.has(item.id) ? () => setForking({ itemId: item.id, title: titleNow.current }) : undefined), [forkable])
 
   const run = useCallback(
     (op: string, args: CommandArgs): Promise<boolean> =>
@@ -853,33 +847,17 @@ function SessionPage() {
         </Dialog>
       )}
       {forking && (
-        <Dialog open onOpenChange={(open) => !open && !forking.busy && setForking(null)}>
-          <DialogContent className="max-w-md" aria-describedby={undefined}>
-            <form
-              className="contents"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void fork()
-              }}
-            >
-              <DialogHeader>
-                <DialogTitle>Fork session</DialogTitle>
-              </DialogHeader>
-              <DialogBody>
-                <Input aria-label="Session name" autoFocus value={forking.name} onChange={(e) => setForking({ ...forking, name: e.target.value })} onFocus={(e) => e.target.select()} />
-              </DialogBody>
-              <DialogFooter>
-                <Button type="button" variant="outline" disabled={forking.busy} onClick={() => setForking(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={!forking.name.trim() || forking.busy}>
-                  {forking.busy && <LoaderCircle className="animate-spin" />}
-                  Fork
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <ForkDialog
+          hostId={hostId}
+          sessionId={sessionId}
+          title={forking.title}
+          fromItemId={forking.itemId}
+          onClose={() => setForking(null)}
+          onForked={(id) => {
+            setForking(null)
+            navigate(chatPath(hostId, { id }))
+          }}
+        />
       )}
       <ConfirmDialog
         open={deleting}

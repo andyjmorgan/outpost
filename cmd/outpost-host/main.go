@@ -624,6 +624,7 @@ func cmdRun(args []string) error {
 	})
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
+		a.Sessions2.Notify = notifyOwner(a, peers, client)
 	}
 	local.serve(ctx, a, peers, owner, client)
 	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
@@ -736,22 +737,7 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
 	l.srv.Directory, l.srv.Owner = peers.Directory, owner
 	l.srv.GitHub = relay.GitHubList
-	l.srv.NotifyOperator = func(ctx context.Context, p wire.HostNotifyOperatorParams) error {
-		if p.Message == nil && p.SessionID != nil && a.Sessions2 != nil {
-			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
-		}
-		// The owner's own clients first, over their encrypted channels: the relay cannot write
-		// into those, and it waits for a client in use to say it showed this. Nobody connected
-		// is no failure; the relay then alerts the phone.
-		kind := wire.NoticeKindSteer
-		if p.Kind != nil {
-			kind = *p.Kind
-		}
-		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
-			ID: wire.NewUUID(), SessionID: p.SessionID, Kind: kind, Message: p.Message, RequestID: p.RequestID, At: wire.Time(time.Now()),
-		})
-		return relay.NotifyOperator(ctx, p)
-	}
+	l.srv.NotifyOperator = notifyOwner(a, peers, relay)
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)
 		if err != nil {
@@ -761,6 +747,26 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	}
 	go l.srv.Serve(ctx)
 	log.Printf("outpost-local listening on %s", l.srv.Path())
+}
+
+// notifyOwner tells the owner about a session: an agent's notify_operator, or a reminder going
+// off. Their own clients first, over their encrypted channels: the relay cannot write into
+// those, and it waits for a client in use to say it showed this. Nobody connected is no
+// failure; the relay then alerts the phone.
+func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, wire.HostNotifyOperatorParams) error {
+	return func(ctx context.Context, p wire.HostNotifyOperatorParams) error {
+		if p.Message == nil && p.Reason == nil && p.SessionID != nil && a.Sessions2 != nil {
+			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
+		}
+		kind := wire.NoticeKindSteer
+		if p.Kind != nil {
+			kind = *p.Kind
+		}
+		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
+			ID: wire.NewUUID(), SessionID: p.SessionID, Kind: kind, Message: p.Message, Reason: p.Reason, RequestID: p.RequestID, At: wire.Time(time.Now()),
+		})
+		return relay.NotifyOperator(ctx, p)
+	}
 }
 
 // webOrigin is the web app's origin for a control plane or socket URL.
