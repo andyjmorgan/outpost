@@ -31,11 +31,11 @@ struct OutpostColors: Equatable, Sendable {
         background: Color(hex: 0xFCFCFC), foreground: Color(hex: 0x18181B), card: Color(hex: 0xFFFFFF),
         elevated: Color(hex: 0xF4F4F5), sidebar: Color(hex: 0xFAFAFA), code: Color(hex: 0xF4F4F5),
         codeForeground: Color(hex: 0x18181B), border: Color(hex: 0xE4E4E7), borderStrong: Color(hex: 0xD4D4D8),
-        mutedForeground: Color(hex: 0x71717A), faintForeground: Color(hex: 0xA1A1AA), accent: Color(hex: 0x4F735D),
+        mutedForeground: Color(hex: 0x696971), faintForeground: Color(hex: 0xA1A1AA), accent: Color(hex: 0x4F735D),
         accentStrong: Color(hex: 0x42634F), accentSubtle: Color(hex: 0xE5ECE7), onAccent: Color(hex: 0xFFFFFF),
-        success: Color(hex: 0x059669), warning: Color(hex: 0xD97706), danger: Color(hex: 0xDC2626),
-        info: Color(hex: 0x2563EB), plum: Color(hex: 0xC026D3), successStrong: Color(hex: 0x097D59),
-        warningStrong: Color(hex: 0xB2640A), dangerStrong: Color(hex: 0xB52324), infoStrong: Color(hex: 0x2254C1)
+        success: Color(hex: 0x047857), warning: Color(hex: 0xB45309), danger: Color(hex: 0xC81E1E),
+        info: Color(hex: 0x2563EB), plum: Color(hex: 0xA21CAF), successStrong: Color(hex: 0x08654B),
+        warningStrong: Color(hex: 0x95470D), dangerStrong: Color(hex: 0xA51D1D), infoStrong: Color(hex: 0x2254C1)
     )
 
     /// Borders stay translucent white so they adapt to the surface under them.

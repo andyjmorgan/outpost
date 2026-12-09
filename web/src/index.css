@@ -28,7 +28,8 @@
 /* Boring: plain black and white. Zinc neutrals on white in light, neutrals on true black in
    dark; the .dark class on <html> switches between them. Sage is the one brand hue kept, for the
    primary action, the input focus, links and the on switch. Status hues are saturated against
-   the neutral ground, and always come with a dot, a word or an icon. */
+   the neutral ground, and always come with a dot, a word or an icon. Text colours reach 4.5:1 on
+   every ground they are used on, except faint-foreground, which is for hints only. */
 :root {
   /* The terminal: its own colours, as on iOS (TerminalPalette.swift). */
   --term: #ffffff;
@@ -39,7 +40,7 @@
   --term-chrome-foreground: #111111;
   --term-chrome-muted: #666666;
   --term-hairline: #e5e5e5;
-  --term-note: #999999;
+  --term-note: #707070;
   --background: #fcfcfc;
   --foreground: #18181b;
   --card: #ffffff;
@@ -49,17 +50,17 @@
   --code-foreground: #18181b;
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
-  --muted-foreground: #71717a;
+  --muted-foreground: #696971;
   --faint-foreground: #a1a1aa;
   --accent: #4f735d;
   --accent-strong: #42634f;
   --accent-subtle: #e5ece7;
   --on-accent: #ffffff;
-  --success: #059669;
-  --warning: #d97706;
-  --danger: #dc2626;
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #c81e1e;
   --info: #2563eb;
-  --plum: #c026d3;
+  --plum: #a21caf;
   color-scheme: light;
 }
 .dark {
@@ -71,7 +72,7 @@
   --term-chrome-foreground: #ffffff;
   --term-chrome-muted: #8a8a8a;
   --term-hairline: #262626;
-  --term-note: #6b6b6b;
+  --term-note: #7a7a7a;
   --background: #000000;
   --foreground: #f5f5f5;
   --card: #111111;
