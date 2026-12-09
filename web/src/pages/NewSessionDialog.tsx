@@ -26,6 +26,7 @@ import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from
 import { useFeature } from "../features";
 import { HarnessGlyph, HarnessIcon, type Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
+import { useAwaitingSignIn } from "../auth";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
@@ -250,6 +251,7 @@ export function NewSessionDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const signingIn = useAwaitingSignIn();
   const [machines, setMachines] = useState<MachineRow[] | null>(null);
   const [hostId, setHostId] = useState<string | undefined>(initialHostId);
   const [link, setLink] = useState<{
@@ -896,7 +898,9 @@ export function NewSessionDialog({
                       {conn
                         ? tilde(folder, home) || "Choose"
                         : hostId
-                          ? "Connecting…"
+                          ? signingIn
+                            ? "Waiting for sign-in…"
+                            : "Connecting…"
                           : "—"}
                     </span>
                     <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />

@@ -19,6 +19,7 @@ import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
+import { SignInWait } from './SignInWait'
 
 
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
@@ -327,6 +328,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       }>
         <div inert={!desktop && open} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <NeedsYou />
+          <SignInWait />
           {fill ? (
             // A session fills the screen: the conversation scrolls, the composer stays put.
             <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>

@@ -15,6 +15,7 @@ import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
 import { FolderPanel } from './FolderPanel'
 import { useHost } from './useHost'
+import { useAwaitingSignIn } from '../auth'
 import { tilde } from '../lib'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
@@ -31,6 +32,7 @@ function BackLink({ to, children }: { to: string; children: string }) {
 export function MachinePage() {
   const hostId = useParams().hostId!
   const host = useHost(hostId)
+  const signingIn = useAwaitingSignIn()
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [relay, setRelay] = useState<RelayHost | undefined>()
@@ -114,7 +116,9 @@ export function MachinePage() {
               ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}`
               : host.status === 'error' && !host.retrying
                 ? 'Not connected'
-                : 'Connecting…'}
+                : signingIn
+                  ? 'Waiting for sign-in…'
+                  : 'Connecting…'}
           </span>
         </ListBar>
         <ListHead cols={COLS}>

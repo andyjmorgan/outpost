@@ -6,6 +6,7 @@
 // comes back says "this account, on this key". A machine checks that token itself; the Outpost
 // server only carries it.
 
+import { useSyncExternalStore } from 'react'
 import { ErrorResponse, OidcClient, User, UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts'
 import { loadIdentity } from './outpost/keystore'
 import { DESKTOP_CALLBACK, DESKTOP_SIGNED_OUT, isDesktop, openExternal } from './desktop'
@@ -137,8 +138,41 @@ export async function identityToken(): Promise<string> {
     throw new IdentityError('clock_skew')
   }
   sessionStorage.setItem(REAUTH_AT, String(Date.now()))
-  await login()
+  // On the desktop the system browser opens and this window stays where it is. Say so: otherwise
+  // the page sits on "Connecting…" until the browser comes back, or for good if it never does.
+  if (isDesktop) setAwaitingSignIn(true)
+  try {
+    await login()
+  } catch (e) {
+    if (isDesktop) setAwaitingSignIn(false)
+    throw e
+  }
   return new Promise<string>(() => {})
+}
+
+// The desktop window is waiting for a sign-in it opened in the system browser. A fresh load
+// (the browser coming back) starts this at false again.
+let awaitingSignIn = false
+const signInWaiters = new Set<() => void>()
+
+function setAwaitingSignIn(on: boolean) {
+  if (awaitingSignIn === on) return
+  awaitingSignIn = on
+  signInWaiters.forEach((fn) => fn())
+}
+
+/** Whether the desktop app has opened the system browser and this window is waiting for it. */
+export const awaitingSignInNow = () => awaitingSignIn
+
+/** Subscribes to {@link awaitingSignInNow}. */
+export function useAwaitingSignIn(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      signInWaiters.add(fn)
+      return () => signInWaiters.delete(fn)
+    },
+    awaitingSignInNow,
+  )
 }
 
 const REAUTH_AT = 'outpost-reauth-at'

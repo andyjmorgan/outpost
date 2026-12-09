@@ -17,6 +17,7 @@ import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
+import { useAwaitingSignIn } from '../auth'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
@@ -107,6 +108,7 @@ function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
+  const signingIn = useAwaitingSignIn()
   // The view outlives a connection: when the machine comes back it asks only for what it missed.
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
   const conn = host.status === 'ready' ? host.conn : undefined
@@ -559,7 +561,7 @@ function SessionPage() {
               </p>
             )}
           </div>
-          {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
+          {!online && <StatusPill tone="muted">{host.status === 'connecting' ? (signingIn ? 'Signing in' : 'Connecting') : 'Offline'}</StatusPill>}
           {session && !preparing && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
