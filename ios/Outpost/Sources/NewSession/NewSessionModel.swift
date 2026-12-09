@@ -130,7 +130,7 @@ final class NewSessionModel {
 
     private func loadGitHub() async {
         let relay = app.transport.relay
-        guard (try? await relay.features())?["github"] == true else { return }
+        guard await relay.feature("github") else { return }
         githubFeature = true
         github = try? await relay.githubStatus()
     }

@@ -77,7 +77,7 @@ final class MCPAccess {
                     try await Self.within(.seconds(20)) { try await Self.apply(plan, on: try await manager.connect(hostId)) }
                 }
             },
-            levelsOn: { (try? await relay.features())?["machine_levels"] == true },
+            levelsOn: { await relay.feature("machine_levels") },
             setLevel: { try await relay.setLevel($0, to: $1) }),
             account: app.account)
     }
