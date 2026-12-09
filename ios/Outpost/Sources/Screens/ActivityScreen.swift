@@ -125,7 +125,7 @@ struct ActivityScreen: View {
                     Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
                         .disabled(online == 0)
                         .accessibilityLabel("New session")
-                        .help("New session")
+                        .help("Activity")
                 }
             }
         }
