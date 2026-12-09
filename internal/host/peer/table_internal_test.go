@@ -2,7 +2,6 @@ package peer
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -202,9 +201,9 @@ func TestARelaySocketHoldsABoundedNumberOfChannels(t *testing.T) {
 	refused := map[uint32]string{}
 	tb := &Table{HostID: "host-1", Store: &Store{}}
 	tb.Attach(func(b []byte) error {
-		if b[4] == sc.KindClose && string(b[5:]) == sc.ReasonTooManyChannels {
+		if id, kind, reason, _ := sc.SplitFrame(b); kind == sc.KindClose && string(reason) == sc.ReasonTooManyChannels {
 			mu.Lock()
-			refused[binary.BigEndian.Uint32(b)] = string(b[5:])
+			refused[id] = string(reason)
 			mu.Unlock()
 		}
 		return nil
@@ -212,8 +211,7 @@ func TestARelaySocketHoldsABoundedNumberOfChannels(t *testing.T) {
 	defer tb.Detach()
 
 	open := func(id uint32) {
-		b := binary.BigEndian.AppendUint32(nil, id)
-		tb.HandleFrame(append(append(b, sc.KindOpen), `{"v":1,"clientId":"`+strings.Repeat("a", 32)+`","pattern":"IK"}`...))
+		tb.HandleFrame(sc.Frame(id, sc.KindOpen, []byte(`{"v":1,"clientId":"`+strings.Repeat("a", 32)+`","pattern":"IK"}`)))
 	}
 	for id := uint32(1); id <= maxPeers+3; id++ {
 		open(id)

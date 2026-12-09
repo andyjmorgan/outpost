@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -41,7 +40,7 @@ const (
 	// that is being restarted) and keeps a late claim from stopping a healthy machine for good.
 	closeFenced websocket.StatusCode = 4410
 	// closeGoingAway: this process is stopping. Connect again.
-	closeGoingAway websocket.StatusCode = 4411
+	closeGoingAway websocket.StatusCode = sc.CloseGoingAway
 )
 
 const (
@@ -329,10 +328,7 @@ func (h *hostConn) write(typ websocket.MessageType, b []byte) error {
 }
 
 func (h *hostConn) frame(ch uint32, kind byte, payload []byte) error {
-	b := make([]byte, 5, 5+len(payload))
-	binary.BigEndian.PutUint32(b, ch)
-	b[4] = kind
-	return h.write(websocket.MessageBinary, append(b, payload...))
+	return h.write(websocket.MessageBinary, sc.Frame(ch, kind, payload))
 }
 
 func (h *hostConn) reply(msg *wire.Message) {
@@ -469,10 +465,10 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s.traffic.record(relayIn, len(data))
-		if len(data) < 5 {
+		ch, kind, payload, ok := sc.SplitFrame(data)
+		if !ok {
 			continue
 		}
-		ch, kind, payload := binary.BigEndian.Uint32(data), data[4], data[5:]
 		if kind == sc.KindDial {
 			s.dial(h, ch, payload)
 			continue

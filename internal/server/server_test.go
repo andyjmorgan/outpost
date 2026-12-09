@@ -106,8 +106,8 @@ func (h *harness) client(ticket, device string) string {
 	defer cli.ws.CloseNow()
 	select {
 	case b := <-cli.frames:
-		if b[4] == sc.KindClose {
-			return string(b[5:])
+		if _, kind, reason, _ := sc.SplitFrame(b); kind == sc.KindClose {
+			return string(reason)
 		}
 		return "open"
 	case <-time.After(300 * time.Millisecond):
@@ -116,7 +116,7 @@ func (h *harness) client(ticket, device string) string {
 }
 
 func (h *harness) ticket(token string) string {
-	code, body := h.do("POST", "/api/v2/ws-ticket", token, "")
+	code, body := h.do("POST", sc.TicketPath, token, "")
 	if code != 200 {
 		h.t.Fatalf("ticket: %d", code)
 	}

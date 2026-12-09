@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -266,10 +265,10 @@ func (t *Table) Notify(scope, method string, params any) error {
 
 // HandleFrame routes one binary frame from the relay: u32 channel, u8 kind, payload.
 func (t *Table) HandleFrame(data []byte) {
-	if len(data) < 5 {
+	id, kind, payload, ok := sc.SplitFrame(data)
+	if !ok {
 		return
 	}
-	id, kind, payload := binary.BigEndian.Uint32(data), data[4], data[5:]
 	if id&sc.DialBit != 0 {
 		t.handleDialed(id, kind, payload)
 		return
@@ -317,10 +316,7 @@ func (t *Table) write(id uint32, kind byte, payload []byte) error {
 	if send == nil {
 		return errors.New("no relay socket")
 	}
-	b := make([]byte, 5, 5+len(payload))
-	binary.BigEndian.PutUint32(b, id)
-	b[4] = kind
-	return send(append(b, payload...))
+	return send(sc.Frame(id, kind, payload))
 }
 
 func (p *Peer) close(reason string) {
