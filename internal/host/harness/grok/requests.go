@@ -201,7 +201,7 @@ func elicitation(params json.RawMessage) (*session.RequestOpen, func(session.Ans
 		return nil, nil, from + " asked for input in a form Outpost cannot show. The request was cancelled."
 	}
 	open := &session.RequestOpen{Kind: "elicitation", Title: from + " needs something", Questions: fm.Questions,
-		Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}
+		Options: mcpform.Options()}
 	open.Detail, _ = json.Marshal(object{"message": p.Message, "server": p.Server})
 	return open, func(a session.Answer) (object, error) {
 		switch a.Decision {

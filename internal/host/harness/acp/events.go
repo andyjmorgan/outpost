@@ -302,7 +302,7 @@ func (rt *Runtime) receive(f frame) {
 		key := string(f.ID)
 		rt.requests[key] = pending{id: f.ID, kind: "elicitation", form: fm}
 		rt.finishText()
-		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, rt.cfg.Name+" has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}})
+		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, rt.cfg.Name+" has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: mcpform.Options()}})
 	default:
 		rt.unknown("request "+f.Method, f.Params)
 		rt.reply(Object{"id": f.ID, "error": Object{"code": -32601, "message": "Unsupported ACP client method"}})
