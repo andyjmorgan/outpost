@@ -84,7 +84,7 @@ func (s *Service) addWake(ctx context.Context, id string, at time.Time, message,
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	if s.ChangeWake == nil {
-		return Wake{}, errf("unavailable", "this machine has no wake scheduler")
+		return Wake{}, errNoScheduler
 	}
 	l := s.session(id)
 	l.mu.Lock()
@@ -128,13 +128,13 @@ func (s *Service) addWake(ctx context.Context, id string, at time.Time, message,
 	l.mu.Lock()
 	if _, err := s.wakeTarget(ctx, id, caller); err != nil {
 		l.mu.Unlock()
-		_ = s.ChangeWake(ctx, token, nil)
+		s.withdraw(ctx, token)
 		return Wake{}, err
 	}
 	if _, err = s.store.db.ExecContext(ctx, "INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,?,?)",
 		w.ID, id, token, ts(at), callerStr, message); err != nil {
 		l.mu.Unlock()
-		_ = s.ChangeWake(ctx, token, nil)
+		s.withdraw(ctx, token)
 		return Wake{}, err
 	}
 	l.mu.Unlock()
@@ -149,13 +149,7 @@ func (s *Service) CancelWakes(ctx context.Context, id, wakeID string) (int, erro
 
 func (s *Service) cancelWakes(ctx context.Context, id, wakeID string, caller rpc.Caller) (int, error) {
 	var tokens []string
-	defer func() {
-		if s.ChangeWake != nil {
-			for _, token := range tokens {
-				_ = s.ChangeWake(ctx, token, nil)
-			}
-		}
-	}()
+	defer func() { s.withdraw(ctx, tokens...) }()
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	l := s.session(id)
@@ -244,12 +238,8 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	at, err := time.Parse(time.RFC3339Nano, stamp)
-	if err != nil {
+	if _, err := dueAt(stamp, "wake"); err != nil {
 		return err
-	}
-	if time.Now().Before(at) {
-		return errors.New("wake is not due")
 	}
 	// The grant that set the wake must still allow steering when it fires.
 	if caller != "" && (s.CanWake == nil || !s.CanWake(caller)) {
@@ -434,12 +424,59 @@ func paramTime(method string, s *string) (*time.Time, error) {
 	return &t, nil
 }
 
+// timerRows is every cloud timer the store keeps: one row for each pending wake, schedule and
+// session reminder. A paused schedule has a token and an empty due_at.
+const timerRows = `SELECT session_id, token, due_at FROM agent_pending_wakes
+	UNION ALL SELECT session_id, token, due_at FROM agent_schedules
+	UNION ALL SELECT session_id, token, due_at FROM session_reminders`
+
+// timerTokens is the token of every timer a session holds, for withdrawing them when the session
+// is deleted.
+func (s *Store) timerTokens(ctx context.Context, sessionID string) ([]string, error) {
+	return s.strings(ctx, "SELECT token FROM ("+timerRows+") WHERE session_id=?", sessionID)
+}
+
+// wakeTokens is the tokens of a session's pending wakes alone. Completing a session withdraws
+// only these: its reminder, and a schedule if it has one, stay.
+func (s *Store) wakeTokens(ctx context.Context, sessionID string) ([]string, error) {
+	return s.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sessionID)
+}
+
+// errNoScheduler refuses a timer on a machine with no way to register one.
+var errNoScheduler = errf("unavailable", "this machine has no wake scheduler")
+
+// withdraw removes cloud timers, best effort: one left behind that still fires finds nothing
+// here and does nothing.
+func (s *Service) withdraw(ctx context.Context, tokens ...string) {
+	if s.ChangeWake == nil {
+		return
+	}
+	for _, token := range tokens {
+		_ = s.ChangeWake(ctx, token, nil)
+	}
+}
+
+// notDue refuses a timer delivered ahead of its time, as "<what> is not due".
+func notDue(what string, at, now time.Time) error {
+	if now.Before(at) {
+		return errors.New(what + " is not due")
+	}
+	return nil
+}
+
+// dueAt reads a delivered timer's stored time, refusing one that is still ahead.
+func dueAt(stamp, what string) (time.Time, error) {
+	at, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return at, notDue(what, at, time.Now())
+}
+
 // PendingTimers is every timer this device holds, by opaque token: pending wakes, running
 // schedules and session reminders. A paused schedule has none.
 func (s *Service) PendingTimers(ctx context.Context) (map[string]time.Time, error) {
-	rows, err := s.store.db.QueryContext(ctx, `SELECT token, due_at FROM agent_pending_wakes
-		UNION ALL SELECT token, due_at FROM agent_schedules WHERE due_at <> ''
-		UNION ALL SELECT token, due_at FROM session_reminders`)
+	rows, err := s.store.db.QueryContext(ctx, "SELECT token, due_at FROM ("+timerRows+") WHERE due_at <> ''")
 	if err != nil {
 		return nil, err
 	}
