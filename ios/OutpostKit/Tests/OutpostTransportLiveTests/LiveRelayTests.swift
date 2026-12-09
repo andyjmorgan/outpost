@@ -6,6 +6,13 @@ import Testing
 /// Runs against a dev relay and host agent (handover §6). Set OUTPOST_DEV_RELAY, e.g. http://127.0.0.1:18080.
 let relayURL = ProcessInfo.processInfo.environment["OUTPOST_DEV_RELAY"].flatMap(URL.init(string:))
 
+/// A channel to a machine on a relay socket of its own, as the app dials one on the socket it shares.
+func dial(_ server: URL, _ api: RelayAPI, _ hostId: String) async throws -> any FrameSocket {
+    let pool = RelayMuxPool(server: server, ticket: { try await api.ticket() })
+    guard let socket = await pool.channel(for: hostId) else { throw ChannelClosed(.known(.serverError)) }
+    return socket
+}
+
 @Suite(.enabled(if: relayURL != nil, "set OUTPOST_DEV_RELAY to a dev relay"), .serialized)
 struct LiveRelayTests {
     let server = relayURL!
@@ -17,8 +24,8 @@ struct LiveRelayTests {
     }
 
     private func open(_ identity: Identity, _ pattern: NoisePattern, key: Data? = nil, host: RelayHost) async throws -> HostChannel {
-        try await HostChannel.open(server: server, hostId: host.hostId, hostKey: key ?? host.dialableKey!,
-                                   identity: identity, pattern: pattern, ticket: try await api.ticket())
+        try await HostChannel.open(socket: try await dial(server, api, host.hostId), hostId: host.hostId,
+                                   hostKey: key ?? host.dialableKey!, identity: identity, pattern: pattern)
     }
 
     private func trusted() async throws -> (Identity, RelayHost) {
@@ -102,7 +109,7 @@ struct LiveRelayTests {
 
     @Test func aWrongPrologueIsHandshakeFailed() async throws {
         let (identity, host) = try await trusted()
-        let socket = URLSessionFrameSocket(url: try HostChannel.connectURL(server: server, hostId: host.hostId, ticket: try await api.ticket()))
+        let socket = try await dial(server, api, host.hostId)
         var initiator = try NoiseInitiator(pattern: .kk, identity: identity, remoteStatic: host.dialableKey!,
                                            prologue: try Prologue.make(pattern: .kk, hostId: "not-" + host.hostId, clientId: identity.clientId))
         await #expect(throws: ChannelClosed(.known(.handshakeFailed))) {
@@ -131,22 +138,11 @@ struct LiveRelayTests {
         #expect(await channel.waitForClose() == .known(.protocolError))
     }
 
-    @Test func aSpentTicketIsRefused() async throws {
-        let host = try await machine()
-        let ticket = try await api.ticket()
-        let first = try await HostChannel.open(server: server, hostId: host.hostId, hostKey: host.dialableKey!,
-                                               identity: Identity(), pattern: .ik, ticket: ticket)
-        await #expect(throws: TicketRefused()) {
-            try await HostChannel.open(server: server, hostId: host.hostId, hostKey: host.dialableKey!,
-                                       identity: Identity(), pattern: .ik, ticket: ticket)
-        }
-        await first.close()
-    }
-
     @Test func anUnknownMachineIsHostOffline() async throws {
         await #expect(throws: ChannelClosed(.known(.hostOffline))) {
-            try await HostChannel.open(server: server, hostId: "dev-nope", hostKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation,
-                                       identity: Identity(), pattern: .ik, ticket: try await api.ticket())
+            try await HostChannel.open(socket: try await dial(server, api, "dev-nope"), hostId: "dev-nope",
+                                       hostKey: Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation,
+                                       identity: Identity(), pattern: .ik)
         }
     }
 
@@ -173,8 +169,8 @@ struct SeedDevMachine {
         let api = RelayAPI(server: relayURL!, accessToken: { "dev" })
         let host = try #require(try await api.hosts().first { $0.dialableKey != nil })
         let identity = Identity()
-        let channel = try await HostChannel.open(server: relayURL!, hostId: host.hostId, hostKey: host.dialableKey!,
-                                                 identity: identity, pattern: .ik, ticket: try await api.ticket())
+        let channel = try await HostChannel.open(socket: try await dial(relayURL!, api, host.hostId), hostId: host.hostId,
+                                                 hostKey: host.dialableKey!, identity: identity, pattern: .ik)
         _ = try await channel.call("auth.token", .object(["idToken": .string(identity.keyNonce)]))
         let home = try await channel.call("host.info")["host"]?["home"]?.stringValue ?? "/tmp"
         for (harness, prompt, title) in [("claude", "hang", "Refactor the relay writer"), ("claude", "ask", "Pick a database"),

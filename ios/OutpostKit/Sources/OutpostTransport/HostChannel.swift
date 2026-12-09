@@ -1,9 +1,6 @@
 import Foundation
 
-/// The ticket was refused before the upgrade (HTTP 401). The caller fetches a new ticket and retries once.
-public struct TicketRefused: Error, Equatable, Sendable {}
-
-/// One WebSocket, one Noise session, JSON-RPC on top. Sealing and sending are serialised by the actor,
+/// One channel of the relay's socket, one Noise session, JSON-RPC on top. Sealing and sending are serialised by the actor,
 /// so wire order always equals nonce order.
 public actor HostChannel {
     public let hostId: String
@@ -38,17 +35,6 @@ public actor HostChannel {
 
     // MARK: Opening
 
-    public static func open(server: URL, hostId: String, hostKey: Data, identity: Identity,
-                            pattern: NoisePattern, ticket: String) async throws -> HostChannel {
-        let socket = URLSessionFrameSocket(url: try connectURL(server: server, hostId: hostId, ticket: ticket))
-        do {
-            return try await open(socket: socket, hostId: hostId, hostKey: hostKey, identity: identity, pattern: pattern)
-        } catch {
-            socket.close()
-            throw error
-        }
-    }
-
     static func open(socket: FrameSocket, hostId: String, hostKey: Data, identity: Identity,
                      pattern: NoisePattern) async throws -> HostChannel {
         var initiator = try NoiseInitiator(
@@ -74,8 +60,7 @@ public actor HostChannel {
             try await socket.send(Data([FrameKind.open.rawValue]) + openJSON)
             try await socket.send(Data([FrameKind.handshake.rawValue]) + message1)
             reply = try await socket.receive()
-        } catch let ended as SocketEnded {
-            if ended.httpStatus == 401 { throw TicketRefused() }
+        } catch is SocketEnded {
             throw ChannelClosed(.known(.hostOffline))
         }
         guard let kind = reply.first else { throw ChannelClosed(.known(.protocolError)) }
@@ -88,23 +73,6 @@ public actor HostChannel {
         let channel = HostChannel(hostId: hostId, socket: socket, keys: keys)
         await channel.startReceiving()
         return channel
-    }
-
-    static func connectURL(server: URL, hostId: String, ticket: String) throws -> URL {
-        guard var c = URLComponents(url: server, resolvingAgainstBaseURL: false) else {
-            throw URLError(.badURL)
-        }
-        c.scheme = c.scheme == "http" ? "ws" : "wss"
-        c.path = "/api/v1/clients/connect"
-        // Go reads '+' in a query as a space, so encode everything but the unreserved set.
-        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        func encode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s }
-        c.percentEncodedQueryItems = [
-            URLQueryItem(name: "host", value: encode(hostId)),
-            URLQueryItem(name: "ticket", value: encode(ticket)),
-        ]
-        guard let url = c.url else { throw URLError(.badURL) }
-        return url
     }
 
     static func reason(fromClosePayload payload: Data) -> CloseReason {

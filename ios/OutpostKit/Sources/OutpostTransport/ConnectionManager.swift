@@ -4,7 +4,6 @@ import os
 /// What the manager needs from the relay. `RelayAPI` in the app, a fake in tests.
 public protocol RelayClient: Sendable {
     func hosts() async throws -> [RelayHost]
-    func ticket() async throws -> String
 }
 
 extension RelayAPI: RelayClient {}
@@ -26,7 +25,6 @@ public struct OpenRequest: Sendable {
     public let hostId: String
     public let hostKey: Data
     public let pattern: NoisePattern
-    public let ticket: String
 }
 
 public struct Toast: Equatable, Sendable {
@@ -143,10 +141,17 @@ public actor ConnectionManager {
     /// The live app wiring: real sockets to `server`.
     public static func live(server: URL, relay: RelayAPI, identity: Identity, pins: PinStore,
                             identityToken: @escaping @Sendable () async throws -> String) -> ConnectionManager {
-        let mux = RelayMuxPool(server: server, ticket: { try await relay.ticketV2() }, features: { try await relay.features() })
+        let mux = RelayMuxPool(server: server, ticket: { try await relay.ticket() })
         return ConnectionManager(relay: relay, identity: identity, pins: pins, identityToken: identityToken, open: { request in
-            try await HostChannel.open(server: server, hostId: request.hostId, hostKey: request.hostKey,
-                                       identity: identity, pattern: request.pattern, ticket: request.ticket)
+            // No channel: the shared socket did not open, after the pool's own tries.
+            guard let socket = await mux.channel(for: request.hostId) else { throw ChannelClosed(.known(.serverError)) }
+            do {
+                return try await HostChannel.open(socket: socket, hostId: request.hostId, hostKey: request.hostKey,
+                                                  identity: identity, pattern: request.pattern)
+            } catch {
+                socket.close()
+                throw error
+            }
         }, mux: mux)
     }
 
@@ -214,14 +219,14 @@ public actor ConnectionManager {
         if let pin, pin.hostKey != keyHex { throw ChannelClosed(.known(.hostKeyChanged)) }
         if pin != nil {
             do {
-                let conn = try await openWithTicket(hostId, hostKey, .kk)
+                let conn = try await open(OpenRequest(hostId: hostId, hostKey: hostKey, pattern: .kk))
                 if let onConnected { Task { await onConnected(hostId, conn) } }
                 return conn
             } catch let closed as ChannelClosed where closed.reason == .known(.unknownClient) {}
         }
         let token = try await identityToken()
         if refusedTokens[hostId] == token { throw ChannelClosed(.known(.notTrusted)) }
-        let conn = try await openWithTicket(hostId, hostKey, .ik)
+        let conn = try await open(OpenRequest(hostId: hostId, hostKey: hostKey, pattern: .ik))
         do {
             _ = try await conn.call("auth.token", .object(["idToken": .string(token)]), timeout: .seconds(30))
         } catch is RpcError {
@@ -238,36 +243,6 @@ public actor ConnectionManager {
         if let onTrusted { Task { await onTrusted(hostId, conn) } }
         if let onConnected { Task { await onConnected(hostId, conn) } }
         return conn
-    }
-
-    private func openWithTicket(_ hostId: String, _ hostKey: Data, _ pattern: NoisePattern) async throws -> HostConnection {
-        if let mux, let socket = await mux.channel(for: hostId) {
-            do {
-                return try await HostChannel.open(socket: socket, hostId: hostId, hostKey: hostKey, identity: identity, pattern: pattern)
-            } catch {
-                socket.close()
-                throw error
-            }
-        }
-        for attempt in 0..<2 {
-            let ticket = try await fetchTicket()
-            do {
-                return try await open(OpenRequest(hostId: hostId, hostKey: hostKey, pattern: pattern, ticket: ticket))
-            } catch is TicketRefused {
-                if attempt == 1 { throw ChannelClosed(.known(.serverError)) }
-            }
-        }
-        throw ChannelClosed(.known(.serverError))
-    }
-
-    private func fetchTicket() async throws -> String {
-        do {
-            return try await relay.ticket()
-        } catch let status as RelayStatusError {
-            throw ChannelClosed(status.status == 401 ? .known(.signedOut) : .known(.serverError))
-        } catch {
-            throw ChannelClosed(.known(.serverError))
-        }
     }
 
     /// Single flight. A network error, timeout or 5xx marks the relay unreachable; any other answer marks it reachable.

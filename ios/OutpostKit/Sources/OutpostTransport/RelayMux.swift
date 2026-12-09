@@ -1,8 +1,8 @@
 import Foundation
 import os
 
-// API v2 (docs/contract.md section 14): one WebSocket to the relay, one channel on it per machine.
-// A channel is a FrameSocket, so HostChannel speaks to it exactly as to a v1 socket.
+// The client socket (API v2, docs/contract.md section 14): one WebSocket to the relay, one channel on
+// it per machine. A channel is a FrameSocket, which is what HostChannel speaks to.
 
 enum MuxMessage: Sendable, Equatable {
     case binary(Data)
@@ -22,10 +22,17 @@ protocol MuxSocket: Sendable {
 final class URLSessionMuxSocket: MuxSocket, @unchecked Sendable {
     private let task: URLSessionWebSocketTask
 
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = 15
+        return URLSession(configuration: config)
+    }()
+
     init(url: URL) {
         var request = URLRequest(url: url)
         request.setValue("ios", forHTTPHeaderField: "X-Outpost-Client")
-        task = URLSessionFrameSocket.session.webSocketTask(with: request)
+        task = Self.session.webSocketTask(with: request)
         task.maximumMessageSize = RelayMux.maxFrame + 4
         task.resume()
     }
@@ -305,53 +312,39 @@ actor RelayMux {
     }
 }
 
-/// What the manager asks for a dial: a channel on the shared socket, or nil to use a v1 socket.
+/// What a dial asks for: a channel on the shared socket, or nil when the socket could not be opened.
 protocol MuxDialer: Sendable {
     func channel(for hostId: String) async -> (any FrameSocket)?
     /// The app came back: a shared socket that no longer answers is ended, so its machines dial again.
     func check() async
 }
 
-/// Owns the current v2 socket. Uses v2 only when the relay lists `client_mux`, and falls back to v1
-/// for a dial after three failed tries at the socket.
+/// Owns the current socket. A dial gets no channel after three failed tries at opening it.
 actor RelayMuxPool: MuxDialer {
     private static let log = Logger(subsystem: "com.andyjmorgan.outpost", category: "relay")
     private let server: URL
     private let ticket: @Sendable () async throws -> String
-    private let features: @Sendable () async throws -> [String: Bool]
     private let makeSocket: @Sendable (URL) -> MuxSocket
-    private var enabled: Bool?
     private var current: RelayMux?
     private var opening: Task<RelayMux?, Never>?
 
     init(server: URL, ticket: @escaping @Sendable () async throws -> String,
-         features: @escaping @Sendable () async throws -> [String: Bool],
          makeSocket: @escaping @Sendable (URL) -> MuxSocket = { URLSessionMuxSocket(url: $0) }) {
         self.server = server
         self.ticket = ticket
-        self.features = features
         self.makeSocket = makeSocket
     }
 
     func channel(for hostId: String) async -> (any FrameSocket)? {
-        guard await isEnabled(), let mux = await socket() else { return nil }
+        guard let mux = await socket() else { return nil }
         guard let channel = try? await mux.dial(hostId) else { return nil }
         Task { await mux.watch(channel) }
         return channel
     }
 
     func check() async {
-        enabled = nil
         guard let current else { return }
         if !(await current.ping()) { await current.fail() }
-    }
-
-    private func isEnabled() async -> Bool {
-        if let enabled { return enabled }
-        guard let list = try? await features() else { return false }
-        let on = list["client_mux"] == true
-        enabled = on
-        return on
     }
 
     private func socket() async -> RelayMux? {
@@ -371,29 +364,20 @@ actor RelayMuxPool: MuxDialer {
         for _ in 0..<3 {
             let ticketValue: String
             if let reuse { ticketValue = reuse } else {
-                do { ticketValue = try await ticket() } catch let status as RelayStatusError where status.status == 404 {
-                    enabled = false
-                    return nil
-                } catch { return nil }
+                do { ticketValue = try await ticket() } catch { return nil }
             }
             reuse = nil
             guard let url = try? Self.connectURL(server: server, ticket: ticketValue) else { return nil }
             let mux = RelayMux(socket: makeSocket(url))
             do {
                 try await mux.start { [weak self] ended in await self?.ended(ended) }
-                Self.log.info("v2 socket open")
+                Self.log.info("relay socket open")
                 return mux
             } catch let ended as SocketEnded {
-                switch ended.httpStatus {
-                case 404:
-                    enabled = false
-                    return nil
-                case 503: reuse = ticketValue
-                default: break
-                }
+                if ended.httpStatus == 503 { reuse = ticketValue }
             } catch {}
         }
-        Self.log.info("v2 socket failed three times; dialling on v1")
+        Self.log.info("relay socket failed three times")
         return nil
     }
 
