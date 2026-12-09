@@ -148,22 +148,22 @@ export function FolderPanel({
     if (!(to === base || to.startsWith(base.replace(/\/+$/, "") + "/")))
       setBase(to);
   };
-  const tool =
-    "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-40";
   const body = (
     <>
           <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4">
             <div className="flex items-center gap-1">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Up one folder"
                 title={parent === base ? "At the top" : `Up to ${parent}`}
                 disabled={parent === base}
                 onClick={() => (setBase(parent), setPath(parent))}
-                className={tool}
+                // Still hoverable when disabled, so "At the top" can be read.
+                className="disabled:pointer-events-auto disabled:cursor-default"
               >
-                <CornerLeftUp className="size-4" />
-              </button>
+                <CornerLeftUp />
+              </Button>
               <Input
                 aria-label="Folder path"
                 className="h-8 min-w-0 flex-1 font-mono text-xs"
@@ -173,39 +173,39 @@ export function FolderPanel({
                 value={path}
                 onChange={(e) => jump(e.target.value)}
               />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Home folder"
                 title="Home folder"
                 onClick={() => (setBase(home || "/"), setPath(home || "/"))}
-                className={tool}
               >
-                <Home className="size-4" />
-              </button>
-              <button
-                type="button"
+                <Home />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 role="switch"
                 aria-checked={showHidden}
                 aria-label="Show hidden entries"
                 title="Show hidden entries"
                 onClick={() => setShowHidden((v) => !v)}
-                className={tool}
               >
                 {showHidden ? (
-                  <Eye className="size-4" />
+                  <Eye />
                 ) : (
-                  <EyeOff className="size-4" />
+                  <EyeOff />
                 )}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Refresh"
                 title="Read the folder again"
                 onClick={() => reread.current()}
-                className={tool}
               >
-                <RefreshCw className="size-4" />
-              </button>
+                <RefreshCw />
+              </Button>
             </div>
             {recent.length > 0 && (
               <select

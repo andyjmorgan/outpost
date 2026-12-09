@@ -337,6 +337,8 @@ function MessageMeta({
   const { copied, copy } = useCopy(1500)
   const when = at ? clockOf(at) : null
   const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
+  // As quiet as the time beside them, with the same small icon as the menu's.
+  const action = '-m-1 text-faint-foreground [&_svg]:size-3'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
@@ -346,13 +348,13 @@ function MessageMeta({
           {when.short}
         </time>
       )}
-      <button type="button" onClick={() => void copy(text)} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={button}>
-        {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-      </button>
+      <Button variant="ghost" size="iconSm" onClick={() => void copy(text)} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={action}>
+        {copied ? <Check className="text-success" /> : <Copy />}
+      </Button>
       {onFork && (
-        <button type="button" onClick={onFork} aria-label="Fork from here" title="Fork" className={button}>
-          <GitFork className="size-3" />
-        </button>
+        <Button variant="ghost" size="iconSm" onClick={onFork} aria-label="Fork from here" title="Fork" className={action}>
+          <GitFork />
+        </Button>
       )}
     </div>
   )
