@@ -24,6 +24,18 @@ CI runs only the checks for what a change touched: Go code and the wire contract
 and browser tests; the server and web images are built and run when what goes into them
 changes. A change to `ci.yml` runs everything.
 
+## Design system
+
+The interface follows the Outpost design system: one look, Boring light and Boring dark.
+[docs/design-system/](docs/design-system/README.md) is a text copy of it (the rules, the tokens
+and a note per component), exported on 2026-12-09. The design system itself is the source.
+
+- Where the design system is ahead of the code, it is the target. New and changed interface
+  follows it, on the web and on iOS.
+- On the web, style through the existing Tailwind utilities and tokens. Don't add hex values or
+  new CSS variables.
+- Don't edit the copy by hand. Replace it from a new export when the design system changes.
+
 ## Feature switches
 
 Clients read switches from `GET /api/v1/features` (`{"name": true}`, absent is off) and hide what
