@@ -37,4 +37,4 @@ In the web console or desktop app, the folder picker’s recent-folders dropdown
 
 The Outpost server holds your GitHub connection so it can list repositories and branches. The hosted service encrypts its stored tokens in the database with a server-held key. This is separate from the end-to-end encryption of session content: the server can use the tokens, and a host receives one when it needs to clone or fetch.
 
-The host passes that token to the Git command without saving it in the checkout. Pushing from a session uses the machine’s own Git credentials. **Disconnect** in Integrations removes the stored connection and revokes its GitHub grant.
+The host passes that token to the Git command without saving it in the checkout. Pushing from a session uses the machine’s own Git credentials. **Disconnect** in Integrations removes the stored connection and asks GitHub to revoke its grant. If Outpost says GitHub could not confirm revocation, remove Outpost under **GitHub Settings → Applications** too.
