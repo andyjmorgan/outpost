@@ -16,7 +16,7 @@ final class GitHubIntegration {
 
     func load() async {
         let relay = relay()
-        guard (try? await relay.features())?["github"] == true else { shown = false; return }
+        guard await relay.feature("github") else { shown = false; return }
         guard let fresh = try? await relay.githubStatus() else { return }
         status = fresh
         shown = true
