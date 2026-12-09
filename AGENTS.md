@@ -275,6 +275,12 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
   `/desktop/open-link`.
 - Wails' own runtime is unused: its asset server answers 404 to everything and the window denies
   every permission. The page reaches the app only through `/desktop/…`.
+- After sign-in, if this computer has no enrolled host, the page offers to install one
+  (`/desktop/local-host`, `desktop/hostinstall.go`). The app downloads the host from the server
+  it already trusts, runs `enrol` (the device code stays in the window; the page asks the app to
+  open the link), then `install`, so the host is a per-user service and not a child of the app.
+  Not now is remembered in the page. An enrolled host that is not running is offered a start,
+  which runs `install` again and does not sign in again.
 - It talks to the host agent on the same computer directly over `/desktop/host`, piped to the
   agent's user socket (`internal/host/usersock`, `desktop/hostbridge.go`): the same Noise channel
   as through the relay, one channel per WebSocket. `web/src/outpost/hosts.ts` uses it for this

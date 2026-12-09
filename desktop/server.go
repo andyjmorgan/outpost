@@ -97,6 +97,8 @@ type server struct {
 	// devServer says the app was built to work with another Outpost server than the real one
 	// (main.go, controlPlane). Only then may that server ask for no sign-in at all.
 	devServer bool
+	// setup installs the host agent on this computer when the page asks (hostinstall.go).
+	setup *hostInstall
 
 	mu sync.Mutex
 	// signIns is the state of each sign-in the app sent the system browser to, and when.
@@ -129,6 +131,7 @@ func newServer(origin string, upstream, issuer *url.URL, key string, web fs.FS, 
 	}
 	s := &server{origin: origin, upstream: upstream, issuer: issuer, key: key, client: webapp.HandlerFS(web, markIndex), shell: sh, self: self,
 		http: &http.Client{Timeout: 10 * time.Second}, hub: newHub(), signIns: map[string]time.Time{}}
+	s.setup = newHostInstall(upstream.Scheme+"://"+upstream.Host, s.fetchHostBinary, runHostCommand, sh.OpenExternal)
 	s.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
@@ -218,6 +221,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.notify(w, r)
 		case "/desktop/attention":
 			s.attention(w, r)
+		case "/desktop/local-host":
+			s.localHost(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -261,6 +266,41 @@ func (s *server) hasKey(r *http.Request) bool {
 }
 
 // attention takes the page's count of sessions waiting on the person, for the tray icon.
+// localHost is the window's view of installing the host on this computer. The page chooses an
+// action. The binary, the enrol command and the verification address all come from the app.
+func (s *server) localHost(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, s.setup.status())
+	case http.MethodPost:
+		var body struct {
+			Action string `json:"action"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		switch body.Action {
+		case "install":
+			writeJSON(w, s.setup.start("install"))
+		case "start":
+			writeJSON(w, s.setup.start("start"))
+		case "cancel":
+			writeJSON(w, s.setup.cancel())
+		case "open":
+			if err := s.setup.openBrowser(); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Error(w, "bad request", http.StatusBadRequest)
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *server) attention(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
