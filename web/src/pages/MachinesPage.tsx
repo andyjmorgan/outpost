@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, EllipsisVertical, Pencil, Server, Trash2, X } from 'lucide-react'
+import { Check, Copy, Pencil, Server, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
-import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
-import { StatusPill } from '../components/StatusPill'
+import { ListCard, ListEmpty, PageRow, PageRows, RowColumn, RowMenu } from '../components/ListCard'
 import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdown-menu'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
-import { cn, relativeTime, absoluteTime } from '../lib'
+import { cn, relativeTime, absoluteTime, useCopy } from '../lib'
 import { askLocalHost, controlPlane, isDesktop, localMachine } from '../desktop'
 
 interface Row extends RelayHost {
@@ -134,7 +133,7 @@ export function MachinesPage() {
         </ListCard>
       )}
       {!!rows?.length && (
-        <ListRows className="@container/machines -mx-2 divide-border/60 md:-mx-3">
+        <PageRows>
           {rows.map((row) => {
             if (editing === row.hostId) {
               return <RenameRow key={row.hostId} row={row} onSave={(name) => void rename(row, name)} onCancel={() => setEditing(null)} />
@@ -142,37 +141,21 @@ export function MachinesPage() {
             const sub = [row.self ? 'This machine' : '', row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')
             const added = relativeTime(row.enrolledAt)
             return (
-              <div key={row.hostId} className={cn('grid grid-cols-[minmax(0,1fr)_2.75rem] items-center pr-1 hover:bg-elevated focus-within:bg-elevated', !row.online && 'opacity-60')}>
-                <button type="button" onClick={() => open(row)} aria-label={`Open ${row.label}`}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 pr-2 text-left focus-visible:-outline-offset-2 @min-[700px]/machines:min-h-[67px]">
-                  <MachineMark online={row.online} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{row.label}</span>
-                    {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
-                    <span className="block truncate text-xs text-faint-foreground @min-[700px]/machines:hidden">{`${system(row)} · ${added}`}</span>
-                  </span>
-                  <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground @min-[700px]/machines:block">{system(row)}</span>
-                  <span className="hidden w-28 shrink-0 font-mono text-xs text-muted-foreground @min-[700px]/machines:block" title={absoluteTime(row.enrolledAt)}>{added}</span>
-                  <span className="text-right @min-[700px]/machines:w-[72px] @min-[700px]/machines:text-left">
-                    <StatusPill tone={row.online ? 'success' : 'muted'} className={row.online ? undefined : 'font-medium'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
-                  </span>
-                </button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${row.label}`}>
-                      <EllipsisVertical />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">
-                    <DropdownMenuItem onSelect={() => setEditing(row.hostId)}><Pencil /> Rename</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => { setRemoveError(undefined); setRemoving(row) }}><Trash2 /> Remove</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+              <PageRow key={row.hostId} onOpen={() => open(row)} label={`Open ${row.label}`} dim={row.online ? undefined : 'row'}
+                mark={<MachineMark online={row.online} />} title={row.label} sub={sub} narrow={`${system(row)} · ${added}`}
+                status={row.online ? { tone: 'success', label: 'Online' } : { tone: 'muted', label: 'Offline' }}
+                columns={<>
+                  <RowColumn>{system(row)}</RowColumn>
+                  <RowColumn fixed className="font-mono" title={absoluteTime(row.enrolledAt)}>{added}</RowColumn>
+                </>}
+                menu={<RowMenu title={row.label}>
+                  <DropdownMenuItem onSelect={() => setEditing(row.hostId)}><Pencil /> Rename</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem danger onSelect={() => { setRemoveError(undefined); setRemoving(row) }}><Trash2 /> Remove</DropdownMenuItem>
+                </RowMenu>} />
             )
           })}
-        </ListRows>
+        </PageRows>
       )}
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
       <ConfirmDialog
@@ -251,19 +234,11 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
   }, [])
   const windows = !!origin && os === 'windows'
   const command = !origin ? '' : windows ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`
-  const [copied, setCopied] = useState(false)
+  const { copied, copy, reset } = useCopy(2000, () => toast.error('Could not copy. Select the command and copy it by hand.'))
+  // The other system's command has not been copied.
   const choose = (next: InstallOs) => {
     setOs(next)
-    setCopied(false)
-  }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error('Could not copy. Select the command and copy it by hand.')
-    }
+    reset()
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -298,7 +273,7 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
           {command && (
             <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
               <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
-              <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy the command" title="Copy">
+              <Button variant="ghost" size="iconSm" onClick={() => void copy(command)} aria-label="Copy the command" title="Copy">
                 {copied ? <Check className="text-success" /> : <Copy />}
               </Button>
             </div>

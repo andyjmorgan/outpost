@@ -9,37 +9,33 @@ import { activityFilterOptions, activityFilterSummary, emptyActivityFilter, filt
 type Category = 'machines' | 'repositories'
 const categories: Category[] = ['machines', 'repositories']
 
-export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabled = false }: {
+export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagged, disabled = false }: {
   rows: ActivityRow[]
   hosts: Activity['hosts']
   value: ActivityFilter
+  /** Each choice applies at once: there is no draft to confirm or discard. */
   onApply: (value: ActivityFilter) => void
+  /** How many sessions `value` leaves showing. */
+  matches: number
   /** Given, the panel offers Flagged only. */
   isFlagged?: (row: ActivityRow) => boolean
   disabled?: boolean
 }) {
   const desktop = useMedia(DESKTOP)
   const [open, setOpen] = useState(false)
-  // Each choice applies at once: there is no draft to confirm or discard.
-  const draft = value
-  const setDraft = (next: ActivityFilter | ((current: ActivityFilter) => ActivityFilter)) => onApply(typeof next === 'function' ? next(value) : next)
   const [tab, setTab] = useState<Category>('machines')
   const [queries, setQueries] = useState({ machines: '', repositories: '' })
   const closeButton = useRef<HTMLButtonElement>(null)
   const tabButtons = useRef<Partial<Record<Category, HTMLButtonElement | null>>>({})
   const drag = useRef<{ x: number; y: number } | null>(null)
   const id = useId()
-  const options = useMemo(() => activityFilterOptions(rows, hosts, {
-    machines: [...new Set([...value.machines, ...draft.machines])],
-    repositories: [...new Set([...value.repositories, ...draft.repositories])],
-  }), [rows, hosts, value, draft])
+  const options = useMemo(() => activityFilterOptions(rows, hosts, value), [rows, hosts, value])
   const summaries = categories.map(category => activityFilterSummary(value[category], options[category])).filter(summary => summary.short)
   const count = value.machines.length + value.repositories.length + (value.flagged ? 1 : 0)
   const flaggedCount = useMemo(() => isFlagged ? filterActivity(rows, { machines: [], repositories: [], flagged: true }, isFlagged).length : 0, [rows, isFlagged])
   if (value.flagged) summaries.unshift({ short: 'Flagged', full: 'Flagged' })
   const summaryShort = summaries.map(summary => summary.short).join(' · ')
   const summaryFull = summaries.map(summary => summary.full).join(' · ')
-  const matches = useMemo(() => filterActivity(rows, draft, isFlagged).length, [rows, draft, isFlagged])
 
   function changeOpen(next: boolean) {
     if (next) setQueries({ machines: '', repositories: '' })
@@ -48,7 +44,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
   }
 
   function toggle(category: Category, choice: string) {
-    setDraft(current => ({ ...current, [category]: current[category].includes(choice) ? current[category].filter(item => item !== choice) : [...current[category], choice] }))
+    onApply({ ...value, [category]: value[category].includes(choice) ? value[category].filter(item => item !== choice) : [...value[category], choice] })
   }
 
   function choices(category: Category) {
@@ -79,7 +75,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
           </label>
         )}
         <div className="space-y-0.5">
-          {shown.map(option => <Choice key={option.id} option={option} checked={draft[category].includes(option.id)} onChange={() => toggle(category, option.id)} />)}
+          {shown.map(option => <Choice key={option.id} option={option} checked={value[category].includes(option.id)} onChange={() => toggle(category, option.id)} />)}
           {!shown.length && <p className="px-2 py-4 text-xs text-muted-foreground">{query ? `No matching ${category}.` : `No ${category} available.`}</p>}
         </div>
       </section>
@@ -88,7 +84,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
 
   // Flagged is not a machine or a repository, so on a phone it sits above the tabs.
   const flags = isFlagged && <section aria-label="Flags" className={desktop ? 'border-b border-border pb-6' : 'mx-5 mb-1 shrink-0'}>
-              <Choice option={{ id: ':flagged', label: 'Flagged only', detail: flaggedCount === 1 ? '1 session' : `${flaggedCount} sessions` }} icon={<Flag className="size-3.5 shrink-0 fill-current text-warning" />} checked={!!draft.flagged} onChange={() => setDraft(current => ({ ...current, flagged: !current.flagged }))} />
+              <Choice option={{ id: ':flagged', label: 'Flagged only', detail: flaggedCount === 1 ? '1 session' : `${flaggedCount} sessions` }} icon={<Flag className="size-3.5 shrink-0 fill-current text-warning" />} checked={!!value.flagged} onChange={() => onApply({ ...value, flagged: !value.flagged })} />
             </section>
 
   return (
@@ -157,14 +153,14 @@ export function ActivityFilters({ rows, hosts, value, onApply, isFlagged, disabl
                 tabButtons.current[next]?.focus()
               }}
               className={cn('flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 border-b-2 border-transparent text-xs font-medium text-muted-foreground', tab === category && 'border-accent text-accent')}
-            >{category === 'machines' ? 'Machines' : 'Repositories'}{draft[category].length > 0 && <span className="text-[10px]">{draft[category].length}</span>}</button>)}
+            >{category === 'machines' ? 'Machines' : 'Repositories'}{value[category].length > 0 && <span className="text-[10px]">{value[category].length}</span>}</button>)}
           </div>}
           <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 md:flex-1 md:space-y-6 md:px-6 md:py-5">
             {desktop && flags}
             {categories.map(choices)}
           </div>
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:px-6 md:py-4">
-            <Button variant="ghost" className="h-11 px-0 text-xs md:h-9" onClick={() => { setDraft(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
+            <Button variant="ghost" className="h-11 px-0 text-xs md:h-9" onClick={() => { onApply(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
             <Button variant="primary" className="h-11 px-4 md:h-9" onClick={() => setOpen(false)}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
           </footer>
         </Dialog.Content>

@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { rowKey } from './rowKey'
 
 beforeEach(() => {
   vi.resetModules()
@@ -14,8 +15,8 @@ it('puts higher-ranked rows first and keeps the order otherwise', async () => {
 })
 
 it('stores pins and flags per machine and session, and forgets a session with neither', async () => {
-  const { markKey, setSessionMark } = await import('./sessionMarks')
-  const key = markKey('minigpu', 'ses_1')
+  const { setSessionMark } = await import('./sessionMarks')
+  const key = rowKey({ hostId: 'minigpu', session: { id: 'ses_1' } })
   setSessionMark(key, { pinned: true })
   setSessionMark(key, { flagged: true })
   expect(JSON.parse(localStorage.getItem('outpost.sessionMarks')!)).toEqual({ 'minigpu/ses_1': { pinned: true, flagged: true } })
@@ -26,7 +27,7 @@ it('stores pins and flags per machine and session, and forgets a session with ne
 
 it('ignores storage it cannot read', async () => {
   localStorage.setItem('outpost.sessionMarks', 'not json')
-  const { markKey, setSessionMark } = await import('./sessionMarks')
-  setSessionMark(markKey('h', 's'), { flagged: true })
+  const { setSessionMark } = await import('./sessionMarks')
+  setSessionMark(rowKey({ hostId: 'h', session: { id: 's' } }), { flagged: true })
   expect(JSON.parse(localStorage.getItem('outpost.sessionMarks')!)).toEqual({ 'h/s': { flagged: true } })
 })

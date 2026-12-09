@@ -1,3 +1,5 @@
+import { differenceInMinutes, format } from 'date-fns'
+import { nearDay } from '../lib'
 import { pendingWakes, upcomingRuns, type AgentSchedule, type ScheduleState } from './schedule'
 
 /** An agent, where it lives, and what its machine told us of its schedule and wakes. */
@@ -32,6 +34,18 @@ export interface WakeTrigger<R = unknown> {
 export function repeats(s: AgentSchedule): string {
   if (s.kind === 'daily') return `Daily ${s.time} ${s.zone}`
   return s.hours === 1 ? 'Every hour' : `Every ${s.hours} hours`
+}
+
+/** When a trigger is due, as its row shows it: "due now", "in 25 minutes", "today 14:00", "tomorrow 09:00", "Fri 10:00", "20 Jan 10:00". */
+export function when(at: Date, now = new Date()): string {
+  const minutes = differenceInMinutes(at, now)
+  if (minutes < 1) return 'due now'
+  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? '' : 's'}`
+  const clock = format(at, 'HH:mm')
+  const day = nearDay(at, now)
+  if (day) return `${day} ${clock}`
+  if (minutes < 6 * 24 * 60) return `${format(at, 'EEE')} ${clock}`
+  return format(at, 'd MMM HH:mm')
 }
 
 const time = (d?: Date) => (d && Number.isFinite(+d) ? +d : Infinity)

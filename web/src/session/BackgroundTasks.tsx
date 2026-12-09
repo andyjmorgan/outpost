@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
-import { cn, DESKTOP, useMedia } from '../lib'
+import { cn, DESKTOP, useCopy, useMedia } from '../lib'
 import { elapsed, outputLines, outputPollDelay, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTaskModel'
 
 // Background commands beside the conversation: a list of what runs and what ended, and one
@@ -172,7 +172,7 @@ export function TaskDetails({
   const out = useTaskOutput(task, load, shown)
   const lines = outputLines(out.text)
   const [following, setFollowing] = useState(true)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy(2000, () => toast.error('Could not copy the output. Try downloading it.'))
   const { stopping, stop } = useStop(task, onStop)
   const log = useRef<HTMLDivElement>(null)
   // Kept output is bounded, so new lines can arrive as old ones drop off and the count stays
@@ -180,20 +180,7 @@ export function TaskDetails({
   useEffect(() => {
     if (following && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [following, out.text])
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
   const plain = lines.join('\n')
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(plain)
-      setCopied(true)
-    } catch {
-      toast.error('Could not copy the output. Try downloading it.')
-    }
-  }
   const download = () => {
     const url = URL.createObjectURL(new Blob([plain + '\n'], { type: 'text/plain' }))
     const a = document.createElement('a')
@@ -339,7 +326,7 @@ export function TaskDetails({
                 <MessageSquare />
               </Button>
             )}
-            <Button variant="ghost" size="iconSm" aria-label="Copy output" title={copied ? 'Copied' : 'Copy output'} disabled={!lines.length} onClick={() => void copy()}>
+            <Button variant="ghost" size="iconSm" aria-label="Copy output" title={copied ? 'Copied' : 'Copy output'} disabled={!lines.length} onClick={() => void copy(plain)}>
               {copied ? <Check className="text-success" /> : <Copy />}
             </Button>
             <Button variant="ghost" size="iconSm" aria-label="Download output" title="Download output" disabled={!lines.length} onClick={download}>

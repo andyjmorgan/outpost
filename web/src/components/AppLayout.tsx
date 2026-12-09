@@ -8,6 +8,7 @@ import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { isBusyAgent, sidebarAgentGroups, useActivity, type ActivityRow } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
@@ -45,7 +46,7 @@ function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: Act
   return (
     <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
       {rows.map((r) => (
-        <SessionLink key={r.hostId + '/' + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
+        <SessionLink key={rowKey(r)} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -95,7 +96,7 @@ function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
       <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
         {favorites.length > 0 && (
           <div role="group" aria-label="Favorite agents" className={cn('flex shrink-0 justify-center gap-1 py-2', rail && 'flex-col border-b border-border')}>
-            {favorites.map((row) => <SessionLink key={row.hostId + '/' + row.session.id} row={row}
+            {favorites.map((row) => <SessionLink key={rowKey(row)} row={row}
               collapsed={rail} tile={!rail} onOpen={onOpen} />)}
           </div>
         )}
@@ -203,33 +204,45 @@ function useKeyboardViewport() {
   }, [])
 }
 
+/** A link in the sidebar's footer: an icon and its name. In the rail only the icon shows, and the name is its tooltip. */
+function FooterLink({ to, name, icon, collapsed, onOpen, end, title, label = name, className }: {
+  to: string; name: string; icon: ReactNode; collapsed: boolean; onOpen: () => void; end?: boolean; title?: string; label?: string; className?: string
+}) {
+  return (
+    <NavLink
+      to={to} end={end}
+      onClick={onOpen}
+      title={title ?? (collapsed ? name : undefined)} aria-label={label}
+      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', className, isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+    >
+      {icon}
+      <span className={cn('truncate', collapsed && 'md:hidden')}>{name}</span>
+    </NavLink>
+  )
+}
+
 /** Machines footer link, with a red badge on the icon once reconnect retries have given up. */
 function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: boolean; onOpen: () => void }) {
   const unreachable = useUnreachableHosts()
   const count = unreachable.length
-  const title = count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : collapsed ? 'Machines' : undefined
-  const label = count > 0 ? `Machines (${count} offline)` : 'Machines'
   return (
-    <NavLink
-      to="/machines" end={fill}
-      onClick={onOpen}
-      title={title} aria-label={label}
-      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-    >
-      <span className="relative shrink-0">
-        <Server className="size-4" />
-        {count > 0 && (
-          <span
-            data-testid="machines-offline-badge"
-            aria-hidden
-            className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-danger px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-sidebar"
-          >
-            {count}
-          </span>
-        )}
-      </span>
-      <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
-    </NavLink>
+    <FooterLink to="/machines" end={fill} name="Machines" collapsed={collapsed} onOpen={onOpen}
+      title={count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : undefined}
+      label={count > 0 ? `Machines (${count} offline)` : 'Machines'}
+      icon={
+        <span className="relative shrink-0">
+          <Server className="size-4" />
+          {count > 0 && (
+            <span
+              data-testid="machines-offline-badge"
+              aria-hidden
+              className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-danger px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-sidebar"
+            >
+              {count}
+            </span>
+          )}
+        </span>
+      } />
   )
 }
 
@@ -284,28 +297,11 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <Terminals collapsed={rail} tmux={tmux} />
         {!rail && <SidebarUsage />}
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-          <NavLink
-            to="/triggers"
-            onClick={() => setOpen(false)}
-            title={collapsed ? 'Triggers' : undefined}
-            aria-label="Triggers"
-            className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-          >
-            <Timer className="size-4 shrink-0" />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>Triggers</span>
-          </NavLink>
+          <FooterLink to="/triggers" name="Triggers" icon={<Timer className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)} />
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
-            <NavLink
-              to="/preferences"
-              onClick={() => setOpen(false)}
-              title={collapsed ? 'Preferences' : undefined}
-              aria-label="Preferences"
-              className={({ isActive }) => cn(SUB, 'min-h-8 w-full min-w-0 flex-1 gap-3 px-3', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-            >
-              <SlidersHorizontal className="size-4 shrink-0" />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
-            </NavLink>
+            <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)}
+              className={cn('min-w-0 flex-1', collapsed && 'md:py-2')} />
             <Button
               variant="outline"
               size="iconSm"

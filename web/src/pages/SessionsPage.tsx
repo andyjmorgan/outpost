@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronRight, Funnel, MessageSquare, Server } from "lucide-react";
+import { Funnel, MessageSquare, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { ListCard, ListEmpty, ListRows } from "../components/ListCard";
+import { ListCard, ListEmpty, RowGroup } from "../components/ListCard";
 import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
-import { cn } from "../lib";
 import { toast } from "sonner";
 import { chatPath, command, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
@@ -13,7 +12,8 @@ import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
-import { markKey, rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { rowKey } from '../session/rowKey';
 import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/SessionRowMenu';
 import { ReminderDialog } from '../session/ReminderDialog';
 import { ForkDialog } from '../session/ForkDialog';
@@ -29,8 +29,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const [filters, setFilters] = useState(emptyActivityFilter);
   // Pins and flags are kept on this device.
   const marks = useSessionMarks();
-  const markOf = (r: Row) => marks[markKey(r.hostId, r.session.id)] ?? {};
-  const isFlagged = useMemo(() => (r: Row) => !!marks[markKey(r.hostId, r.session.id)]?.flagged, [marks]);
+  const markOf = (r: Row) => marks[rowKey(r)] ?? {};
+  const isFlagged = useMemo(() => (r: Row) => !!marks[rowKey(r)]?.flagged, [marks]);
   const filteredRows = useMemo(() => filterActivity(rows, filters, isFlagged), [rows, filters, isFlagged]);
   const [forking, setForking] = useState<Row | null>(null);
   const [reminding, setReminding] = useState<Row | null>(null);
@@ -55,7 +55,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       r.session.status === "running" ||
       r.session.status === "starting" ||
       r.session.status === "waiting";
-    const rank = (r: Row) => (marks[markKey(r.hostId, r.session.id)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
+    const rank = (r: Row) => (marks[rowKey(r)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
     return [
       { id: "active", label: "Active", rows: rankFirst(all.filter((r) => live(r) && active(r)), rank) },
       { id: "idle", label: "Idle", rows: rankFirst(all.filter((r) => live(r) && !active(r)), rank) },
@@ -70,7 +70,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={
           <>
-            <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} isFlagged={isFlagged} disabled={!loaded} />
+            <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
           </>
         }
@@ -135,73 +135,61 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         .map((g) => {
           const open = !(folded[g.id] ?? g.id === "complete");
           return (
-            <section key={g.id} aria-label={g.label} data-group={g.id}>
-              <button
-                type="button"
-                aria-expanded={open}
-                onClick={() => setFolded((f) => ({ ...f, [g.id]: open }))}
-                className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-              >
-                <ChevronRight
-                  className={cn(
-                    "size-3 shrink-0 transition-transform",
-                    open && "rotate-90",
-                  )}
-                />
-                {g.label}
-                <span className="font-mono text-[11px] text-faint-foreground">
-                  {g.rows.length}
-                </span>
-              </button>
-              {open && (
-                <ListRows className="@container/activity -mx-2 divide-border/60 md:-mx-3">
-                  {g.rows.map((r) => {
-                    const s = r.session;
-                    const mark = markOf(r);
-                    // Not while it is reconnecting or setting up its worktree.
-                    const settled = !r.stale && !(s.preparation && s.status === "starting");
-                    return (
-                      <SessionRow
-                        key={r.hostId + s.id}
-                        session={s}
-                        title={r.title}
-                        machine={r.machine}
-                        stale={r.stale}
-                        folder={r.folder}
-                        lead={mark.flagged && <FlagMark />}
-                        marks={(mark.pinned || s.reminder) && (
-                          <>
-                            {mark.pinned && <PinnedMark />}
-                            {s.reminder && <ReminderMark reminder={s.reminder} />}
-                          </>
-                        )}
-                        action={
-                          <SessionRowMenu
-                            title={r.title}
-                            mark={mark}
-                            complete={!!s.archivedAt}
-                            reminder={s.reminder}
-                            onMark={(change) => setSessionMark(markKey(r.hostId, s.id), change)}
-                            onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
-                            onCustomReminder={() => setReminding(r)}
-                            onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}
-                            onArchive={
-                              settled
-                                ? () =>
-                                    void command(r.hostId, "session.archive", s.id, {
-                                      archived: !s.archivedAt,
-                                    }).catch((e) => toast.error(refusal(e)))
-                                : undefined
-                            }
-                          />
-                        }
-                        onOpen={() => navigate(chatPath(r.hostId, s))}
-                      />
-                    );
-                  })}
-                </ListRows>
-              )}
-            </section>
+            <RowGroup
+              key={g.id}
+              id={g.id}
+              label={g.label}
+              count={g.rows.length}
+              container="activity"
+              open={open}
+              onToggle={() => setFolded((f) => ({ ...f, [g.id]: open }))}
+            >
+              {open &&
+                g.rows.map((r) => {
+                  const s = r.session;
+                  const mark = markOf(r);
+                  // Not while it is reconnecting or setting up its worktree.
+                  const settled = !r.stale && !(s.preparation && s.status === "starting");
+                  return (
+                    <SessionRow
+                      key={r.hostId + s.id}
+                      session={s}
+                      title={r.title}
+                      machine={r.machine}
+                      stale={r.stale}
+                      folder={r.folder}
+                      lead={mark.flagged && <FlagMark />}
+                      marks={(mark.pinned || s.reminder) && (
+                        <>
+                          {mark.pinned && <PinnedMark />}
+                          {s.reminder && <ReminderMark reminder={s.reminder} />}
+                        </>
+                      )}
+                      action={
+                        <SessionRowMenu
+                          title={r.title}
+                          mark={mark}
+                          complete={!!s.archivedAt}
+                          reminder={s.reminder}
+                          onMark={(change) => setSessionMark(rowKey(r), change)}
+                          onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
+                          onCustomReminder={() => setReminding(r)}
+                          onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}
+                          onArchive={
+                            settled
+                              ? () =>
+                                  void command(r.hostId, "session.archive", s.id, {
+                                    archived: !s.archivedAt,
+                                  }).catch((e) => toast.error(refusal(e)))
+                              : undefined
+                          }
+                        />
+                      }
+                      onOpen={() => navigate(chatPath(r.hostId, s))}
+                    />
+                  );
+                })}
+            </RowGroup>
           );
         })}
       {reminding && (
