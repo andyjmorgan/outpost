@@ -421,21 +421,30 @@ struct SwitchRow: View {
 
     var body: some View {
         Button { isOn.toggle() } label: {
-            SettingsLine(label: label, hint: hint) {
-                Capsule()
-                    .strokeBorder(isOn ? c.accent : c.mutedForeground.opacity(0.6), lineWidth: 1)
-                    .frame(width: 30, height: 18)
-                    .overlay(alignment: isOn ? .trailing : .leading) {
-                        Circle().fill(isOn ? c.accent : c.mutedForeground).frame(width: 12, height: 12).padding(.horizontal, 3)
-                    }
-                    .animation(OPMotion.fast, value: isOn)
-                    .opacity(enabled ? 1 : 0.5)
-            }
+            SettingsLine(label: label, hint: hint) { OutlineSwitch(isOn: isOn) }
         }
         .buttonStyle(OPRowButtonStyle())
         .accessibilityRepresentation { Toggle(label, isOn: $isOn) }
         .accessibilityHint(hint ?? "")
         .sensoryFeedback(.selection, trigger: isOn)
+    }
+}
+
+/// The small outline switch, drawn only: whatever holds it does the toggling.
+struct OutlineSwitch: View {
+    let isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Capsule()
+            .strokeBorder(isOn ? c.accent : c.mutedForeground.opacity(0.6), lineWidth: 1)
+            .frame(width: 30, height: 18)
+            .overlay(alignment: isOn ? .trailing : .leading) {
+                Circle().fill(isOn ? c.accent : c.mutedForeground).frame(width: 12, height: 12).padding(.horizontal, 3)
+            }
+            .animation(OPMotion.fast, value: isOn)
+            .opacity(enabled ? 1 : 0.5)
     }
 }
 

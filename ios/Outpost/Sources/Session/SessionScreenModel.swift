@@ -103,6 +103,13 @@ final class SessionScreenModel {
 
     var session: Session? { view.state.session }
 
+    /// Opening a session whose reminder has gone off is seeing it: the reminder is done.
+    func clearFiredReminder() {
+        guard session?.reminder?.firedAt != nil, canSteer, capabilities.contains("session.remind") else { return }
+        let commands = commands
+        Task { _ = try? await commands.remind(at: nil) }
+    }
+
     func permissionModes(for harness: String) -> [SessionMode]? {
         switch harness {
         case "antigravity": antigravityModes
@@ -342,7 +349,7 @@ final class SessionScreenModel {
 
     func markOpened(_ requestId: String) { openedLinks.insert(requestId) }
 
-    func fork(newSessionId: String, fromItemId: String, title: String) async -> String? {
+    func fork(newSessionId: String, fromItemId: String?, title: String) async -> String? {
         do {
             _ = try await commands.fork(newSessionId: newSessionId, fromItemId: fromItemId, title: title)
             return nil

@@ -2,12 +2,13 @@ import Foundation
 import Observation
 
 enum Destination: String, Codable, CaseIterable, Hashable {
-    case activity, agents, machines, preferences
+    case activity, agents, triggers, machines, preferences
 
     var title: String {
         switch self {
         case .activity: "Activity"
         case .agents: "Agents"
+        case .triggers: "Triggers"
         case .machines: "Machines"
         case .preferences: "Preferences"
         }
@@ -17,6 +18,7 @@ enum Destination: String, Codable, CaseIterable, Hashable {
         switch self {
         case .activity: .activity
         case .agents: .bot
+        case .triggers: .symbol("timer")
         case .machines: .server
         case .preferences: .slidersHorizontal
         }

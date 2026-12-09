@@ -101,6 +101,7 @@ private extension Destination {
         case .activity: "1"
         case .agents: "2"
         case .machines: "3"
+        case .triggers: "4"
         case .preferences: ","
         }
     }

@@ -14,6 +14,7 @@ final class AppModel {
     let preferences: AccountPreferences
     let usage: UsageStore
     let favorites = FavoriteAgents()
+    let marks = SessionMarks()
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {

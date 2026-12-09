@@ -164,7 +164,7 @@ struct NavigationContent: View {
     private var drawerBar: some View {
         HStack {
             HStack(spacing: 0) {
-                ForEach([Destination.machines, .preferences], id: \.self) { destination in
+                ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
                     let active = navigation.selection == destination && litSession == nil && !terminalShown
                     Button { go(destination) } label: {
                         destination.icon.view(size: OPSize.icon)
@@ -203,6 +203,7 @@ struct NavigationContent: View {
 
     private var footer: some View {
         VStack(spacing: 1) {
+            destinationRow(.triggers, badge: 0)
             destinationRow(.machines, badge: 0)
             if rail {
                 destinationRow(.preferences, badge: 0)

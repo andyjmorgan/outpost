@@ -156,7 +156,7 @@ final class AgentsModel {
     }
 
     /// Reads what the device may edit, then opens the editor; answers the refusal when a read fails.
-    func edit(_ item: AgentListItem, session: Session) async -> String? {
+    func edit(_ item: AgentListItem, session: Session, tab: AgentEditorModel.Tab? = nil) async -> String? {
         guard opening == nil else { return nil }
         opening = item.id
         defer { opening = nil }
@@ -167,6 +167,7 @@ final class AgentsModel {
             let profile = try await definition.value.map { AgentProfileForm(definition: $0, session: session, machine: item.hostId) }
             editor = AgentEditorModel(editing: item, profile: profile, revision: try await definition.value?.revision,
                                       schedule: try await schedule.value, backend: backend)
+            if let tab, editor?.tabbed == true { editor?.tab = tab }
             return nil
         } catch {
             return AgentsBackend.refusal(error)
@@ -407,7 +408,10 @@ final class AgentEditorModel: Identifiable {
         guard let schedule else { return }
         var next: AgentSchedule?
         if case .set(let s) = change { next = s }
-        let params = AgentsSetScheduleParams(sessionId: id, schedule: next?.spec, cancel: next == nil, revision: schedule.revision)
+        var spec = next?.spec
+        // Editing a paused schedule keeps it paused; the switch on Triggers resumes it.
+        if schedule.schedule?.paused == true { spec?.paused = true }
+        let params = AgentsSetScheduleParams(sessionId: id, schedule: spec, cancel: next == nil, revision: schedule.revision)
         do {
             _ = try await backend.setSchedule(draft.machine, params)
         } catch {

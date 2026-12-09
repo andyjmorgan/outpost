@@ -23,6 +23,7 @@ struct RootScreen: View {
         switch destination {
         case .activity: ActivityScreen(app: app, navigation: navigation)
         case .agents: AgentsScreen(app: app, navigation: navigation)
+        case .triggers: TriggersScreen(app: app, navigation: navigation)
         case .machines: MachinesScreen(app: app, navigation: navigation)
         case .preferences: PreferencesScreen(app: app, navigation: navigation)
         }

@@ -65,6 +65,22 @@ struct SessionCommandsTests {
         #expect(conn.commands.last?["args"] == ["sessionId": "ses_new", "fromItemId": "item_9", "title": "Port (fork)"])
     }
 
+    @Test func aForkFromActivityTakesTheConversationAsItStands() async throws {
+        let conn = CommandRecorder()
+        _ = try await SessionCommands(sessionId: "s") { conn }.fork(newSessionId: "ses_new", fromItemId: nil, title: "Port (fork)")
+        #expect(conn.commands.last?["args"] == ["sessionId": "ses_new", "title": "Port (fork)"])
+    }
+
+    @Test func aReminderIsSetAtATimeAndClearedWithNone() async throws {
+        let conn = CommandRecorder()
+        let commands = SessionCommands(sessionId: "s") { conn }
+        _ = try await commands.remind(at: Date(timeIntervalSince1970: 1_796_000_000))
+        #expect(conn.commands.last?["op"] == "session.remind")
+        #expect(conn.commands.last?["args"] == ["at": "2026-11-30T00:53:20.000Z"])
+        _ = try await commands.remind(at: nil)
+        #expect(conn.commands.last?["args"] == [:])
+    }
+
     @Test(arguments: [("Port", "Port (fork)"), ("Port (fork)", "Port (fork 2)"), ("Port (fork 2)", "Port (fork 3)"), ("A (forked)", "A (forked) (fork)")])
     func forkNames(_ title: String, _ expected: String) {
         #expect(ForkPoints.name(for: title) == expected)

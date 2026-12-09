@@ -30,16 +30,48 @@ struct SessionRowCommands {
         !row.stale && row.session.archivedAt == nil && ["running", "starting", "waiting"].contains(row.session.status)
     }
 
+    var pinned: Bool { app.marks.pinned(row) }
+    var flagged: Bool { app.marks.flagged(row) }
+    func togglePin() { app.marks.set(row, pinned: !pinned) }
+    func toggleFlag() { app.marks.set(row, flagged: !flagged) }
+
+    var canRemind: Bool {
+        row.session.agent == nil && !row.stale && app.activity.hosts.contains { $0.hostId == row.hostId && $0.remind }
+    }
+
+    var canFork: Bool { canArchive && row.session.preparation == nil && !archived }
+
+    func remind(_ at: Date?) {
+        let done = at.map { "Reminder set for \($0.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" }
+        run("remind", done: done) { try await $0.remind(at: at) }
+    }
+
+    func fork(_ newSessionId: String, _ title: String) async -> String? {
+        do {
+            _ = try await commands.fork(newSessionId: newSessionId, fromItemId: nil, title: title)
+            return nil
+        } catch {
+            return (error as? RpcError)?.message ?? "The machine is not reachable right now."
+        }
+    }
+
     func archive() { run("archive") { [archived] in try await $0.archive(!archived) } }
     func stop() { run("stop") { try await $0.interrupt() } }
     func delete() { run("delete") { try await $0.delete() } }
     func rename(_ title: String) { run("rename") { try await $0.rename(title) } }
 
-    private func run(_ kind: String, _ command: @escaping @Sendable (SessionCommands) async throws -> Int) {
-        let manager = app.transport.manager, hostId = row.hostId, toasts = app.toasts, id = row.id
-        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
+    private var commands: SessionCommands {
+        let manager = app.transport.manager, hostId = row.hostId
+        return SessionCommands(sessionId: row.session.id) { try await manager.connect(hostId) }
+    }
+
+    private func run(_ kind: String, done: String? = nil, _ command: @escaping @Sendable (SessionCommands) async throws -> Int) {
+        let toasts = app.toasts, id = row.id, commands = commands
         Task {
-            do { _ = try await command(commands) } catch {
+            do {
+                _ = try await command(commands)
+                if let done { toasts.show(OPToast(id: "\(kind)-\(id)", kind: .success, title: done)) }
+            } catch {
                 let message = (error as? RpcError)?.message ?? "The machine is not reachable right now."
                 toasts.show(OPToast(id: "\(kind)-\(id)", kind: .error, title: message))
             }
@@ -53,6 +85,8 @@ private struct SessionRowMenu: ViewModifier {
     @Binding var deleting: Bool
     @State private var renaming = false
     @State private var newTitle = ""
+    @State private var reminding = false
+    @State private var forking = false
 
     func body(content: Content) -> some View {
         content
@@ -65,12 +99,22 @@ private struct SessionRowMenu: ViewModifier {
                     Button(commands.favorite ? "Remove favourite" : "Favourite",
                            systemImage: commands.favorite ? "star.fill" : "star") { commands.toggleFavorite() }
                 }
+                if commands.row.session.agent == nil {
+                    Section {
+                        Button(commands.pinned ? "Unpin" : "Pin to top", systemImage: commands.pinned ? "pin.slash" : "pin") { commands.togglePin() }
+                        Button(commands.flagged ? "Remove flag" : "Flag", systemImage: commands.flagged ? "flag.slash" : "flag") { commands.toggleFlag() }
+                    }
+                }
+                if commands.canRemind { remindMenu }
                 if commands.canManage {
                     Section {
                         if commands.canArchive, commands.archived {
                             Button("Reopen", systemImage: "arrow.counterclockwise") { commands.archive() }
                         } else if commands.canArchive, commands.idle {
                             Button("Mark complete", systemImage: "checkmark.circle") { commands.archive() }
+                        }
+                        if commands.canFork {
+                            Button("Fork…", systemImage: "arrow.triangle.branch") { forking = true }
                         }
                         Button("Rename", systemImage: "pencil") {
                             newTitle = commands.row.title
@@ -91,12 +135,119 @@ private struct SessionRowMenu: ViewModifier {
                 }
                 .disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .sheet(isPresented: $reminding) {
+                ReminderSheet(title: commands.row.title, initial: pendingReminder) { commands.remind($0) }
+            }
+            .sheet(isPresented: $forking) {
+                ForkSheet(hostId: commands.row.hostId, title: commands.row.title, machine: commands.row.machine, fork: commands.fork)
+            }
             .alert("Delete this session?", isPresented: $deleting) {
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) { commands.delete() }
             } message: {
                 Text("Its conversation is removed from the machine for good. Files it changed stay as they are.")
             }
+    }
+}
+
+extension SessionRowMenu {
+    private var pendingReminder: Date? {
+        guard let reminder = commands.row.session.reminder, reminder.firedAt == nil else { return nil }
+        return Schedules.instant(reminder.at)
+    }
+
+    @ViewBuilder private var remindMenu: some View {
+        let now = Date()
+        let hour = Reminders.inAnHour(now), morning = Reminders.tomorrowMorning(now)
+        Section("Remind me") {
+            Button { commands.remind(hour) } label: {
+                Label("In an hour", systemImage: "clock")
+                Text(Reminders.label(hour, now: now))
+            }
+            Button { commands.remind(morning) } label: {
+                Label("Tomorrow", systemImage: "sunrise")
+                Text(morning.formatted(.dateTime.hour().minute()))
+            }
+            Button("Custom…", systemImage: "calendar.badge.clock") { reminding = true }
+            if let reminder = commands.row.session.reminder {
+                Button { commands.remind(nil) } label: {
+                    Label(reminder.firedAt != nil ? "Dismiss reminder" : "Clear reminder", systemImage: "bell.slash")
+                    if reminder.firedAt == nil, let at = Schedules.instant(reminder.at) { Text(Reminders.label(at, now: now)) }
+                }
+            }
+        }
+    }
+}
+
+/// A day and time for a reminder about a session.
+struct ReminderSheet: View {
+    let title: String
+    let set: (Date) -> Void
+    @State private var at: Date
+    @State private var now = Date()
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.op) private var c
+
+    init(title: String, initial: Date?, set: @escaping (Date) -> Void) {
+        self.title = title
+        self.set = set
+        let now = Date()
+        _at = State(initialValue: initial.flatMap { $0 > now ? $0 : nil } ?? Reminders.tomorrowMorning(now))
+    }
+
+    private var valid: Bool { at > Date() }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Day", selection: day) {
+                        Text("Today").tag(0)
+                        Text("Tomorrow").tag(1)
+                        Text("Next week").tag(7)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(c.card)
+                    DatePicker("Date", selection: $at, in: now..., displayedComponents: [.date, .hourAndMinute])
+                        .listRowBackground(c.card)
+                } footer: {
+                    Text(valid ? "Your devices are notified; the agent is not woken." : "Choose a time in the future.")
+                        .foregroundStyle(valid ? c.mutedForeground : c.danger)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(c.background)
+            .navigationTitle("Remind me")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 0) {
+                        Text("Remind me").opFont(.bodyStrong)
+                        Text(title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
+                    }
+                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Set") { set(at); dismiss() }.disabled(!valid)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// Which quick day the chosen date falls on, or none; choosing one keeps the time.
+    private var day: Binding<Int> {
+        Binding(get: {
+            let calendar = Calendar.current
+            return [0, 1, 7].first { offset in
+                calendar.date(byAdding: .day, value: offset, to: now).map { calendar.isDate(at, inSameDayAs: $0) } ?? false
+            } ?? -1
+        }, set: { offset in
+            let calendar = Calendar.current
+            guard let target = calendar.date(byAdding: .day, value: offset, to: now) else { return }
+            let time = calendar.dateComponents([.hour, .minute], from: at)
+            at = calendar.date(bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: target) ?? at
+        })
     }
 }
 

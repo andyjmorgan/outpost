@@ -4,17 +4,20 @@ import Foundation
 public struct ActivityFilter: Equatable, Sendable {
     public var machines: Set<String> = []
     public var repositories: Set<String> = []
+    /// Only sessions flagged on this device.
+    public var flagged = false
 
     /// Cannot collide with a GitHub owner/name.
     public static let noRepository = ":none"
 
-    public init(machines: Set<String> = [], repositories: Set<String> = []) {
+    public init(machines: Set<String> = [], repositories: Set<String> = [], flagged: Bool = false) {
         self.machines = machines
         self.repositories = repositories
+        self.flagged = flagged
     }
 
-    public var isEmpty: Bool { machines.isEmpty && repositories.isEmpty }
-    public var count: Int { machines.count + repositories.count }
+    public var isEmpty: Bool { machines.isEmpty && repositories.isEmpty && !flagged }
+    public var count: Int { machines.count + repositories.count + (flagged ? 1 : 0) }
 
     public struct Option: Identifiable, Equatable, Sendable {
         public let id: String
@@ -32,9 +35,10 @@ public struct ActivityFilter: Equatable, Sendable {
         }
     }
 
-    public func apply(_ rows: [ActivityRow]) -> [ActivityRow] {
+    public func apply(_ rows: [ActivityRow], isFlagged: (ActivityRow) -> Bool = { _ in false }) -> [ActivityRow] {
         rows.filter { row in
             if row.session.agent != nil || (!machines.isEmpty && !machines.contains(row.hostId)) { return false }
+            if flagged, !isFlagged(row) { return false }
             guard !repositories.isEmpty else { return true }
             let repos = Self.repositories(row)
             return repos.isEmpty ? repositories.contains(Self.noRepository) : repos.contains { repositories.contains($0) }
