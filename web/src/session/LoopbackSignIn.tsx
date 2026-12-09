@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { Input } from '../ui/components/input'
 
 const loopbackHost = (host: string) => ['localhost', '127.0.0.1', '[::1]'].includes(host)
 
@@ -49,15 +50,15 @@ export function LoopbackSignIn({ port, loopback, canSteer, onDone }: {
   return (
     <>
       {state !== 'done' && (
-        <form className="mt-2.5 flex gap-1.5" onSubmit={(e) => { e.preventDefault(); void finish() }}>
-          <input
+        <form className="mt-2.5 flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void finish() }}>
+          <Input
             aria-label="The address the sign-in ended on"
             placeholder={`Paste the localhost:${port} address it ends on`}
             value={pasted}
             onChange={(e) => (setPasted(e.target.value), setState('idle'))}
             spellCheck={false}
             autoCapitalize="off"
-            className="h-7 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-2 font-mono text-xs outline-none placeholder:font-sans placeholder:text-faint-foreground focus:border-accent"
+            className="min-w-0 flex-1 font-mono text-xs placeholder:font-sans"
           />
           <Button size="sm" type="submit" variant="secondary" disabled={!canSteer || !pasted.trim() || state === 'sending'}>
             Finish

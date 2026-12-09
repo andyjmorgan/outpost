@@ -1251,7 +1251,7 @@ export function RequestControl({
                     else click('accept')
                   }}
                 >
-                  <input
+                  <Input
                     aria-label={isForm ? q.text : `Your own answer: ${q.text}`}
                     aria-invalid={misfit(q) || undefined}
                     inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
@@ -1263,7 +1263,7 @@ export function RequestControl({
                       setTyped({ ...typed, [q.id]: e.target.value })
                       if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                     }}
-                    className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:h-8 md:text-sm"
+                    className="min-w-0 flex-1 text-base md:text-[13px]"
                   />
                   {tabbed && (
                     <Button type="submit" variant="secondary" className="max-md:h-11" disabled={!canSteer || sent || !valueOf(q).length}>

@@ -68,18 +68,18 @@ export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRe
       <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
       {draft.kind === 'interval' && <Row label="Interval">
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-lg border border-border-strong">
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label="Fewer hours" disabled={hours <= 1} onClick={() => step(-1)}><Minus /></Button>
+          <div className="flex items-center rounded-lg border border-border bg-elevated transition-[border-color,box-shadow] duration-150 has-[input:focus]:border-accent has-[input:focus]:ring-[3px] has-[input:focus]:ring-accent/15">
+            <Button variant="ghost" size="icon" className="size-[42px] md:size-[30px]" aria-label="Fewer hours" disabled={hours <= 1} onClick={() => step(-1)}><Minus /></Button>
             <input aria-label="Interval in hours" required inputMode="numeric" pattern="[0-9]+" value={draft.hours}
-              className="h-11 w-12 border-x border-border bg-background px-1 text-center text-base tabular-nums md:h-8 md:text-[13px]" onChange={e => change({ hours: e.target.value })} />
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label="More hours" onClick={() => step(1)}><Plus /></Button>
+              className="h-[42px] w-12 border-x border-border bg-transparent px-1 text-center text-base tabular-nums outline-none md:h-[30px] md:text-[13px]" onChange={e => change({ hours: e.target.value })} />
+            <Button variant="ghost" size="icon" className="size-[42px] md:size-[30px]" aria-label="More hours" onClick={() => step(1)}><Plus /></Button>
           </div>
           <span>{hours === 1 ? 'hour' : 'hours'}</span>
         </div>
       </Row>}
       {draft.kind === 'interval' && <ScheduleDate date={draft.date} onChange={date => change({ date })} />}
       {draft.kind !== 'off' && <Row label="Time" hint={daily ? undefined : localZone}>
-        <label className="flex h-11 items-center gap-2 rounded-lg border border-border-strong px-2.5 md:h-8 focus-within:outline-2 focus-within:outline-accent">
+        <label className="flex h-11 items-center gap-2 rounded-lg border border-border bg-elevated transition-[border-color,box-shadow] duration-150 px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15 md:h-8">
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
           <input aria-label="Time" required autoComplete="off" spellCheck={false} value={time} onChange={e => changeTime(e.target.value)}
             onBlur={() => { const normalized = clockTime(time); if (normalized) changeTime(normalized) }}
