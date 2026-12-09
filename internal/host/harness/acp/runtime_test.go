@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/feed"
+	"github.com/andyjmorgan/outpost/internal/host/harness/harnesstest"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
@@ -152,62 +153,11 @@ func connect(t *testing.T, f *fake, cfg Config) *Runtime {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		rt.Close()
-		<-rt.Done()
-		for range rt.Events() {
-		}
-	})
-	if e := next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID != "native" || e.Model == nil || *e.Model != "fixture" {
+	harnesstest.CloseAfter(t, rt)
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID != "native" || e.Model == nil || *e.Model != "fixture" {
 		t.Fatalf("missing identity: %+v", e)
 	}
 	return rt
-}
-func next(t *testing.T, rt session.Runtime) session.AdapterEvent {
-	t.Helper()
-	select {
-	case e, ok := <-rt.Events():
-		if !ok {
-			t.Fatal("early exit")
-		}
-		return e
-	case <-time.After(5 * time.Second):
-		t.Fatal("missing ACP event")
-		return session.AdapterEvent{}
-	}
-}
-
-// turn reads one whole turn, which must open with EventTurnStarted, and returns its events up
-// to and including EventTurnEnded.
-func turn(t *testing.T, rt session.Runtime) []session.AdapterEvent {
-	t.Helper()
-	if e := next(t, rt); e.Kind != session.EventTurnStarted {
-		t.Fatalf("turn did not start: %+v", e)
-	}
-	var events []session.AdapterEvent
-	for {
-		e := next(t, rt)
-		events = append(events, e)
-		switch e.Kind {
-		case session.EventTurnStarted, session.EventExit:
-			t.Fatalf("turn did not end: %+v", e)
-		case session.EventTurnEnded:
-			return events
-		}
-	}
-}
-
-// said is the assistant text completed in events.
-func said(events []session.AdapterEvent) string {
-	var b strings.Builder
-	for _, e := range events {
-		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-			var body struct{ Text string }
-			_ = json.Unmarshal(e.Item.Body, &body)
-			b.WriteString(body.Text)
-		}
-	}
-	return b.String()
 }
 
 func TestExtensionRequestAnswered(t *testing.T) {
@@ -217,11 +167,11 @@ func TestExtensionRequestAnswered(t *testing.T) {
 		if err := rt.StartTurn(session.TurnInput{Text: "ask"}); err != nil {
 			t.Fatal(err)
 		}
-		if e := next(t, rt); e.Kind != session.EventTurnStarted {
+		if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
 			t.Fatal(e)
 		}
 		for {
-			e := next(t, rt)
+			e := harnesstest.Next(t, rt)
 			if e.Kind == session.EventRequestOpened {
 				return e.Request
 			}
@@ -244,15 +194,9 @@ func TestExtensionRequestAnswered(t *testing.T) {
 	if err := rt.Answer(req.Key, session.Answer{Decision: "accept", Feedback: "red"}); err == nil {
 		t.Fatal("answered twice")
 	}
-	var events []session.AdapterEvent
-	for e := next(t, rt); ; e = next(t, rt) {
-		events = append(events, e)
-		if e.Kind == session.EventTurnEnded {
-			break
-		}
-	}
-	if end := events[len(events)-1]; end.Status != session.TurnCompleted || said(events) != `answer {"answer": "blue", "outcome": "accepted"}` {
-		t.Fatalf("answer did not reach the agent: %+v %q", end, said(events))
+	events := harnesstest.Rest(t, rt, false)
+	if end := events[len(events)-1]; end.Status != session.TurnCompleted || harnesstest.Said(events) != `answer {"answer": "blue", "outcome": "accepted"}` {
+		t.Fatalf("answer did not reach the agent: %+v %q", end, harnesstest.Said(events))
 	}
 
 	// An interrupt withdraws the request with the flavour's own cancelled result. The stand-in
@@ -261,20 +205,17 @@ func TestExtensionRequestAnswered(t *testing.T) {
 	if err := rt.Interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	if e := next(t, rt); e.Kind != session.EventRequestClosed || e.RequestKey != req.Key || e.Outcome != session.RequestCancelled {
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventRequestClosed || e.RequestKey != req.Key || e.Outcome != session.RequestCancelled {
 		t.Fatalf("request not withdrawn: %+v", e)
 	}
-	if e := next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
 		t.Fatalf("interrupt: %+v", e)
 	}
 }
 
 func TestForeignSessionUpdate(t *testing.T) {
 	rt := connect(t, &fake{}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
-	if err := rt.StartTurn(session.TurnInput{Text: "child"}); err != nil {
-		t.Fatal(err)
-	}
-	events := turn(t, rt)
+	events := harnesstest.Turn(t, rt, "child")
 	var child *session.ItemUpdate
 	for _, e := range events {
 		if e.Item != nil && e.Item.Type == "subagent" {
@@ -284,35 +225,29 @@ func TestForeignSessionUpdate(t *testing.T) {
 	if child == nil || child.Key != "from-child" || child.ParentKey != "native" || !strings.Contains(string(child.Body), "from the child") {
 		t.Fatalf("the flavour was not given the other session's update: %+v", child)
 	}
-	if got := said(events); got != "parent" {
+	if got := harnesstest.Said(events); got != "parent" {
 		t.Fatalf("another session's text entered this one: %q", got)
 	}
 }
 
 func TestFlavourOpensAndEndsTurn(t *testing.T) {
 	rt := connect(t, &fake{}, Config{})
-	if err := rt.StartTurn(session.TurnInput{Text: "wake"}); err != nil {
-		t.Fatal(err)
-	}
-	if end := turn(t, rt); end[len(end)-1].Usage.Input != 17 {
+	if end := harnesstest.Turn(t, rt, "wake"); end[len(end)-1].Usage.Input != 17 {
 		t.Fatalf("prompted turn: %+v", end)
 	}
 	// The agent now starts a turn by itself. No prompt is out, so no reply will end it.
-	events := turn(t, rt)
+	events := harnesstest.Rest(t, rt, true)
 	end := events[len(events)-1]
-	if said(events) != "woke" || end.Status != session.TurnCompleted || end.Usage == nil || end.Usage.Output != 3 {
-		t.Fatalf("wake turn: %q %+v", said(events), end)
+	if harnesstest.Said(events) != "woke" || end.Status != session.TurnCompleted || end.Usage == nil || end.Usage.Output != 3 {
+		t.Fatalf("wake turn: %q %+v", harnesstest.Said(events), end)
 	}
 	// Both turns count: a steer chosen for the first of them has missed its turn.
 	var missed *session.TurnEndedError
 	if err := rt.Steer(session.TurnInput{Text: "late", TurnsEnded: 2}); !errors.As(err, &missed) {
 		t.Fatalf("steer with no turn open: %v", err)
 	}
-	if err := rt.StartTurn(session.TurnInput{Text: "plain"}); err != nil {
-		t.Fatal(err)
-	}
-	if events := turn(t, rt); said(events) != "done" {
-		t.Fatalf("turn after a wake turn: %q", said(events))
+	if events := harnesstest.Turn(t, rt, "plain"); harnesstest.Said(events) != "done" {
+		t.Fatalf("turn after a wake turn: %q", harnesstest.Said(events))
 	}
 	rt.Do(func(s *State) {
 		if s.Active() || rt.ended != 3 {
@@ -336,7 +271,7 @@ func TestAgentTurnOpenedWhileApplying(t *testing.T) {
 	}
 	f.applying = nil
 	rt.Do(func(s *State) { s.EndTurn(session.TurnCompleted, nil, nil) })
-	if events := turn(t, rt); len(events) != 1 {
+	if events := harnesstest.Rest(t, rt, true); len(events) != 1 {
 		t.Fatalf("the agent's turn: %+v", events)
 	}
 }
@@ -349,7 +284,7 @@ func TestSteeredFailureOutlastsEndTurn(t *testing.T) {
 		rt.turnStatus, rt.failure = session.TurnFailed, &session.Failure{Class: "provider", Message: "steered prompt failed"}
 		s.EndTurn(session.TurnCompleted, nil, nil)
 	})
-	events := turn(t, rt)
+	events := harnesstest.Rest(t, rt, true)
 	if end := events[len(events)-1]; end.Status != session.TurnFailed || end.Failure == nil || end.Failure.Message != "steered prompt failed" {
 		t.Fatalf("the failure was lost: %+v", end)
 	}
@@ -363,19 +298,16 @@ func TestFlavourSteerToolAndTurnEnd(t *testing.T) {
 	if err := rt.Steer(session.TurnInput{Text: "more"}); err != nil {
 		t.Fatal(err)
 	}
-	events := turn(t, rt)
-	if said(events) != "interjected more" || events[len(events)-1].Status != session.TurnCompleted {
-		t.Fatalf("steer: %q %+v", said(events), events[len(events)-1])
+	events := harnesstest.Rest(t, rt, true)
+	if harnesstest.Said(events) != "interjected more" || events[len(events)-1].Status != session.TurnCompleted {
+		t.Fatalf("steer: %q %+v", harnesstest.Said(events), events[len(events)-1])
 	}
 	var missed *session.TurnEndedError
 	if err := rt.Steer(session.TurnInput{Text: "late", TurnsEnded: 1}); !errors.As(err, &missed) {
 		t.Fatalf("late steer: %v", err)
 	}
 
-	if err := rt.StartTurn(session.TurnInput{Text: "tool"}); err != nil {
-		t.Fatal(err)
-	}
-	events = turn(t, rt)
+	events = harnesstest.Turn(t, rt, "tool")
 	types := map[string]string{}
 	for _, e := range events {
 		if e.Item != nil && e.Item.Status == session.ItemCompleted {
@@ -390,31 +322,17 @@ func TestFlavourSteerToolAndTurnEnd(t *testing.T) {
 	}
 }
 
-// items is the latest state of each item in events, by key, as "type status body".
-func items(events []session.AdapterEvent) map[string]string {
-	got := map[string]string{}
-	for _, e := range events {
-		if e.Item != nil {
-			got[e.Item.Key] = e.Item.Type + " " + e.Item.Status + " " + string(e.Item.Body)
-		}
-	}
-	return got
-}
-
 func TestPlanUpdateIsOnePlanItem(t *testing.T) {
 	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
 	var keys []string
 	for range 2 {
-		if err := rt.StartTurn(session.TurnInput{Text: "plan"}); err != nil {
-			t.Fatal(err)
-		}
-		events := turn(t, rt)
+		events := harnesstest.Turn(t, rt, "plan")
 		if len(events) != 3 || events[0].Item == nil || events[0].Item.Status != session.ItemRunning || events[0].Item.Key != events[1].Item.Key {
 			t.Fatalf("plan: %+v", events)
 		}
 		// The second list replaces the first in the same item, which is done when every step is.
 		want := `plan completed {"steps":[{"status":"completed","text":"Read the code"},{"status":"completed","text":"Fix the bug"}]}`
-		if got := items(events); len(got) != 1 || got[events[0].Item.Key] != want {
+		if _, got := harnesstest.Items(events); len(got) != 1 || got[events[0].Item.Key] != want {
 			t.Fatalf("plan: %v", got)
 		}
 		keys = append(keys, events[0].Item.Key)
@@ -426,14 +344,11 @@ func TestPlanUpdateIsOnePlanItem(t *testing.T) {
 
 func TestDiffContentIsFileChange(t *testing.T) {
 	rt := connect(t, &fake{plain: true}, Config{})
-	if err := rt.StartTurn(session.TurnInput{Text: "edit"}); err != nil {
-		t.Fatal(err)
-	}
-	events := turn(t, rt)
+	events := harnesstest.Turn(t, rt, "edit")
 	if first := events[0].Item; first == nil || first.Type != "file_change" || first.Status != session.ItemRunning {
 		t.Fatalf("a call is a file change from the first diff it shows: %+v", events[0])
 	}
-	got := items(events)
+	_, got := harnesstest.Items(events)
 	hunk := `@@ -3,7 +3,7 @@\n line 3\n line 4\n line 5\n-line 6\n+line six\n line 7\n line 8\n line 9\n`
 	for key, want := range map[string]string{
 		"e1": `file_change completed {"changes":[{"diff":"` + hunk + `","kind":"update","path":"/repo/calc.py"}]}`,
@@ -511,11 +426,8 @@ func TestRefusedCommandIsNotSent(t *testing.T) {
 
 func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
 	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
-	if err := rt.StartTurn(session.TurnInput{Text: "dangle"}); err != nil {
-		t.Fatal(err)
-	}
-	events := turn(t, rt)
-	got := items(events)
+	events := harnesstest.Turn(t, rt, "dangle")
+	_, got := harnesstest.Items(events)
 	// The turn completed without the call's result, so the call failed. The update for a call
 	// that was never announced is still an item.
 	if !strings.HasPrefix(got["d1"], "tool failed ") || !strings.HasPrefix(got["d2"], `tool failed {"input":null,"isError":true,"name":"unannounced"`) {
@@ -528,19 +440,19 @@ func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
 	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
 		t.Fatal(err)
 	}
-	if e := next(t, rt); e.Kind != session.EventTurnStarted {
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
 		t.Fatal(e)
 	}
-	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemRunning {
+	if e := harnesstest.Next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemRunning {
 		t.Fatal(e)
 	}
 	if err := rt.Interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemInterrupted {
+	if e := harnesstest.Next(t, rt); e.Item == nil || e.Item.Key != "t1" || e.Item.Status != session.ItemInterrupted {
 		t.Fatalf("the interrupted call was left running: %+v", e)
 	}
-	if e := next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnEnded || e.Status != session.TurnInterrupted {
 		t.Fatal(e)
 	}
 }
@@ -548,10 +460,7 @@ func TestOpenToolCallsCloseWithTheTurn(t *testing.T) {
 func TestStdoutLineThatIsNotJSON(t *testing.T) {
 	var seen []string // written on the reader's goroutine before the turn's end is sent
 	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, raw json.RawMessage) { seen = append(seen, where+" "+string(raw)) }})
-	if err := rt.StartTurn(session.TurnInput{Text: "noise"}); err != nil {
-		t.Fatal(err)
-	}
-	if events := turn(t, rt); said(events) != "after the noise" || events[len(events)-1].Status != session.TurnCompleted {
+	if events := harnesstest.Turn(t, rt, "noise"); harnesstest.Said(events) != "after the noise" || events[len(events)-1].Status != session.TurnCompleted {
 		t.Fatalf("the session did not outlive the line: %+v", events)
 	}
 	if !slices.Equal(seen, []string{`stdout line "warning: something that is not JSON"`}) {
@@ -561,11 +470,8 @@ func TestStdoutLineThatIsNotJSON(t *testing.T) {
 
 func TestUpdateMetaReachesFlavour(t *testing.T) {
 	rt := connect(t, &fake{}, Config{})
-	if err := rt.StartTurn(session.TurnInput{Text: "meta"}); err != nil {
-		t.Fatal(err)
-	}
-	if events := turn(t, rt); said(events) != "shown" {
-		t.Fatalf("said %q", said(events))
+	if events := harnesstest.Turn(t, rt, "meta"); harnesstest.Said(events) != "shown" {
+		t.Fatalf("said %q", harnesstest.Said(events))
 	}
 }
 
@@ -580,11 +486,8 @@ func TestUnknownShapesReported(t *testing.T) {
 	rt := connect(t, &fake{plain: true}, Config{OnUnknown: record})
 	// The stand-in ends this turn only once its unknown request has been refused with -32601.
 	for _, word := range []string{"odd", "child"} {
-		if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
-			t.Fatal(err)
-		}
-		if events := turn(t, rt); events[len(events)-1].Status != session.TurnCompleted || strings.Contains(said(events), "child") {
-			t.Fatalf("%s: %+v %q", word, events[len(events)-1], said(events))
+		if events := harnesstest.Turn(t, rt, word); events[len(events)-1].Status != session.TurnCompleted || strings.Contains(harnesstest.Said(events), "child") {
+			t.Fatalf("%s: %+v %q", word, events[len(events)-1], harnesstest.Said(events))
 		}
 	}
 	mu.Lock()
@@ -611,7 +514,7 @@ func TestLongAssistantTextAndCommand(t *testing.T) {
 	rt.update(update{SessionUpdate: "tool_call_update", ToolCallID: "shell", Status: "completed", RawOutput: json.RawMessage(`{"exit_code":1,"output":"a message"}`)}, nil)
 	var got strings.Builder
 	for {
-		e := next(t, rt)
+		e := harnesstest.Next(t, rt)
 		if e.Item == nil || len(e.Item.Body) > session.MaxItemBody {
 			t.Fatalf("invalid item %v", e.Kind)
 		}
