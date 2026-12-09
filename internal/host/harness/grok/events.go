@@ -363,11 +363,11 @@ func failure(e *acp.RPCError) *session.Failure {
 	switch {
 	case e.Code == -32003:
 		// A limit reached, or a model the plan does not include. Grok gives no reset time.
-		return &session.Failure{Class: "usage_limit", Message: said(e)}
+		return &session.Failure{Class: "usage_limit", Message: message(e)}
 	case e.Code == -32000:
 		return signedOut()
 	case data.ErrorKind == "http" || data.ErrorKind == "network":
-		return &session.Failure{Class: "transport", Message: said(e)}
+		return &session.Failure{Class: "transport", Message: message(e)}
 	}
-	return &session.Failure{Class: "provider", Message: said(e)}
+	return &session.Failure{Class: "provider", Message: message(e)}
 }

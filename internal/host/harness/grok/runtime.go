@@ -249,14 +249,14 @@ func explain(err error) error {
 	if call.Code == -32000 {
 		return signedOut()
 	}
-	if msg := said(&call.RPCError); msg != call.Message {
+	if msg := message(&call.RPCError); msg != call.Message {
 		return fmt.Errorf("%s: %s", call.Method, msg)
 	}
 	return err
 }
 
-// said is the message in a JSON-RPC error from Grok: its data's, when that has one.
-func said(e *acp.RPCError) string {
+// message is what a JSON-RPC error from Grok says: its data's message, when that has one.
+func message(e *acp.RPCError) string {
 	var text string
 	var data struct{ Message string }
 	switch {

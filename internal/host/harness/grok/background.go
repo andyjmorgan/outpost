@@ -11,6 +11,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // What Grok leaves running beside the conversation: shell commands in the background and
@@ -255,7 +256,7 @@ func (f *flavour) backgrounded(s *acp.State, owner string, raw json.RawMessage) 
 	}
 	f.tasks[p.ID] = &command{id: p.ID, owner: owner, task: session.BackgroundTask{
 		ID: taskID(p.ID), Kind: "command", Title: cmp.Or(p.Description, p.Command), Key: itemKey(cmp.Or(p.Call, p.ID)),
-		StartedAt: ptr(time.Now().UTC()), Command: p.Command, Cwd: p.Cwd, CanStop: true}}
+		StartedAt: wire.Ptr(time.Now().UTC()), Command: p.Command, Cwd: p.Cwd, CanStop: true}}
 	f.taskOrder = append(f.taskOrder, p.ID)
 	f.listTasks(s)
 }
@@ -271,11 +272,7 @@ func (f *flavour) taskOutput(s *acp.State, owner, call string, update json.RawMe
 		RawOutput struct{ Output []int }
 	}
 	if json.Unmarshal(update, &u) == nil && len(u.RawOutput.Output) > 0 {
-		raw := make([]byte, len(u.RawOutput.Output))
-		for i, b := range u.RawOutput.Output {
-			raw[i] = byte(b)
-		}
-		f.printed(s, c, strings.ToValidUTF8(string(raw), ""))
+		f.printed(s, c, decode(u.RawOutput.Output))
 	}
 	return true
 }
@@ -325,7 +322,7 @@ func (f *flavour) completed(s *acp.State, raw json.RawMessage) {
 		end.Status = session.TaskFailed
 	}
 	if snap.End != nil && snap.End.Secs > 0 {
-		end.EndedAt = ptr(time.Unix(snap.End.Secs, 0).UTC())
+		end.EndedAt = wire.Ptr(time.Unix(snap.End.Secs, 0).UTC())
 	}
 	s.Send(session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: end})
 	f.dropTask(s, snap.ID)
@@ -352,7 +349,7 @@ func (f *flavour) listTasks(s *acp.State) {
 	}
 	slices.SortFunc(agents, func(a, b *agent) int { return cmp.Or(a.started.Compare(b.started), cmp.Compare(a.key, b.key)) })
 	for _, a := range agents {
-		tasks = append(tasks, session.BackgroundTask{ID: a.id, Kind: "subagent", Title: a.title, Key: a.key, StartedAt: ptr(a.started),
+		tasks = append(tasks, session.BackgroundTask{ID: a.id, Kind: "subagent", Title: a.title, Key: a.key, StartedAt: wire.Ptr(a.started),
 			AgentType: a.kind, Tools: a.count, LastTool: a.last, CanStop: true})
 	}
 	now, _ := json.Marshal(tasks)
@@ -415,5 +412,3 @@ func (f *flavour) lost(s *acp.State, id string) {
 		}
 	}
 }
-
-func ptr[T any](v T) *T { return &v }

@@ -241,14 +241,8 @@ func (c *call) command(status string) (object, string) {
 		Dir       string `json:"current_dir"`
 	}
 	_ = json.Unmarshal(c.out, &out)
-	// What the command printed comes as an array of bytes. A snapshot can end part-way
-	// through a character; the next one completes it.
-	raw := make([]byte, len(out.Output))
-	for i, b := range out.Output {
-		raw[i] = byte(b)
-	}
-	text := strings.ToValidUTF8(string(raw), "")
-	if len(raw) == 0 {
+	text := decode(out.Output)
+	if len(out.Output) == 0 {
 		text = out.ForPrompt
 	}
 	if c.out == nil && status == session.ItemFailed {
@@ -267,6 +261,16 @@ func (c *call) command(status string) (object, string) {
 		body["cwd"] = out.Dir
 	}
 	return body, status
+}
+
+// decode is what a command printed, which Grok gives as an array of bytes. A snapshot can end
+// part-way through a character; the next one completes it.
+func decode(output []int) string {
+	raw := make([]byte, len(output))
+	for i, b := range output {
+		raw[i] = byte(b)
+	}
+	return strings.ToValidUTF8(string(raw), "")
 }
 
 // readable is the text in a tool's rawOutput, for a call that showed no content of its own:

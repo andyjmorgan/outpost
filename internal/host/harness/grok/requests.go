@@ -13,9 +13,9 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// ask is one of the requests Grok makes with its own extensions: a question, a plan to approve,
-// a tool server's form.
-type ask struct {
+// extension is one of the requests Grok makes outside the standard protocol: a question, a plan
+// to approve, a tool server's form.
+type extension struct {
 	// unseen is the answer when nobody will see the request: it is a sub-agent's, no turn is
 	// open, the turn ended first, or it cannot be shown. A request with no answer holds its turn
 	// for ever, so each has the answer that is safest for a person who never saw it.
@@ -25,7 +25,7 @@ type ask struct {
 	open func(params json.RawMessage) (open *session.RequestOpen, answer func(session.Answer) (object, error), notice string)
 }
 
-var asks = map[string]ask{
+var extensions = map[string]extension{
 	// The question goes unanswered; Grok carries on without the answer.
 	"_x.ai/ask_user_question": {object{"outcome": "cancelled"}, question},
 	// Approving would let a plan nobody read be built. Asking for a revision has Grok present it
@@ -36,7 +36,7 @@ var asks = map[string]ask{
 }
 
 func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
-	a, ok := asks[method]
+	a, ok := extensions[method]
 	if !ok && method != "session/request_permission" {
 		return false
 	}
