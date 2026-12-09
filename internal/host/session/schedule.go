@@ -242,7 +242,7 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 	change := scheduleChange{id: id, previous: prev}
 	if definition != nil {
 		if s.ChangeWake == nil {
-			return state, errf("unavailable", "this machine has no wake scheduler")
+			return state, errNoScheduler
 		}
 		if len(definition.Task) > 64<<10 {
 			return state, errf("invalid", "assignment exceeds 64 KiB")
@@ -274,12 +274,13 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 	}
 	if _, err = s.store.Commit(ctx, Write{schedule: &change}); err != nil {
 		if change.next != nil && change.next.NextAt != nil {
-			_ = s.ChangeWake(ctx, change.next.token, nil)
+			s.withdraw(ctx, change.next.token)
 		}
 		return state, err
 	}
-	if prev != "" && old.NextAt != nil && s.ChangeWake != nil {
-		_ = s.ChangeWake(ctx, prev, nil)
+	// A paused schedule had no timer to withdraw.
+	if prev != "" && old.NextAt != nil {
+		s.withdraw(ctx, prev)
 	}
 	result := ScheduleState{Wakes: state.Wakes}
 	if change.next != nil {
@@ -300,8 +301,8 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 		return errors.New("schedule is paused")
 	}
 	now := time.Now()
-	if now.Before(*r.NextAt) {
-		return errors.New("schedule is not due")
+	if err := notDue("schedule", *r.NextAt, now); err != nil {
+		return err
 	}
 	change := scheduleChange{id: r.session, previous: token}
 	if r.caller != "" && (s.CanWake == nil || !s.CanWake(r.caller)) {
@@ -309,7 +310,7 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 		return err
 	}
 	if s.ChangeWake == nil {
-		return errf("unavailable", "this machine has no wake scheduler")
+		return errNoScheduler
 	}
 	at, err := nextOccurrence(r.Schedule, now, r.NextAt)
 	if err != nil {
@@ -326,7 +327,7 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 	}
 	err = s.queueScheduled(ctx, r.session, text, Write{schedule: &change})
 	if err != nil {
-		_ = s.ChangeWake(ctx, change.next.token, nil)
+		s.withdraw(ctx, change.next.token)
 	}
 	return err
 }

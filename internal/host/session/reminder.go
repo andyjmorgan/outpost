@@ -61,7 +61,7 @@ func (s *Service) remind(ctx context.Context, cmd Command) (seq int64, err error
 		return 0, errf("invalid", "choose a reminder time in the future")
 	}
 	if a.At != nil && s.ChangeWake == nil {
-		return 0, errf("unavailable", "this machine has no wake scheduler")
+		return 0, errNoScheduler
 	}
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
@@ -70,8 +70,8 @@ func (s *Service) remind(ctx context.Context, cmd Command) (seq int64, err error
 		if err != nil && token != "" {
 			withdraw = token
 		}
-		if withdraw != "" && s.ChangeWake != nil {
-			_ = s.ChangeWake(ctx, withdraw, nil)
+		if withdraw != "" {
+			s.withdraw(ctx, withdraw)
 		}
 	}()
 	if a.At != nil {
@@ -126,12 +126,9 @@ func (s *Service) deliverReminder(ctx context.Context, token string) (bool, erro
 	if err != nil {
 		return true, err
 	}
-	at, err := time.Parse(time.RFC3339Nano, stamp)
+	at, err := dueAt(stamp, "reminder")
 	if err != nil {
 		return true, err
-	}
-	if time.Now().Before(at) {
-		return true, errors.New("reminder is not due")
 	}
 	l := s.session(id)
 	l.mu.Lock()

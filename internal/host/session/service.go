@@ -332,13 +332,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		return s.remind(ctx, cmd)
 	}
 	var withdrawTokens []string
-	defer func() {
-		if s.ChangeWake != nil {
-			for _, token := range withdrawTokens {
-				_ = s.ChangeWake(ctx, token, nil)
-			}
-		}
-	}()
+	defer func() { s.withdraw(ctx, withdrawTokens...) }()
 	// Maintain wakeMu -> session lock order whenever archive or delete clears pending wakes.
 	if cmd.Op == "session.archive" || cmd.Op == "session.delete" {
 		s.wakeMu.Lock()
@@ -520,14 +514,15 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			sess.ArchivedAt = nil
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
-			if pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID); err == nil {
+			if pendingWakeTokens, err = s.store.wakeTokens(ctx, sess.ID); err == nil {
 				err = s.planComplete(ctx, l, sess, &w)
 			}
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
-		// The session's wakes and its reminder go with it.
-		pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=? UNION ALL SELECT token FROM session_reminders WHERE session_id=?", sess.ID, sess.ID)
+		// The session's wakes and its reminder go with it. Only a named agent has a schedule, and
+		// its chat is refused above.
+		pendingWakeTokens, err = s.store.timerTokens(ctx, sess.ID)
 		w.Changes = append(w.Changes, Removed{SessionID: sess.ID})
 	default:
 		return 0, errf("invalid", "unknown command %q", cmd.Op)
