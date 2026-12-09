@@ -11,6 +11,7 @@ import (
 	"os/exec"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 type Object = map[string]any
@@ -222,4 +223,32 @@ func (s *State) OpenRequest(id json.RawMessage, open *session.RequestOpen, answe
 	rt.requests[open.Key] = pending{id: id, kind: "extension", answer: answer, cancelled: cancelled}
 	rt.finishText()
 	rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
+}
+
+// OpenPermission puts a session/request_permission to the person for work that is not the open
+// turn's: a sub-agent's, shown under the item parent. It stays open across turns, until it is
+// answered, CancelRequests(parent) is called or the agent exits. It reports false, having done
+// nothing, when params cannot be read.
+func (s *State) OpenPermission(id, params json.RawMessage, parent string) bool {
+	rt := s.rt
+	var p struct {
+		ToolCall update
+		Options  []permissionOption
+	}
+	if json.Unmarshal(params, &p) != nil || parent == "" {
+		return false
+	}
+	// The key is this showing of it: the agent may use a request id again.
+	open, options := rt.permissionRequest("permission:"+wire.NewUUID(), p.ToolCall, p.Options)
+	open.ParentKey = parent
+	rt.requests[open.Key] = pending{id: id, kind: "permission", options: options, owner: parent}
+	rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: open})
+	return true
+}
+
+// CancelRequests answers as cancelled, and closes, the requests OpenPermission opened for parent.
+func (s *State) CancelRequests(parent string) {
+	if parent != "" {
+		s.rt.cancelOwned(parent)
+	}
 }

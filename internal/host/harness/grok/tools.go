@@ -23,7 +23,9 @@ type call struct {
 	out   json.RawMessage
 	ended bool // out came with the update that ended the call, so its exit code is the real one
 	// notRun is why a call that failed never ran: "rejected" when the person declined it.
-	notRun string
+	notRun  string
+	counted bool // among its sub-agent's tool calls
+	hidden  bool // not shown: the to-do list's own call, a search of the tool catalogue
 }
 
 // variants is the tool behind each rawInput.variant, for an update that does not name it.
@@ -46,10 +48,18 @@ var keyEscaper = strings.NewReplacer("%", "%25", "\n", "%0A")
 // ToolCall reports every Grok tool call itself: what a call is comes from Grok's own name for
 // it (_meta["x.ai/tool"].name), which the standard fields do not carry.
 func (f *flavour) ToolCall(s *acp.State, id string, t *acp.Tool, update json.RawMessage) bool {
-	c := f.calls[id]
+	f.proceeded(s)
+	f.tool(s, f.calls, "", id, t, update)
+	return true
+}
+
+// tool reports one tool call as it now stands: the session's own, or a sub-agent's, whose
+// items go under parent, the sub-agent's own item. calls is where that session's are kept.
+func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, t *acp.Tool, update json.RawMessage) {
+	c := calls[id]
 	if c == nil {
 		c = &call{input: map[string]any{}}
-		f.calls[id] = c
+		calls[id] = c
 		// A call is announced with the tool's bare name as its title, before the readable one.
 		if update != nil && t.Kind == "" && !strings.ContainsAny(t.Title, " `") {
 			c.name = t.Title
@@ -138,7 +148,7 @@ func (f *flavour) ToolCall(s *acp.State, id string, t *acp.Tool, update json.Raw
 	key := itemKey(id)
 	send := func(kind, status string, body object) {
 		raw, _ := json.Marshal(body)
-		s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: kind, Status: status, Body: raw}})
+		s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
 	}
 	str := func(keys ...string) string {
 		for _, k := range keys {
@@ -154,12 +164,16 @@ func (f *flavour) ToolCall(s *acp.State, id string, t *acp.Tool, update json.Raw
 	case "todo_write", "search_tool":
 		// The to-do list arrives as an ACP plan update as well, and that is what is shown. A
 		// search of the tool catalogue is Grok finding its own tools, not work for the person.
-		return true
+		c.hidden = true
+
+	case "spawn_subagent":
+		f.spawn(s, id, parent, c, status, str("description"), str("prompt"), update != nil)
 
 	case "run_terminal_command":
 		body, status := c.command(status)
 		body["command"], body["description"] = cmp.Or(str("command"), body["command"].(string)), str("description")
-		body["background"] = c.input["is_background"] == true
+		// One that outran its wait was moved to the background without being asked to.
+		body["background"] = c.input["is_background"] == true || f.tasks[id] != nil
 		send("command", status, body)
 
 	case "search_replace", "write", "Delete":
@@ -216,7 +230,6 @@ func (f *flavour) ToolCall(s *acp.State, id string, t *acp.Tool, update json.Raw
 	default:
 		send("tool", status, object{"name": cmp.Or(c.label, c.name, t.Title, "Grok tool"), "server": nil, "input": bounded(c.input), "output": clip(cmp.Or(c.text, readable(c.out))), "isError": failed})
 	}
-	return true
 }
 
 // command is a run_terminal_command call's body and status. A call still running reports an

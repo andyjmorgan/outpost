@@ -21,6 +21,9 @@ type pending struct {
 	options   map[string]string                    // Outpost decision -> ACP optionId
 	answer    func(session.Answer) (Object, error) // extension: the result for the person's answer
 	cancelled Object                               // extension: the result when the turn ends first
+	// owner is set for a request of work that outlives turns (a sub-agent in the background):
+	// the end of a turn does not close it, the flavour does.
+	owner string
 }
 
 // Tool is what the session/update stream has said so far about one tool call.
@@ -530,7 +533,7 @@ func (rt *Runtime) Answer(key string, a session.Answer) error {
 			return err
 		}
 		delete(rt.requests, key)
-		if cancelTurn && rt.active() {
+		if cancelTurn && p.owner == "" && rt.active() {
 			if err := rt.write(Object{"method": "session/cancel", "params": Object{"sessionId": rt.sid}}); err != nil {
 				return err
 			}
@@ -619,67 +622,81 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 			rt.tools[u.ToolCallID] = t
 			rt.toolOrder = append(rt.toolOrder, u.ToolCallID)
 		}
-		t.Name = cmp.Or(u.Name, t.Name, u.Title, rt.cfg.Name+" tool")
-		t.Title = cmp.Or(u.Title, t.Title)
-		t.Kind = cmp.Or(u.Kind, t.Kind)
-		if len(u.Locations) > 0 {
-			t.Locations = make([]string, 0, len(u.Locations))
-			for _, loc := range u.Locations {
-				if loc.Path != "" {
-					t.Locations = append(t.Locations, loc.Path)
-				}
-			}
-		}
-		if len(u.RawInput) > 0 {
-			t.Input = u.RawInput
-		}
-		switch u.Status {
-		case "completed":
-			t.Status = session.ItemCompleted
-		case "failed":
-			t.Status = session.ItemFailed
-		}
-		if len(u.RawOutput) > 0 {
-			t.Output = string(u.RawOutput)
-			if t.Kind == "execute" {
-				var result struct {
-					Output   *string
-					ExitCode *int `json:"exit_code"`
-				}
-				if json.Unmarshal(u.RawOutput, &result) == nil {
-					if result.Output != nil {
-						t.Output = *result.Output
-					}
-					t.ExitCode = result.ExitCode
-				}
-			}
-		}
-		var blocks []struct {
-			Type string
-			Diff
-			Content content
-		}
-		if json.Unmarshal(u.Content, &blocks) == nil {
-			var parts []string
-			var diffs []Diff
-			for _, b := range blocks {
-				if b.Type == "diff" && b.Path != "" {
-					diffs = append(diffs, b.Diff)
-				}
-				if b.Content.Type == "text" {
-					parts = append(parts, b.Content.Text)
-				}
-			}
-			if len(parts) > 0 && (t.Kind != "execute" || t.Output == "") {
-				t.Output = strings.Join(parts, "\n")
-			}
-			if len(diffs) > 0 {
-				t.Diffs = diffs
-			}
-		}
+		t.merge(u, rt.cfg.Name+" tool")
 		rt.reportTool(u.ToolCallID, t, raw)
 	default:
 		rt.unknown("update "+u.SessionUpdate, raw)
+	}
+}
+
+// Update takes in a tool_call or tool_call_update for a call the flavour keeps itself, such as
+// one in a sub-agent's session, the way this package takes in the session's own.
+func (t *Tool) Update(raw json.RawMessage) {
+	var u update
+	if json.Unmarshal(raw, &u) == nil {
+		t.merge(u, "tool")
+	}
+}
+
+// merge adds what one update says of the call to what is known of it.
+func (t *Tool) merge(u update, unnamed string) {
+	t.Name = cmp.Or(u.Name, t.Name, u.Title, unnamed)
+	t.Title = cmp.Or(u.Title, t.Title)
+	t.Kind = cmp.Or(u.Kind, t.Kind)
+	if len(u.Locations) > 0 {
+		t.Locations = make([]string, 0, len(u.Locations))
+		for _, loc := range u.Locations {
+			if loc.Path != "" {
+				t.Locations = append(t.Locations, loc.Path)
+			}
+		}
+	}
+	if len(u.RawInput) > 0 {
+		t.Input = u.RawInput
+	}
+	switch u.Status {
+	case "completed":
+		t.Status = session.ItemCompleted
+	case "failed":
+		t.Status = session.ItemFailed
+	}
+	if len(u.RawOutput) > 0 {
+		t.Output = string(u.RawOutput)
+		if t.Kind == "execute" {
+			var result struct {
+				Output   *string
+				ExitCode *int `json:"exit_code"`
+			}
+			if json.Unmarshal(u.RawOutput, &result) == nil {
+				if result.Output != nil {
+					t.Output = *result.Output
+				}
+				t.ExitCode = result.ExitCode
+			}
+		}
+	}
+	var blocks []struct {
+		Type string
+		Diff
+		Content content
+	}
+	if json.Unmarshal(u.Content, &blocks) == nil {
+		var parts []string
+		var diffs []Diff
+		for _, b := range blocks {
+			if b.Type == "diff" && b.Path != "" {
+				diffs = append(diffs, b.Diff)
+			}
+			if b.Content.Type == "text" {
+				parts = append(parts, b.Content.Text)
+			}
+		}
+		if len(parts) > 0 && (t.Kind != "execute" || t.Output == "") {
+			t.Output = strings.Join(parts, "\n")
+		}
+		if len(diffs) > 0 {
+			t.Diffs = diffs
+		}
 	}
 }
 
