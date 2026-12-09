@@ -74,6 +74,14 @@ esac
 env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
+// The new-session dialog's agent menu: the trigger shows the chosen agent; the menu lists those installed.
+const agentMenu = (page) => page.getByRole('button', { name: 'Agent', exact: true })
+const agentIs = (page, name) => agentMenu(page).filter({ hasText: name })
+const chooseAgent = async (page, name) => {
+  await agentMenu(page).click()
+  await page.getByRole('menuitemradio', { name }).click()
+  await agentIs(page, name).waitFor()
+}
 // The one socket a browser reaches all its machines on (API v2, docs/contract.md section 14).
 const clientSocket = /\/api\/v2\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
@@ -208,7 +216,7 @@ for (const engine of engines) {
 
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude')
+      await chooseAgent(page, 'Claude Code')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
@@ -436,7 +444,7 @@ for (const engine of engines) {
       }
       await headroomPrefs('lowest-usage')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: 'Gemini', checked: true }).waitFor()
+      await agentIs(page, 'Gemini').waitFor()
       await page.locator('#new-session-agent-usage').getByText('70% remaining', { exact: true }).waitFor()
       ok('Most headroom selects a native Gemini model over the saved partner model',
         await page.getByLabel('Model', { exact: true }).inputValue() === 'gemini-fixture')
@@ -465,15 +473,19 @@ for (const engine of engines) {
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
-    ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
+    await agentIs(page, 'Claude Code').waitFor()
+    await agentMenu(page).click()
+    await page.getByRole('menuitemradio', { name: 'Codex' }).waitFor()
+    await page.waitForTimeout(300)
+    await shot('2b-agent-menu')
+    ok('the dialog shows the machine and both agents installed on it', await page.getByRole('menuitemradio', { name: 'Codex' }).isVisible() && await page.getByRole('menuitemradio', { name: 'Claude Code', checked: true }).isVisible())
+    await page.keyboard.press('Escape')
     const agentQuota = page.locator('#new-session-agent-usage')
     await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
     await agentQuota.getByText('Fable 93% remaining', { exact: true }).waitFor()
-    ok('the subscription quotas describe the agent picker', (await page.getByRole('radiogroup', { name: 'Agent' }).getAttribute('aria-describedby')) === 'new-session-agent-usage')
+    ok('the subscription quotas describe the agent picker', (await agentMenu(page).getAttribute('aria-describedby')) === 'new-session-agent-usage')
     await page.setViewportSize({ width: 390, height: 844 })
-    const mobileAgent = page.getByRole('combobox', { name: 'Agent', exact: true })
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Gemini')
     const permission = page.getByLabel('Permissions', { exact: true })
     const createSession = page.getByRole('button', { name: 'Create', exact: true })
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Gemini Fixture' }).waitFor({ state: 'attached' })
@@ -483,11 +495,11 @@ for (const engine of engines) {
     ok('Gemini offers every permission mode', JSON.stringify(geminiOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']))
     await permission.selectOption('ask')
     ok('Gemini accepts restricted permission modes', await permission.inputValue() === 'ask' && await createSession.isEnabled())
-    await mobileAgent.selectOption('codex')
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Codex')
+    await chooseAgent(page, 'Gemini')
     ok('switching back to Gemini preserves the chosen permission mode', await permission.inputValue() === 'ask' && await createSession.isEnabled())
     await permission.selectOption('full-access')
-    await mobileAgent.selectOption('claude')
+    await chooseAgent(page, 'Claude Code')
     await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
@@ -1130,7 +1142,7 @@ for (const engine of engines) {
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
+    await agentIs(page, 'Claude Code').waitFor()
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)
@@ -1299,15 +1311,15 @@ for (const engine of engines) {
     await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
-    await page.getByRole('radio', { name: /Claude Code/ }).click()
+    await agentIs(page, 'Codex').waitFor()
+    await chooseAgent(page, 'Claude Code')
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
     await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
-    ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
+    ok('the lowest-usage choice can be overridden for this session', (await agentMenu(page).innerText()).includes('Claude Code'))
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await agentQuota.getByText('76% remaining', { exact: true }).waitFor()
     ok('Most headroom selects the Work subscription', await page.getByLabel('Subscription', { exact: true }).inputValue() === 'Work')
     ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '76% remaining')
@@ -1387,7 +1399,7 @@ for (const engine of engines) {
     await quiet(true)
     await page.goto(base + '/activity')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await pick('work')
     await page.getByLabel('First prompt').fill('Review the agent cards')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -1547,7 +1559,7 @@ for (const engine of engines) {
       }
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Codex/, disabled: false }).click()
+      await chooseAgent(page, 'Codex')
       await pick('work')
       await page.getByLabel('First prompt').fill('Native agent cards')
       await page.getByRole('button', { name: 'Create' }).click()
@@ -1609,7 +1621,7 @@ for (const engine of engines) {
       // Claude takes no message for its agents from a client: the parent passes it on.
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await chooseAgent(page, 'Claude Code')
       await pick('work')
       await page.getByLabel('First prompt').fill('delegate')
       await page.getByRole('button', { name: 'Create' }).click()
@@ -1925,11 +1937,11 @@ for (const engine of engines) {
     await prefs('ask', 'codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, disabled: false }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
     ok('the model last used with an agent is remembered', true)
-    ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true')
+    ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await agentMenu(page).innerText()).includes('Codex'))
     await page.getByRole('button', { name: 'Cancel' }).click()
     await prefs('full-access', 'claude')
 
@@ -2521,7 +2533,7 @@ for (const engine of engines) {
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('combobox', { name: 'Agent', exact: true }).waitFor()
+      await agentMenu(page).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -2828,7 +2840,7 @@ for (const engine of engines) {
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Gemini')
     await permission.selectOption('full-access')
     await page.getByLabel('First prompt').fill('test the Gemini session')
     await createSession.click()
