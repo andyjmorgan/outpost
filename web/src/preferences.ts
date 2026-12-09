@@ -4,7 +4,6 @@
 import { useSyncExternalStore } from 'react'
 import { accountSubject, api } from './auth'
 import type { Harness, Mode } from './outpost/sessions'
-import { applyPalette, type Palette } from './theme'
 
 export interface Preferences {
   defaultMode: Mode
@@ -17,8 +16,6 @@ export interface Preferences {
   wireDebug?: boolean
   /** The model last chosen for each agent; '' or absent is the agent's own default. */
   defaultModel?: Partial<Record<Harness, string>>
-  /** The look: 'outpost' (the default) or 'boring'. */
-  palette?: Palette
   /** A message sent while the agent works: steered into its turn (the default), or queued for after. */
   followUp?: 'steer' | 'queue'
   /** The cheeky line under a run while it works ("Hoarding GPUs…"). On unless turned off. */
@@ -60,7 +57,6 @@ const listeners = new Set<() => void>()
 
 const set = (p: Preferences) => {
   current = p
-  applyPalette(p.palette === 'boring' ? 'boring' : 'outpost')
   listeners.forEach((l) => l())
 }
 

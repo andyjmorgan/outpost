@@ -25,11 +25,6 @@ const MODES: [Preferences['defaultMode'], string][] = [
   ['accept-edits', 'Accept edits'],
   ['ask', 'Ask'],
 ]
-const PALETTES = [
-  ['outpost', 'Outpost', 'Sage and graphite', ['#0b0f13', '#76947d', '#f5f7f4']],
-  ['boring', 'Boring', 'Black and white', ['#000000', '#76947d', '#ffffff']],
-] as const
-
 const RETENTION: [string, string][] = RETENTION_DAYS.map((d) => [String(d), d === 0 ? 'Never' : `After ${d} days`])
 
 /** Sends the account's session retention to every machine online now; the rest take it when next opened. */
@@ -237,31 +232,6 @@ export function PreferencesPage() {
         </>}
       </FormSection>
       <FormSection title="Theme">
-        <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-2">
-          {PALETTES.map(([id, label, hint, swatch]) => {
-            const on = (prefs.palette ?? 'outpost') === id
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => !on && save({ palette: id })}
-                className={cn('flex cursor-pointer items-center gap-2.5 rounded-xl border bg-card p-2.5 text-left transition-colors', on ? 'border-accent bg-accent-subtle' : 'border-border hover:border-border-strong')}
-              >
-                <span className="flex shrink-0 overflow-hidden rounded-md border border-border-strong">
-                  {swatch.map((c) => (
-                    <span key={c} className="h-6 w-2.5" style={{ background: c }} />
-                  ))}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{hint}</span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
         <div className={CARD}>
           <Row label="Mode" hint="Light or dark is kept in this browser only.">
             <Pick label="Light or dark" value={mode} onChange={(v) => setTheme(v as Theme)} options={[['dark', 'Dark'], ['light', 'Light']]} />

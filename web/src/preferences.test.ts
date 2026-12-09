@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 let subject = 'alice'
 const api = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>()
 vi.mock('./auth', () => ({ api: (path: string, init?: RequestInit) => api(path, init), accountSubject: () => subject }))
-vi.mock('./theme', () => ({ applyPalette: () => {} }))
 
 const kept = new Map<string, string>()
 vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) })

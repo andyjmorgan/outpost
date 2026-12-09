@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css'
 import { connect, whenBack } from '../outpost/hosts'
 import { RpcError, type HostConnection } from '../outpost/connection'
 import type { Shell } from './store'
-import { usePalette, useTheme } from '../theme'
+import { useTheme } from '../theme'
 
 // One shell on a machine. Its bytes travel as a stream inside the same encrypted channel as
 // everything else, so the relay carries a terminal without being able to read it. When the
@@ -21,7 +21,7 @@ const ANSI_DARK = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#7550
 const ANSI_LIGHT = ['#2e3436', '#b42318', '#1e7a36', '#8a6100', '#1f5fad', '#7a3e8c', '#0b6e73', '#6b7280', '#555753', '#d92d20', '#2e8b47', '#9e7500', '#2970cc', '#8e4fa3', '#0e8a90', '#4b5563']
 const ANSI_NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
 
-/** The terminal's colours, read from the page's --term tokens: light or dark with the app, in its palette. */
+/** The terminal's colours, read from the page's --term tokens: light or dark with the app. */
 function terminalTheme() {
   const css = getComputedStyle(document.documentElement)
   const v = (n: string) => css.getPropertyValue(n).trim()
@@ -39,7 +39,6 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
   const fitRef = useRef<() => void>(() => {})
   const repaintRef = useRef<() => void>(() => {})
   const mode = useTheme()
-  const palette = usePalette()
 
   useEffect(() => {
     let live = true
@@ -223,10 +222,10 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostId, shell.id])
 
-  // Follow the app between light and dark, and between palettes, without reopening the shell.
+  // Follow the app between light and dark without reopening the shell.
   useEffect(() => {
     repaintRef.current()
-  }, [mode, palette])
+  }, [mode])
 
   // A terminal measured while hidden has no size; fit it when it comes back into view.
   useEffect(() => {
