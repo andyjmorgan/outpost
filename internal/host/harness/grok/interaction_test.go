@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/harnesstest"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
@@ -66,7 +67,7 @@ func asked(t *testing.T, rt session.Runtime, word string) *session.RequestOpen {
 	if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
 		t.Fatal(err)
 	}
-	return until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+	return harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
 }
 
 func decisions(r *session.RequestOpen) string {
@@ -126,7 +127,7 @@ func TestQuestion(t *testing.T) {
 			if err := rt.Answer(req.Key, tc.answer); err != nil {
 				t.Fatal(err)
 			}
-			if e := end(t, rest(t, rt, false)); e.Status != session.TurnCompleted {
+			if e := end(t, harnesstest.Rest(t, rt, false)); e.Status != session.TurnCompleted {
 				t.Fatalf("turn: %+v", e)
 			}
 			if got := w.answer(t, "5"); got != tc.want {
@@ -158,20 +159,20 @@ func TestPlanApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Grok keeps planning and presents the plan again, in the same turn.
-		again := until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		again := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
 		if again.Key == req.Key || !strings.Contains(plan(again), "`times(a, b)`") {
 			t.Fatalf("second plan: %+v %s", again, again.Detail)
 		}
 		if err := rt.Answer(again.Key, session.Answer{Decision: "decline"}); err != nil {
 			t.Fatal(err)
 		}
-		third := until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		third := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
 		if err := rt.Answer(third.Key, session.Answer{Decision: "accept", Feedback: "not passed on"}); err != nil {
 			t.Fatal(err)
 		}
-		events := rest(t, rt, false)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "plan approved" {
-			t.Fatalf("turn: %+v %q", e, saidIn(events))
+		events := harnesstest.Rest(t, rt, false)
+		if e := end(t, events); e.Status != session.TurnCompleted || harnesstest.Said(events) != "plan approved" {
+			t.Fatalf("turn: %+v %q", e, harnesstest.Said(events))
 		}
 		for id, want := range map[string]string{"5": `{"feedback":"Call it times","outcome":"revise"}`, "6": `{"outcome":"revise"}`, "7": `{"outcome":"approved"}`} {
 			if got := w.answer(t, id); got != want {
@@ -194,7 +195,7 @@ func TestPlanApproval(t *testing.T) {
 		if err := rt.Answer(req.Key, session.Answer{Decision: "decline"}); err != nil {
 			t.Fatal(err)
 		}
-		again := until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		again := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
 		if again.Key == req.Key || !strings.Contains(plan(again), "`times(a, b)`") {
 			t.Fatalf("second plan: %+v %s", again, again.Detail)
 		}
@@ -204,11 +205,11 @@ func TestPlanApproval(t *testing.T) {
 		if err := rt.Answer(again.Key, session.Answer{Decision: "accept"}); err != nil {
 			t.Fatal(err)
 		}
-		events := rest(t, rt, false)
+		events := harnesstest.Rest(t, rt, false)
 		told := w.with(`{"id":5,"jsonrpc":"2.0","result":`)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "plan approved" ||
+		if e := end(t, events); e.Status != session.TurnCompleted || harnesstest.Said(events) != "plan approved" ||
 			len(told) != 2 || !strings.Contains(told[0], "revise") || !strings.Contains(told[1], "approved") {
-			t.Fatalf("turn: %+v %q, told %q", e, saidIn(events), told)
+			t.Fatalf("turn: %+v %q, told %q", e, harnesstest.Said(events), told)
 		}
 	})
 	t.Run("abandon", func(t *testing.T) {
@@ -219,9 +220,9 @@ func TestPlanApproval(t *testing.T) {
 		if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
 			t.Fatal(err)
 		}
-		events := rest(t, rt, false)
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != "plan abandoned" || w.answer(t, "5") != `{"outcome":"abandoned"}` {
-			t.Fatalf("turn: %+v %q, told %s", e, saidIn(events), w.answer(t, "5"))
+		events := harnesstest.Rest(t, rt, false)
+		if e := end(t, events); e.Status != session.TurnCompleted || harnesstest.Said(events) != "plan abandoned" || w.answer(t, "5") != `{"outcome":"abandoned"}` {
+			t.Fatalf("turn: %+v %q, told %s", e, harnesstest.Said(events), w.answer(t, "5"))
 		}
 	})
 	t.Run("no plan written", func(t *testing.T) {
@@ -233,7 +234,7 @@ func TestPlanApproval(t *testing.T) {
 		if err := rt.Answer(req.Key, session.Answer{Decision: "accept"}); err != nil {
 			t.Fatal(err)
 		}
-		if e := end(t, rest(t, rt, false)); e.Status != session.TurnCompleted {
+		if e := end(t, harnesstest.Rest(t, rt, false)); e.Status != session.TurnCompleted {
 			t.Fatalf("turn: %+v", e)
 		}
 	})
@@ -266,7 +267,7 @@ func TestElicitation(t *testing.T) {
 			if err := rt.Answer(req.Key, tc.answer); err != nil {
 				t.Fatal(err)
 			}
-			if e := end(t, rest(t, rt, false)); e.Status != session.TurnCompleted || w.answer(t, "5") != tc.want {
+			if e := end(t, harnesstest.Rest(t, rt, false)); e.Status != session.TurnCompleted || w.answer(t, "5") != tc.want {
 				t.Fatalf("turn: %+v, Grok was told %s", e, w.answer(t, "5"))
 			}
 		})
@@ -274,13 +275,13 @@ func TestElicitation(t *testing.T) {
 	// A link to open is not shown yet: cancelled at once, and the person is told.
 	t.Run("link", func(t *testing.T) {
 		rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk})
-		events := turn(t, rt, "elicit-url")
+		events := harnesstest.Turn(t, rt, "elicit-url")
 		order, got := items(events)
 		if len(order) != 1 || !strings.HasPrefix(got[order[0]], "notice completed ") || !strings.Contains(got[order[0]], "probe asked to open a link") || !strings.Contains(got[order[0]], `"level":"warning"`) {
 			t.Fatalf("items: %v", got)
 		}
-		if e := end(t, events); e.Status != session.TurnCompleted || saidIn(events) != `elicit-url: {"outcome": "cancel"}` {
-			t.Fatalf("turn: %+v %q", e, saidIn(events))
+		if e := end(t, events); e.Status != session.TurnCompleted || harnesstest.Said(events) != `elicit-url: {"outcome": "cancel"}` {
+			t.Fatalf("turn: %+v %q", e, harnesstest.Said(events))
 		}
 	})
 }
@@ -298,7 +299,7 @@ func TestInterruptClosesAnOpenRequest(t *testing.T) {
 			if err := rt.Interrupt(); err != nil {
 				t.Fatal(err)
 			}
-			events := rest(t, rt, false)
+			events := harnesstest.Rest(t, rt, false)
 			closed := slices.ContainsFunc(events, func(e session.AdapterEvent) bool {
 				return e.Kind == session.EventRequestClosed && e.RequestKey == req.Key && e.Outcome == session.RequestCancelled
 			})
@@ -329,7 +330,7 @@ func TestExitWithAnOpenRequest(t *testing.T) {
 	}
 	var req *session.RequestOpen
 	for {
-		e := next(t, rt)
+		e := harnesstest.Next(t, rt)
 		if e.Request != nil {
 			req = e.Request
 		}
@@ -359,11 +360,11 @@ func TestARequestAfterTheTurnIsStopped(t *testing.T) {
 	if err := rt.StartTurn(session.TurnInput{Text: "ask-late"}); err != nil {
 		t.Fatal(err)
 	}
-	until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
+	harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
 	if err := rt.Interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	events := rest(t, rt, false)
+	events := harnesstest.Rest(t, rt, false)
 	for _, e := range events {
 		if e.Request != nil || e.Kind == session.EventRequestClosed || (e.Item != nil && e.Item.Type == "notice") {
 			t.Fatalf("shown after the turn was stopped: %+v", e)
@@ -394,7 +395,7 @@ func held(t *testing.T, word string) (session.Runtime, *written) {
 	if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
 		t.Fatal(err)
 	}
-	until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
+	harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Type == "command" })
 	return rt, w
 }
 
@@ -412,10 +413,10 @@ func send(t *testing.T, rt session.Runtime, texts ...string) {
 // it ended: its status, what was said in it and the messages its end says Grok answers next.
 func ended(t *testing.T, rt session.Runtime, start bool, status, said string, steered ...string) session.AdapterEvent {
 	t.Helper()
-	events := rest(t, rt, start)
+	events := harnesstest.Rest(t, rt, start)
 	e := end(t, events)
-	if e.Status != status || saidIn(events) != said || !slices.Equal(e.Steered, steered) {
-		t.Fatalf("turn: %+v, said %q, want %s %q then %v", e, saidIn(events), status, said, steered)
+	if e.Status != status || harnesstest.Said(events) != said || !slices.Equal(e.Steered, steered) {
+		t.Fatalf("turn: %+v, said %q, want %s %q then %v", e, harnesstest.Said(events), status, said, steered)
 	}
 	return e
 }
@@ -551,7 +552,7 @@ func TestATurnOfGroksOwn(t *testing.T) {
 		rt, _ := held(t, "hold-race")
 		send(t, rt, how)
 		ended(t, rt, false, session.TurnCompleted, "", "m1")
-		if e := next(t, rt); e.Kind != session.EventTurnStarted {
+		if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
 			t.Fatalf("Grok's turn did not start: %+v", e)
 		}
 		return rt
@@ -562,13 +563,13 @@ func TestATurnOfGroksOwn(t *testing.T) {
 		if err := rt.Steer(session.TurnInput{MessageID: "m2", Text: "more", TurnsEnded: 1}); err != nil {
 			t.Fatal(err)
 		}
-		until(t, rt, func(e session.AdapterEvent) bool {
+		harnesstest.Until(t, rt, func(e session.AdapterEvent) bool {
 			return e.Item != nil && e.Item.Type == "assistant_message" && strings.Contains(string(e.Item.Body), "late: lingersteered: more")
 		})
 		if err := rt.Interrupt(); err != nil {
 			t.Fatal(err)
 		}
-		if e := end(t, rest(t, rt, false)); e.Status != session.TurnInterrupted || len(e.Steered) != 0 {
+		if e := end(t, harnesstest.Rest(t, rt, false)); e.Status != session.TurnInterrupted || len(e.Steered) != 0 {
 			t.Fatalf("turn: %+v", e)
 		}
 		if got := report(t, rt); !strings.Contains(got, "mode=default") {
@@ -578,7 +579,7 @@ func TestATurnOfGroksOwn(t *testing.T) {
 	t.Run("the process exits", func(t *testing.T) {
 		rt := own(t, "die")
 		for {
-			e := next(t, rt)
+			e := harnesstest.Next(t, rt)
 			if e.Kind == session.EventTurnEnded {
 				t.Fatalf("ended as a turn: %+v", e)
 			}
@@ -611,7 +612,7 @@ func TestPromptSentBeforeATurnOfGroksOwn(t *testing.T) {
 			rt, _ := held(t, "hold-late")
 			send(t, rt, tc.steer)
 			ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
-			events := turn(t, rt, "report")
+			events := harnesstest.Turn(t, rt, "report")
 			var texts []string
 			for _, e := range events {
 				if e.Item != nil && e.Item.Status == session.ItemCompleted && (e.Item.Type == "assistant_message" || e.Item.Type == "notice") {
@@ -656,7 +657,7 @@ func TestSteerOrderings(t *testing.T) {
 		rt, _ := held(t, "hold-late")
 		send(t, rt, "wait-mute")
 		ended(t, rt, false, session.TurnCompleted, "too late for it", "m1")
-		if got := saidIn(turn(t, rt, "report")); !strings.HasPrefix(got, "late: wait-mute") || !strings.Contains(got, "mode=default") {
+		if got := harnesstest.Said(harnesstest.Turn(t, rt, "report")); !strings.HasPrefix(got, "late: wait-mute") || !strings.Contains(got, "mode=default") {
 			t.Fatalf("said: %q", got)
 		}
 	})
@@ -677,10 +678,10 @@ func TestSteerOrderings(t *testing.T) {
 		rt, w := held(t, "hold-race")
 		send(t, rt, "ask-first")
 		ended(t, rt, false, session.TurnCompleted, "", "m1")
-		if e := next(t, rt); e.Kind != session.EventTurnStarted {
+		if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
 			t.Fatalf("Grok's turn did not start: %+v", e)
 		}
-		r := until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened }).Request
+		r := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened }).Request
 		if err := rt.Answer(r.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"q0": {"Red"}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -705,7 +706,7 @@ func TestSteerOrderings(t *testing.T) {
 		rt, _ := held(t, "hold-race")
 		_ = rt.Steer(session.TurnInput{MessageID: "m1", Text: "die-now"})
 		ended(t, rt, false, session.TurnCompleted, "", "m1")
-		if e := next(t, rt); e.Kind != session.EventExit {
+		if e := harnesstest.Next(t, rt); e.Kind != session.EventExit {
 			t.Fatalf("after the exit: %+v", e)
 		}
 		if e, ok := <-rt.Events(); ok {

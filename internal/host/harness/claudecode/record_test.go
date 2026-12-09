@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -171,8 +172,8 @@ func record(t *testing.T, binary string, creds []byte, sc scenario) {
 	for name, body := range sc.files {
 		_ = os.WriteFile(filepath.Join(work, name), []byte(body), 0o644)
 	}
-	model := cmpOr(sc.model, "haiku")
-	mode := cmpOr(sc.mode, "bypassPermissions")
+	model := cmp.Or(sc.model, "haiku")
+	mode := cmp.Or(sc.mode, "bypassPermissions")
 	sessionID := newUUID()
 	argv := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
@@ -249,7 +250,7 @@ func record(t *testing.T, binary string, creds []byte, sc scenario) {
 				req, _ := f["request"].(map[string]any)
 				if req["subtype"] == "can_use_tool" {
 					id, _ := f["request_id"].(string)
-					reply, ok := tr.Answer(id, session.Answer{Decision: cmpOr(sc.answer, "decline")})
+					reply, ok := tr.Answer(id, session.Answer{Decision: cmp.Or(sc.answer, "decline")})
 					if ok {
 						mu.Lock()
 						b, _ := json.Marshal(reply)
@@ -344,13 +345,6 @@ func scrub(line []byte) []byte {
 		line = regexp.MustCompile(`\b`+regexp.QuoteMeta(h)+`\b`).ReplaceAll(line, []byte("host"))
 	}
 	return line
-}
-
-func cmpOr(s, def string) string {
-	if s != "" {
-		return s
-	}
-	return def
 }
 
 func mustMap(b []byte) map[string]any {
