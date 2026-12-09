@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { orderRows, sidebarAgents, sidebarAgentGroups, type ActivityRow } from './activity'
+import { orderRows, sameHosts, sidebarAgents, sidebarAgentGroups, type Activity, type ActivityRow } from './activity'
 import { needsYou } from '../outpost/sessions'
 
 const row = (id: string, status: string, updatedAt: string) =>
@@ -74,4 +74,18 @@ describe('needs you', () => {
     expect(needsYou({ status: 'idle', pendingRequest: null })).toBe(false)
     expect(needsYou({ status: 'running', pendingRequest: null })).toBe(false)
   })
+})
+
+it('publishes a machine again when anything it can do changed', () => {
+  const host: Activity['hosts'][number] = {
+    hostId: 'h', machine: 'm', gemini: true, geminiModes: ['ask', 'auto'], grok: false, manageAgents: true, favoriteAgents: true,
+    deleteAgents: true, manageSchedules: true, pauseSchedules: false, terminal: true, remind: true,
+  }
+  expect(sameHosts([host], [{ ...host, geminiModes: ['ask', 'auto'] }])).toBe(true)
+  // A newer agent that keeps a paused schedule, a CLI installed since, a mode a CLI gained.
+  expect(sameHosts([host], [{ ...host, pauseSchedules: true }])).toBe(false)
+  expect(sameHosts([host], [{ ...host, grok: true, grokModes: ['ask'] }])).toBe(false)
+  expect(sameHosts([host], [{ ...host, geminiModes: ['ask'] }])).toBe(false)
+  expect(sameHosts([host], [{ ...host, machine: 'renamed' }])).toBe(false)
+  expect(sameHosts([host], [host, host])).toBe(false)
 })
