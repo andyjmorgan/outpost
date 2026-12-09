@@ -25,16 +25,27 @@ const listeners = new Set<() => void>()
 export function useActivity() {
   return useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => activity)
 }
-declare global { interface Window { updateFilterFixture: (mode: 'add' | 'remove') => void } }
+declare global {
+  interface Window {
+    updateFilterFixture: (mode: 'add' | 'remove') => void
+    setActivityMachines: (machines: Activity['machines']) => void
+    sessionStarts: number
+  }
+}
+window.sessionStarts = 0
 window.updateFilterFixture = mode => {
   activity = { ...activity, rows: mode === 'remove' ? [] : [...initialRows, row('e', 'studio', 'New repository discovered live', 'idle', 'andyjmorgan/new-project')] }
+  listeners.forEach(fn => fn())
+}
+window.setActivityMachines = machines => {
+  activity = { ...activity, machines }
   listeners.forEach(fn => fn())
 }
 
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter>
     <main className="mx-auto flex max-w-5xl flex-col gap-5 p-4 md:gap-6 md:p-8">
-      <SessionsPage onNewSession={() => {}} />
+      <SessionsPage onNewSession={() => { window.sessionStarts++ }} />
     </main>
   </MemoryRouter>,
 )

@@ -42,6 +42,22 @@ struct ActivityScreen: View {
     }
 
     private var online: Int { app.activity.machines?.online ?? 0 }
+    private var noMachines: Bool { app.activity.machines?.total == 0 }
+    private static let addMachineHint = "Add a machine to start a session"
+
+    /// Disabled controls drop the pointer, so the reason is also a hover target sitting on top.
+    private func hintedNewSession<V: View>(_ control: V, readyHelp: String = "") -> some View {
+        control
+            .accessibilityHint(noMachines ? Self.addMachineHint : "")
+            .help(noMachines ? "" : readyHelp)
+            .overlay {
+                if noMachines {
+                    Color.clear.contentShape(Rectangle())
+                        .help(Self.addMachineHint)
+                        .accessibilityHidden(true)
+                }
+            }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -63,9 +79,11 @@ struct ActivityScreen: View {
                         }
                         .opStyle(filter.isEmpty ? .outline : .accentOutline, size: .small)
                         .disabled(!app.activity.loaded)
-                        Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
-                            .opStyle(.accentOutline, size: .small).disabled(online == 0)
-                            .accessibilityLabel("New session")
+                        hintedNewSession(
+                            Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
+                                .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                                .accessibilityLabel("New session")
+                        )
                     }
                 }
             }
@@ -122,10 +140,12 @@ struct ActivityScreen: View {
             if !regular {
                 ToolbarItem(placement: .primaryAction) { filterButton }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
-                        .disabled(online == 0)
-                        .accessibilityLabel("New session")
-                        .help("New session")
+                    hintedNewSession(
+                        Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 14) }
+                            .disabled(online == 0)
+                            .accessibilityLabel("New session"),
+                        readyHelp: "New session"
+                    )
                 }
             }
         }
