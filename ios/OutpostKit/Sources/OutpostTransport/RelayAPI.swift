@@ -184,14 +184,8 @@ public actor RelayAPI {
         return try JSONDecoder().decode(Body.self, from: data).hosts
     }
 
+    /// A single-use ticket for the client socket (docs/contract.md section 14).
     public func ticket() async throws -> String {
-        struct Body: Decodable { let ticket: String }
-        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket",
-                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
-    }
-
-    /// A ticket for the API v2 socket (docs/contract.md section 14). The relay answers 404 while v2 is off.
-    public func ticketV2() async throws -> String {
         struct Body: Decodable { let ticket: String }
         return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v2/ws-ticket",
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket

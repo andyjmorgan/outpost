@@ -24,7 +24,7 @@ private final class Recorder: URLProtocol, @unchecked Sendable {
     config.protocolClasses = [Recorder.self]
     let api = RelayAPI(server: URL(string: "https://relay.test")!, accessToken: { "token" }, config: config)
     #expect(try await api.ticket() == "t1")
-    let request = try #require(Recorder.seen.last { $0.url?.path == "/api/v1/ws-ticket" })
+    let request = try #require(Recorder.seen.last { $0.url?.path == "/api/v2/ws-ticket" })
     #expect(request.httpMethod == "POST")
     #expect(request.value(forHTTPHeaderField: "X-Outpost-Client") == "ios")
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")

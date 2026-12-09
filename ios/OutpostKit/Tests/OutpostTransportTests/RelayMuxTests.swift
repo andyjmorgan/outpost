@@ -165,15 +165,16 @@ struct RelayMuxTests {
 }
 
 struct RelayMuxPoolTests {
-    @Test func v1WhenTheRelayDoesNotListClientMux() async {
-        let pool = RelayMuxPool(server: URL(string: "https://relay.test")!, ticket: { "t" }, features: { [:] },
-                                makeSocket: { _ in FakeMuxSocket() })
-        #expect(await pool.channel(for: "a") == nil)
+    @Test func connectURLEncodesTheTicket() throws {
+        // Go reads '+' in a query as a space.
+        let url = try RelayMuxPool.connectURL(server: URL(string: "http://127.0.0.1:8080")!, ticket: "a+b/c")
+        #expect(url.absoluteString == "ws://127.0.0.1:8080/api/v2/clients/connect?ticket=a%2Bb%2Fc")
+        #expect(try RelayMuxPool.connectURL(server: URL(string: "https://outpost.example")!, ticket: "t").scheme == "wss")
     }
 
     @Test func dialsShareOneSocket() async {
         let made = CallCounter()
-        let pool = RelayMuxPool(server: URL(string: "https://relay.test")!, ticket: { "t" }, features: { ["client_mux": true] },
+        let pool = RelayMuxPool(server: URL(string: "https://relay.test")!, ticket: { "t" },
                                 makeSocket: { _ in made.increment(); return FakeMuxSocket() })
         let a = await pool.channel(for: "a") as? MuxChannel
         let b = await pool.channel(for: "b") as? MuxChannel
@@ -181,11 +182,10 @@ struct RelayMuxPoolTests {
         #expect(made.value == 1)
     }
 
-    @Test func threeFailedSocketsFallBackToV1AndA503KeepsTheTicket() async {
+    @Test func threeFailedSocketsGiveNoChannelWithAFreshTicketEach() async {
         let tickets = CallCounter()
         let urls = URLRecorder()
         let pool = RelayMuxPool(server: URL(string: "https://relay.test")!, ticket: { tickets.increment(); return "t\(tickets.value)" },
-                                features: { ["client_mux": true] },
                                 makeSocket: { url in
                                     urls.add(url)
                                     let socket = FakeMuxSocket(hello: false)

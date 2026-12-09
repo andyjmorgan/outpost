@@ -97,7 +97,6 @@ final class Harness: @unchecked Sendable {
 struct FakeRelay: RelayClient {
     let harness: Harness
     func hosts() async throws -> [RelayHost] { harness.lock.withLock { harness.hosts } }
-    func ticket() async throws -> String { "ticket" }
 }
 
 /// Collects toasts until `until` matches one.
@@ -450,5 +449,4 @@ final class FailingRelay: RelayClient, @unchecked Sendable {
         if down { throw URLError(.cannotConnectToHost) }
         return harness.lock.withLock { harness.hosts }
     }
-    func ticket() async throws -> String { "t" }
 }
