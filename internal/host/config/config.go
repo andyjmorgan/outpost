@@ -213,23 +213,49 @@ func probeKeychain(deviceID string) error {
 	}
 }
 
+// The keyring library adds a new secret on every Set and leaves the previous one. The agent
+// rotates its refresh token, so several copies pile up, and one Delete removes only one of them.
+// Unenrol has to remove every copy: whichever one is left still signs the machine in.
+var (
+	keychainSet    = keyring.Set
+	keychainGet    = keyring.Get
+	keychainDelete = keyring.Delete
+)
+
 type keychainStore struct{ user string }
 
 func (k *keychainStore) Kind() string { return "keychain" }
 func (k *keychainStore) Get() (string, error) {
-	v, err := keyring.Get(keyringService, k.user)
+	v, err := keychainGet(keyringService, k.user)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", ErrNoToken
 	}
 	return v, err
 }
-func (k *keychainStore) Set(token string) error { return keyring.Set(keyringService, k.user, token) }
+func (k *keychainStore) Set(token string) error {
+	if err := k.Delete(); err != nil {
+		return err
+	}
+	return keychainSet(keyringService, k.user, token)
+}
 func (k *keychainStore) Delete() error {
-	err := keyring.Delete(keyringService, k.user)
+	for range 256 {
+		err := keychainDelete(keyringService, k.user)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := keychainGet(keyringService, k.user)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return errors.New("the keychain still has a refresh token")
 }
 
 type fileStore struct{ path string }

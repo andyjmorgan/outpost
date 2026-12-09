@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,45 @@ func TestTheControlPlaneCannotMoveAnEnrolledMachinesIssuer(t *testing.T) {
 		if got := tc.was.issuer(tc.explicit, tc.named, tc.plane); got != tc.want {
 			t.Errorf("%s: issuer = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestUnenrolRemovesTheSignIn(t *testing.T) {
+	dir := t.TempDir()
+	dev := &config.Device{
+		DeviceID: "box", Issuer: "https://id.example", ControlPlane: "https://cp.example",
+		ClientID: "outpost-host", CredentialStore: "file",
+	}
+	if err := config.SaveDevice(dir, dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "noise.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := config.OpenStore(dir, "file", dev.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set("refresh-token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := forgetLocalSignIn(dir, dev); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadDevice(dir); !errors.Is(err, config.ErrNotEnrolled) {
+		t.Fatalf("device.json: %v", err)
+	}
+	if _, err := st.Get(); !errors.Is(err, config.ErrNoToken) {
+		t.Fatalf("refresh token: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "status.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("status.json: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "noise.json")); err != nil {
+		t.Fatalf("noise.json: %v", err)
 	}
 }
 
