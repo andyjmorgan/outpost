@@ -30,7 +30,7 @@ export function SessionRowMenu({ title, mark, complete, reminder, onMark, onRemi
         <button
           type="button"
           aria-label={`More for ${title}`}
-          className="list-row-action grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-faint-foreground hover:text-foreground data-[state=open]:!opacity-100 data-[state=open]:text-foreground"
+          className="list-row-action grid size-11 shrink-0 md:size-7 cursor-pointer place-items-center rounded-lg text-faint-foreground hover:text-foreground data-[state=open]:!opacity-100 data-[state=open]:text-foreground"
         >
           <Ellipsis className="size-4" />
         </button>

@@ -125,7 +125,7 @@ export function SidebarUsage() {
         const label = accountLabel(a)
         return <button key={a.key} type="button" aria-label={`${label} usage`} title={label} aria-haspopup="dialog"
           onClick={e => show(e.currentTarget, a.key)} data-testid={wheels ? 'usage-pair' : 'usage-card'}
-          className={cn('group flex min-h-11 min-w-11 cursor-pointer items-center rounded-md hover:bg-elevated',
+          className={cn('group flex min-h-11 min-w-11 cursor-pointer items-center rounded-md hover:bg-elevated md:min-h-7 md:min-w-7',
             wheels ? 'justify-center gap-1' : 'w-full gap-2.5 px-2 py-1 text-left')}>
           <HarnessGlyph harness={a.harness} px={wheels ? 18 : 24} />
           {wheels ? <>
@@ -138,7 +138,7 @@ export function SidebarUsage() {
         </button>
       })}
       {overflow && <button type="button" aria-label={`Show all ${accounts.length} subscriptions`} aria-haspopup="dialog"
-        className="size-11 cursor-pointer rounded-md text-xs font-medium tabular-nums text-muted-foreground hover:bg-elevated"
+        className="size-11 cursor-pointer rounded-md text-xs font-medium md:size-7 tabular-nums text-muted-foreground hover:bg-elevated"
         onClick={e => show(e.currentTarget, 'all')}>+{accounts.length - visible.length}</button>}
     </div>
     {selected !== null && <Dialog open onOpenChange={open => !open && setSelected(null)}>

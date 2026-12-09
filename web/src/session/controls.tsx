@@ -1131,7 +1131,7 @@ export function RequestControl({
                   readOnly
                   value={webLink?.href ?? visibleText(d.url)}
                   title={webLink?.href ?? visibleText(d.url)}
-                  className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
+                  className="truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
                 />
                 <div className="absolute inset-y-0 right-1 flex items-center">
                   <Button
@@ -1263,10 +1263,10 @@ export function RequestControl({
                       setTyped({ ...typed, [q.id]: e.target.value })
                       if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                     }}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
+                    className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:h-8 md:text-sm"
                   />
                   {tabbed && (
-                    <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={!canSteer || sent || !valueOf(q).length}>
+                    <Button type="submit" variant="secondary" className="max-md:h-11" disabled={!canSteer || sent || !valueOf(q).length}>
                       Next
                     </Button>
                   )}

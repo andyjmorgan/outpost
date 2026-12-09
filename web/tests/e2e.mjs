@@ -337,16 +337,17 @@ for (const engine of engines) {
     ok('activity is the home screen', page.url().endsWith('/activity'))
     if (engine === engines[0]) {
       const pairs = page.getByTestId('usage-pair')
-      const checkCentered = async () => {
+      // Tap targets are 44px on phones; from 768px up the sidebar uses the compact scale.
+      const checkCentered = async (target) => {
         await pairs.nth(2).waitFor()
-        return pairs.evaluateAll(buttons => {
+        return pairs.evaluateAll((buttons, target) => {
           const box = buttons[0].closest('section').getBoundingClientRect()
           const rects = buttons.map(b => b.getBoundingClientRect())
           return rects.length === 3 && Math.abs(rects[0].left - box.left - (box.right - rects[2].right)) <= 1
             && rects[2].right - rects[0].left === 160
-            && rects.every((r, i) => r.width >= 44 && r.height >= 44 && r.y === rects[0].y
+            && rects.every((r, i) => r.width >= target && r.height >= target && r.y === rects[0].y
               && (!i || r.left - rects[i - 1].right === 8))
-        })
+        }, target)
       }
       const usageRegion = page.getByRole('region', { name: 'Usage' })
       const usageTitle = usageRegion.getByRole('heading', { name: 'Usage', level: 2 })
@@ -360,7 +361,7 @@ for (const engine of engines) {
       const activityHeading = page.getByRole('heading', { name: 'Activity', level: 2 })
       ok('expanded Activity is a text link and cannot be folded', await activityHeading.getByRole('link', { name: 'Activity' }).isVisible()
         && await activityHeading.locator('svg').count() === 0 && await activityHeading.locator('..').locator('[aria-expanded]').count() === 0)
-      ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
+      ok('three subscriptions form a centered 160px group on desktop', await checkCentered(28))
       const footerColors = await page.locator('#app-navigation').evaluate(nav => ['Machines', 'Preferences']
         .map(name => getComputedStyle(nav.querySelector(`a[aria-label="${name}"]`)).color))
       const terminalColor = await page.getByRole('navigation', { name: 'Terminals' }).getByRole('button').last().evaluate(el => getComputedStyle(el).color)
@@ -402,7 +403,7 @@ for (const engine of engines) {
       await page.locator('#app-navigation').evaluate(async el => {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
-      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered())
+      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered(44))
       await fold('Hide Usage').click()
       ok('the phone drawer can fold Usage', await pairs.first().isHidden())
       await fold('Show Usage').click()

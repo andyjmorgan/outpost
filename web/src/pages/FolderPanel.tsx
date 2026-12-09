@@ -166,7 +166,7 @@ export function FolderPanel({
               </Button>
               <Input
                 aria-label="Folder path"
-                className="h-8 min-w-0 flex-1 font-mono text-xs"
+                className="min-w-0 flex-1 font-mono text-xs"
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"

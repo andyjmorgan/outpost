@@ -70,7 +70,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
               placeholder={category === 'machines' ? 'Find a machine' : 'Find a repository'}
               value={queries[category]}
               onChange={event => setQueries(current => ({ ...current, [category]: event.target.value }))}
-              className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint-foreground md:text-xs"
+              className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint-foreground md:h-8 md:text-xs"
             />
           </label>
         )}
@@ -131,7 +131,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
           <header className="flex shrink-0 items-center justify-between px-5 pb-3 md:border-b md:border-border md:px-6 md:py-5">
             <Dialog.Title className="text-lg font-semibold tracking-tight">Filters</Dialog.Title>
             <Dialog.Description id={`${id}-description`} className="sr-only">Choose machines and GitHub repositories. Activity shows the matching sessions as you choose.</Dialog.Description>
-            <Dialog.Close asChild><Button ref={closeButton} variant="ghost" size="icon" className="size-10 md:size-8" aria-label="Close filters"><X /></Button></Dialog.Close>
+            <Dialog.Close asChild><Button ref={closeButton} variant="ghost" size="icon" className="size-11 md:size-7" aria-label="Close filters"><X /></Button></Dialog.Close>
           </header>
           {!desktop && flags}
           {!desktop && <div role="tablist" aria-label="Filter category" className="mx-5 flex shrink-0 border-b border-border">
@@ -160,8 +160,8 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
             {categories.map(choices)}
           </div>
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:px-6 md:py-4">
-            <Button variant="ghost" className="h-11 px-0 text-xs md:h-9" onClick={() => { onApply(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
-            <Button variant="primary" className="h-11 px-4 md:h-9" onClick={() => setOpen(false)}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
+            <Button variant="ghost" className="h-11 px-0 text-xs md:h-7" onClick={() => { onApply(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
+            <Button variant="primary" className="h-11 px-4 md:h-7" onClick={() => setOpen(false)}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
           </footer>
         </Dialog.Content>
       </Dialog.Portal>
@@ -170,7 +170,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
 }
 
 function Choice({ option, icon, checked, onChange }: { option: FilterOption; icon?: ReactNode; checked: boolean; onChange: () => void }) {
-  return <label className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-elevated', checked && 'bg-accent-subtle hover:bg-accent-subtle')}>
+  return <label className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-elevated md:min-h-8 md:py-1.5', checked && 'bg-accent-subtle hover:bg-accent-subtle')}>
     <input type="checkbox" aria-label={option.detail && option.id.includes('/') ? option.id : option.label} checked={checked} onChange={onChange} className="size-4 shrink-0 cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground" />
     {icon}
     <span className="min-w-0 flex-1">

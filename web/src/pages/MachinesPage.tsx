@@ -202,7 +202,7 @@ function RenameRow({ row, onSave, onCancel }: { row: Row; onSave: (name: string)
         onChange={(e) => setName(e.target.value)}
         onFocus={(e) => e.target.select()}
         onKeyDown={(e) => e.key === 'Escape' && onCancel()}
-        className="h-9 max-w-sm text-sm font-medium"
+        className="max-w-sm text-sm font-medium"
       />
       <Button type="submit" variant="ghost" size="iconSm" className="text-accent" aria-label="Save the name" title="Save">
         <Check />
