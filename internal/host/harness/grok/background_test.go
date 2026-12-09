@@ -3,6 +3,7 @@
 package grok
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -403,7 +404,7 @@ func TestCompactionAndRetry(t *testing.T) {
 			if tc.word == "/compact" {
 				var usage *session.ContextUsage
 				for _, e := range events {
-					usage = cmpOr(e.ContextUsage, usage)
+					usage = cmp.Or(e.ContextUsage, usage)
 				}
 				if usage == nil || usage.Used != 26488 {
 					t.Fatalf("context: %+v", usage)
@@ -411,13 +412,6 @@ func TestCompactionAndRetry(t *testing.T) {
 			}
 		})
 	}
-}
-
-func cmpOr[T any](a, b *T) *T {
-	if a != nil {
-		return a
-	}
-	return b
 }
 
 func TestFork(t *testing.T) {
