@@ -177,6 +177,7 @@ func main() {
 		go releases.Run(ctx)
 		inst := releases.Handler()
 		mux.Handle("GET /install.sh", inst)
+		mux.Handle("GET /install.ps1", inst)
 		mux.Handle("GET /download/", inst)
 		mux.Handle("GET /api/v1/agent/latest", inst)
 	}

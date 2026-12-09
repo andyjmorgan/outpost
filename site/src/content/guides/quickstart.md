@@ -55,17 +55,13 @@ In a container or workspace without systemd, run `outpost-host run` through its 
 
 ## Install on Windows
 
-1. Open the [latest host-agent release](https://github.com/andyjmorgan/outpost/releases/latest). Download `outpost-host-windows-amd64.exe` for Intel or AMD, or `outpost-host-windows-arm64.exe` for Windows on Arm.
-2. Keep the executable in a permanent folder under your user account and rename it `outpost-host.exe`.
-3. Open PowerShell in that folder and run the commands below. Follow the enrollment link and confirm the displayed code.
+Open PowerShell on the computer where your agents will work and run this command. If you run your own Outpost server, use the install command from **Machines → Add**, and choose **Windows**.
 
 ```powershell
-.\outpost-host.exe enrol
-.\outpost-host.exe install
-.\outpost-host.exe status
+irm https://dash.agentoutpost.app/install.ps1 | iex
 ```
 
-The host runs as your user through a Task Scheduler logon task named `outpost-host`. Installation does not need administrator rights. State and logs live under `%LOCALAPPDATA%\outpost-host`. Keep that user signed in for the task to run.
+Open the link the installer prints and sign in with your Outpost account. The host runs as your user through a Task Scheduler logon task named `outpost-host`. Installation does not need administrator rights. State and logs live under `%LOCALAPPDATA%\outpost-host`. Keep that user signed in for the task to run.
 
 ## Open Outpost
 

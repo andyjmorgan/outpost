@@ -5,7 +5,7 @@ import { connect } from 'node:net'
 import { createServer, request } from 'node:http'
 
 // The tunnel's rule, the same regex.
-const SERVER = /^\/(api\/|install\.sh$|download\/)/
+const SERVER = /^\/(api\/|install\.sh$|install\.ps1$|download\/)/
 
 /** Listens on a free loopback port and resolves to it. The Host header is passed on unchanged,
  *  as the tunnel does, so the server's same-origin check sees the page's own origin. */

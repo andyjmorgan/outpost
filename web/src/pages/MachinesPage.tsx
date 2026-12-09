@@ -221,15 +221,28 @@ function RenameRow({ row, onSave, onCancel }: { row: Row; onSave: (name: string)
   )
 }
 
+type InstallOs = 'unix' | 'windows'
+
+/** The computer this page is open on. A Windows desktop app opens on the Windows command. */
+function viewingWindows() {
+  return typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+}
+
 function AddMachineDialog({ onClose }: { onClose: () => void }) {
   // In the desktop app this page's address is the app's own; the command names the server.
   // null: an app that does not say which, so there is no command to give.
   const [origin, setOrigin] = useState<string | null | undefined>(isDesktop ? undefined : location.origin)
+  const [os, setOs] = useState<InstallOs>(viewingWindows() ? 'windows' : 'unix')
   useEffect(() => {
     if (isDesktop) void controlPlane().then((o) => setOrigin(o ?? null))
   }, [])
-  const command = origin ? `curl -fsSL ${origin}/install.sh | sh` : ''
+  const windows = !!origin && os === 'windows'
+  const command = !origin ? '' : windows ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`
   const [copied, setCopied] = useState(false)
+  const choose = (next: InstallOs) => {
+    setOs(next)
+    setCopied(false)
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(command)
@@ -244,9 +257,26 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
       <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
-          <DialogDescription>{origin === null ? 'Open Outpost in a browser to add a machine.' : 'Run this in a terminal on the computer you want to reach.'}</DialogDescription>
+          <DialogDescription>
+            {origin === null ? 'Open Outpost in a browser to add a machine.' : windows ? 'Run this in PowerShell on the computer you want to reach.' : 'Run this in a terminal on the computer you want to reach.'}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
+          {!!origin && (
+            <div role="group" aria-label="Operating system" className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-background p-0.5">
+              {([['unix', 'macOS / Linux'], ['windows', 'Windows']] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={os === id}
+                  onClick={() => choose(id)}
+                  className={cn('h-7 cursor-pointer rounded-md text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent/40', os === id && 'bg-elevated text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {command && (
             <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
               <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
@@ -269,7 +299,7 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
             </ol>
           )}
           <p className="text-xs leading-5 text-faint-foreground">
-            Works on macOS and Linux. Sessions stay encrypted between your browser and the machine; this server passes them along and cannot read them.
+            {windows ? 'Works on Windows.' : 'Works on macOS and Linux.'} Sessions stay encrypted between your browser and the machine; this server passes them along and cannot read them.
           </p>
         </DialogBody>
         <DialogFooter>

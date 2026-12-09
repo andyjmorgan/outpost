@@ -836,8 +836,12 @@ for (engine of engines) {
       await dialog.waitFor()
       await settle(page)
       const said = await dialog.innerText()
-      if (controlPlane) ok('desktop: the install command names the server', said.includes('curl -fsSL https://outpost.example/install.sh | sh') && !said.includes('127.0.0.1'), said)
-      else ok('desktop: with no server named, no command is given', !said.includes('curl') && !said.includes('127.0.0.1'), said)
+      if (controlPlane) {
+        ok('desktop: the install command names the server', said.includes('curl -fsSL https://outpost.example/install.sh | sh') && !said.includes('127.0.0.1'), said)
+        await dialog.getByRole('button', { name: 'Windows' }).click()
+        const windows = await dialog.innerText()
+        ok('desktop: the Windows command names the server', windows.includes('irm https://outpost.example/install.ps1 | iex') && !windows.includes('127.0.0.1') && windows.includes('Run this in PowerShell'), windows)
+      } else ok('desktop: with no server named, no command is given', !said.includes('curl') && !said.includes('irm') && !said.includes('127.0.0.1'), said)
       if (shots && engine === engines[0]) await page.screenshot({ path: join(shots, `8-desktop-add-machine-${controlPlane ? 'server' : 'none'}-dark.png`) })
       await context.close()
     }
