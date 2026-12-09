@@ -224,18 +224,22 @@ function Remaining({ usedPercent }: { usedPercent: number }) {
 
 export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () => void; iconOnly?: boolean }) {
   const { machines } = useActivity();
-  return (
+  const hint = machines?.total === 0 ? "Add a machine to start a session" : undefined;
+  const button = (
     <Button
       variant="outline"
       size={iconOnly ? "iconSm" : "default"}
       aria-label="New session"
-      title={iconOnly ? "Activity" : undefined}
+      aria-description={hint}
+      title={hint ?? (iconOnly ? "Activity" : undefined)}
       disabled={!machines?.online}
       onClick={onClick}
     >
       <Plus /> {!iconOnly && <span>New</span>}
     </Button>
   );
+  // A disabled button ignores the pointer, so the reason sits on a wrapper where hover can read it.
+  return hint ? <span title={hint} className="inline-flex cursor-not-allowed self-center">{button}</span> : button;
 }
 
 export function NewSessionDialog({
