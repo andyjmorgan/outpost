@@ -27,11 +27,23 @@ You can set **Icon color** for generated initials or an SVG icon URL. Choose **R
 
 ## Schedule an assignment
 
-Edit the agent and open **Schedule**. Set **Repeat** to **Once**, **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times.
+Choose **Edit agent** from its conversation menu, or edit it from **Agents**, then open **Schedule**. Set **Repeat** to **Once**, **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times.
 
 Enter an assignment for the scheduled run, or leave it empty to use the standing prompt. Save the schedule and keep the home machine running. Read the result in the agent’s conversation.
 
 Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask** agent can wait for approval and leave unattended work unfinished. Give each assignment a clear completion condition and check any unresolved requests in its conversation.
+
+## See what will run
+
+Open **Triggers** in the web console or desktop app. **Schedules** lists named agents’ recurring assignments and next run times. **Pending wakes** lists their one-off follow-ups and messages. Open a schedule to edit it, or use a wake’s menu to **Cancel wake**. This page shows upcoming work, not a history of past runs.
+
+| Choose | What happens |
+| --- | --- |
+| Schedule | A named agent receives a recurring assignment |
+| Wake | A session receives a one-off follow-up message |
+| [Reminder](/docs/web-console/#set-a-reminder-for-yourself) | You receive a notification; the agent does not start work |
+
+Schedule details need a connected host and steering access. For machines it cannot read, Triggers shows only the timer count and next due time. Names, assignments and wake messages remain on the host and reach your app through its encrypted connection.
 
 ## Ask a session to check again later
 
@@ -45,7 +57,11 @@ Keep the host running and the project folder available. A wake waits behind a qu
 
 ## Pause the schedule
 
-Set **Repeat** to **Off** and save. You can still send the agent a message or edit its standing prompt.
+In **Triggers**, switch the schedule off to pause it while keeping its assignment and timing. Switch it on again to resume at the next future occurrence. An hourly schedule keeps its original interval; resuming does not replay missed runs.
+
+Pausing requires host v0.1.428 or later. An older host shows a disabled switch with an update note. Host updates follow the operator’s release target, so a newer desktop app alone does not enable this control.
+
+To remove the schedule, choose **Turn off** from its menu and confirm, or set **Repeat** to **Off** in the editor. Pausing or removing a recurring schedule leaves separate one-off wakes in place; cancel those from **Pending wakes** if needed. You can still message the agent.
 
 ## Keep favorite agents close
 

@@ -16,17 +16,37 @@ Under **Activity**, open a session or choose **New**. Under **Machines**, select
 
 ## Organize the sidebar
 
-At desktop width, Activity lists every open session. On a phone, it shows the latest 10. Folded Agents, Terminals and Usage sections keep their saved state when the sidebar narrows to icons. Select the terminal icon to show machines, or the usage gauge to open account usage.
+At desktop width, Activity lists every open session. On a phone, it shows the latest 10. Folded Agents, Terminals and Usage sections keep their saved state. Select the terminal icon in the collapsed sidebar to show machines. Expand the sidebar or open the phone drawer to see Usage.
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
 
 ## Find sessions across projects
 
-Choose **Filters** beside **New** in Activity. On a narrow screen, use the funnel icon. Select one or more machines or GitHub repositories, then choose **Show N sessions** to apply the selection. Closing the panel without applying leaves your current filters unchanged.
+Choose **Filters** beside **New** in Activity. On a narrow screen, use the funnel icon. Select machines, GitHub repositories or **Flagged only**. Each choice applies immediately; **Show N sessions** closes the panel, and closing it keeps your selection.
 
 Within each category, a session can match any selected item. When both categories are selected, it must match a selected machine and a selected repository. A repository can match even when it is a secondary project touched by the session.
 
-The filter button’s badge shows the number of active selections. Use **Clear filters** to return to the full list if nothing matches.
+The filter button’s badge shows the number of active selections. Choose **Reset all** in the panel to remove them, or **Clear filters** if nothing matches.
+
+## Keep track of a session
+
+Open the three-dot menu on an Activity row. **Pin to top** keeps the session above other rows in its Active, Idle or Complete group. **Flag** marks work you want to find again with **Flagged only**. Pins and flags stay in this browser or desktop app; they do not sync to your other devices.
+
+When available, **Fork…** starts another conversation from the session’s current history. **Mark complete** and **Reopen** are in the same menu. See [forks](/docs/session-canvas/) and [finishing a session](/docs/tasks-and-subagents/#finish-a-session).
+
+## Set a reminder for yourself
+
+In the Activity row menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.
+
+A reminder notifies you to return to the session. It does not send the agent a prompt or start a turn. After it fires, the row shows **Reminder**; opening the session clears it when you have steering access. You can also choose **Dismiss reminder**.
+
+Reminders need an online host running v0.1.423 or later and steering access. If the menu is missing, check the [host’s update status](/docs/updates/). Keep the host running so it can deliver the reminder. To have an agent do work later, use a [schedule or wake](/docs/agents/#see-what-will-run).
+
+## Manage machines and scheduled work
+
+Select a row in **Machines** to inspect its host and software. Use the row’s three-dot menu to **Rename** or **Remove** it.
+
+Open **Triggers** to see named agents’ schedules and pending wakes. You can edit or pause a schedule and cancel a wake there. See [what will run and when](/docs/agents/#see-what-will-run).
 
 ## When a machine cannot reconnect
 
