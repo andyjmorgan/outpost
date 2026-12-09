@@ -771,9 +771,13 @@ func (ts *Tools) Close(completed bool, report func(id string, t *Tool)) {
 
 // unknown reports a message this code has no mapping for (the shape flywheel).
 func (rt *Runtime) unknown(where string, raw json.RawMessage) {
-	if rt.cfg.OnUnknown != nil {
-		rt.cfg.OnUnknown(where, raw)
+	if rt.cfg.OnUnknown == nil {
+		return
 	}
+	if rt.cfg.Report != "" {
+		where = rt.cfg.Report + " " + where
+	}
+	rt.cfg.OnUnknown(where, raw)
 }
 
 // TextLimit is the most text one field of an item holds. It leaves room for escaped JSON
