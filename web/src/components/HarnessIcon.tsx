@@ -86,7 +86,7 @@ export function SessionIcon({ session, size = 'md', dim = false, working = false
         </span>
       )}
       {attention && <span aria-hidden="true" data-attention={attention}
-        className={cn('absolute -bottom-0.5 -right-0.5 grid size-[13px] place-items-center rounded-full text-[10px] font-bold leading-none text-black ring-2 ring-background',
+        className={cn('absolute -bottom-0.5 -right-0.5 grid size-[13px] place-items-center rounded-full text-[10px] font-semibold leading-none text-black ring-2 ring-background',
           attention === 'danger' ? 'bg-danger' : 'bg-warning')}>!</span>}
     </span>
   )
