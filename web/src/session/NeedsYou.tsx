@@ -201,7 +201,7 @@ export function NeedsYou() {
       <span className="min-w-0 truncate font-semibold">{first.title}</span>
       <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{first.machine}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1 text-warning">
-        {waiting.length > 1 && <span className="rounded-full bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold tabular-nums">+{waiting.length - 1}</span>}
+        {waiting.length > 1 && <span className="text-[11px] font-semibold tabular-nums text-warning">+{waiting.length - 1}</span>}
         <span className="font-medium">Needs you</span>
         <ChevronRight className="size-3.5" />
       </span>
