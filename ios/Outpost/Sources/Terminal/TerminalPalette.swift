@@ -15,7 +15,7 @@ enum TerminalPalette {
     static var chromeText: Color { Color(uiColor: pair((0xFFFFFF, 0x111111))) }
     static var chromeMuted: Color { Color(uiColor: pair((0x8A8A8A, 0x666666))) }
     static var hairline: Color { Color(uiColor: pair((0x262626, 0xE5E5E5))) }
-    static var note: Color { Color(uiColor: pair((0x6B6B6B, 0x999999))) }
+    static var note: Color { Color(uiColor: pair((0x7A7A7A, 0x707070))) }
     static var chip: Color { Color(uiColor: pair((0x262626, 0xE5E5E5))) }
 
     /// xterm.js's default ANSI colours.

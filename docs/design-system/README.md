@@ -6,6 +6,11 @@ cards, fonts and marks, which are not copied here. When it changes, this copy is
 new export, not edited by hand. Two notes in the export about code that has since caught up (the
 Outpost palette and the older button style) were left out.
 
+One change was made here ahead of the design system, on 2026-12-09: seven text colours were
+moved to reach 4.5:1 contrast (`muted-foreground`, `faint-foreground`, `success`, `warning`,
+`danger`, `plum` and `term-note`; nine values across the two themes). The code has the same
+values, and the next export should carry them.
+
 Where this and the code disagree, this is the target. [tokens.json](tokens.json) holds every
 token with its values in Boring light and Boring dark and a note on its use.
 
@@ -28,7 +33,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 
 - The palette is Boring: plain black and white. Zinc neutrals on white in Boring light, neutrals on true black in Boring dark. These are the only two themes.
 - Page ground is `background`. Raise lists, dialogs, menus and settings groups on `card`. Use `elevated` for input fills, button fills and hover. The sidebar sits on `sidebar`.
-- Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only: its source values fall below 4.5:1 in both themes.
+- Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only. Every text colour reaches 4.5:1 on `background`, `card`, `elevated` and `sidebar` in both themes.
 - Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else.
 - Status hues (`success`, `warning`, `danger`, `info`) are saturated against the neutral ground. Never let colour carry a state alone: pair it with a dot and a word (StatusPill) or an icon (Callout).
 - Tinted fills are the status colour at 10% (icon tiles) or 5% with a 20% border (callouts).
