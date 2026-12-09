@@ -81,7 +81,7 @@ function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTML
       <HarnessGlyph harness={a.harness} px={28} />
       <div className="min-w-0">
         <h3 className="text-sm font-semibold">{harnessName(a.harness)}</h3>
-        <p className="break-words text-xs text-muted-foreground">{[a.usage.plan, ...a.machines].filter(Boolean).join(' · ')}</p>
+        {a.usage.plan && <p className="break-words text-xs text-muted-foreground">{a.usage.plan}</p>}
       </div>
     </div>
     {quotaGroups(a.usage.limits).map(({ name, windows }) => <div key={name}>
