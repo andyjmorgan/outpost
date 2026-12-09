@@ -70,7 +70,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={
           <>
-            <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} isFlagged={isFlagged} disabled={!loaded} />
+            <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
           </>
         }

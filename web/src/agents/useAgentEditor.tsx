@@ -19,6 +19,9 @@ type Editor = {
 /** Whether a machine lets this browser edit an agent's profile or schedule. */
 export const canEditAgent = (host?: Host) => !!(host?.manageAgents || host?.manageSchedules)
 
+/** A machine as the agent dialog offers it: its name, and what its Gemini and Grok can do. */
+export const machineChoice = (host: Host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes })
+
 /**
  * Editing and deleting a named agent: `edit` reads its profile and schedule and opens the dialog,
  * `remove` asks before deleting it, and `dialogs` renders both. `onDeleted` runs once it is gone,
@@ -59,7 +62,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const dialogs: ReactNode = (
     <>
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} initialTab={editor.tab}
-        machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: editor.host.gemini, geminiModes: editor.host.geminiModes, grok: editor.host.grok, grokModes: editor.host.grokModes }]}
+        machines={[machineChoice(editor.host)]}
         onClose={() => setEditor(undefined)}
         onDelete={editor.host.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
         onSave={async (draft, schedule, removedWakes = []) => {

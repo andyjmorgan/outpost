@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Bot, Pencil, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentProfileDialog } from '../agents/AgentProfileDialog'
-import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
+import { canEditAgent, machineChoice, useAgentEditor } from '../agents/useAgentEditor'
 import { chatPath, refusal } from '../outpost/sessions'
 import { setAgentFavorite, saveProfile } from '../agents/profiles'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
@@ -19,7 +19,7 @@ export function AgentsPage() {
   const [creating, setCreating] = useState('')
   const { edit: openEditor, remove, opening, dialogs } = useAgentEditor()
   const navigate = useNavigate()
-  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes }))
+  const choices = hosts.filter((host) => host.manageAgents).map(machineChoice)
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
