@@ -27,7 +27,7 @@ struct SessionTerminalCover: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Hide")
-                OPIcon.squareTerminal.view(size: 14).foregroundStyle(OutpostColors.outpostDark.accent)
+                OPIcon.squareTerminal.view(size: 14).foregroundStyle(OutpostColors.dark.accent)
                 Text(title).font(.custom("IBMPlexSans-SmBld", fixedSize: 13)).foregroundStyle(TerminalPalette.chromeText)
                     .lineLimit(1)
                 Spacer(minLength: 0)

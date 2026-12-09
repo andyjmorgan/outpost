@@ -8,12 +8,11 @@ struct OutpostApp: App {
     @State private var startup = Startup.load()
     @Environment(\.scenePhase) private var scenePhase
 
-    @AppStorage("outpost.palette") private var palette = OutpostPalette.outpost
     @AppStorage("outpost.appearance") private var appearance = "system"
 
     var body: some Scene {
         WindowGroup {
-            ThemedRoot(palette: palette) {
+            ThemedRoot {
                 switch startup {
                 case .ready(let auth, let account):
                     AuthGate(auth: auth, app: account.app)

@@ -352,7 +352,7 @@ with Swift Testing (`swift test`).
   by `ios/scripts/sync-fixtures.py`; rerun it when the golden files change.
 - Live transport tests run only with `OUTPOST_DEV_RELAY` set. A dev host using the stand-in CLIs
   needs `FAKE_CLAUDE_LOG` and `FAKE_CODEX_LOG`.
-- Colours are in code (`OutpostColors`, palette × scheme, through `\.op`), not an asset catalog.
+- Colours are in code (`OutpostColors`, light and dark, through `\.op`), not an asset catalog.
 - Layout switches on measured window width (768 pt and up is regular), never the size class. The
   phone uses a drawer over one `NavigationStack`; the regular layout is a custom sidebar that
   collapses to the web's icon rail. iPhone is portrait only.

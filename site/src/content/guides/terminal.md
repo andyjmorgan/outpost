@@ -12,7 +12,7 @@ In the desktop app or a desktop browser, open the session and select **Terminal*
 
 For a machine-level shell, select the machine under **Machines** and choose **Terminal**. Your device needs terminal access on that host. Commands run with the host user’s permissions.
 
-On Windows hosts, the default shell is PowerShell 7 when installed, then Windows PowerShell, then Command Prompt. Terminal colors follow the app’s light or dark appearance and its Outpost or Boring palette, including while a shell is open.
+On Windows hosts, the default shell is PowerShell 7 when installed, then Windows PowerShell, then Command Prompt. Terminal colors follow the app’s light or dark appearance, including while a shell is open.
 
 ## Attach to a tmux session
 

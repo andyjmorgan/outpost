@@ -85,7 +85,7 @@ private struct GalleryCase: View {
         case .readOnly, .refused: doc["mcp"] = true
         case .alternate:
             doc.merge(["defaultMode": "ask", "defaultHarness": "lowest-usage", "followUp": "queue", "quiet": false,
-                       "workPhrases": false, "shapeTelemetry": true, "palette": "outpost"]) { $1 }
+                       "workPhrases": false, "shapeTelemetry": true]) { $1 }
         case .loading, .empty, .failed: break
         }
         let refuses = selected == .refused

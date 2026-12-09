@@ -46,7 +46,7 @@ struct MachineTerminalScreen: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: TerminalPalette.background))
-                .environment(\.op, .outpostDark)
+                .environment(\.op, .dark)
             }
         }
         .background(Color(uiColor: TerminalPalette.background))
@@ -57,7 +57,7 @@ struct MachineTerminalScreen: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            OPIcon.squareTerminal.view(size: 14).foregroundStyle(OutpostColors.outpostDark.accent)
+            OPIcon.squareTerminal.view(size: 14).foregroundStyle(OutpostColors.dark.accent)
             Text(machine).font(.custom("IBMPlexSans-SmBld", fixedSize: 13)).foregroundStyle(TerminalPalette.chromeText)
                 .lineLimit(1)
                 .padding(.trailing, 4)
