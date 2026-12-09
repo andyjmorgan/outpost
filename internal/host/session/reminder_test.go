@@ -128,6 +128,24 @@ func TestDeletingASessionWithdrawsItsReminder(t *testing.T) {
 	}
 }
 
+func TestDeletingANamedAgentWithdrawsItsReminder(t *testing.T) {
+	r := newRig(t, true)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
+	const id = "navi"
+	newAgent(t, r, id)
+	r.must(r.cmd(id, "session.remind", map[string]any{"at": time.Now().Add(time.Hour)}))
+	if len(tm) != 1 {
+		t.Fatalf("timers = %v", tm)
+	}
+	if err := r.svc.DeleteAgent(r.ctx, id, "", func() error { return nil }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(tm) != 0 {
+		t.Fatalf("timers = %v", tm)
+	}
+}
+
 func TestAReminderForAMissingSessionIsRefusedWithoutATimer(t *testing.T) {
 	r := newRig(t, true)
 	tm := timers{}

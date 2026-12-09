@@ -36,6 +36,7 @@ func fullSession() *Session {
 		LastError:    &Failure{Class: "usage_limit", Message: "m", ResetAt: &local},
 		ContextUsage: &ContextUsage{Used: 1, Window: 2}, External: true, CreatedAt: at, UpdatedAt: local, ArchivedAt: &at, ReloadedAt: &at,
 		ForkedFrom: &ForkedFrom{SessionID: "ses_0", Title: "src", ItemID: "itm_0", TurnID: "trn_0", NativeID: "n0", NativeTurnID: "nt", Inexact: true},
+		Reminder:   &Reminder{At: local, FiredAt: &at},
 		MCPURL:     "hidden", Instructions: "hidden",
 	}
 }
@@ -50,6 +51,7 @@ func TestSessionsWriteWhatTheyDid(t *testing.T) {
 	bare.ForkedFrom = &ForkedFrom{SessionID: "s", TurnID: "t", NativeID: "n"}
 	bare.Preparation = &Preparation{}
 	bare.LastError = &Failure{}
+	bare.Reminder = &Reminder{At: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)}
 	sametest.JSON(t, "empty parts", bare, bare.Wire())
 }
 

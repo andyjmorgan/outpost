@@ -257,7 +257,19 @@ function start(): () => void {
   }
 }
 
-const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.favoriteAgents === b[i].favoriteAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules && h.remind === b[i].remind)
+// Every field counts, so one added to a host is compared without a change here: a machine that
+// comes back with a newer agent or a newly installed CLI is published with what it can now do.
+export const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => sameHost(h, b[i]))
+
+function sameHost(a: Activity['hosts'][number], b: Activity['hosts'][number]) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof typeof a>
+  for (const k of keys) {
+    const x = a[k], y = b[k]
+    // The mode lists are the only fields that are not plain values.
+    if (Array.isArray(x) || Array.isArray(y) ? String(x) !== String(y) : x !== y) return false
+  }
+  return true
+}
 
 function subscribe(fn: () => void) {
   listeners.add(fn)
