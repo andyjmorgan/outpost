@@ -57,8 +57,7 @@ type Runtime struct {
 	failure           *session.Failure
 	text              Text   // the message or reasoning being streamed
 	planKey           string // this turn's plan item, once the agent has sent a plan
-	tools             map[string]*Tool
-	toolOrder         []string // this turn's tool calls, in the order they were first seen
+	tools             Tools  // this turn's tool calls
 	usage             *session.Usage
 	config            session.Config
 	current           map[string]string

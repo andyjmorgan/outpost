@@ -311,8 +311,8 @@ func (rt *Runtime) receive(f frame) {
 
 func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOption) (*session.RequestOpen, map[string]string) {
 	var prior *Tool
-	if tc.ToolCallID != "" && rt.tools != nil {
-		prior = rt.tools[tc.ToolCallID]
+	if tc.ToolCallID != "" {
+		prior = rt.tools.Get(tc.ToolCallID)
 	}
 	kind, name, title := tc.Kind, tc.Name, tc.Title
 	rawInput := tc.RawInput
@@ -615,13 +615,7 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 			return
 		}
 		rt.finishText()
-		t := rt.tools[u.ToolCallID]
-		if t == nil {
-			// An update for a call never announced (one that failed validation, say) opens it.
-			t = &Tool{Status: session.ItemRunning}
-			rt.tools[u.ToolCallID] = t
-			rt.toolOrder = append(rt.toolOrder, u.ToolCallID)
-		}
+		t := rt.tools.Open(u.ToolCallID)
 		t.merge(u, rt.cfg.Name+" tool")
 		rt.reportTool(u.ToolCallID, t, raw)
 	default:
@@ -728,18 +722,49 @@ func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
 	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": BoundedInput(t.Input), "output": out, "isError": t.Status == session.ItemFailed})
 }
 
-// closeTools settles each tool call the agent never finished reporting: one cut off by an
-// interrupt, or refused without a word, gets no last update. A call left open in a turn that
-// completed did not produce a result, so it failed; in any other turn it was cut off with it.
+// closeTools settles each tool call of the turn that the agent never finished reporting.
 func (rt *Runtime) closeTools(turn string) {
+	rt.tools.Close(turn == session.TurnCompleted, func(id string, t *Tool) { rt.reportTool(id, t, nil) })
+}
+
+// Tools is the tool calls of one turn, or of one sub-agent that a flavour keeps, in the order
+// they were first seen. The zero value is ready to use.
+type Tools struct {
+	calls map[string]*Tool
+	order []string
+}
+
+// Get is the call id, or nil when nothing has been said of it.
+func (ts *Tools) Get(id string) *Tool { return ts.calls[id] }
+
+// Open is the call id, opened as running if it was not known: an update for a call never
+// announced (one that failed validation, say) opens it.
+func (ts *Tools) Open(id string) *Tool {
+	t := ts.calls[id]
+	if t == nil {
+		if ts.calls == nil {
+			ts.calls = map[string]*Tool{}
+		}
+		t = &Tool{Status: session.ItemRunning}
+		ts.calls[id] = t
+		ts.order = append(ts.order, id)
+	}
+	return t
+}
+
+// Close settles each call the agent never finished reporting, and gives it to report: one cut
+// off by an interrupt, or refused without a word, gets no last update. completed says whether
+// what the calls were made in (a turn, a sub-agent) completed: a call left open then did not
+// produce a result, so it failed. Otherwise it was cut off with it.
+func (ts *Tools) Close(completed bool, report func(id string, t *Tool)) {
 	status := session.ItemInterrupted
-	if turn == session.TurnCompleted {
+	if completed {
 		status = session.ItemFailed
 	}
-	for _, id := range rt.toolOrder {
-		if t := rt.tools[id]; t != nil && t.Status == session.ItemRunning {
+	for _, id := range ts.order {
+		if t := ts.calls[id]; t.Status == session.ItemRunning {
 			t.Status = status
-			rt.reportTool(id, t, nil)
+			report(id, t)
 		}
 	}
 }

@@ -140,7 +140,7 @@ func (rt *Runtime) beginTurn() {
 	rt.failure = nil
 	rt.usage = nil
 	rt.result, rt.rpcError = nil, nil
-	rt.tools, rt.toolOrder = map[string]*Tool{}, nil
+	rt.tools = Tools{}
 	rt.planKey = ""
 	rt.out.Send(session.AdapterEvent{Kind: session.EventTurnStarted})
 }

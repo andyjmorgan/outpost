@@ -602,7 +602,7 @@ func TestUnknownShapesReported(t *testing.T) {
 }
 
 func TestLongAssistantTextAndCommand(t *testing.T) {
-	rt := &Runtime{flavour: &fake{}, out: feed.New(), prompts: map[int64]bool{1: true}, tools: map[string]*Tool{}}
+	rt := &Runtime{flavour: &fake{}, out: feed.New(), prompts: map[int64]bool{1: true}}
 	defer rt.out.Stop()
 	want := strings.Repeat("👩🏽‍💻<&", 6000)
 	rt.appendText("assistant_message", want)

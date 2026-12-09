@@ -50,8 +50,7 @@ type agent struct {
 	last        string // the tool it used last
 
 	calls map[string]*call
-	tools map[string]*acp.Tool
-	order []string // its tool calls, in the order they were first seen
+	tools acp.Tools
 	text  acp.Text // the message or reasoning it is writing
 }
 
@@ -73,7 +72,7 @@ func (f *flavour) spawn(s *acp.State, id, parent string, c *call, status, title,
 	a := f.agents[id]
 	if a == nil {
 		a = &agent{key: itemKey(id), parent: parent, owner: s.SessionID(), status: session.ItemRunning, started: time.Now().UTC(),
-			calls: map[string]*call{}, tools: map[string]*acp.Tool{}, text: acp.Text{Parent: itemKey(id)}}
+			calls: map[string]*call{}, text: acp.Text{Parent: itemKey(id)}}
 		f.agents[id] = a
 	}
 	a.title, a.prompt = cmp.Or(title, a.title), cmp.Or(prompt, a.prompt)
@@ -132,17 +131,8 @@ func (f *flavour) finish(s *acp.State, a *agent, status, result string) {
 	}
 	a.done, a.status, a.result = true, status, cmp.Or(result, a.result)
 	a.text.Finish(s)
-	closed := session.ItemInterrupted
-	if status == session.ItemCompleted {
-		closed = session.ItemFailed // it said it was done and the call never reported a result
-	}
-	for _, id := range a.order {
-		if t := a.tools[id]; t.Status == session.ItemRunning {
-			t.Status = closed
-			f.tool(s, a.calls, a.key, id, t, nil)
-		}
-	}
-	a.calls, a.tools, a.order = nil, nil, nil
+	a.tools.Close(status == session.ItemCompleted, func(id string, t *acp.Tool) { f.tool(s, a.calls, a.key, id, t, nil) })
+	a.calls, a.tools = nil, acp.Tools{}
 	s.CancelRequests(a.key)
 	f.card(s, a)
 	f.listTasks(s)
@@ -233,12 +223,7 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 			break
 		}
 		a.text.Finish(s)
-		t := a.tools[u.ToolCallID]
-		if t == nil {
-			t = &acp.Tool{Status: session.ItemRunning}
-			a.tools[u.ToolCallID] = t
-			a.order = append(a.order, u.ToolCallID)
-		}
+		t := a.tools.Open(u.ToolCallID)
 		t.Update(update)
 		f.tool(s, a.calls, a.key, u.ToolCallID, t, update)
 		if c := a.calls[u.ToolCallID]; !c.hidden && !c.counted {
