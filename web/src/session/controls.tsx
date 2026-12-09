@@ -42,7 +42,7 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, contentLink, linkTarget, useArmed, webUrl } from '../lib'
+import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
@@ -333,16 +333,9 @@ function MessageMeta({
   /** A message still waiting: what can be done with it before it goes. */
   queued?: { sendNow: () => void; remove: () => void }
 }) {
-  const [copied, setCopied] = useState(false)
+  // A copy the browser refuses says nothing.
+  const { copied, copy } = useCopy(1500)
   const when = at ? clockOf(at) : null
-  const copy = () =>
-    void navigator.clipboard?.writeText(text).then(
-      () => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      },
-      () => {},
-    )
   const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
@@ -353,7 +346,7 @@ function MessageMeta({
           {when.short}
         </time>
       )}
-      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={button}>
+      <button type="button" onClick={() => void copy(text)} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={button}>
         {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
       </button>
       {onFork && (

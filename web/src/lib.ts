@@ -140,6 +140,28 @@ export function useArmed(key: unknown = null, ms = ARM_MS): boolean {
   return armedFor !== null && Object.is(armedFor.key, key)
 }
 
+/**
+ * Copying text to the clipboard. `copied` is true from a copy that worked until `ms` later, or
+ * until `reset`. `onError` is told when the browser refuses; without it a refusal says nothing.
+ */
+export function useCopy(ms: number, onError?: () => void): { copied: boolean; copy: (text: string) => Promise<void>; reset: () => void } {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), ms)
+    return () => clearTimeout(timer)
+  }, [copied, ms])
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      onError?.()
+    }
+  }
+  return { copied, copy, reset: () => setCopied(false) }
+}
+
 /** Whether a media query matches, kept current. */
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(

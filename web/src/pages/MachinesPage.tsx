@@ -12,7 +12,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdo
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
-import { cn, relativeTime, absoluteTime } from '../lib'
+import { cn, relativeTime, absoluteTime, useCopy } from '../lib'
 import { askLocalHost, controlPlane, isDesktop, localMachine } from '../desktop'
 
 interface Row extends RelayHost {
@@ -234,19 +234,11 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
   }, [])
   const windows = !!origin && os === 'windows'
   const command = !origin ? '' : windows ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`
-  const [copied, setCopied] = useState(false)
+  const { copied, copy, reset } = useCopy(2000, () => toast.error('Could not copy. Select the command and copy it by hand.'))
+  // The other system's command has not been copied.
   const choose = (next: InstallOs) => {
     setOs(next)
-    setCopied(false)
-  }
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error('Could not copy. Select the command and copy it by hand.')
-    }
+    reset()
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -281,7 +273,7 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
           {command && (
             <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">
               <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs text-code-foreground">{command}</code>
-              <Button variant="ghost" size="iconSm" onClick={copy} aria-label="Copy the command" title="Copy">
+              <Button variant="ghost" size="iconSm" onClick={() => void copy(command)} aria-label="Copy the command" title="Copy">
                 {copied ? <Check className="text-success" /> : <Copy />}
               </Button>
             </div>
