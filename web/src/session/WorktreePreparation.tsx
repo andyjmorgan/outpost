@@ -5,10 +5,10 @@ import type { WorktreeDraft } from '@wire/hostWire'
 import type { HostConnection } from '../outpost/connection'
 import { command, refusal, type Preparation } from '../outpost/sessions'
 import { Button } from '../ui/components/button'
-import { Input } from '../ui/components/input'
+import { Input, inputClassName } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Callout } from '../components/Callout'
-import { relativeTime } from '../lib'
+import { cn, relativeTime } from '../lib'
 
 export const setupLabels = {
   preparing: 'Preparing worktree', clone: 'Cloning', fetch: 'Fetching', import: 'Importing objects', checkout: 'Checking out files',
@@ -94,10 +94,10 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
         {p.error && !review && <Callout tone="danger">{p.error}</Callout>}
         {p.phase === 'cancelled' && <p className="text-sm text-muted-foreground">Setup cancelled. Your first prompt is saved.</p>}
         <label className="block space-y-1 text-sm">New branch<Input value={branch} disabled={!canSteer || busy} onChange={(e) => setBranch(e.target.value)} /></label>
-        <label className="block space-y-1 text-sm">Start from<select aria-label="Start from" className="block w-full rounded-md border border-border bg-background px-3 py-2" value={source} disabled={!canSteer || busy} onChange={(e) => { setSource(e.target.value); setReview(true) }}>
+        <label className="block space-y-1 text-sm">Start from<select aria-label="Start from" className={cn(inputClassName, 'px-1.5')} value={source} disabled={!canSteer || busy} onChange={(e) => { setSource(e.target.value); setReview(true) }}>
           <option value={p.from}>{p.github ? upstream : upstream ? 'Published ' + upstream : p.from || 'HEAD'}</option>{upstream && !p.github && <option value="main">Local main</option>}
         </select></label>
-        <label className="block space-y-1 text-sm">First prompt<textarea className="block min-h-20 w-full rounded-md border border-border bg-background p-2" value={draft?.text ?? ''} disabled={!canSteer || !draft || busy} onChange={(e) => draft && setDraft({ ...draft, text: e.target.value })} /></label>
+        <label className="block space-y-1 text-sm">First prompt<textarea className={cn(inputClassName, 'h-auto min-h-20 py-2 leading-5 md:h-auto')} value={draft?.text ?? ''} disabled={!canSteer || !draft || busy} onChange={(e) => draft && setDraft({ ...draft, text: e.target.value })} /></label>
         {!!draft?.images?.length && <p className="text-xs text-muted-foreground">{draft.images.length} attached</p>}
         {p.fetchFailed && !review && !p.github && <Button variant="outline" disabled={!canSteer || busy} onClick={() => { setSource('main'); setReview(true) }}>Use local main</Button>}
         <Button className="ml-1" disabled={!canSteer || !draft || !branch.trim() || busy} onClick={() => void act(true)}>{review || p.phase === 'cancelled' ? 'Create' : p.fetchFailed ? 'Retry fetch' : 'Retry setup'}</Button>

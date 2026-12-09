@@ -3,7 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { SheetOverlay } from "../ui/components/dialog";
 import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
-import { Input } from "../ui/components/input";
+import { Input, inputClassName } from "../ui/components/input";
 import { DirectoryTree } from "../fabric/DirectoryTree";
 import { parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
@@ -212,7 +212,7 @@ export function FolderPanel({
                 aria-label="Recent folders"
                 value={recent.includes(chosen) ? chosen : ""}
                 onChange={(e) => e.target.value && jump(e.target.value)}
-                className="h-8 w-full min-w-0 cursor-pointer truncate rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground outline-none hover:text-foreground"
+                className={cn(inputClassName, "min-w-0 cursor-pointer truncate px-1.5 font-mono text-xs text-muted-foreground hover:text-foreground")}
               >
                 <option value="" disabled>
                   Recent folders…
