@@ -15,6 +15,7 @@ import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
+import { CountBadge } from './CountBadge'
 import { SidebarUsage } from './SidebarUsage'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
@@ -233,13 +234,7 @@ function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: b
         <span className="relative shrink-0">
           <Server className="size-4" />
           {count > 0 && (
-            <span
-              data-testid="machines-offline-badge"
-              aria-hidden
-              className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-danger px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-sidebar"
-            >
-              {count}
-            </span>
+            <CountBadge tone="danger" ground="sidebar" data-testid="machines-offline-badge" aria-hidden className="-right-1.5 -top-1.5">{count}</CountBadge>
           )}
         </span>
       } />

@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Flag, Funnel, Search, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { CountBadge } from '../components/CountBadge'
 import { cn, DESKTOP, useMedia } from '../lib'
 import type { Activity, ActivityRow } from '../session/activity'
 import { activityFilterOptions, activityFilterSummary, emptyActivityFilter, filterActivity, type ActivityFilter, type FilterOption } from '../session/activityFilters'
@@ -101,13 +102,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
           <Funnel aria-hidden="true" />
           <span>Filters</span>
           {count > 0 && (
-            <span
-              data-filter-badge
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-background"
-            >
-              {count}
-            </span>
+            <CountBadge data-filter-badge aria-hidden="true" className="pointer-events-none">{count}</CountBadge>
           )}
         </Button>
       </Dialog.Trigger>

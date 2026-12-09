@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithou
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Bug, FileDiff, FolderTree, Gauge, ListTodo, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
 import { cn } from '../lib'
+import { CountBadge } from '../components/CountBadge'
 
 // A desktop session's third column, right of the conversation: its details, its changes, its
 // files, what it has running beside the main thread, and a shell in its folder. It folds to a
@@ -125,7 +126,7 @@ export function SidePane({
   const drag = useRef<{ x: number; width: number } | null>(null)
   const width = Math.max(MIN, Math.min(dragged ?? pane.width, widest()))
   const icon = 'grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground'
-  const badge = (t: PaneTab) => badges[t] != null && <span className="absolute right-0 top-0 min-w-3.5 rounded-full bg-elevated px-0.5 text-center font-mono text-[9px] leading-3.5 text-foreground ring-1 ring-inset ring-border">{badges[t]}</span>
+  const badge = (t: PaneTab) => badges[t] != null && <CountBadge className="right-0 top-0 outline-0">{badges[t]}</CountBadge>
 
   // Built once for both states: folded, they stay mounted out of sight, so a shell keeps running.
   const panels = tabs
