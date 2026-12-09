@@ -231,7 +231,7 @@ export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () =>
       size={iconOnly ? "iconSm" : "default"}
       aria-label="New session"
       aria-description={hint}
-      title={hint ?? (iconOnly ? "New session" : undefined)}
+      title={hint ?? (iconOnly ? "Activity" : undefined)}
       disabled={!machines?.online}
       onClick={onClick}
     >

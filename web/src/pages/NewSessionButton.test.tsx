@@ -17,7 +17,7 @@ it('disables New and says to add a machine when there are none', () => {
   expect(out).toContain('disabled=""')
   expect(out).toContain('title="Add a machine to start a session"')
   expect(out).toContain('aria-description="Add a machine to start a session"')
-  expect(out).not.toContain('title="New session"')
+  expect(out).not.toContain('title="Activity"')
   expect(html(true)).toContain('title="Add a machine to start a session"')
 })
 
@@ -30,10 +30,13 @@ it('stays quiet while machines are unknown, and while they are only offline', ()
   expect(html()).not.toContain('Add a machine')
 })
 
-it('leaves New usable once a machine is online', () => {
+it('the sidebar plus hints Activity once a machine is online', () => {
   machines.current = { total: 1, online: 1, unreachable: 0 }
   const out = html()
   expect(out).not.toContain('disabled=""')
   expect(out).not.toContain('Add a machine')
-  expect(html(true)).toContain('title="New session"')
+  const icon = html(true)
+  expect(icon).toContain('title="Activity"')
+  expect(icon).not.toContain('title="New session"')
+  expect(icon).toContain('aria-label="New session"')
 })

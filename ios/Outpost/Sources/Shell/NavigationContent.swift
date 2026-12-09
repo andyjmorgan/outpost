@@ -41,7 +41,7 @@ struct NavigationContent: View {
                 .disabled(!canStartSession)
                 .accessibilityLabel("New session")
                 .accessibilityHint(noMachines ? Self.addMachineHint : "")
-                .help(noMachines ? "" : "New session")
+                .help(noMachines ? "" : "Activity")
                 .overlay {
                     if noMachines {
                         Color.clear.contentShape(Rectangle())
