@@ -123,8 +123,7 @@ func (f *flavour) card(s *acp.State, a *agent) {
 	if a.turns > 0 {
 		body["turnCount"] = a.turns
 	}
-	raw, _ := json.Marshal(body)
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.key, ParentKey: a.parent, Type: "subagent", Status: a.status, Body: raw}})
+	s.Item(a.key, a.parent, "subagent", a.status, body)
 }
 
 // finish closes a sub-agent and everything open in it: what it was writing, the calls it was

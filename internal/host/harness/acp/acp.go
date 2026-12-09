@@ -152,6 +152,12 @@ func (s *State) Asking() bool { return s.rt.asking() }
 // Send reports an event. FinishText first when it should follow the text streamed so far.
 func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
 
+// Item reports an item as it now stands, under the item parent when that is not "".
+func (s *State) Item(key, parent, kind, status string, body Object) {
+	raw, _ := json.Marshal(body)
+	s.rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
+}
+
 // FinishText completes the assistant message or reasoning item being streamed, if there is one.
 func (s *State) FinishText() { s.rt.finishText() }
 

@@ -808,8 +808,7 @@ func (rt *Runtime) appendText(kind, delta string) {
 	}
 }
 func (rt *Runtime) item(key, kind, status string, body Object) {
-	raw, _ := json.Marshal(body)
-	rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: kind, Status: status, Body: raw}})
+	(&State{rt}).Item(key, "", kind, status, body)
 }
 func (rt *Runtime) finishText() {
 	if rt.textKey == "" {

@@ -145,10 +145,7 @@ func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, 
 	}
 	t.Status = status
 	key := itemKey(id)
-	send := func(kind, status string, body object) {
-		raw, _ := json.Marshal(body)
-		s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
-	}
+	send := func(kind, status string, body object) { s.Item(key, parent, kind, status, body) }
 	str := func(keys ...string) string {
 		for _, k := range keys {
 			if v, ok := c.input[k].(string); ok && v != "" {

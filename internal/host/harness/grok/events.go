@@ -150,8 +150,7 @@ func (f *flavour) compacted(s *acp.State, status string, before, after int64) {
 		body["before"], body["after"] = before, after
 	}
 	s.FinishText()
-	raw, _ := json.Marshal(body)
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: f.compacting, Type: "compaction", Status: status, Body: raw}})
+	s.Item(f.compacting, "", "compaction", status, body)
 }
 
 // retry shows Grok trying a model call again after an error: it does so for minutes before it
@@ -186,8 +185,7 @@ func (f *flavour) retry(s *acp.State, raw json.RawMessage) {
 
 func (f *flavour) retried(s *acp.State, status, text, level string) {
 	s.FinishText()
-	body, _ := json.Marshal(object{"text": text, "level": level})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: f.retrying, Type: "notice", Status: status, Body: body}})
+	s.Item(f.retrying, "", "notice", status, object{"text": text, "level": level})
 }
 
 // proceeded is called when the turn goes on: a model call that was being tried again worked.
