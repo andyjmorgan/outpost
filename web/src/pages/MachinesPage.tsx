@@ -14,7 +14,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
-import { controlPlane, isDesktop, thisMachine } from '../desktop'
+import { askLocalHost, controlPlane, isDesktop, localMachine } from '../desktop'
 
 interface Row extends RelayHost {
   label: string
@@ -35,6 +35,7 @@ export function MachinesPage() {
   const [removing, setRemoving] = useState<Row | null>(null)
   const [busy, setBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string>()
+  const [local, setLocal] = useState<'unknown' | 'absent' | 'stopped' | 'running'>(isDesktop ? 'unknown' : 'absent')
   const seen = useRef<Set<string> | null>(null)
   const navigate = useNavigate()
 
@@ -42,8 +43,10 @@ export function MachinesPage() {
     let live = true
     const load = async () => {
       try {
-        const [relay, pinned, self] = await Promise.all([listRelayHosts(), pinnedHosts(), thisMachine()])
+        const [relay, pinned, here] = await Promise.all([listRelayHosts(), pinnedHosts(), localMachine()])
         if (!live) return
+        setLocal(here ? (here.running ? 'running' : 'stopped') : 'absent')
+        const self = here?.deviceId
         // Your rename wins; then the machine's own name for itself, learned over the encrypted
         // channel; then the label it enrolled with.
         const local = new Map(pinned.map((p) => [p.hostId, p.name]))
@@ -113,13 +116,20 @@ export function MachinesPage() {
         <ListCard>
           <ListEmpty
             icon={Server}
-            title={rows ? 'Add your first machine' : 'Loading machines…'}
-            hint={rows ? 'One command on the computer you want to reach. It appears here as soon as it is done.' : undefined}
-            action={rows && (
+            title={rows ? (local === 'absent' && isDesktop ? 'Install on this computer' : local === 'stopped' ? 'Start the host on this computer' : 'Add your first machine') : 'Loading machines…'}
+            hint={rows ? (local === 'absent' && isDesktop ? 'Outpost can run agents here, as your user. Or add a different computer.' : local === 'stopped' ? 'It is installed, and it is not running.' : 'One command on the computer you want to reach. It appears here as soon as it is done.') : undefined}
+            action={rows && (local === 'absent' && isDesktop ? (
+              <span className="flex flex-col items-center gap-2">
+                <Button variant="primary" size="sm" onClick={() => askLocalHost()}>Install on this computer</Button>
+                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>Add another computer</Button>
+              </span>
+            ) : local === 'stopped' ? (
+              <Button variant="primary" size="sm" onClick={() => askLocalHost()}>Start</Button>
+            ) : (
               <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
                 Show me how
               </Button>
-            )}
+            ))}
           />
         </ListCard>
       )}
@@ -233,8 +243,11 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
   // null: an app that does not say which, so there is no command to give.
   const [origin, setOrigin] = useState<string | null | undefined>(isDesktop ? undefined : location.origin)
   const [os, setOs] = useState<InstallOs>(viewingWindows() ? 'windows' : 'unix')
+  const [here, setHere] = useState<'absent' | 'stopped' | 'running' | null>(null)
   useEffect(() => {
-    if (isDesktop) void controlPlane().then((o) => setOrigin(o ?? null))
+    if (!isDesktop) return
+    void controlPlane().then((o) => setOrigin(o ?? null))
+    void localMachine().then((host) => setHere(host ? (host.running ? 'running' : 'stopped') : 'absent'))
   }, [])
   const windows = !!origin && os === 'windows'
   const command = !origin ? '' : windows ? `irm ${origin}/install.ps1 | iex` : `curl -fsSL ${origin}/install.sh | sh`
@@ -262,6 +275,11 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
+          {!!origin && (here === 'absent' || here === 'stopped') && (
+            <Button variant="primary" className="w-full" onClick={() => { askLocalHost(); onClose() }}>
+              {here === 'stopped' ? 'Start it on this computer' : 'Install on this computer'}
+            </Button>
+          )}
           {!!origin && (
             <div role="group" aria-label="Operating system" className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-background p-0.5">
               {([['unix', 'macOS / Linux'], ['windows', 'Windows']] as const).map(([id, label]) => (

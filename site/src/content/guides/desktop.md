@@ -12,7 +12,7 @@ The host is a separate background service on each computer where agents work. Yo
 
 ## Download Outpost
 
-The desktop app connects to computers that already run the Outpost host. To run coding agents on this computer, [set up its host first](/docs/). You can also use the app to control hosts on other computers.
+After you sign in, the app offers to install the host on this computer when it does not already have one. The host downloads from Outpost, then this computer needs its own approval: open the page and confirm the code. That approval is separate from the app's sign-in. You can skip it and install later from **Machines → Add a machine → Install on this computer**, or add a different computer instead.
 
 Choose your operating system and processor from the [desktop downloads on the home page](/#download-desktop). Each desktop release includes `SHA256SUMS` for checking the downloaded files, and `SHA256SUMS.sig`, the release key's signature over it.
 
@@ -54,7 +54,7 @@ The first connection to a host may send you through sign-in again. The host chec
 
 When both the desktop app and local host support it, session traffic goes directly between them on your computer. Other hosts still connect through Outpost Cloud. The local connection uses the same device authentication and end-to-end encryption as a relayed connection.
 
-If the local connection cannot open, the app can use the relay instead. An older host may need an [update](/docs/updates/) to support the direct path. Installing the desktop app still does not install a host.
+If the local connection cannot open, the app can use the relay instead. An older host may need an [update](/docs/updates/) to support the direct path. If you skipped the offer at sign-in, install the host from **Machines**. An installed host that is not running is offered a start, not a second install.
 
 This is not a fully offline mode. The app still needs the server’s machine list, and first pairing needs the identity provider. A local session connection can remain open while the relay reconnects.
 

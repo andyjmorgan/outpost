@@ -12,6 +12,7 @@ import { SessionRoute } from './pages/SessionPage'
 import { GalleryPage } from './pages/GalleryPage'
 import { BackgroundTasksPreviewPage } from './pages/BackgroundTasksGallery'
 import { PreferencesPage } from './pages/PreferencesPage'
+import { LocalHostPrompt } from './pages/LocalHostPrompt'
 
 export function App() {
   const [creating, setCreating] = useState(false)
@@ -35,6 +36,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/activity" replace />} />
       </Routes>
       {creating && <NewSessionDialog onClose={() => setCreating(false)} />}
+      <LocalHostPrompt />
     </AppLayout>
   )
 }
