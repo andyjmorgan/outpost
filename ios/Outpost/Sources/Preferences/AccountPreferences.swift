@@ -20,9 +20,8 @@ final class AccountPreferences {
     @ObservationIgnored private let cached: Bool
 
     static let cacheKey = "outpost.preferences"
-    static let paletteKey = "outpost.palette"
 
-    /// `cached`: the last document is kept on this device for the first frame, and the palette is applied app-wide.
+    /// `cached`: the last document is kept on this device for the first frame.
     init(backend: Backend, values: [String: JSONValue]? = nil, cached: Bool = true) {
         self.backend = backend
         self.cached = cached
@@ -36,7 +35,6 @@ final class AccountPreferences {
 
     // MARK: Values
 
-    var palette: OutpostPalette { string("palette") == "boring" ? .boring : .outpost }
     var defaultMode: String { string("defaultMode") ?? "full-access" }
     var defaultHarness: String { string("defaultHarness") ?? "claude" }
     var quiet: Bool { bool("quiet") != false }
@@ -108,7 +106,6 @@ final class AccountPreferences {
         guard cached else { return }
         let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(values) { defaults.set(data, forKey: Self.cacheKey) }
-        if defaults.string(forKey: Self.paletteKey) != palette.rawValue { defaults.set(palette.rawValue, forKey: Self.paletteKey) }
     }
 
     static func forgetCache() {

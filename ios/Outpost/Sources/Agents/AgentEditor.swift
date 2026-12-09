@@ -241,7 +241,7 @@ struct AgentProfileFields: View {
                             Button("Reset") { model.draft.iconColor = "" }.buttonStyle(.plain)
                         }
                         ColorPicker("Icon color", selection: Binding(
-                            get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent },
+                            get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).accent },
                             set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
                         ), supportsOpacity: false).labelsHidden()
                     }

@@ -94,14 +94,6 @@ struct PreferencesContent<Developer: View>: View {
                     PickRow(label: "Mode", selection: $appearance,
                             options: [("system", "Match system"), ("dark", "Dark"), ("light", "Light")])
                 }
-                OPOptionCards(selection: binding(\.palette, key: "palette") { .string($0.rawValue) },
-                              options: OutpostPalette.allCases, accessibilityLabel: "Palette") { option in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option == .outpost ? "Outpost" : "Boring").opFont(.bodyMedium).foregroundStyle(c.foreground)
-                        Text(option == .outpost ? "Sage and graphite" : "Black and white")
-                            .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
-                    }
-                }
             }
             OPFormSection(title: "New sessions start with") {
                 OPSettingsCard {
