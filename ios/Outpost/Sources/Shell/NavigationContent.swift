@@ -316,7 +316,7 @@ struct NavigationContent: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("New session")
-                .help("New session")
+                .help("Activity")
             }
         }
         .padding(.horizontal, 8)
@@ -361,7 +361,7 @@ struct NavigationContent: View {
                     .foregroundStyle(c.mutedForeground)
                     .padding(.trailing, 8)
                     .accessibilityLabel("New session")
-                    .help("New session")
+                    .help("Activity")
             }
         }
         .accessibilityAddTraits(active ? .isSelected : [])
