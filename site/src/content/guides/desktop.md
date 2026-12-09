@@ -44,6 +44,8 @@ Open Outpost and sign in. The app opens your system browser for authentication, 
 
 The app uses the same account and connected machines as the web console. If this computer already has an enrolled host, **Machines** marks it **This machine** and selects it first for a new session.
 
+Web links and tool sign-in links open in your system browser. Return to Outpost after finishing a sign-in. If a remote tool ends at a localhost callback, [paste that final address back into Outpost](/docs/sign-ins-and-requests/#sign-in-to-an-mcp-server).
+
 Choose a machine under **Activity → New** to start a session. See [using the console](/docs/web-console/) for the sidebar, commands and session controls.
 
 The first connection to a host may send you through sign-in again. The host checks fresh proof linking your account to the app’s encryption key before trusting it. This is part of establishing the end-to-end encrypted connection, even on the same computer. Use the same account and return to the app. See [why a new host may ask for another sign-in](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).

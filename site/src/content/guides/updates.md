@@ -26,7 +26,13 @@ The server operator chooses the host release offered to machines and can pin a m
 
 ## Update the desktop app
 
-Desktop updates are manual and separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) to install a newer app package.
+The desktop app checks for newer releases and asks before installing one. These updates are separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) for your operating system.
+
+## If machines appear online but will not open
+
+Reload an old browser tab, or update your desktop or iOS app. The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
+
+If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
 
 ## Use Gemini with approvals
 

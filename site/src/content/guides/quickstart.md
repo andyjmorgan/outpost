@@ -45,6 +45,12 @@ The installer runs the host as your user. The host connects out to Agent Outpost
 outpost-host status
 ```
 
+### Linux without a user service
+
+If installation warns that systemd user services are unavailable, it has written the service file but has not started the host. On a systemd machine, follow the warning to enable lingering for your user, log in directly as that user and run `outpost-host install` again.
+
+In a container or workspace without systemd, run `outpost-host run` through its process manager or startup script. Keep the host’s configuration directory and project files across restarts. Installing the binary alone does not keep a host running.
+
 <span id="add-a-windows-machine"></span>
 
 ## Install on Windows

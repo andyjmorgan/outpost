@@ -19,6 +19,11 @@
 .prose li { padding-left: 3px; margin-block: 6px }
 .prose li::marker { color: var(--ink); font-weight: 500 }
 .prose strong { font-weight: 600 }
+.prose table { width: 100%; margin: 18px 0 24px; border-collapse: collapse; font-size: 15px; line-height: 1.55 }
+.prose th, .prose td { padding: 11px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+.prose th { font-weight: 600 }
+.prose th:first-child, .prose td:first-child { padding-left: 0 }
+.prose th:last-child, .prose td:last-child { padding-right: 0 }
 .prose a { color: var(--ink); text-decoration: underline; text-underline-offset: .15em }
 .prose blockquote { border-left: 3px solid var(--ink); background: var(--soft); padding: 8px 18px }
 .prose pre { padding: 15px 20px; border-radius: 5px; overflow-x: auto; line-height: 1.7 }
@@ -48,6 +53,7 @@
   .mobile-guides[open] summary svg:last-child { transform: rotate(180deg) }
   .mobile-guides .guides-nav { margin: 15px 0 5px }
   .guide-intro { font-size: 18px }
+  .prose th, .prose td { padding-inline: 8px }
 }
 
 .prose [data-copy-command] { color: var(--ink); background: var(--soft); border: 1px solid var(--line); padding: 5px 12px; border-radius: 5px; font-size: 14px; }
