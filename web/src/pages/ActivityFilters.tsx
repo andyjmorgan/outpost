@@ -171,7 +171,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
 
 function Choice({ option, icon, checked, onChange }: { option: FilterOption; icon?: ReactNode; checked: boolean; onChange: () => void }) {
   return <label className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-elevated', checked && 'bg-accent-subtle hover:bg-accent-subtle')}>
-    <input type="checkbox" aria-label={option.detail && option.id.includes('/') ? option.id : option.label} checked={checked} onChange={onChange} className="size-4 shrink-0 cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
+    <input type="checkbox" aria-label={option.detail && option.id.includes('/') ? option.id : option.label} checked={checked} onChange={onChange} className="size-4 shrink-0 cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground" />
     {icon}
     <span className="min-w-0 flex-1">
       <span className={cn('block truncate text-sm', checked && 'text-accent-strong')} title={option.label}>{option.label}</span>

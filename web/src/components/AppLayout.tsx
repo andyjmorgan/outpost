@@ -34,7 +34,7 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
   return (
     <h2 className="min-w-0 flex-1">
       <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
-        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
+        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
         {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
       </NavLink>
     </h2>

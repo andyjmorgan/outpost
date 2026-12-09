@@ -163,7 +163,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                       {harnesses.map((harness) => (
                         <label key={harness} className="relative cursor-pointer">
                           <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => chooseHarness(harness)} />
-                          <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+                          <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-foreground">
                             <HarnessLabel harness={harness} />
                           </span>
                         </label>
