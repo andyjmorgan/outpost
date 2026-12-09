@@ -100,7 +100,7 @@ export function useSessionPeek(row: ActivityRow) {
           ref={card}
           role="tooltip"
           style={{ top: at.top, left: at.left, width: CARD_W }}
-          className="pointer-events-none fixed z-[70] rounded-lg border border-border bg-card p-3 text-foreground shadow-xl motion-safe:animate-[menu-in_120ms_ease-out]"
+          className="pointer-events-none fixed z-[70] rounded-lg border border-border bg-card p-3 text-foreground shadow-lg motion-safe:animate-[menu-in_120ms_ease-out]"
         >
           <Card row={row} />
         </div>,
