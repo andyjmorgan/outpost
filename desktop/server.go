@@ -466,18 +466,11 @@ func (s *server) atIssuer(raw string) (*url.URL, bool) {
 // address opened here can bring a sign-in back to the window. The identity provider is the one
 // built into the app, whatever the Outpost server says. Other pages go through openLink.
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	raw, ok := addressToOpen(w, r)
+	if !ok {
 		return
 	}
-	var body struct {
-		URL string `json:"url"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	u, ok := s.atIssuer(body.URL)
+	u, ok := s.atIssuer(raw)
 	if !ok {
 		http.Error(w, "only the identity provider may be opened", http.StatusForbidden)
 		return
@@ -490,8 +483,7 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	// The address goes to the operating system's opener (on Windows, a command line), so it
 	// is written out afresh from its parts: nothing in it arrives as the page spelled it.
 	clean := url.URL{Scheme: "https", Host: s.issuer.Host, Path: u.Path, RawQuery: query.Encode()}
-	if err := s.shell.OpenExternal(clean.String()); err != nil {
-		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+	if !s.openExternal(w, clean.String()) {
 		return
 	}
 	if state := query.Get("state"); state != "" {
@@ -504,18 +496,11 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 // server's sign-in, a pull request. The web view drops links that open a new window, so the
 // client sends them here. Like open, the address is written out afresh from its parts.
 func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	raw, ok := addressToOpen(w, r)
+	if !ok {
 		return
 	}
-	var body struct {
-		URL string `json:"url"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	u, err := url.Parse(body.URL)
+	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Opaque != "" {
 		http.Error(w, "only a web page may be opened", http.StatusForbidden)
 		return
@@ -529,11 +514,37 @@ func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
 	if u.Fragment != "" {
 		clean += "#" + escapeRest(u.EscapedFragment())
 	}
-	if err := s.shell.OpenExternal(clean); err != nil {
-		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+	if !s.openExternal(w, clean) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// addressToOpen is the address a request to open or openLink names, as the page sent it. It has
+// answered, and says false, for a request that is not a POST of {"url": "..."}.
+func addressToOpen(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return "", false
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return "", false
+	}
+	return body.URL, true
+}
+
+// openExternal sends the system browser to an address that open or openLink wrote out. It has
+// answered, and says false, when the browser did not open.
+func (s *server) openExternal(w http.ResponseWriter, address string) bool {
+	if err := s.shell.OpenExternal(address); err != nil {
+		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	return true
 }
 
 // escapeRest percent-encodes what is left unescaped in part of an address that a command line
