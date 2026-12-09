@@ -213,7 +213,7 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                       <RepositoryChip repo={repo} full />
                       {session.pullRequests?.filter(pr => pr.repo.toLowerCase() === repo.github?.toLowerCase()).map(pr => (
                         <a key={pr.number} href={`https://github.com/${pr.repo}/pull/${pr.number}`} target="_blank" rel="noreferrer"
-                          className="mt-1 flex items-baseline gap-2 rounded py-0.5 pl-3 text-xs hover:bg-elevated focus-visible:outline-accent">
+                          className="mt-1 flex items-baseline gap-2 rounded-md py-0.5 pl-3 text-xs hover:bg-elevated focus-visible:outline-accent">
                           <span className="shrink-0"><PullRequestChip pr={pr} /></span>
                           <span className="min-w-0 break-words">{pr.title}</span>
                         </a>

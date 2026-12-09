@@ -301,7 +301,7 @@ export function SubagentCanvas({
           <ul className="mb-1.5 flex flex-wrap gap-2">
             {attachments.map((a) => (
               <li key={a.id} className="relative">
-                <img src={a.url} alt={a.name} title={a.error ?? a.name} className="size-10 rounded border border-border object-cover" />
+                <img src={a.url} alt={a.name} title={a.error ?? a.name} className="size-10 rounded-md border border-border object-cover" />
                 <button
                   type="button"
                   onClick={() => unattach(new Set([a.id]))}

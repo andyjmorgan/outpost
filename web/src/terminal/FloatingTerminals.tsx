@@ -69,7 +69,7 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
                   {title}
                 </button>
                 {shell && (
-                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-term-hairline">
+                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded-md hover:bg-term-hairline">
                     <X className="size-2.5" />
                   </button>
                 )}

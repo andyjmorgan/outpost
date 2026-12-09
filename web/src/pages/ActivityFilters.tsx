@@ -116,7 +116,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
         <Dialog.Content
           aria-describedby={`${id}-description`}
           onOpenAutoFocus={event => { event.preventDefault(); closeButton.current?.focus() }}
-          className="activity-filter-panel fixed inset-x-0 bottom-0 z-[60] flex max-h-[82dvh] flex-col overflow-hidden rounded-t-[22px] border border-b-0 border-border bg-card text-foreground shadow-2xl outline-none md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-dvh md:w-[370px] md:rounded-none md:border-y-0 md:border-r-0"
+          className="activity-filter-panel fixed inset-x-0 bottom-0 z-[60] flex max-h-[82dvh] flex-col overflow-hidden rounded-t-xl border border-b-0 border-border bg-card text-foreground shadow-2xl outline-none md:inset-y-0 md:left-auto md:right-0 md:h-dvh md:max-h-dvh md:w-[370px] md:rounded-none md:border-y-0 md:border-r-0"
         >
           <div
             aria-hidden="true"

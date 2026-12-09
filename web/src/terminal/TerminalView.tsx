@@ -240,7 +240,7 @@ export function TerminalView({ hostId, shell, visible, onExit, onGone }: { hostI
         <p className="absolute left-3 top-2 flex items-center gap-2 font-mono text-[11px] text-term-note">
           {note}
           {retry && (
-            <button type="button" onClick={retry} className="cursor-pointer rounded border border-term-hairline px-1.5 text-term-chrome-foreground hover:bg-term-chrome">
+            <button type="button" onClick={retry} className="cursor-pointer rounded-md border border-term-hairline px-1.5 text-term-chrome-foreground hover:bg-term-chrome">
               Retry
             </button>
           )}
