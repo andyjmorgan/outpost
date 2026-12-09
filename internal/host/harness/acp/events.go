@@ -781,42 +781,55 @@ func BoundedInput(input any) any {
 	return input
 }
 
-// Split long assistant responses on UTF-8 boundaries so the session store
-// retains all the text, even when the CLI sends it in a single large frame.
-func (rt *Runtime) appendText(kind, delta string) {
-	if rt.textKind != kind {
-		rt.finishText()
+// Text is a message or reasoning as it is streamed: the session's own, or a sub-agent's that a
+// flavour keeps. The zero value is ready to use.
+type Text struct {
+	// Parent is the item the text's items go under, when it is not the session's own.
+	Parent          string
+	key, kind, text string
+}
+
+// Append adds delta to the item being written, and reports it. A change of kind starts a new
+// item. Long text is split on UTF-8 boundaries into items that can each be kept, so the session
+// store retains all of it, even when the CLI sends it in a single large frame.
+func (t *Text) Append(s *State, kind, delta string) {
+	if t.kind != kind {
+		t.Finish(s)
 	}
 	for len(delta) > 0 {
-		if rt.textKey == "" {
-			rt.textKey = wire.NewUUID()
-			rt.textKind = kind
+		if t.key == "" {
+			t.key, t.kind = wire.NewUUID(), kind
 		}
-		n := min(len(delta), TextLimit-len(rt.text))
+		n := min(len(delta), TextLimit-len(t.text))
 		if n < len(delta) {
 			for n > 0 && !utf8.RuneStart(delta[n]) {
 				n--
 			}
 		}
-		rt.text += delta[:n]
+		t.text += delta[:n]
 		delta = delta[n:]
 		if len(delta) > 0 {
-			rt.finishText()
+			t.Finish(s)
 			continue
 		}
-		rt.item(rt.textKey, kind, session.ItemRunning, Object{"text": rt.text, "streaming": true})
+		s.Item(t.key, t.Parent, kind, session.ItemRunning, Object{"text": t.text, "streaming": true})
 	}
 }
+
+// Finish completes the item being written, if there is one.
+func (t *Text) Finish(s *State) {
+	if t.key == "" {
+		return
+	}
+	s.Item(t.key, t.Parent, t.kind, session.ItemCompleted, Object{"text": t.text, "streaming": false})
+	t.key, t.kind, t.text = "", "", ""
+}
+
 func (rt *Runtime) item(key, kind, status string, body Object) {
 	(&State{rt}).Item(key, "", kind, status, body)
 }
-func (rt *Runtime) finishText() {
-	if rt.textKey == "" {
-		return
-	}
-	rt.item(rt.textKey, rt.textKind, session.ItemCompleted, Object{"text": rt.text, "streaming": false})
-	rt.textKey, rt.textKind, rt.text = "", "", ""
-}
+func (rt *Runtime) appendText(kind, delta string) { rt.text.Append(&State{rt}, kind, delta) }
+func (rt *Runtime) finishText()                   { rt.text.Finish(&State{rt}) }
 
 func (rt *Runtime) ComposerCommands() ([]session.ComposerCommand, error) {
 	rt.mu.Lock()

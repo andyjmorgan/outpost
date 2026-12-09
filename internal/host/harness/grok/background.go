@@ -11,7 +11,6 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
-	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // What Grok leaves running beside the conversation: shell commands in the background and
@@ -53,8 +52,7 @@ type agent struct {
 	calls map[string]*call
 	tools map[string]*acp.Tool
 	order []string // its tool calls, in the order they were first seen
-	// The message or reasoning it is writing.
-	textKey, textKind, text string
+	text  acp.Text // the message or reasoning it is writing
 }
 
 // spawned is what subagent_spawned says of a sub-agent's session.
@@ -75,7 +73,7 @@ func (f *flavour) spawn(s *acp.State, id, parent string, c *call, status, title,
 	a := f.agents[id]
 	if a == nil {
 		a = &agent{key: itemKey(id), parent: parent, owner: s.SessionID(), status: session.ItemRunning, started: time.Now().UTC(),
-			calls: map[string]*call{}, tools: map[string]*acp.Tool{}}
+			calls: map[string]*call{}, tools: map[string]*acp.Tool{}, text: acp.Text{Parent: itemKey(id)}}
 		f.agents[id] = a
 	}
 	a.title, a.prompt = cmp.Or(title, a.title), cmp.Or(prompt, a.prompt)
@@ -133,7 +131,7 @@ func (f *flavour) finish(s *acp.State, a *agent, status, result string) {
 		return
 	}
 	a.done, a.status, a.result = true, status, cmp.Or(result, a.result)
-	f.finishText(s, a)
+	a.text.Finish(s)
 	closed := session.ItemInterrupted
 	if status == session.ItemCompleted {
 		closed = session.ItemFailed // it said it was done and the call never reported a result
@@ -227,14 +225,14 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 		if u.SessionUpdate == "agent_thought_chunk" {
 			kind = "reasoning"
 		}
-		if u.Content.Type == "text" && u.Content.Text != "" {
-			f.write(s, a, kind, u.Content.Text)
+		if text := strings.ToValidUTF8(u.Content.Text, ""); u.Content.Type == "text" && text != "" {
+			a.text.Append(s, kind, text)
 		}
 	case "tool_call", "tool_call_update":
 		if u.ToolCallID == "" || f.taskOutput(s, sessionID, u.ToolCallID, update) {
 			break
 		}
-		f.finishText(s, a)
+		a.text.Finish(s)
 		t := a.tools[u.ToolCallID]
 		if t == nil {
 			t = &acp.Tool{Status: session.ItemRunning}
@@ -251,31 +249,6 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 		}
 	}
 	return true
-}
-
-// write adds to the message or reasoning a sub-agent is writing. A long one is cut into items
-// that can each be kept.
-func (f *flavour) write(s *acp.State, a *agent, kind, delta string) {
-	if a.textKind != kind || len(a.text)+len(delta) > acp.TextLimit {
-		f.finishText(s, a)
-	}
-	if a.textKey == "" {
-		a.textKey, a.textKind = wire.NewUUID(), kind
-	}
-	a.text += strings.ToValidUTF8(delta, "")
-	f.say(s, a, session.ItemRunning)
-}
-
-func (f *flavour) finishText(s *acp.State, a *agent) {
-	if a.textKey != "" {
-		f.say(s, a, session.ItemCompleted)
-		a.textKey, a.textKind, a.text = "", "", ""
-	}
-}
-
-func (f *flavour) say(s *acp.State, a *agent, status string) {
-	body, _ := json.Marshal(object{"text": clip(a.text), "streaming": status == session.ItemRunning})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.textKey, ParentKey: a.key, Type: a.textKind, Status: status, Body: body}})
 }
 
 // ours reports whether a notification's session is this one or one of its sub-agents'.

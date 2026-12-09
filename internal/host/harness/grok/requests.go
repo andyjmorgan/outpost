@@ -232,6 +232,6 @@ func (f *flavour) permission(s *acp.State, id, params json.RawMessage) bool {
 	if a == nil || a.done {
 		return false
 	}
-	f.finishText(s, a)
+	a.text.Finish(s)
 	return s.OpenPermission(id, params, a.key)
 }
