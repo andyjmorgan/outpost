@@ -720,7 +720,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   terminal session would, so a gateway (`ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`), telemetry,
   hooks and plugins set up there apply. Desktop and Fabric passed `--setting-sources project`.
 - `--replay-user-messages` echoes each prompt back with its id (`isReplay: true`), so the logged item
-  and the transcript line carry the same id.
+  and the transcript line carry the same id. A slash command the CLI runs by itself is not echoed
+  (seen with 2.1.340): its `command_lifecycle` is the only word that it was taken up.
 - The machine's own `claude login` is the identity. API keys are stripped from the environment. No
   token is forwarded from a client (Desktop forwards the user's OAuth token; Outpost does not).
 - Frames Desktop's capture shows that Fabric did not use: `system/session_state_changed`
