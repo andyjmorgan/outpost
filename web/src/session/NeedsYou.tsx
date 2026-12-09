@@ -14,6 +14,7 @@ import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { onOperatorNotice, useActivity, type ActivityRow } from './activity'
+import { rowKey } from './rowKey'
 import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
 import { notifyNearby } from './desktopNotice'
 import { alertSeen, alertSeenOnArrival } from '../outpost/alerts'
@@ -24,8 +25,6 @@ import { showAttention } from './attentionBadge'
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
 const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
 const toastId = (key: string) => 'needs-you\n' + key
-// One system notification per session: a second request replaces the first.
-const noticeId = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
 /** The session on screen, as hostId + '\n' + sessionId. */
 function useOpenSession() {
@@ -105,7 +104,8 @@ export function NeedsYou() {
       // left out here: nothing is shown while the app is in use.
       if (isDesktop && !toldNearby.current.has(state + key)) {
         toldNearby.current.add(state + key)
-        const id = noticeId(r)
+        // One system notification per session: a second request replaces the first.
+        const id = rowKey(r)
         void notifyNearby({ id, title: r.title, body: `Needs you · ${r.machine}`, path: pathOf(r) }).then((up) => {
           if (!up) return
           // Answered while the app was being asked: take it straight back.

@@ -15,11 +15,11 @@ import { cn } from '../lib'
 import { listRelayHosts, listTimers, machineLabel, type TimerSummary } from '../outpost/hosts'
 import { refusal } from '../outpost/sessions'
 import { useActivity, type Activity, type ActivityRow } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 import { DropdownMenuItem } from '../ui/components/dropdown-menu'
 
 type Host = Activity['hosts'][number]
 type Source = { row: ActivityRow; host: Host }
-const keyOf = (row: ActivityRow) => row.hostId + '/' + row.session.id
 
 /** A time as a row shows it: "in 25 minutes", "today 14:00", "tomorrow 09:00", "Fri 10:00". */
 export function when(at: Date, now = new Date()): string {
@@ -62,7 +62,7 @@ export function TriggersPage() {
     const host = hosts.find((h) => h.hostId === row.hostId)
     return row.session.agent && host?.manageSchedules && !row.stale ? [{ row, host }] : []
   }), [rows, hosts])
-  const sourceKeys = sources.map((s) => keyOf(s.row)).sort().join(',')
+  const sourceKeys = sources.map((s) => rowKey(s.row)).sort().join(',')
   const [states, setStates] = useState<Record<string, ScheduleState>>({})
   const [read, setRead] = useState(false)
   const [busy, setBusy] = useState<string>()
@@ -71,7 +71,7 @@ export function TriggersPage() {
 
   const readOne = useCallback(async ({ row }: Source) => {
     const state = await readSchedule(row.hostId, row.session.id)
-    setStates((current) => ({ ...current, [keyOf(row)]: state }))
+    setStates((current) => ({ ...current, [rowKey(row)]: state }))
   }, [])
 
   // Each agent's machine is asked for its schedule and wakes; nothing of them is kept here or sent
@@ -79,7 +79,7 @@ export function TriggersPage() {
   useEffect(() => {
     let live = true
     const load = async () => {
-      const read = await Promise.allSettled(sources.map(async (s) => [keyOf(s.row), await readSchedule(s.row.hostId, s.row.session.id)] as const))
+      const read = await Promise.allSettled(sources.map(async (s) => [rowKey(s.row), await readSchedule(s.row.hostId, s.row.session.id)] as const))
       if (!live) return
       setStates(Object.fromEntries(read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))))
       setRead(true)
@@ -105,8 +105,8 @@ export function TriggersPage() {
   }, [readable])
 
   const { schedules, wakes } = useMemo(() => triggerLists(sources.flatMap((s) => {
-    const state = states[keyOf(s.row)]
-    return state ? [{ row: s, key: keyOf(s.row), agent: s.row.title, state }] : []
+    const state = states[rowKey(s.row)]
+    return state ? [{ row: s, key: rowKey(s.row), agent: s.row.title, state }] : []
   })), [sources, states])
 
   const editor = useAgentEditor(undefined, () => void Promise.allSettled(sources.map(readOne)))
@@ -162,7 +162,7 @@ export function TriggersPage() {
                   <Switch label={`${row.title}'s schedule ${s.paused ? 'paused' : 'active'}`} on={!s.paused}
                     disabled={!host.pauseSchedules || busy === s.key} onChange={(on) => void setPaused(s, !on)} />
                 </span>}
-                menu={<RowMenu title={row.title} busy={busy === s.key || editor.opening === keyOf(row)}>
+                menu={<RowMenu title={row.title} busy={busy === s.key || editor.opening === rowKey(row)}>
                   <DropdownMenuItem onSelect={() => void editor.edit(row, host, 'Schedule')}><Pencil /> Edit</DropdownMenuItem>
                   <DropdownMenuItem danger onSelect={() => setConfirm({ kind: 'off', item: s })}><Power /> Turn off</DropdownMenuItem>
                 </RowMenu>} />

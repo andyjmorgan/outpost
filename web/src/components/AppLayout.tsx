@@ -8,6 +8,7 @@ import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { isBusyAgent, sidebarAgentGroups, useActivity, type ActivityRow } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
@@ -45,7 +46,7 @@ function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: Act
   return (
     <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
       {rows.map((r) => (
-        <SessionLink key={r.hostId + '/' + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
+        <SessionLink key={rowKey(r)} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -95,7 +96,7 @@ function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
       <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
         {favorites.length > 0 && (
           <div role="group" aria-label="Favorite agents" className={cn('flex shrink-0 justify-center gap-1 py-2', rail && 'flex-col border-b border-border')}>
-            {favorites.map((row) => <SessionLink key={row.hostId + '/' + row.session.id} row={row}
+            {favorites.map((row) => <SessionLink key={rowKey(row)} row={row}
               collapsed={rail} tile={!rail} onOpen={onOpen} />)}
           </div>
         )}

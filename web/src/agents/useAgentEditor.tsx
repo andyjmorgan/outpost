@@ -5,6 +5,7 @@ import { cancelWake, deleteAgent, readProfile, readSchedule, saveProfile, saveSc
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { refusal } from '../outpost/sessions'
 import type { Activity, ActivityRow } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 
 type Host = Activity['hosts'][number]
 type Editor = {
@@ -29,7 +30,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
 
   const edit = async (row: ActivityRow, host: Host, tab?: Editor['tab']) => {
-    setOpening(row.hostId + '/' + row.session.id)
+    setOpening(rowKey(row))
     try {
       const [definition, schedule] = await Promise.all([
         host.manageAgents ? readProfile(row.hostId, row.session) : undefined,

@@ -12,7 +12,8 @@ import { SessionRow } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
-import { markKey, rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { rowKey } from '../session/rowKey';
 import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/SessionRowMenu';
 import { ReminderDialog } from '../session/ReminderDialog';
 import { ForkDialog } from '../session/ForkDialog';
@@ -28,8 +29,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const [filters, setFilters] = useState(emptyActivityFilter);
   // Pins and flags are kept on this device.
   const marks = useSessionMarks();
-  const markOf = (r: Row) => marks[markKey(r.hostId, r.session.id)] ?? {};
-  const isFlagged = useMemo(() => (r: Row) => !!marks[markKey(r.hostId, r.session.id)]?.flagged, [marks]);
+  const markOf = (r: Row) => marks[rowKey(r)] ?? {};
+  const isFlagged = useMemo(() => (r: Row) => !!marks[rowKey(r)]?.flagged, [marks]);
   const filteredRows = useMemo(() => filterActivity(rows, filters, isFlagged), [rows, filters, isFlagged]);
   const [forking, setForking] = useState<Row | null>(null);
   const [reminding, setReminding] = useState<Row | null>(null);
@@ -54,7 +55,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       r.session.status === "running" ||
       r.session.status === "starting" ||
       r.session.status === "waiting";
-    const rank = (r: Row) => (marks[markKey(r.hostId, r.session.id)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
+    const rank = (r: Row) => (marks[rowKey(r)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
     return [
       { id: "active", label: "Active", rows: rankFirst(all.filter((r) => live(r) && active(r)), rank) },
       { id: "idle", label: "Idle", rows: rankFirst(all.filter((r) => live(r) && !active(r)), rank) },
@@ -170,7 +171,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                           mark={mark}
                           complete={!!s.archivedAt}
                           reminder={s.reminder}
-                          onMark={(change) => setSessionMark(markKey(r.hostId, s.id), change)}
+                          onMark={(change) => setSessionMark(rowKey(r), change)}
                           onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
                           onCustomReminder={() => setReminding(r)}
                           onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}

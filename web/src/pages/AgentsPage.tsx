@@ -10,6 +10,7 @@ import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty, PageRow, PageRows, RowColumn, RowMenu } from '../components/ListCard'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { useActivity } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 import { sessionState } from '../session/SessionRow'
 import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdown-menu'
 
@@ -35,7 +36,7 @@ export function AgentsPage() {
             const status = sessionState(session)
             const canEdit = canEditAgent(host)
             return (
-              <PageRow key={hostId + '/' + session.id} to={chatPath(hostId, session)} label={`Open ${title}`}
+              <PageRow key={rowKey(row)} to={chatPath(hostId, session)} label={`Open ${title}`}
                 description={profile.favoritedAt ? 'Favorite' : undefined}
                 mark={<SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />}
                 title={title} badge={profile.favoritedAt ? <Star aria-hidden="true" className="size-2.5 shrink-0 fill-current text-muted-foreground" /> : null}
@@ -45,7 +46,7 @@ export function AgentsPage() {
                   <RowColumn fixed><HarnessLabel harness={session.harness} /></RowColumn>
                 </>}
                 menu={host && (canEdit || host.favoriteAgents || host.deleteAgents) && (
-                  <RowMenu title={title} busy={opening === hostId + '/' + session.id} disabled={!!opening || row.stale}>
+                  <RowMenu title={title} busy={opening === rowKey(row)} disabled={!!opening || row.stale}>
                     {(host.favoriteAgents || host.manageAgents) && (
                       <DropdownMenuItem disabled={!host.favoriteAgents}
                         onSelect={() => void setAgentFavorite(hostId, session.id, !profile.favoritedAt).catch((e) => toast.error(refusal(e)))}>
