@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 // through reads events up to and including the first that stop accepts.
@@ -422,7 +423,7 @@ func TestFork(t *testing.T) {
 	a := fixture(t)
 	w := tap(a)
 	source := "9d0b2a51-6f0e-4c58-9a35-0c1f6f1a7e10"
-	rt, err := a.Open(t.Context(), session.Session{Cwd: t.TempDir(), Mode: session.ModeAsk, RequireResume: true, ForkedFrom: &session.ForkedFrom{NativeID: source}})
+	rt, err := a.Open(t.Context(), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk, RequireResume: true, ForkedFrom: &session.ForkedFrom{NativeID: source}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +443,7 @@ func TestFork(t *testing.T) {
 		"of nothing":       {},
 		"of one long gone": {NativeID: "gone"},
 	} {
-		if _, err := a.Open(t.Context(), session.Session{Cwd: t.TempDir(), Mode: session.ModeAsk, ForkedFrom: from}); err == nil {
+		if _, err := a.Open(t.Context(), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk, ForkedFrom: from}); err == nil {
 			t.Fatalf("forked %s", name)
 		}
 	}
