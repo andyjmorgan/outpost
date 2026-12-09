@@ -161,7 +161,7 @@ export function Agents({
           </li>
         ))}
         {recentAgents.length > 0 && (
-          <li className="px-4 pb-1 pt-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-faint-foreground">Just finished</li>
+          <li className="px-4 pb-1 pt-2.5 text-[11px] font-medium text-faint-foreground">Just finished</li>
         )}
         {recentAgents.map(({ task: t, at }) => (
           <li key={t.id} data-testid="task-ended" className="p-2">
