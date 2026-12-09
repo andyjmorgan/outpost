@@ -1204,7 +1204,6 @@ Preferences {
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
   defaultModel?: { claude?: string, codex?: string, antigravity?: string }
-  palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
   mcp: boolean                                                   // default: false; the Outpost MCP setting (AGENTS.md, "MCP service")
@@ -1216,7 +1215,7 @@ Preferences {
 ```
 
 The server fills in the defaults above and refuses a value of the wrong kind for a key it knows
-(422). A `PUT` is a patch: keys left out are kept and `null` removes one. `defaultHarness`, `defaultModel` and `palette` have no server default; a client that finds
+(422). A `PUT` is a patch: keys left out are kept and `null` removes one. `defaultHarness` and `defaultModel` have no server default; a client that finds
 them missing uses its own.
 
 `followUp` is how the web composer sends a message while a turn runs: `delivery: 'steer'` or

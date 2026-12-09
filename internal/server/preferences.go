@@ -58,9 +58,6 @@ func validPreference(key string, v any) bool {
 	case "defaultHarness":
 		s, _ := v.(string)
 		return s == "claude" || s == "codex" || s == "lowest-usage"
-	case "palette":
-		s, _ := v.(string)
-		return s == "outpost" || s == "boring"
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
