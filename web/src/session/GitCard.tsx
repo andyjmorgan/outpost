@@ -21,8 +21,8 @@ const ICON: Record<GitActivity['op'], IconComponent> = {
 }
 
 const Ref = ({ children }: { children: ReactNode }) => <span className="min-w-0 truncate font-mono text-[11.5px] text-foreground">{children}</span>
-const Sha = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded bg-elevated px-1 font-mono text-[11px] text-muted-foreground">{children}</span>
-const Pill = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded bg-info/15 px-1 text-[10px] font-semibold text-info">{children}</span>
+const Sha = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded-md bg-elevated px-1 font-mono text-[11px] text-muted-foreground">{children}</span>
+const Pill = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded-md bg-info/15 px-1 text-[10px] font-semibold text-info">{children}</span>
 const Dot = () => <span aria-hidden>·</span>
 
 function Stat({ files, additions = 0, deletions = 0 }: { files: number; additions?: number; deletions?: number }) {

@@ -339,7 +339,7 @@ function SessionPage() {
     if (remaining < 80) pinned.current = true
     else if (el.scrollTop < lastScrollTop.current) pinned.current = false
     lastScrollTop.current = el.scrollTop
-    // scrollTop can be fractional even though scrollHeight and clientHeight are rounded.
+    // scrollTop can be fractional even though scrollHeight and clientHeight are whole numbers.
     setAway(remaining > 1)
   }, [])
   const toLatest = () => {
@@ -744,7 +744,7 @@ function SessionPage() {
                 <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
-                <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
+                <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-md font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
                   <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />

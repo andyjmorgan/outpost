@@ -858,7 +858,7 @@ function WaitingMarker({ request: r }: { request: Request }) {
 /** A key's hint on a button, from its data-key, for a keyboard and a pointer that can aim. Drawn
  *  as a pseudo-element, so it is no part of the button's name or text. */
 const KEY_HINT =
-  'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
+  'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded-md after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
 
 /** What a question's state holds for an id: never something every object inherits (a form field
  *  may be called toString). */
@@ -1228,7 +1228,7 @@ export function RequestControl({
                       numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
                     )}
                   >
-                    <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
+                    <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded-md' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
                       {on && <Check className="size-3" strokeWidth={3} />}
                     </span>
                     <span className="min-w-0 flex-1">
