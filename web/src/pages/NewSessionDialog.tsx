@@ -19,12 +19,13 @@ import {
 } from "../ui/components/dialog";
 import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../ui/components/dropdown-menu";
 import { FolderPanel } from "./FolderPanel";
 import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
 import { useFeature } from "../features";
-import { HarnessGlyph, HarnessIcon, type Harness as HarnessID } from "../components/HarnessIcon";
+import { HarnessGlyph, type Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { useAwaitingSignIn } from "../auth";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
@@ -416,8 +417,7 @@ export function NewSessionDialog({
   const home = info?.host.home ?? "";
   const grokOffered = useFeature("grok");
   const harnesses = useMemo(() => harnessesOf(info, grokOffered), [info, grokOffered]);
-  // Three agents sit side by side. More than that is a list to pick from, at any width.
-  const manyAgents = harnesses.length > 3;
+  const offered = harnesses.filter((h) => h.installed && h.supported);
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
@@ -749,75 +749,46 @@ export function NewSessionDialog({
                     </span>
                   )}
                 </Row>
-                <div className="relative max-sm:has-[:focus-visible]:ring-2 max-sm:has-[:focus-visible]:ring-inset max-sm:has-[:focus-visible]:ring-accent">
-                  <Row label="Agent" hint={
-                    <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
-                      {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
-                        {pool.name} <Remaining usedPercent={pool.usedPercent} />
-                      </span>) : <span className="whitespace-nowrap">
-                        {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
-                      </span>}
-                      {measured?.fableUsedPercent !== undefined && (
-                        <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
-                          Fable <Remaining usedPercent={measured.fableUsedPercent} />
-                        </span>
-                      )}
-                    </span>
-                  }>
-                    <span aria-hidden className={cn("flex items-center gap-1.5 text-sm", manyAgents ? "sm:font-medium" : "sm:hidden")}>
-                      {usable && <HarnessGlyph harness={harness.id} px={16} />}
-                      {harnessId && info ? harness.name : "Choose agent"}
-                      <ChevronsUpDown className="size-3.5 text-faint-foreground" />
-                    </span>
-                    <div
-                      className={cn("hidden min-w-0 rounded-lg border border-border p-0.5", !manyAgents && "sm:flex")}
-                      role="radiogroup"
+                <Row label="Agent" hint={
+                  <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
+                    {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
+                      {pool.name} <Remaining usedPercent={pool.usedPercent} />
+                    </span>) : <span className="whitespace-nowrap">
+                      {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
+                    </span>}
+                    {measured?.fableUsedPercent !== undefined && (
+                      <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
+                        Fable <Remaining usedPercent={measured.fableUsedPercent} />
+                      </span>
+                    )}
+                  </span>
+                }>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
                       aria-label="Agent"
                       aria-describedby="new-session-agent-usage"
+                      disabled={!info || offered.length === 0}
+                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-0.5 pl-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {harnesses.map((h) => (
-                        <button
-                          key={h.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={h.id === harnessId}
-                          disabled={!info || !h.installed || !h.supported}
-                          title={
-                            !info
-                              ? undefined
-                              : h.installed
-                                ? h.version
-                                : "Not installed on this machine"
-                          }
-                          onClick={() => chooseHarness(h)}
-                          className={cn(
-                            "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                            h.id === harnessId && info
-                              ? "bg-elevated font-medium text-foreground"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <HarnessIcon
-                            harness={h.id}
-                            size="xs"
-                            className="size-4 rounded-none bg-transparent"
-                          />
-                          <span className="truncate">{h.name}</span>
-                          {harnesses.length < 3 && <span className="font-mono text-[10.5px] text-faint-foreground">
-                            {info && h.installed ? h.version : ""}
-                          </span>}
-                        </button>
-                      ))}
-                    </div>
+                      {usable && <HarnessGlyph harness={harness.id} px={16} />}
+                      <span className="truncate">{harnessId && info ? harness.name : "Choose agent"}</span>
+                      <ChevronsUpDown className="size-3.5 shrink-0 text-faint-foreground" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="z-[70] min-w-52">
+                      <DropdownMenuRadioGroup value={harnessId ?? ""} onValueChange={(id) => {
+                        const agent = offered.find((h) => h.id === id);
+                        if (agent) chooseHarness(agent);
+                      }}>
+                        {offered.map((h) => (
+                          <DropdownMenuRadioItem key={h.id} value={h.id}>
+                            <HarnessGlyph harness={h.id} px={16} />
+                            <span className="flex-1 truncate">{h.name}</span>
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   </Row>
-                  <select aria-label="Agent" aria-describedby="new-session-agent-usage"
-                    className={cn("absolute inset-0 size-full cursor-pointer opacity-0", !manyAgents && "sm:hidden")}
-                    value={harnessId ?? ""} disabled={!info}
-                    onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
-                    <option value="" disabled>Choose agent</option>
-                    {harnesses.map(h => <option key={h.id} value={h.id} disabled={!h.installed || !h.supported}>{h.name}</option>)}
-                  </select>
-                </div>
                 {profiles.length > 0 && (
                   <Row label="Subscription">
                     <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
