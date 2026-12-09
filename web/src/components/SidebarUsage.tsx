@@ -114,7 +114,7 @@ export function SidebarUsage() {
     <div className="flex items-center">
       <h2 className="min-w-0 flex-1">
         <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
-          className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
+          className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground">
           Usage
         </button>
       </h2>
@@ -125,7 +125,7 @@ export function SidebarUsage() {
         const label = accountLabel(a)
         return <button key={a.key} type="button" aria-label={`${label} usage`} title={label} aria-haspopup="dialog"
           onClick={e => show(e.currentTarget, a.key)} data-testid={wheels ? 'usage-pair' : 'usage-card'}
-          className={cn('group flex min-h-11 min-w-11 cursor-pointer items-center rounded-md hover:bg-elevated focus-visible:outline-accent',
+          className={cn('group flex min-h-11 min-w-11 cursor-pointer items-center rounded-md hover:bg-elevated',
             wheels ? 'justify-center gap-1' : 'w-full gap-2.5 px-2 py-1 text-left')}>
           <HarnessGlyph harness={a.harness} px={wheels ? 18 : 24} />
           {wheels ? <>

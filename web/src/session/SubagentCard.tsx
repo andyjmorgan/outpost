@@ -140,7 +140,7 @@ export function SubagentCard({
           const back = onOpen?.()
           nav.open({ item: live, steps, task, back })
         }}
-        className="absolute inset-0 z-[1] cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-accent"
+        className="absolute inset-0 z-[1] cursor-pointer rounded-lg focus-visible:outline-2"
       />
       <span id={description} className="sr-only">
         {[agentState(live), nav.harness, item.body?.model, item.body?.role || task?.agentType, toolsLabel, turnsLabel]
