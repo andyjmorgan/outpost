@@ -1867,20 +1867,16 @@ for (const engine of engines) {
     ok('and can be brought back', true)
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Delete')
-    const cleanupChoice = page.getByRole('checkbox', { name: /Remove this session's worktree folder/ })
-    ok('worktree cleanup is offered and starts unchecked', await cleanupChoice.isVisible() && !await cleanupChoice.isChecked())
-    writeFileSync(join(tree, 'cleanup-untracked.txt'), 'keep this until explicitly resolved\n')
-    await cleanupChoice.check()
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByRole('dialog').getByText(/modified or untracked files/).waitFor()
-    ok('dirty worktree refusal keeps the session and its files', existsSync(join(tree, 'cleanup-untracked.txt')) && page.url() === worktreeSession)
-    unlinkSync(join(tree, 'cleanup-untracked.txt'))
+    // The machine made this worktree, so it removes it after the session, if clean: nothing to ask.
+    ok('deleting asks nothing about the worktree', (await page.getByRole('checkbox', { name: /worktree folder/ }).count()) === 0)
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
+    // Removed once the session's process has exited.
+    for (let i = 0; i < 100 && existsSync(tree); i++) await page.waitForTimeout(100)
+    ok('its own clean worktree goes with it, and the repository and branch stay', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete from its row's menu, and reopened from the Complete group.
     await page.goto(base + '/activity')

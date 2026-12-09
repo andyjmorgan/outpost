@@ -14,6 +14,7 @@ import { loadIdentity, pinHost, pinnedHosts, unpinHost, type Identity, type Pinn
 import { applyMachines, confirmedMachines, levelOf, others, settle } from './machines'
 import { checkRelay, relayWire } from './relay'
 import { applyMcp, confirmedMcp, decide, rank, settingOf } from './mcp'
+import { applyTidy, tidyOf } from './tidy'
 import { freshPreferences } from '../preferences'
 
 export interface RelayHost {
@@ -230,6 +231,7 @@ async function openChannel(
       const conn = await HostConnection.open({ hostId, hostKey, identity, pattern: 'KK', ...(await path()) })
       settleMcp(hostId, conn, false)
       settleMachines(hostId, conn, account)
+      settleTidy(conn)
       return conn
     } catch (e) {
       // The machine no longer has this browser's key (it was forgotten there): introduce it again.
@@ -247,6 +249,7 @@ async function openChannel(
   await pinHost({ hostId, hostKey: hostKeyHex, name: name || known?.name || '', pairedAt: known?.pairedAt ?? new Date().toISOString() })
   settleMcp(hostId, conn, true)
   settleMachines(hostId, conn, account)
+  settleTidy(conn)
   return conn
 }
 
@@ -275,6 +278,18 @@ function settleMcp(hostId: string, conn: HostConnection, trusted: boolean) {
 function settleMachines(hostId: string, conn: HostConnection, account: { relay: RelayHost[]; pinned: PinnedHost[] }) {
   const { want, unpinned } = others(hostId, account.relay, account.pinned)
   void applyMachines(hostId, conn, (has) => settle(want, has, confirmedMachines(), undefined, unpinned)).catch(() => {})
+}
+
+/**
+ * After every connection the machine also takes the account's session retention (tidy.ts), with
+ * nothing waiting on it. A machine ignores a revision older than the one it holds.
+ */
+function settleTidy(conn: HostConnection) {
+  void (async () => {
+    const p = await freshPreferences()
+    const want = p && tidyOf(p)
+    if (want) await applyTidy(conn, want)
+  })().catch(() => {})
 }
 
 /** The relay closed this path and the machine is still online: connect again, and say nothing. */

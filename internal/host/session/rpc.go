@@ -52,6 +52,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return wire.EmptyResult{}, nil
 	}), false)
 	s.registerFolders(r)
+	s.registerTidy(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {
 		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
@@ -275,5 +276,6 @@ func (s *Service) Close() error {
 		l.mu.Unlock()
 	}
 	s.setupWorkers.Wait()
+	s.stopTidy()
 	return s.store.Close()
 }

@@ -5330,6 +5330,104 @@ public struct McpState: Codable, Hashable, Sendable {
     }
 }
 
+/// The account's preference sessionRetentionDays, as a browser applies it.
+public struct TidySetting: Codable, Hashable, Sendable {
+    /// Delete completed sessions this many days after they were marked complete: 0 (never), 7, 14, 30 or 90.
+    public var days: Int
+    /// The account's sessionRetentionRevision, assigned by the server on each change; a machine ignores one older than the last it took.
+    public var revision: Int
+
+    enum CodingKeys: String, CodingKey {
+        case days
+        case revision
+    }
+
+    public init(days: Int, revision: Int) {
+        self.days = days
+        self.revision = revision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.days = try c.decode(Int.self, forKey: .days)
+        self.revision = try c.decode(Int.self, forKey: .revision)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(days, forKey: .days)
+        try c.encode(revision, forKey: .revision)
+    }
+}
+
+public struct TidyRun: Codable, Hashable, Sendable {
+    public var at: String
+    /// Completed sessions deleted.
+    public var deleted: Int
+
+    enum CodingKeys: String, CodingKey {
+        case at
+        case deleted
+    }
+
+    public init(at: String, deleted: Int) {
+        self.at = at
+        self.deleted = deleted
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.deleted = try c.decode(Int.self, forKey: .deleted)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encode(deleted, forKey: .deleted)
+    }
+}
+
+public struct TidyState: Codable, Hashable, Sendable {
+    /// 0 is never.
+    public var days: Int
+    /// The last setting revision the machine took.
+    public var revision: Int
+    /// When the setting last changed here. Nothing is deleted before a day after it.
+    public var changedAt: String?
+    public var lastRun: TidyRun?
+
+    enum CodingKeys: String, CodingKey {
+        case days
+        case revision
+        case changedAt
+        case lastRun
+    }
+
+    public init(days: Int, revision: Int, changedAt: String? = nil, lastRun: TidyRun? = nil) {
+        self.days = days
+        self.revision = revision
+        self.changedAt = changedAt
+        self.lastRun = lastRun
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.days = try c.decode(Int.self, forKey: .days)
+        self.revision = try c.decode(Int.self, forKey: .revision)
+        self.changedAt = try c.decodeIfPresent(String.self, forKey: .changedAt)
+        self.lastRun = try c.decodeIfPresent(TidyRun.self, forKey: .lastRun)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(days, forKey: .days)
+        try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(changedAt, forKey: .changedAt)
+        try c.encodeIfPresent(lastRun, forKey: .lastRun)
+    }
+}
+
 public struct GrantsListResult: Codable, Hashable, Sendable {
     public var grants: [ClientKey]
     public var mcp: McpState
@@ -6439,6 +6537,39 @@ public struct SessionForkedFrom: Codable, Hashable, Sendable {
     }
 }
 
+public struct SessionOwnedWorktree: Codable, Hashable, Sendable {
+    /// The repository's main folder.
+    public var repo: String
+    public var path: String
+    public var branch: String
+
+    enum CodingKeys: String, CodingKey {
+        case repo
+        case path
+        case branch
+    }
+
+    public init(repo: String, path: String, branch: String) {
+        self.repo = repo
+        self.path = path
+        self.branch = branch
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.repo = try c.decode(String.self, forKey: .repo)
+        self.path = try c.decode(String.self, forKey: .path)
+        self.branch = try c.decode(String.self, forKey: .branch)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repo, forKey: .repo)
+        try c.encode(path, forKey: .path)
+        try c.encode(branch, forKey: .branch)
+    }
+}
+
 /// The owner's reminder about a session. When due, their devices are notified; the agent is not woken.
 public struct SessionReminder: Codable, Hashable, Sendable {
     public var at: String
@@ -6567,6 +6698,7 @@ public struct Session: Codable, Hashable, Sendable {
     public var reloadedAt: String?
     public var forkedFrom: SessionForkedFrom?
     public var reminder: SessionReminder?
+    public var ownedWorktree: SessionOwnedWorktree?
 
     enum CodingKeys: String, CodingKey {
         case preparation
@@ -6599,9 +6731,10 @@ public struct Session: Codable, Hashable, Sendable {
         case reloadedAt
         case forkedFrom
         case reminder
+        case ownedWorktree
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil, reminder: SessionReminder? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil, reminder: SessionReminder? = nil, ownedWorktree: SessionOwnedWorktree? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -6632,6 +6765,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.reloadedAt = reloadedAt
         self.forkedFrom = forkedFrom
         self.reminder = reminder
+        self.ownedWorktree = ownedWorktree
     }
 
     public init(from decoder: Decoder) throws {
@@ -6666,6 +6800,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.reloadedAt = try c.decodeIfPresent(String.self, forKey: .reloadedAt)
         self.forkedFrom = try c.decodeIfPresent(SessionForkedFrom.self, forKey: .forkedFrom)
         self.reminder = try c.decodeIfPresent(SessionReminder.self, forKey: .reminder)
+        self.ownedWorktree = try c.decodeIfPresent(SessionOwnedWorktree.self, forKey: .ownedWorktree)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -6700,6 +6835,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encodeIfPresent(reloadedAt, forKey: .reloadedAt)
         try c.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
         try c.encodeIfPresent(reminder, forKey: .reminder)
+        try c.encodeIfPresent(ownedWorktree, forKey: .ownedWorktree)
     }
 }
 

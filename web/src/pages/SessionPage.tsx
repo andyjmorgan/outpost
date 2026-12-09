@@ -238,7 +238,9 @@ function SessionPage() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const cleanup = sessionWorktree(session)
-  const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
+  // A machine with tidy-up removes a session's own clean worktree when it is deleted: nothing to ask.
+  const tidies = !!machine?.capabilities?.includes('tidy.set')
+  const canCleanup = !tidies && !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
   // Opening a session whose reminder has gone off is seeing it: the reminder is done.
   const reminderFired = snap.session?.reminder?.firedAt
   const canRemind = canSteer && !!machine?.capabilities?.includes('session.remind')
@@ -876,7 +878,7 @@ function SessionPage() {
       <ConfirmDialog
         open={deleting}
         title="Delete this session?"
-        description={removeWorktree ? 'Its conversation and clean worktree folder are removed from the machine. Commits remain on its branch.' : 'Its conversation is removed from the machine for good. Files it changed stay as they are.'}
+        description={tidies ? 'Its conversation is removed from the machine for good. A worktree the machine made for it goes too, if clean; commits stay on its branch.' : removeWorktree ? 'Its conversation and clean worktree folder are removed from the machine. Commits remain on its branch.' : 'Its conversation is removed from the machine for good. Files it changed stay as they are.'}
         busy={deleteBusy}
         error={deleteError}
         onCancel={() => setDeleting(false)}
@@ -885,7 +887,7 @@ function SessionPage() {
           setDeleteBusy(true)
           setDeleteError('')
           try {
-            if (removeWorktree) await removeSessionWorktree(conn, sessionId)
+            if (removeWorktree && canCleanup) await removeSessionWorktree(conn, sessionId)
             await command(hostId, 'session.delete', sessionId, {})
             setDeleting(false)
             navigate('/activity')

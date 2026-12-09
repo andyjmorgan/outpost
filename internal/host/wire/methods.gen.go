@@ -145,6 +145,10 @@ const (
 	MethodGrantsList = "grants.list"
 	// MethodMcpSet: Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
 	MethodMcpSet = "mcp.set"
+	// MethodTidyGet: How this machine tidies up completed sessions: after how many days it deletes them (0 is never), the account setting revision it last took, and its last run. Each day the machine deletes completed sessions older than that through session.delete, which also removes the session's own worktree when git agrees (never forced). Named agents are never deleted.
+	MethodTidyGet = "tidy.get"
+	// MethodTidySet: Apply the account's setting for deleting completed sessions to this machine. A setting older than the last one taken is ignored (the answer is the state as it stands). Nothing is deleted sooner than a day after the setting changes. Only an owner's browser or app with admin.
+	MethodTidySet = "tidy.set"
 	// MethodMachinesSet: Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.
 	MethodMachinesSet = "machines.set"
 	// MethodSessionsWatch: Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
@@ -298,6 +302,8 @@ var Methods = []MethodInfo{
 	{Name: MethodHostInfo, Direction: "plane", Notification: false},
 	{Name: MethodGrantsList, Direction: "plane", Notification: false},
 	{Name: MethodMcpSet, Direction: "plane", Notification: false},
+	{Name: MethodTidyGet, Direction: "plane", Notification: false},
+	{Name: MethodTidySet, Direction: "plane", Notification: false},
 	{Name: MethodMachinesSet, Direction: "plane", Notification: false},
 	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
 	{Name: MethodSessionsFolders, Direction: "plane", Notification: false},

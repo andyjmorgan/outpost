@@ -60,6 +60,7 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	// Only now, with the outbox read, is anything dropped from it.
 	s.maintaining.Do(func() { go s.maintain() })
+	s.tidyStarting.Do(s.startTidy)
 	return nil
 }
 

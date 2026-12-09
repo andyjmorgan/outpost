@@ -29,10 +29,13 @@ const maxPreferences = 16 << 10
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
 //
+// sessionRetentionDays is how long machines keep completed sessions (0 is for ever). Like the
+// MCP setting, a trusted browser applies it to each machine, under sessionRetentionRevision.
+//
 // mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
 // not read them from here; a trusted browser applies them to each machine (AGENTS.md "MCP service").
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
-	"mcp": false, "mcpSteer": false}
+	"mcp": false, "mcpSteer": false, "sessionRetentionDays": 0}
 
 // shownPreferences is what a client is sent: the defaults under what the account saved.
 // mcpFullAccess is for an app from when full access was an MCP setting of its own. Steering is
@@ -64,6 +67,10 @@ func validPreference(key string, v any) bool {
 	case "quiet", "wireDebug", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer", "mcpFullAccess":
 		_, ok := v.(bool)
 		return ok
+	case "sessionRetentionDays":
+		n, ok := v.(json.Number)
+		d, err := n.Int64()
+		return ok && err == nil && (d == 0 || d == 7 || d == 14 || d == 30 || d == 90)
 	case "defaultModel":
 		m, ok := v.(map[string]any)
 		for _, x := range m {
@@ -133,8 +140,10 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
-		if _, ok := patch["mcpRevision"]; ok {
-			return refuse("mcpRevision is set by the server")
+		for _, k := range []string{"mcpRevision", "sessionRetentionRevision"} {
+			if _, ok := patch[k]; ok {
+				return refuse(k + " is set by the server")
+			}
 		}
 		if _, ok := patch[featuresPreference]; ok {
 			return refuse("features are set at /api/v1/features/options")
@@ -159,9 +168,10 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		// complaint and not kept: steering decides.
 		delete(saved, "mcpFullAccess")
 		if mcpChanged {
-			n, _ := saved["mcpRevision"].(json.Number)
-			prev, _ := n.Int64()
-			saved["mcpRevision"] = max(prev+1, time.Now().UnixMilli())
+			nextRevision(saved, "mcpRevision")
+		}
+		if _, ok := patch["sessionRetentionDays"]; ok {
+			nextRevision(saved, "sessionRetentionRevision")
 		}
 		return nil
 	})
@@ -214,6 +224,13 @@ func changePreferences(w http.ResponseWriter, r *http.Request, store PreferenceS
 		return nil, false
 	}
 	return saved, true
+}
+
+// nextRevision moves a server-assigned revision on, past both the last one and the clock.
+func nextRevision(saved map[string]any, key string) {
+	n, _ := saved[key].(json.Number)
+	prev, _ := n.Int64()
+	saved[key] = max(prev+1, time.Now().UnixMilli())
 }
 
 // prefRefusal is a change to the preferences that is refused, with the answer to give.

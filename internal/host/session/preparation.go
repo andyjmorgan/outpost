@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 type prepareWorktree func(context.Context, string, string, string, string, func(gitops.Progress) error) (string, string, error)
@@ -180,6 +181,7 @@ func (s *Service) runSetup(ctx context.Context, l *live, id, folder string, run 
 			return err
 		}
 		sess.Cwd, sess.Git, sess.Preparation, sess.Status = path, &Git{Repo: repo, Branch: &p.Branch, Worktree: &path}, nil, StatusIdle
+		sess.OwnedWorktree = &wire.SessionOwnedWorktree{Repo: repo, Path: path, Branch: p.Branch}
 		w.ClearDraft = id
 		if strings.TrimSpace(d.Text) != "" || len(d.Images) > 0 {
 			after, setupErr = s.planSend(dbctx, l, sess, &w, TurnInput{Text: d.Text, Images: d.Images, MessageID: d.MessageID}, "")

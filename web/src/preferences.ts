@@ -32,6 +32,10 @@ export interface Preferences {
   mcpSteer?: boolean
   /** Set by the server on each change to mcp or mcpSteer, to order them on the machines. */
   mcpRevision?: number
+  /** Days after which machines delete completed sessions: 0 (never, the default), 7, 14, 30 or 90. */
+  sessionRetentionDays?: number
+  /** Set by the server on each change to sessionRetentionDays, to order them on the machines. */
+  sessionRetentionRevision?: number
   [key: string]: unknown
 }
 

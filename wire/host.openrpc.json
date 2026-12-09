@@ -673,6 +673,26 @@
       "errors": [{ "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/InvalidParams" }, { "$ref": "#/components/errors/InternalError" }]
     },
     {
+      "name": "tidy.get",
+      "summary": "How this machine tidies up completed sessions: after how many days it deletes them (0 is never), the account setting revision it last took, and its last run. Each day the machine deletes completed sessions older than that through session.delete, which also removes the session's own worktree when git agrees (never forced). Named agents are never deleted.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TidyState" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "tidy.set",
+      "summary": "Apply the account's setting for deleting completed sessions to this machine. A setting older than the last one taken is ignored (the answer is the state as it stands). Nothing is deleted sooner than a day after the setting changes. Only an owner's browser or app with admin.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/TidySetting" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/TidyState" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "machines.set",
       "summary": "Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.",
       "x-direction": "plane",
@@ -2372,6 +2392,36 @@
         },
         "required": ["enabled", "steer", "revision", "configured"]
       },
+      "TidySetting": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "The account's preference sessionRetentionDays, as a browser applies it.",
+        "properties": {
+          "days": { "type": "integer", "description": "Delete completed sessions this many days after they were marked complete: 0 (never), 7, 14, 30 or 90." },
+          "revision": { "type": "integer", "description": "The account's sessionRetentionRevision, assigned by the server on each change; a machine ignores one older than the last it took." }
+        },
+        "required": ["days", "revision"]
+      },
+      "TidyRun": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "deleted": { "type": "integer", "description": "Completed sessions deleted." }
+        },
+        "required": ["at", "deleted"]
+      },
+      "TidyState": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "days": { "type": "integer", "description": "0 is never." },
+          "revision": { "type": "integer", "description": "The last setting revision the machine took." },
+          "changedAt": { "type": "string", "format": "date-time", "description": "When the setting last changed here. Nothing is deleted before a day after it." },
+          "lastRun": { "$ref": "#/components/schemas/TidyRun" }
+        },
+        "required": ["days", "revision"]
+      },
       "GrantsListResult": {
         "type": "object",
         "properties": {
@@ -2648,6 +2698,16 @@
         },
         "required": ["sessionId", "title", "turnId", "nativeId"]
       },
+      "SessionOwnedWorktree": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "repo": { "type": "string", "description": "The repository's main folder." },
+          "path": { "type": "string" },
+          "branch": { "type": "string" }
+        },
+        "required": ["repo", "path", "branch"]
+      },
       "SessionReminder": {
         "type": "object",
         "x-go-ordered": true,
@@ -2692,7 +2752,8 @@
           "archivedAt": { "type": ["string", "null"], "format": "date-time" },
           "reloadedAt": { "type": "string", "format": "date-time", "description": "When an explicit harness reload last succeeded." },
           "forkedFrom": { "$ref": "#/components/schemas/SessionForkedFrom" },
-          "reminder": { "$ref": "#/components/schemas/SessionReminder", "description": "While a reminder is set (session.remind capability)." }
+          "reminder": { "$ref": "#/components/schemas/SessionReminder", "description": "While a reminder is set (session.remind capability)." },
+          "ownedWorktree": { "$ref": "#/components/schemas/SessionOwnedWorktree", "description": "The worktree this machine made for the session. Deleting the session removes it when git agrees (it is never forced), unless another session works in it; the branch stays." }
         },
         "required": ["id", "harness", "nativeId", "title", "cwd", "git", "model", "effort", "mode", "plan", "status", "activeTurnId", "pendingRequest", "backgroundTasks", "lastError", "contextUsage", "external", "createdAt", "updatedAt", "archivedAt"]
       },

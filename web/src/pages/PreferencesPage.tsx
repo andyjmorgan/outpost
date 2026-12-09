@@ -9,7 +9,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
-import { confirmShapes, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
+import { confirmShapes, getPreferences, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
+import { connect, listRelayHosts } from '../outpost/hosts'
+import { applyTidy, RETENTION_DAYS, tidyOf } from '../outpost/tidy'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
@@ -27,6 +29,16 @@ const PALETTES = [
   ['outpost', 'Outpost', 'Sage and graphite', ['#0b0f13', '#76947d', '#f5f7f4']],
   ['boring', 'Boring', 'Black and white', ['#000000', '#76947d', '#ffffff']],
 ] as const
+
+const RETENTION: [string, string][] = RETENTION_DAYS.map((d) => [String(d), d === 0 ? 'Never' : `After ${d} days`])
+
+/** Sends the account's session retention to every machine online now; the rest take it when next opened. */
+async function applyRetentionEverywhere() {
+  const want = tidyOf(getPreferences())
+  if (!want) return
+  const hosts = await listRelayHosts()
+  await Promise.allSettled(hosts.filter((h) => h.online).map(async (h) => applyTidy(await connect(h.hostId), want)))
+}
 
 const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
   ['claude', 'Claude Code'],
@@ -273,6 +285,18 @@ export function PreferencesPage() {
           <Toggle on={prefs.wireDebug === true} onChange={(on) => save({ wireDebug: on })} title="Show wire debug view" hint="Inspect messages to and from the CLI in the session’s Debug tab. Capture lasts while the session is open." />
           <Row label="While the agent works" hint={prefs.followUp === 'queue' ? 'A message waits for the turn to end. Its menu can send it now or take it back.' : 'A message goes into the turn under way, read at the agent\'s next step.'}>
             <Pick label="Messages sent while the agent works" value={prefs.followUp === 'queue' ? 'queue' : 'steer'} onChange={(v) => save({ followUp: v as Preferences['followUp'] })} options={[['steer', 'Steer it in'], ['queue', 'Queue for after']]} />
+          </Row>
+        </div>
+      </FormSection>
+      <FormSection title="Completed sessions">
+        <div className={CARD}>
+          <Row label="Delete" hint="Their own clean worktrees go with them. Branches and commits are kept.">
+            <Pick
+              label="Delete completed sessions"
+              value={String(RETENTION_DAYS.find((d) => d === prefs.sessionRetentionDays) ?? 0)}
+              onChange={(v) => void savePreferences({ sessionRetentionDays: Number(v) }).then(applyRetentionEverywhere, () => toast.error('That could not be saved.')).catch(() => {})}
+              options={RETENTION}
+            />
           </Row>
         </div>
       </FormSection>
