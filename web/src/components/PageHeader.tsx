@@ -7,7 +7,7 @@ export const MobileMenuContext = createContext<ReactNode>(null)
 
 export function PageAddButton({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
   return (
-    <Button variant="outline" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    <Button variant="outline" size="sm" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
       <Plus aria-hidden="true" /> <span>Add</span>
     </Button>
   )
