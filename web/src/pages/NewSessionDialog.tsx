@@ -995,7 +995,7 @@ export function NewSessionDialog({
                           alt={a.name}
                           title={a.error ?? a.name}
                           className={cn(
-                            "size-11 rounded-md border border-border object-cover shadow-sm",
+                            "size-11 rounded-md border border-border object-cover",
                             !a.path && !a.error && "opacity-50",
                             a.error && "border-danger opacity-40",
                           )}

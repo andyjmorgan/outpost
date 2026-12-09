@@ -719,7 +719,7 @@ function SessionPage() {
             <ul className="mb-1.5 flex flex-wrap gap-1.5 px-0.5" aria-label="Attached images">
               {attachments.map((a) => (
                 <li key={a.id} className="group relative">
-                  <img src={a.url} alt={a.name} className={cn('size-11 rounded-md border border-border object-cover shadow-sm', !a.path && !a.error && 'opacity-50', a.error && 'border-danger opacity-40')} title={a.error ?? a.name} />
+                  <img src={a.url} alt={a.name} className={cn('size-11 rounded-md border border-border object-cover', !a.path && !a.error && 'opacity-50', a.error && 'border-danger opacity-40')} title={a.error ?? a.name} />
                   {!a.path && !a.error && <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin" />}
                   <button
                     type="button"
