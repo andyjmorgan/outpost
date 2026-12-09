@@ -234,12 +234,20 @@ type Machine struct {
 	Error        string              `json:"error,omitempty"`
 }
 
+// harnessTools is the coding agents a machine reports, by harness; nil for one it does not have.
+func harnessTools(host *wire.HostHelloParams) map[string]*wire.ToolVersion {
+	if host == nil {
+		return nil
+	}
+	return map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity, "grok": host.Grok}
+}
+
 func hostProfiles(host *wire.HostHelloParams) map[string][]string {
 	if host == nil {
 		return nil
 	}
 	profiles := make(map[string][]string)
-	for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity} {
+	for name, tool := range harnessTools(host) {
 		if tool != nil && len(tool.Profiles) > 0 {
 			profiles[name] = tool.Profiles
 		}
@@ -310,15 +318,13 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 			}
 			m.Scopes = info.Scopes
 			m.Profiles = hostProfiles(info.Host)
-			if host := info.Host; host != nil {
-				for name, tool := range map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity, "grok": host.Grok} {
-					// A machine advertises Grok whenever its CLI is installed; it is listed only where it is switched on.
-					if tool != nil && setting.harness(name) == nil {
-						m.Harnesses = append(m.Harnesses, name)
-					}
+			for name, tool := range harnessTools(info.Host) {
+				// A machine advertises Grok whenever its CLI is installed; it is listed only where it is switched on.
+				if tool != nil && setting.harness(name) == nil {
+					m.Harnesses = append(m.Harnesses, name)
 				}
-				slices.Sort(m.Harnesses)
 			}
+			slices.Sort(m.Harnesses)
 		}
 		return m
 	})}
