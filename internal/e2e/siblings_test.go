@@ -60,12 +60,11 @@ func startNode(t *testing.T, ctx context.Context, url, id string) *node {
 }
 
 type pair struct {
-	t      *testing.T
-	ctx    context.Context
-	srv    *server.Server
-	url    string
-	a, b   *node
-	before map[string]int64
+	t    *testing.T
+	ctx  context.Context
+	srv  *server.Server
+	url  string
+	a, b *node
 }
 
 func startPair(t *testing.T, siblingAccess bool) *pair {

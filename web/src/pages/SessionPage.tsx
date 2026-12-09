@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon, harnessName } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { chatPath, command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
+import { chatPath, command, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { setAgentFavorite } from '../agents/profiles'
 import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
