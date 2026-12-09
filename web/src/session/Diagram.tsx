@@ -4,7 +4,7 @@
 // colour: the diagram is drawn in Outpost's own palette, read from the page's tokens.
 
 import { memo, useEffect, useState } from 'react'
-import { usePalette, useTheme } from '../theme'
+import { useTheme } from '../theme'
 import { CodeBlock } from './CodeBlock'
 import { isStaleBuildError, reload } from '../staleBuild'
 import { cleanSvg, refusal, SECURE } from './diagramGuard'
@@ -136,9 +136,8 @@ const explain = (error: unknown) => {
 
 export const Diagram = memo(function Diagram({ source }: { source: string }) {
   const theme = useTheme()
-  const palette = usePalette()
   const text = source.trim()
-  const key = `${theme}/${palette}\n${text}`
+  const key = `${theme}\n${text}`
   const [done, setDone] = useState<{ key: string; result: Result } | null>(null)
   const [showSource, setShowSource] = useState(false)
   const [big, setBig] = useState(false)
@@ -152,7 +151,7 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
     let live = true
     const timer = setTimeout(
       () =>
-        render(text, `${theme}/${palette}`, `diagram-${hash(key)}`).then(
+        render(text, theme, `diagram-${hash(key)}`).then(
           (svg) => {
             const result: Result = { status: 'ready', svg }
             cache.set(key, result)
@@ -172,7 +171,7 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
       live = false
       clearTimeout(timer)
     }
-  }, [key, text, theme, palette, pending])
+  }, [key, text, theme, pending])
 
   return (
     <div className="my-2" data-shape-part="diagram">
