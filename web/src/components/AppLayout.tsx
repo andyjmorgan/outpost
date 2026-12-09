@@ -275,7 +275,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   return (
     <div className={cn('flex h-[var(--app-height,100dvh)] overflow-hidden bg-background text-foreground', IOS && 'fixed inset-x-0 top-[var(--app-top,0px)]')}>
       {open && (
-        <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setOpen(false)} />
+        <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setOpen(false)} />
       )}
       <aside
         id="app-navigation"

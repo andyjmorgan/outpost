@@ -17,14 +17,14 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('fixed inset-0 z-50 bg-black/70 animate-overlay-in', className)}
+    className={cn('fixed inset-0 z-50 bg-black/60 animate-overlay-in', className)}
     {...props}
   />
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
 /** The dimmed backdrop under a side or bottom sheet, which sits above the page's own dialogs. */
-const SheetOverlay = () => <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
+const SheetOverlay = () => <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/30 data-[state=open]:animate-[overlay-in_150ms_ease-out]" />
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
