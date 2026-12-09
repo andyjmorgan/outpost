@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '..
 
 const key = (day: Date) => format(day, 'yyyy-MM-dd')
 const dateLabel = (day: Date, options: Intl.DateTimeFormatOptions) => day.toLocaleDateString(undefined, options)
-const choice = 'min-w-0 h-10 gap-1 px-1'
+const choice = 'min-w-0 h-11 gap-1 px-1 md:h-7'
 
 export function ScheduleDate({ date, onChange }: { date: string; onChange: (day: string) => void }) {
   const today = startOfDay(new Date())
@@ -52,7 +52,7 @@ export function ScheduleDate({ date, onChange }: { date: string; onChange: (day:
                 return <Button key={value} variant={date === value ? 'primary' : 'ghost'} ref={value === (selected < today ? key(today) : date) ? initialDay : undefined}
                   style={i === 0 ? { gridColumnStart: (day.getDay() + 6) % 7 + 1 } : undefined}
                   aria-label={dateLabel(day, { dateStyle: 'full' })} aria-pressed={date === value} aria-current={value === key(today) ? 'date' : undefined}
-                  disabled={day < today} className="h-10 px-0 tabular-nums aria-[current=date]:underline aria-[current=date]:underline-offset-4"
+                  disabled={day < today} className="h-11 px-0 tabular-nums md:h-7 aria-[current=date]:underline aria-[current=date]:underline-offset-4"
                   onClick={() => { onChange(value); setOpen(false) }}>{day.getDate()}</Button>
               })}
             </div>

@@ -209,7 +209,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 </Button>
               </div>
               <textarea id={promptId} ref={promptRef} required value={draft.prompt} onChange={(e) => change({ prompt: e.target.value })} rows={4}
-                className={cn(inputClassName, 'h-auto py-2 leading-5', expanded ? 'min-h-0 flex-1 resize-none' : 'resize-y')}
+                className={cn(inputClassName, 'h-auto py-2 leading-5 md:h-auto', expanded ? 'min-h-0 flex-1 resize-none' : 'resize-y')}
                 placeholder="What should this agent do each time it wakes?" />
             </div>
             </div>}

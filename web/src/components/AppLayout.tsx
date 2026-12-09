@@ -144,7 +144,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
           <button key={hostId} type="button" aria-label={machine} aria-current={current ? 'page' : undefined}
-            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(SUB, 'min-h-8 w-full max-md:min-h-11', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -213,7 +213,7 @@ function FooterLink({ to, name, icon, collapsed, onOpen, end, title, label = nam
       to={to} end={end}
       onClick={onOpen}
       title={title ?? (collapsed ? name : undefined)} aria-label={label}
-      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', className, isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3 max-md:min-h-11', collapsed && 'md:justify-center md:px-0', className, isActive ? 'bg-elevated text-foreground' : ROW_REST)}
     >
       {icon}
       <span className={cn('truncate', collapsed && 'md:hidden')}>{name}</span>

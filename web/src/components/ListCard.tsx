@@ -142,7 +142,7 @@ export function RowGroup({ id, label, count, open, onToggle, container, children
   return (
     <section aria-label={label} data-group={id}>
       <button type="button" aria-expanded={open} onClick={onToggle}
-        className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
+        className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left md:min-h-8 text-xs font-medium text-muted-foreground hover:text-foreground">
         <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
         {label}
         <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
@@ -224,11 +224,11 @@ export function RowMenu({ title, busy, disabled, children }: { title: string; bu
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${title}`} disabled={busy || disabled}>
+        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground md:size-7" aria-label={`Actions for ${title}`} disabled={busy || disabled}>
           {busy ? <LoaderCircle className="animate-spin" /> : <EllipsisVertical />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">{children}</DropdownMenuContent>
+      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
     </DropdownMenu>
   )
 }
