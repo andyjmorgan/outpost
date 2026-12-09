@@ -28,8 +28,8 @@
 /* Boring: plain black and white. Zinc neutrals on white in light, neutrals on true black in
    dark; the .dark class on <html> switches between them. Sage is the one brand hue kept, for the
    primary action, the input focus, links and the on switch. Status hues are saturated against
-   the neutral ground, and always come with a dot, a word or an icon. Text colours reach 4.5:1 on
-   every ground they are used on, except faint-foreground, which is for hints only. */
+   the neutral ground, and always come with a dot, a word or an icon. Every text colour reaches
+   4.5:1 on background, card, elevated and the sidebar; faint-foreground is still the quietest. */
 :root {
   /* The terminal: its own colours, as on iOS (TerminalPalette.swift). */
   --term: #ffffff;
@@ -51,7 +51,7 @@
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
   --muted-foreground: #696971;
-  --faint-foreground: #a1a1aa;
+  --faint-foreground: #6e6e76;
   --accent: #4f735d;
   --accent-strong: #42634f;
   --accent-subtle: #e5ece7;
@@ -83,7 +83,7 @@
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.16);
   --muted-foreground: #a3a3a3;
-  --faint-foreground: #737373;
+  --faint-foreground: #858585;
   --accent: #76947d;
   --accent-strong: #86a18d;
   --accent-subtle: #1a2a20;
