@@ -1,12 +1,15 @@
 //go:build unix
 
-// They drive stand-in CLIs that are shell scripts (testdata), so they need a Unix system.
+// They drive a stand-in CLI that is a script (testdata), so they need a Unix system.
+//
+// What the shared ACP code makes of the stream, of a steer and of the agent's requests is
+// tested in package acp. These tests keep to what is Antigravity's own: its launch arguments,
+// sign-in, session parameters, modes and options.
 
 package antigravity
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
@@ -19,68 +22,6 @@ import (
 func fixture(t *testing.T, extra ...string) *Adapter {
 	t.Helper()
 	return &Adapter{Env: harnesstest.Env(t, "testdata/fakecli", extra...)}
-}
-
-func TestOverlappingSteerAndAnswer(t *testing.T) {
-	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess})
-	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil {
-		t.Fatal("missing identity")
-	}
-	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
-		t.Fatal(err)
-	}
-	if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
-		t.Fatal(e)
-	}
-	if e := harnesstest.Next(t, rt); e.Item == nil || e.Item.Key != "t1" {
-		t.Fatal(e)
-	}
-	if err := rt.Steer(session.TurnInput{Text: "steer"}); err != nil {
-		t.Fatal(err)
-	}
-	// The fixture replies end_turn to the original before opening the question.
-	e := harnesstest.Next(t, rt)
-	if e.Request == nil || len(e.Request.Questions) != 1 {
-		t.Fatalf("early turn end or lost question: %+v", e)
-	}
-	if err := rt.Answer(e.Request.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"word": {"blue"}}}); err != nil {
-		t.Fatal(err)
-	}
-	var text, tool bool
-	for {
-		e = harnesstest.Next(t, rt)
-		if e.Kind == session.EventTurnStarted {
-			t.Fatal("steer opened a second turn")
-		}
-		if e.Item != nil && e.Item.Status == session.ItemCompleted {
-			text = text || e.Item.Type == "assistant_message" && strings.Contains(string(e.Item.Body), "steered blue")
-			tool = tool || e.Item.Type == "tool" && e.Item.Key == "t1" && strings.Contains(string(e.Item.Body), "checkpoint")
-		}
-		if e.Kind == session.EventTurnEnded {
-			break
-		}
-	}
-	if e.Status != session.TurnCompleted || e.Usage == nil || e.Usage.Input != 17 || !tool || !text {
-		t.Fatalf("bad aggregate turn: %+v, tool=%v text=%v", e, tool, text)
-	}
-	var missed *session.TurnEndedError
-	if err := rt.Steer(session.TurnInput{Text: "late"}); !errors.As(err, &missed) {
-		t.Fatalf("late steer: %v", err)
-	}
-	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.Steer(session.TurnInput{Text: "old turn", TurnsEnded: 0}); !errors.As(err, &missed) {
-		t.Fatal("stale steer entered new turn")
-	}
-	if err := rt.Interrupt(); err != nil {
-		t.Fatal(err)
-	}
-	for e = harnesstest.Next(t, rt); e.Kind != session.EventTurnEnded; e = harnesstest.Next(t, rt) {
-	}
-	if e.Status != session.TurnInterrupted {
-		t.Fatal(e)
-	}
 }
 
 func TestResumeForkAndExit(t *testing.T) {
@@ -129,8 +70,6 @@ func TestModelAndUsageCatalog(t *testing.T) {
 	}
 }
 
-// What the shared ACP code makes of the stream is tested in package acp. These tests keep to
-// what is Antigravity's own: its launch arguments, sign-in, session parameters and modes.
 func TestStartupCommands(t *testing.T) {
 	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*acp.Runtime)
 	if !rt.HasSlashCommand("/compact") {
@@ -177,7 +116,7 @@ func TestModelAndEffortOptions(t *testing.T) {
 	}
 }
 
-func TestPermissionModesAndRequests(t *testing.T) {
+func TestPermissionModes(t *testing.T) {
 	a := fixture(t)
 	cwd := testdir.New(t)
 	rt := harnesstest.Open(t, a, session.Session{Cwd: cwd, Mode: session.ModeAsk})
@@ -208,40 +147,6 @@ func TestPermissionModesAndRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 		report(rt, tc.want)
-	}
-
-	// Command permission request merges details from the earlier tool_call and maps allow_always.
-	if err := rt.StartTurn(session.TurnInput{Text: "ask-cmd"}); err != nil {
-		t.Fatal(err)
-	}
-	opened := func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened }
-	req := harnesstest.Until(t, rt, opened).Request
-	if req.Kind != "command" || req.Title != "Run tests" || !strings.Contains(string(req.Detail), "go test ./...") {
-		t.Fatalf("bad command request: %+v %s", req, req.Detail)
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err != nil {
-		t.Fatal(err)
-	}
-	if replied := harnesstest.Said(harnesstest.Rest(t, rt, false)); replied != "perm:p1:allow-always" {
-		t.Fatalf("missing permission outcome: %s", replied)
-	}
-
-	// File-change permission request refuses an unoffered accept_session and cancels cleanly.
-	if err := rt.StartTurn(session.TurnInput{Text: "ask-edit"}); err != nil {
-		t.Fatal(err)
-	}
-	req = harnesstest.Until(t, rt, opened).Request
-	if req.Kind != "file_change" || !strings.Contains(string(req.Detail), "README.md") {
-		t.Fatalf("bad file_change request: %+v %s", req, req.Detail)
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err == nil {
-		t.Fatal("accepted unoffered accept_session option")
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
-		t.Fatal(err)
-	}
-	if events := harnesstest.Rest(t, rt, false); events[len(events)-1].Status != session.TurnInterrupted {
-		t.Fatalf("cancel ended with %v, want interrupted", events[len(events)-1].Status)
 	}
 
 	// Full access launches with --dangerously-skip-permissions.

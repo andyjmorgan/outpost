@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ACP peer with made-up extensions (_fake/...), for the acp package's tests. Reads only stdio."""
+"""ACP peer, standard and with made-up extensions (_fake/...), for the acp package's tests. Reads only stdio."""
 import json
 import os
 import sys
@@ -44,6 +44,29 @@ for line in sys.stdin:
         if word == "hold":
             held = id
             update("tool_call", toolCallId="t1", name="checkpoint", status="in_progress", rawInput={"n": 1})
+        elif word == "steer":
+            # A second prompt while "hold" is running: the first is answered, and this one asks.
+            finish(held)
+            held = id
+            send(id="q1", method="elicitation/create", params={"message": "Choose the word", "mode": "form",
+                 "requestedSchema": {"type": "object", "properties": {"word": {"type": "string"}}, "required": ["word"]}})
+        elif word == "ask-cmd":
+            # The request names only the call: what it is was said in the tool_call before it.
+            held = id
+            update("tool_call", toolCallId="c1", name="run_command", title="Run tests", kind="execute", status="pending",
+                   rawInput={"CommandLine": "go test ./...", "Cwd": os.getcwd()})
+            send(id="p1", method="session/request_permission", params={"sessionId": sid,
+                 "toolCall": {"toolCallId": "c1"},
+                 "options": [{"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+                             {"optionId": "allow-always", "name": "Always allow go test", "kind": "allow_always"},
+                             {"optionId": "reject-once", "name": "Deny", "kind": "reject_once"}]})
+        elif word == "ask-edit":
+            held = id
+            send(id="p2", method="session/request_permission", params={"sessionId": sid,
+                 "toolCall": {"toolCallId": "e1", "name": "edit_file", "kind": "edit", "status": "pending",
+                              "locations": [{"path": os.path.join(os.getcwd(), "README.md")}]},
+                 "options": [{"optionId": "allow-once", "name": "Allow", "kind": "allow_once"},
+                             {"optionId": "reject-once", "name": "Deny", "kind": "reject_once"}]})
         elif word == "ask":
             held, asking = id, True
             text("thinking")
@@ -114,6 +137,20 @@ for line in sys.stdin:
             text("answer " + json.dumps(msg["result"], sort_keys=True))
             finish(held)
         held = None
+    elif method is None and id == "q1":
+        assert msg["result"] == {"action": "accept", "content": {"word": "blue"}}, msg
+        update("tool_call_update", toolCallId="t1", status="completed", rawOutput={"result": "ok"})
+        text("steered ")
+        text("blue")
+        finish(held)
+        held = None
+    elif method is None and id in ("p1", "p2"):
+        # A permission that was not given ends nothing: session/cancel ends the prompt.
+        outcome = msg["result"]["outcome"]
+        if outcome["outcome"] == "selected":
+            text(f"perm:{id}:{outcome['optionId']}")
+            finish(held)
+            held = None
     elif method is None and id == "u1":
         assert msg["error"]["code"] == -32601, msg
         finish(held)

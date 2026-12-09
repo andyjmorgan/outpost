@@ -25,7 +25,8 @@ import (
 )
 
 // fake is a flavour for the stand-in agent and its made-up _fake/ extensions. With plain set
-// it uses none of them, as an agent with no extensions would.
+// it uses none of them, as an agent with no extensions would: what it is asked is Standard's
+// to answer.
 type fake struct {
 	Standard
 	plain bool
@@ -80,7 +81,7 @@ func (f *fake) Steer(rt *Runtime, in session.TurnInput, blocks []Object) error {
 
 func (f *fake) Request(s *State, id json.RawMessage, method string, params json.RawMessage) bool {
 	if f.plain || method != "_fake/ask" {
-		return false
+		return f.Standard.Request(s, id, method, params)
 	}
 	var p struct{ Question string }
 	_ = json.Unmarshal(params, &p)
@@ -95,7 +96,7 @@ func (f *fake) Request(s *State, id json.RawMessage, method string, params json.
 
 func (f *fake) Notification(s *State, method string, params json.RawMessage) bool {
 	if f.plain {
-		return false
+		return f.Standard.Notification(s, method, params)
 	}
 	switch method {
 	case "_fake/wake_started":
@@ -118,7 +119,7 @@ func (f *fake) Update(s *State, update, meta json.RawMessage) bool {
 
 func (f *fake) ForeignUpdate(s *State, sessionID string, update json.RawMessage) bool {
 	if f.plain {
-		return false
+		return f.Standard.ForeignUpdate(s, sessionID, update)
 	}
 	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "from-" + sessionID, ParentKey: s.SessionID(), Type: "subagent", Status: session.ItemRunning, Body: update}})
 	return true
@@ -129,7 +130,7 @@ func (f *fake) ToolCall(s *State, id string, t *Tool, update json.RawMessage) bo
 		Meta map[string]string `json:"_meta"`
 	}
 	if f.plain || json.Unmarshal(update, &u) != nil || u.Meta["fake/tool"] != "search" {
-		return false
+		return f.Standard.ToolCall(s, id, t, update)
 	}
 	// t carries what earlier updates said: this one has no title.
 	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: id, Type: "web_search", Status: t.Status, Body: json.RawMessage(`{"title":"` + t.Title + `"}`)}})
@@ -213,6 +214,48 @@ func TestExtensionRequestAnswered(t *testing.T) {
 	}
 }
 
+// A permission request is shown with what the call it is for has said, in the request or in an
+// earlier tool_call, and takes only the answers the agent offered.
+func TestPermissionRequests(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	opened := func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened }
+
+	// The request names only the call: the command is from the tool_call before it. "For this
+	// session" is the agent's allow_always option.
+	if err := rt.StartTurn(session.TurnInput{Text: "ask-cmd"}); err != nil {
+		t.Fatal(err)
+	}
+	req := harnesstest.Until(t, rt, opened).Request
+	if req.Kind != "command" || req.Title != "Run tests" || !strings.Contains(string(req.Detail), "go test ./...") {
+		t.Fatalf("bad command request: %+v %s", req, req.Detail)
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := harnesstest.Said(harnesstest.Rest(t, rt, false)); got != "perm:p1:allow-always" {
+		t.Fatalf("missing permission outcome: %s", got)
+	}
+
+	// A file change the agent did not offer to allow for the session. "Deny and stop" withdraws
+	// the request and stops the turn.
+	if err := rt.StartTurn(session.TurnInput{Text: "ask-edit"}); err != nil {
+		t.Fatal(err)
+	}
+	req = harnesstest.Until(t, rt, opened).Request
+	if req.Kind != "file_change" || !strings.Contains(string(req.Detail), "README.md") {
+		t.Fatalf("bad file_change request: %+v %s", req, req.Detail)
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err == nil {
+		t.Fatal("accepted unoffered accept_session option")
+	}
+	if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
+		t.Fatal(err)
+	}
+	if events := harnesstest.Rest(t, rt, false); events[len(events)-1].Status != session.TurnInterrupted {
+		t.Fatalf("cancel ended with %v, want interrupted", events[len(events)-1].Status)
+	}
+}
+
 func TestForeignSessionUpdate(t *testing.T) {
 	rt := connect(t, &fake{}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
 	events := harnesstest.Turn(t, rt, "child")
@@ -287,6 +330,66 @@ func TestSteeredFailureOutlastsEndTurn(t *testing.T) {
 	events := harnesstest.Rest(t, rt, true)
 	if end := events[len(events)-1]; end.Status != session.TurnFailed || end.Failure == nil || end.Failure.Message != "steered prompt failed" {
 		t.Fatalf("the failure was lost: %+v", end)
+	}
+}
+
+// The standard way to steer is a second session/prompt while the first is running. The agent
+// may answer the first before it has done with the second: the turn is one turn until every
+// prompt has its reply. What the agent asks with a form in between is a request.
+func TestOverlappingSteerAndAnswer(t *testing.T) {
+	rt := connect(t, &fake{plain: true}, Config{OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown: %s", where) }})
+	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventTurnStarted {
+		t.Fatal(e)
+	}
+	if e := harnesstest.Next(t, rt); e.Item == nil || e.Item.Key != "t1" {
+		t.Fatal(e)
+	}
+	if err := rt.Steer(session.TurnInput{Text: "steer"}); err != nil {
+		t.Fatal(err)
+	}
+	// The stand-in replies end_turn to the original before opening the question.
+	e := harnesstest.Next(t, rt)
+	if e.Request == nil || len(e.Request.Questions) != 1 {
+		t.Fatalf("early turn end or lost question: %+v", e)
+	}
+	if err := rt.Answer(e.Request.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"word": {"blue"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var text, tool bool
+	for {
+		e = harnesstest.Next(t, rt)
+		if e.Kind == session.EventTurnStarted {
+			t.Fatal("steer opened a second turn")
+		}
+		if e.Item != nil && e.Item.Status == session.ItemCompleted {
+			text = text || e.Item.Type == "assistant_message" && strings.Contains(string(e.Item.Body), "steered blue")
+			tool = tool || e.Item.Type == "tool" && e.Item.Key == "t1" && strings.Contains(string(e.Item.Body), "checkpoint")
+		}
+		if e.Kind == session.EventTurnEnded {
+			break
+		}
+	}
+	if e.Status != session.TurnCompleted || e.Usage == nil || e.Usage.Input != 17 || !tool || !text {
+		t.Fatalf("bad aggregate turn: %+v, tool=%v text=%v", e, tool, text)
+	}
+	var missed *session.TurnEndedError
+	if err := rt.Steer(session.TurnInput{Text: "late"}); !errors.As(err, &missed) {
+		t.Fatalf("late steer: %v", err)
+	}
+	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Steer(session.TurnInput{Text: "old turn", TurnsEnded: 0}); !errors.As(err, &missed) {
+		t.Fatal("stale steer entered new turn")
+	}
+	if err := rt.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if events := harnesstest.Rest(t, rt, true); events[len(events)-1].Status != session.TurnInterrupted {
+		t.Fatal(events[len(events)-1])
 	}
 }
 
