@@ -1,7 +1,6 @@
 package peer_test
 
 import (
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"slices"
@@ -108,18 +107,12 @@ func siblingTable(t *testing.T, box2 noise.DHKey, level string, siblingAccess bo
 	return tbl, out
 }
 
-func frameOf(ch uint32, kind byte, payload []byte) []byte {
-	b := make([]byte, 5, 5+len(payload))
-	binary.BigEndian.PutUint32(b, ch)
-	b[4] = kind
-	return append(b, payload...)
-}
-
 func next(t *testing.T, out chan []byte) (byte, []byte) {
 	t.Helper()
 	select {
 	case b := <-out:
-		return b[4], b[5:]
+		_, kind, payload, _ := sc.SplitFrame(b)
+		return kind, payload
 	case <-time.After(5 * time.Second):
 		t.Fatal("nothing sent")
 	}
@@ -130,13 +123,13 @@ func next(t *testing.T, out chan []byte) (byte, []byte) {
 // message under key.
 func open(t *testing.T, tbl *peer.Table, ch uint32, key noise.DHKey) {
 	o, _ := json.Marshal(map[string]any{"v": 1, "sibling": "box2", "pattern": "IK"})
-	tbl.HandleFrame(frameOf(ch, sc.KindOpen, o))
+	tbl.HandleFrame(sc.Frame(ch, sc.KindOpen, o))
 	hs, err := sc.NewHandshake(sc.HandshakeConfig{Pattern: "IK", Initiator: true, Static: key, PeerStatic: tbl.Static.Public, Prologue: sc.SiblingPrologue("box2", "box1")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	msg1, _, _, _ := hs.WriteMessage(nil, nil)
-	tbl.HandleFrame(frameOf(ch, sc.KindHandshake, msg1))
+	tbl.HandleFrame(sc.Frame(ch, sc.KindHandshake, msg1))
 }
 
 // The key a sibling channel proves must be the one the directory lists for the machine the

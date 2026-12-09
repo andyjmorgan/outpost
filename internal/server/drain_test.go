@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"testing"
 	"time"
@@ -30,20 +29,17 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 		// The client speaks first so the host learns its channel once it is registered.
 		clientSend(t, cli, sc.KindOpen, "{}")
 		_, in, err := readHost(ctx, host)
-		if err != nil || len(in) < 5 {
+		ch, _, _, ok := sc.SplitFrame(in)
+		if err != nil || !ok {
 			t.Fatalf("host read: %v", err)
 		}
-		ch := binary.BigEndian.Uint32(in)
 		for i := range frames {
-			out := binary.BigEndian.AppendUint32(nil, ch)
-			out = append(out, sc.KindTransport)
-			out = fmt.Appendf(out, "frame %d", i)
+			out := sc.Frame(ch, sc.KindTransport, fmt.Appendf(nil, "frame %d", i))
 			if err := host.Write(ctx, websocket.MessageBinary, out); err != nil {
 				t.Fatal(err)
 			}
 		}
-		closing := append(binary.BigEndian.AppendUint32(nil, ch), sc.KindClose)
-		if err := host.Write(ctx, websocket.MessageBinary, append(closing, "refused"...)); err != nil {
+		if err := host.Write(ctx, websocket.MessageBinary, sc.Frame(ch, sc.KindClose, []byte("refused"))); err != nil {
 			t.Fatal(err)
 		}
 		for i := range frames {
@@ -61,7 +57,7 @@ func TestQueuedFramesReachTheClientBeforeTheClose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(in) >= 5 && binary.BigEndian.Uint32(in) == ch && in[4] == sc.KindClose {
+			if got, kind, _, ok := sc.SplitFrame(in); ok && got == ch && kind == sc.KindClose {
 				break
 			}
 		}

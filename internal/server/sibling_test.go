@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -111,10 +110,7 @@ func (h *relayHost) reply(t *testing.T, id string) *wire.Message {
 }
 
 func (h *relayHost) sendFrame(ch uint32, kind byte, payload []byte) {
-	b := make([]byte, 5, 5+len(payload))
-	binary.BigEndian.PutUint32(b, ch)
-	b[4] = kind
-	_ = h.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...))
+	_ = h.ws.Write(context.Background(), websocket.MessageBinary, sc.Frame(ch, kind, payload))
 }
 
 func (h *relayHost) dial(ch uint32, target string) {
@@ -126,7 +122,8 @@ func (h *relayHost) frame(t *testing.T) (uint32, byte, []byte) {
 	t.Helper()
 	select {
 	case b := <-h.frames:
-		return binary.BigEndian.Uint32(b), b[4], b[5:]
+		ch, kind, payload, _ := sc.SplitFrame(b)
+		return ch, kind, payload
 	case <-time.After(5 * time.Second):
 		t.Fatal("no frame")
 	}
@@ -137,7 +134,8 @@ func (h *relayHost) noFrame(t *testing.T, wait time.Duration) {
 	t.Helper()
 	select {
 	case b := <-h.frames:
-		t.Fatalf("an unexpected frame: kind %d %q", b[4], b[5:])
+		_, kind, payload, _ := sc.SplitFrame(b)
+		t.Fatalf("an unexpected frame: kind %d %q", kind, payload)
 	case <-time.After(wait):
 	}
 }

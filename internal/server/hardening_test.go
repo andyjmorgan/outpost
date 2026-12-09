@@ -464,7 +464,7 @@ func TestWakesGoToAMachineOnceItHasProved(t *testing.T) {
 // ticketAs buys a socket ticket with token, as a client that says it is of clientType.
 func (h *harness) ticketAs(token, clientType string) string {
 	h.t.Helper()
-	req, _ := http.NewRequest("POST", h.srv.URL+"/api/v2/ws-ticket", nil)
+	req, _ := http.NewRequest("POST", h.srv.URL+sc.TicketPath, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	if clientType != "" {
 		req.Header.Set("X-Outpost-Client", clientType)
