@@ -58,7 +58,7 @@ func (t *Tool) Changes(failure string) Object {
 		if d.Old != nil {
 			old = *d.Old
 		}
-		room := min(itemTextLimit, left)
+		room := min(TextLimit, left)
 		var diff string
 		// A client draws an added or deleted file from its whole text, not from a diff. A file
 		// that was there and empty is changed, not added.
@@ -385,7 +385,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 	case "edit", "delete", "move":
@@ -405,7 +405,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 	case "switch_mode":
@@ -428,7 +428,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 		if len(textParts) > 0 {
@@ -706,7 +706,7 @@ func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
 	if rt.flavour.ToolCall(&State{rt}, id, t, raw) {
 		return
 	}
-	out, cut := boundedTail(t.Output)
+	out, cut := Tail(t.Output)
 	if len(t.Diffs) > 0 {
 		failure := ""
 		if t.Status == session.ItemFailed {
@@ -725,11 +725,7 @@ func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
 			return
 		}
 	}
-	var input any = t.Input
-	if len(t.Input) > itemTextLimit {
-		input = Object{"omitted": true, "bytes": len(t.Input)}
-	}
-	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": BoundedInput(t.Input), "output": out, "isError": t.Status == session.ItemFailed})
 }
 
 // closeTools settles each tool call the agent never finished reporting: one cut off by an
@@ -755,18 +751,34 @@ func (rt *Runtime) unknown(where string, raw json.RawMessage) {
 	}
 }
 
-// Leave room for escaped JSON strings and the other fields of a persisted item.
-const itemTextLimit = session.MaxItemBody / 12
+// TextLimit is the most text one field of an item holds. It leaves room for escaped JSON
+// strings and the other fields of a persisted item.
+const TextLimit = session.MaxItemBody / 12
 
-func boundedTail(s string) (string, bool) {
-	if len(s) <= itemTextLimit {
+// Tail is s, or the end of it that fits an item, which is where a command's result is, and
+// whether it was cut.
+func Tail(s string) (string, bool) {
+	if len(s) <= TextLimit {
 		return s, false
 	}
-	n := len(s) - itemTextLimit
+	n := len(s) - TextLimit
 	for !utf8.RuneStart(s[n]) {
 		n++
 	}
 	return "…" + s[n:], true
+}
+
+// BoundedInput is a tool's input, or a note of its size when it is too big to keep. Input
+// that is JSON already is measured as it came.
+func BoundedInput(input any) any {
+	raw, ok := input.(json.RawMessage)
+	if !ok {
+		raw, _ = json.Marshal(input)
+	}
+	if len(raw) > TextLimit {
+		return Object{"omitted": true, "bytes": len(raw)}
+	}
+	return input
 }
 
 // Split long assistant responses on UTF-8 boundaries so the session store
@@ -780,7 +792,7 @@ func (rt *Runtime) appendText(kind, delta string) {
 			rt.textKey = wire.NewUUID()
 			rt.textKind = kind
 		}
-		n := min(len(delta), itemTextLimit-len(rt.text))
+		n := min(len(delta), TextLimit-len(rt.text))
 		if n < len(delta) {
 			for n > 0 && !utf8.RuneStart(delta[n]) {
 				n--

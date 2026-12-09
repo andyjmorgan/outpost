@@ -257,7 +257,7 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 // write adds to the message or reasoning a sub-agent is writing. A long one is cut into items
 // that can each be kept.
 func (f *flavour) write(s *acp.State, a *agent, kind, delta string) {
-	if a.textKind != kind || len(a.text)+len(delta) > textLimit {
+	if a.textKind != kind || len(a.text)+len(delta) > acp.TextLimit {
 		f.finishText(s, a)
 	}
 	if a.textKey == "" {

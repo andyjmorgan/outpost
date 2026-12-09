@@ -465,7 +465,7 @@ func TestUnifiedDiff(t *testing.T) {
 		// Part of a file, neither side ending in a newline: nothing is said about the end.
 		{"x\ny", "x\nz", 5, 5, "@@ -5,2 +5,2 @@\n x\n-y\n+z\n"},
 	} {
-		if got := unified(c.old, c.new, c.oldLine, c.newLn, itemTextLimit); got != c.want {
+		if got := unified(c.old, c.new, c.oldLine, c.newLn, TextLimit); got != c.want {
 			t.Errorf("unified(%q, %q) = %q", c.old, c.new, got)
 		}
 	}
@@ -489,7 +489,7 @@ func TestFileChangesShareOneAllowance(t *testing.T) {
 		t.Fatalf("body is %d bytes of %d: %v", len(body), session.MaxItemBody, err)
 	}
 	changes := tool.Changes("")["changes"].([]Object)
-	if first := changes[0]["diff"].(string); changes[0]["kind"] != "add" || !strings.HasSuffix(first, "\n") || len(first) > itemTextLimit {
+	if first := changes[0]["diff"].(string); changes[0]["kind"] != "add" || !strings.HasSuffix(first, "\n") || len(first) > TextLimit {
 		t.Errorf("first change: %v, %d bytes", changes[0]["kind"], len(first))
 	}
 	if last := changes[len(changes)-1]; last["kind"] != "update" {

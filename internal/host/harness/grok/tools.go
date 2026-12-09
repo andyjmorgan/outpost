@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
@@ -225,10 +224,10 @@ func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, 
 		if server != "" {
 			from = server
 		}
-		send("tool", status, object{"name": cmp.Or(name, "MCP tool"), "server": from, "input": bounded(c.input["tool_input"]), "output": clip(text), "isError": failed || out.IsError})
+		send("tool", status, object{"name": cmp.Or(name, "MCP tool"), "server": from, "input": acp.BoundedInput(c.input["tool_input"]), "output": clip(text), "isError": failed || out.IsError})
 
 	default:
-		send("tool", status, object{"name": cmp.Or(c.label, c.name, t.Title, "Grok tool"), "server": nil, "input": bounded(c.input), "output": clip(cmp.Or(c.text, readable(c.out))), "isError": failed})
+		send("tool", status, object{"name": cmp.Or(c.label, c.name, t.Title, "Grok tool"), "server": nil, "input": acp.BoundedInput(c.input), "output": clip(cmp.Or(c.text, readable(c.out))), "isError": failed})
 	}
 }
 
@@ -265,7 +264,7 @@ func (c *call) command(status string) (object, string) {
 			status = session.ItemFailed
 		}
 	}
-	output, cut := tail(text)
+	output, cut := acp.Tail(text)
 	body := object{"command": out.Command, "output": output, "outputTruncated": cut || out.Truncated, "exitCode": exit}
 	if out.Dir != "" {
 		body["cwd"] = out.Dir
@@ -309,30 +308,8 @@ func readable(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// Leave room for escaped JSON strings and the other fields of a persisted item.
-const textLimit = session.MaxItemBody / 12
-
-// tail keeps the end of s, which is where a command's result is.
-func tail(s string) (string, bool) {
-	if len(s) <= textLimit {
-		return s, false
-	}
-	n := len(s) - textLimit
-	for !utf8.RuneStart(s[n]) {
-		n++
-	}
-	return "…" + s[n:], true
-}
-
+// clip is the end of s that fits an item.
 func clip(s string) string {
-	s, _ = tail(s)
+	s, _ = acp.Tail(s)
 	return s
-}
-
-// bounded is a tool's input, or a note of its size when it is too big to keep.
-func bounded(input any) any {
-	if raw, _ := json.Marshal(input); len(raw) > textLimit {
-		return object{"omitted": true, "bytes": len(raw)}
-	}
-	return input
 }
