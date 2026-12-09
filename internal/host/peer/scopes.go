@@ -43,6 +43,9 @@ var methodScope = map[string]string{
 	wire.MethodAgentsDelete:         ScopeSteer, // without admin, only at the revision read (agent/definition.go)
 	wire.MethodAgentsSaveDefinition: ScopeAdmin,
 	wire.MethodAgentsSetFavorite:    ScopeAdmin,
+	// Deleting completed sessions is the owner's setting, applied by their browser.
+	wire.MethodTidyGet:              ScopeView,
+	wire.MethodTidySet:              ScopeAdmin,
 	wire.MethodAgentsReadDefinition: ScopeSteer, // without admin, named agents only
 	wire.MethodSessionSubscribe:     ScopeView,
 	wire.MethodSessionPage:          ScopeView,

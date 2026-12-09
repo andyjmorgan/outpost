@@ -216,6 +216,9 @@ type Session struct {
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
 	// Reminder is the owner's reminder about this session, while one is set.
 	Reminder *Reminder `json:"reminder,omitempty"`
+	// OwnedWorktree is the worktree this machine made for the session (tidy.go). Only the
+	// host sets it, when it makes one: a client's git field never makes a session an owner.
+	OwnedWorktree *wire.SessionOwnedWorktree `json:"ownedWorktree,omitempty"`
 }
 
 // ForkedFrom says where a forked session came from. The fork carries the source's conversation

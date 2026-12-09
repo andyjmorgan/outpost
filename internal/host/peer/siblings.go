@@ -50,6 +50,7 @@ var SiblingTerminal = set(
 var SiblingNever = set(
 	wire.MethodToolsUpdate, wire.MethodAgentsDelete, wire.MethodAgentsSaveDefinition, wire.MethodAgentsSetFavorite, wire.MethodSessionDebug,
 	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet, wire.MethodAuthToken,
+	wire.MethodTidyGet, wire.MethodTidySet,
 )
 
 // Session command kinds (wire.MethodCommand's op). All of them need steer.

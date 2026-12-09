@@ -154,6 +154,7 @@ Session {
   forkedFrom?: { sessionId, title, itemId?, turnId, nativeId, nativeTurnId?, inexact? }   // "Forking", section 5
   preparation?: { key, attempt, branch, from, startedAt, reportedAt, phase, error?, fetchFailed?, ... }
                              // a worktree still being set up ("Commands", section 5)
+  ownedWorktree?: { repo, path, branch }   // a worktree the machine made for it ("Tidy-up", section 5)
 }
 ```
 
@@ -435,7 +436,7 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'session.configure' { mode?, plan?, model?, effort? }
   | 'session.reload' {}
   | 'session.archive' { archived? }       // archived: false un-archives
-  | 'session.delete'
+  | 'session.delete'  { ifCompletedBy? }   // refused (conflict) unless completed at or before this time
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
@@ -450,6 +451,30 @@ archive. Active and queued turns become interrupted, pending requests are cancel
 background work stops. History and files remain. Reopening only clears `archivedAt`; the next
 message resumes the saved conversation in a fresh process. Sending a message also reopens the
 session. Inspecting a completed session returns stored details without starting a process.
+
+### Tidy-up
+
+A host advertising `tidy.set` tidies up after sessions. `ownedWorktree` is set only where the
+machine made the worktree itself (`session.start` with `worktree`, a background setup, a GitHub
+start), never from a client's `git`, and a fork copies it. Sessions from before it was recorded
+are given theirs once, when `git worktree list` shows the folder as a worktree of the repository
+on the session's branch, under `<repo>/.claude/worktrees/`.
+
+- Deleting a session always succeeds. After it commits and the session's process has exited, the
+  machine runs `git worktree remove` (never `--force`) on its `ownedWorktree`, unless the session
+  was working or another session works in that folder. A folder git refuses (changes, untracked
+  files) is left where it is. Branches are never deleted. The CLI's own transcript stays on disk.
+- At start the machine runs `git worktree prune` on the repositories it made worktrees in and on
+  its GitHub clones.
+- `tidy.set { days, revision }` (admin) sets how many days after completion sessions are deleted:
+  0 (never), 7, 14, 30 or 90. A browser applies the account's `sessionRetentionDays` and
+  `sessionRetentionRevision` (section 10a) on every connection and when it changes; the machine
+  ignores an older revision. `tidy.get` (view) answers `{ days, revision, changedAt?, lastRun? }`.
+- Ten minutes after start, then every 24 hours (±1 hour), the machine deletes up to 100 completed
+  sessions, oldest first, whose `archivedAt` is more than `days` ago, through `session.delete`
+  with `ifCompletedBy`, so one reopened meanwhile stays. Nothing is deleted within a day of the
+  setting changing, a run is skipped when the clock is earlier than the last one, and named
+  agents and sessions still setting up are never deleted.
 
 A host advertising `session.worktreeDraft` accepts `worktree.background: true` by saving the
 session and its first prompt before starting Git. Follow the session's optional `preparation`
@@ -1185,6 +1210,8 @@ Preferences {
   mcp: boolean                                                   // default: false; the Outpost MCP setting (AGENTS.md, "MCP service")
   mcpSteer: boolean                                              // default: false
   mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
+  sessionRetentionDays: 0 | 7 | 14 | 30 | 90                     // default: 0 (never); "Tidy-up", section 5
+  sessionRetentionRevision?: number                              // set by the server on each change to sessionRetentionDays
 }
 ```
 
@@ -1262,6 +1289,7 @@ worktree_drafts(session_id PK, payload)
 agent_documents(session_id PK, document)
 agent_pending_wakes(id PK, session_id, token UNIQUE, due_at, caller, message)
 agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision)
+host_settings(key PK, value)     // JSON: the tidy-up setting, its last run, one-off markers
 ```
 
 The schema is in `internal/host/session/store.go`. Attachments are not in it: an image a client

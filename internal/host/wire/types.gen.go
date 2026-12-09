@@ -981,6 +981,32 @@ type MCPSetting struct {
 	Revision *int64 `json:"revision,omitempty"`
 }
 
+// The account's preference sessionRetentionDays, as a browser applies it.
+type TidySetting struct {
+	// Delete completed sessions this many days after they were marked complete: 0 (never), 7,
+	// 14, 30 or 90.
+	Days int64 `json:"days"`
+	// The account's sessionRetentionRevision, assigned by the server on each change; a machine
+	// ignores one older than the last it took.
+	Revision int64 `json:"revision"`
+}
+
+type TidyState struct {
+	// 0 is never.
+	Days int64 `json:"days"`
+	// The last setting revision the machine took.
+	Revision int64 `json:"revision"`
+	// When the setting last changed here. Nothing is deleted before a day after it.
+	ChangedAt *string  `json:"changedAt,omitempty"`
+	LastRun   *TidyRun `json:"lastRun,omitempty"`
+}
+
+type TidyRun struct {
+	At string `json:"at"`
+	// Completed sessions deleted.
+	Deleted int64 `json:"deleted"`
+}
+
 type GrantsListResult struct {
 	Grants []ClientKey `json:"grants"`
 	// The owner's other machines this one may talk to, as a browser last set them
@@ -1086,9 +1112,10 @@ type Session struct {
 	UpdatedAt  string  `json:"updatedAt"`
 	ArchivedAt *string `json:"archivedAt"`
 	// When an explicit harness reload last succeeded.
-	ReloadedAt *string            `json:"reloadedAt,omitempty"`
-	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
-	Reminder   *SessionReminder   `json:"reminder,omitempty"`
+	ReloadedAt    *string               `json:"reloadedAt,omitempty"`
+	ForkedFrom    *SessionForkedFrom    `json:"forkedFrom,omitempty"`
+	Reminder      *SessionReminder      `json:"reminder,omitempty"`
+	OwnedWorktree *SessionOwnedWorktree `json:"ownedWorktree,omitempty"`
 }
 
 // Set on a named agent's permanent session.
@@ -1156,6 +1183,13 @@ type SessionFailure struct {
 	Class   string  `json:"class"`
 	Message string  `json:"message"`
 	ResetAt *string `json:"resetAt,omitempty"`
+}
+
+type SessionOwnedWorktree struct {
+	// The repository's main folder.
+	Repo   string `json:"repo"`
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
 }
 
 type PendingRequest struct {

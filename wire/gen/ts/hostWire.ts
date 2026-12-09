@@ -1312,6 +1312,46 @@ export interface McpSetting {
     steer: boolean;
 }
 
+/**
+ * The account's preference sessionRetentionDays, as a browser applies it.
+ */
+export interface TidySetting {
+    /**
+     * Delete completed sessions this many days after they were marked complete: 0 (never), 7,
+     * 14, 30 or 90.
+     */
+    days: number;
+    /**
+     * The account's sessionRetentionRevision, assigned by the server on each change; a machine
+     * ignores one older than the last it took.
+     */
+    revision: number;
+}
+
+export interface TidyState {
+    /**
+     * When the setting last changed here. Nothing is deleted before a day after it.
+     */
+    changedAt?: string;
+    /**
+     * 0 is never.
+     */
+    days:     number;
+    lastRun?: TidyRun;
+    /**
+     * The last setting revision the machine took.
+     */
+    revision: number;
+}
+
+export interface TidyRun {
+    at: string;
+    /**
+     * Completed sessions deleted.
+     */
+    deleted: number;
+}
+
 export interface GrantsListResult {
     grants: ClientKey[];
     /**
@@ -1427,6 +1467,7 @@ export interface Session {
     mode:           SessionMode;
     model:          null | string;
     nativeId:       null | string;
+    ownedWorktree?: SessionOwnedWorktree;
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
@@ -1561,6 +1602,15 @@ export interface SessionFailure {
     class:    string;
     message:  string;
     resetAt?: string;
+}
+
+export interface SessionOwnedWorktree {
+    branch: string;
+    path:   string;
+    /**
+     * The repository's main folder.
+     */
+    repo: string;
 }
 
 export interface PendingRequest {
@@ -2631,6 +2681,8 @@ export interface HostMethods {
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };
     "mcp.set": { params: McpSetting; result: McpState };
+    "tidy.get": { params: undefined; result: TidyState };
+    "tidy.set": { params: TidySetting; result: TidyState };
     "machines.set": { params: TrustedMachines; result: TrustedMachines };
     "sessions.watch": { params: undefined; result: SessionsWatchResult };
     "sessions.folders": { params: SessionsFoldersParams | undefined; result: SessionsFoldersResult };

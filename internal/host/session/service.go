@@ -73,6 +73,19 @@ type Service struct {
 	DiscardGitHub      func(ctx context.Context, repo, branch, key string) error
 	DiscardPreparation func(context.Context, string, string, string) error
 	setupWorkers       sync.WaitGroup
+	// RemoveWorktree removes a deleted session's own worktree, never forcing; PruneWorktrees
+	// drops a repository's records of worktrees whose folders are gone; IsOwnWorktree
+	// recognises a worktree this machine made, for sessions from before it recorded them; and
+	// Clones lists the GitHub clones it keeps (tidy.go). Nil leaves worktrees alone.
+	RemoveWorktree func(ctx context.Context, repo, path string) error
+	PruneWorktrees func(ctx context.Context, repo string) error
+	IsOwnWorktree  func(ctx context.Context, repo, path, branch string) bool
+	Clones         func() []string
+	tidyMu         sync.Mutex // one change to the tidy-up's setting or record at a time
+	tidyStop       chan struct{}
+	tidyStopOnce   sync.Once
+	tidyStarting   sync.Once
+	tidyWorkers    sync.WaitGroup
 	// Folder checks a new session's folder and returns it cleaned (FolderCheck). Nil takes
 	// the folder as given.
 	Folder func(path string) (string, error)
@@ -208,7 +221,7 @@ func (s *Service) adapter(harness, profile string) Adapter {
 
 // New returns a service over store. Call Recover before serving clients.
 func New(store *Store, adapters ...Adapter) *Service {
-	s := &Service{pullRefresh: make(chan struct{}, 1), store: store, hub: newHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
+	s := &Service{pullRefresh: make(chan struct{}, 1), tidyStop: make(chan struct{}), store: store, hub: newHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
 	for _, a := range adapters {
 		s.AddProfile("", a)
 	}
@@ -526,6 +539,14 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		w.Changes = append(w.Changes, touch(sess))
 	case "session.delete":
+		// The tidy-up deletes a session only while it is still complete since the time it saw.
+		var a struct {
+			IfCompletedBy *time.Time `json:"ifCompletedBy"`
+		}
+		_ = json.Unmarshal(cmd.Args, &a)
+		if a.IfCompletedBy != nil && (sess.ArchivedAt == nil || sess.ArchivedAt.After(*a.IfCompletedBy)) {
+			return 0, errf("conflict", "this session was reopened")
+		}
 		// The session's wakes and its reminder go with it.
 		pendingWakeTokens, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=? UNION ALL SELECT token FROM session_reminders WHERE session_id=?", sess.ID, sess.ID)
 		w.Changes = append(w.Changes, Removed{SessionID: sess.ID})
@@ -562,6 +583,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	if cmd.Op == "session.delete" {
 		l.loaded, l.keys = false, map[string]string{}
+		// Its worktree goes once its process has exited, when git agrees (tidy.go).
+		s.tidyWorktree(sess, l.retiring)
 	}
 	for _, f := range after {
 		l.effects.push(f)
@@ -696,6 +719,7 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 	} else if existing != nil {
 		return 0, errf("conflict", "that session already exists")
 	}
+	var owned *wire.SessionOwnedWorktree
 	if a.Worktree != nil && !a.Worktree.Background {
 		branch := strings.TrimSpace(a.Worktree.Branch)
 		if branch == "" {
@@ -709,12 +733,13 @@ func (s *Service) start(ctx context.Context, cmd Command, may Allowed) (int64, e
 			return 0, errf("invalid", "%s", err.Error())
 		}
 		a.Cwd, a.Git = path, &Git{Repo: repo, Branch: &branch, Worktree: &path}
+		owned = &wire.SessionOwnedWorktree{Repo: repo, Path: path, Branch: branch}
 	}
 	l.loaded = true
 	now := time.Now().UTC()
 	sess := &Session{ID: a.SessionID, Harness: a.Harness, Profile: a.Profile, Title: a.Title, Cwd: a.Cwd, Git: a.Git, Model: a.Model, Effort: a.Effort,
 		Mode: a.Mode, Plan: a.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External,
-		CreatedAt: now, UpdatedAt: now}
+		CreatedAt: now, UpdatedAt: now, OwnedWorktree: owned}
 	s.seedRepositories(ctx, sess, github)
 	if sess.Title != nil && strings.TrimSpace(*sess.Title) != "" {
 		sess.TitleBy = "user" // named when it was started

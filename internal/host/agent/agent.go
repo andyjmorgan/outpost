@@ -277,6 +277,10 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.PrepareGitHub = a.git.PrepareGitHub
 	svc.GitHubFolder = a.git.GitHubFolder
 	svc.DiscardGitHub = a.git.DiscardGitHub
+	svc.RemoveWorktree = a.git.RemoveWorktree
+	svc.PruneWorktrees = a.git.PruneWorktrees
+	svc.IsOwnWorktree = a.git.IsOwnWorktree
+	svc.Clones = a.git.GitHubClones
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)

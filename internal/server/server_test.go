@@ -484,6 +484,47 @@ func TestPreferencesPreserveUnknownNumbers(t *testing.T) {
 	}
 }
 
+// How long machines keep completed sessions is one of the choices the apps offer, and each
+// change moves a revision the server alone assigns, so machines can refuse an older one.
+func TestSessionRetentionPreference(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/preferences"
+	var p struct {
+		SessionRetentionDays     *int64
+		SessionRetentionRevision int64
+	}
+	_, body := h.do("GET", path, "web:alice", "")
+	json.Unmarshal([]byte(body), &p)
+	if p.SessionRetentionDays == nil || *p.SessionRetentionDays != 0 || p.SessionRetentionRevision != 0 {
+		t.Fatalf("by default: %s", body)
+	}
+	for _, bad := range []string{`3`, `"30"`, `30.5`, `-7`, `true`} {
+		if code, _ := h.do("PUT", path, "web:alice", `{"sessionRetentionDays":`+bad+`}`); code != 422 {
+			t.Fatalf("%s days: %d", bad, code)
+		}
+	}
+	if code, _ := h.do("PUT", path, "web:alice", `{"sessionRetentionRevision":99999999999999}`); code != 422 {
+		t.Fatalf("a client set the revision: %d", code)
+	}
+	code, body := h.do("PUT", path, "web:alice", `{"sessionRetentionDays":30}`)
+	json.Unmarshal([]byte(body), &p)
+	first := p.SessionRetentionRevision
+	if code != 200 || *p.SessionRetentionDays != 30 || first == 0 {
+		t.Fatalf("30 days: %d %s", code, body)
+	}
+	_, body = h.do("PUT", path, "web:alice", `{"quiet":false}`)
+	json.Unmarshal([]byte(body), &p)
+	if p.SessionRetentionRevision != first {
+		t.Fatalf("another setting moved the revision: %s", body)
+	}
+	_, body = h.do("PUT", path, "web:alice", `{"sessionRetentionDays":null}`)
+	p.SessionRetentionDays = nil
+	json.Unmarshal([]byte(body), &p)
+	if *p.SessionRetentionDays != 0 || p.SessionRetentionRevision <= first {
+		t.Fatalf("back to the default: %s", body)
+	}
+}
+
 func TestPreferencesBelongToTheAccount(t *testing.T) {
 	h := newHarness(t)
 	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {
