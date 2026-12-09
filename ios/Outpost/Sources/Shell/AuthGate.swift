@@ -63,7 +63,7 @@ struct LoginScreen: View {
             Spacer()
             VStack(spacing: 0) {
                 Image("BrandMark").resizable().scaledToFit().frame(width: 64, height: 64)
-                Text("Welcome back").opFont(.title2).foregroundStyle(c.foreground).padding(.top, 24)
+                Text("Welcome").opFont(.title2).foregroundStyle(c.foreground).padding(.top, 24)
                 Text("Sign in to reach your machines").opFont(.footnote).foregroundStyle(c.mutedForeground).padding(.top, 6)
                 HStack(spacing: 16) {
                     ForEach(Auth.Provider.offered) { provider in
