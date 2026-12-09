@@ -80,7 +80,7 @@ function FileRow({ file, load, readFile, version, shown = true }: { file: Change
                 type="button"
                 aria-pressed={view === v}
                 onClick={() => setView(v)}
-                className={cn('cursor-pointer rounded-md px-2 py-0.5 font-medium', view === v ? 'bg-elevated text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                className={cn('cursor-pointer rounded-md px-2 py-0.5 font-medium', view === v ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:text-foreground')}
               >
                 {v === 'changes' ? 'Changes' : 'File'}
               </button>
