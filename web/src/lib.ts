@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { format, formatDistanceToNowStrict, isValid } from 'date-fns'
+import { addDays, format, formatDistanceToNowStrict, isSameDay, isValid } from 'date-fns'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export function cn(...inputs: ClassValue[]) {
@@ -23,6 +23,11 @@ export function absoluteTime(value?: string | null): string {
   if (!value) return '—'
   const d = new Date(value)
   return isValid(d) ? format(d, 'yyyy-MM-dd HH:mm:ss') : '—'
+}
+
+/** Whether a time falls today or tomorrow by this computer's calendar, for a label that says so. Null for any other day. */
+export function nearDay(at: Date, now: Date): 'today' | 'tomorrow' | null {
+  return isSameDay(at, now) ? 'today' : isSameDay(at, addDays(now, 1)) ? 'tomorrow' : null
 }
 
 /** Initials for an avatar: two letters from the name, else the first letter of the email. */

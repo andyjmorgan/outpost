@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Pencil, Power, Timer, X } from 'lucide-react'
-import { addDays, differenceInMinutes, format, isSameDay } from 'date-fns'
 import { toast } from 'sonner'
 import { cancelWake, readSchedule, saveSchedule } from '../agents/profiles'
 import type { ScheduleState } from '../agents/schedule'
-import { triggerLists, type ScheduleTrigger, type WakeTrigger } from '../agents/triggers'
+import { triggerLists, when, type ScheduleTrigger, type WakeTrigger } from '../agents/triggers'
 import { useAgentEditor } from '../agents/useAgentEditor'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SessionIcon } from '../components/HarnessIcon'
@@ -20,18 +19,6 @@ import { DropdownMenuItem } from '../ui/components/dropdown-menu'
 
 type Host = Activity['hosts'][number]
 type Source = { row: ActivityRow; host: Host }
-
-/** A time as a row shows it: "in 25 minutes", "today 14:00", "tomorrow 09:00", "Fri 10:00". */
-export function when(at: Date, now = new Date()): string {
-  const minutes = differenceInMinutes(at, now)
-  if (minutes < 1) return 'due now'
-  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? '' : 's'}`
-  const clock = format(at, 'HH:mm')
-  if (isSameDay(at, now)) return `today ${clock}`
-  if (isSameDay(at, addDays(now, 1))) return `tomorrow ${clock}`
-  if (minutes < 6 * 24 * 60) return `${format(at, 'EEE')} ${clock}`
-  return format(at, 'd MMM HH:mm')
-}
 
 /** A group that starts open. Which are folded matters to nothing else, so each keeps it. */
 function Group(props: { label: string; count: number; children: ReactNode }) {
