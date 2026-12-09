@@ -36,7 +36,7 @@ type command struct {
 // agent is one sub-agent: one spawn_subagent call.
 type agent struct {
 	key, parent string // its subagent item, and the sub-agent item that one is under, if any
-	id, child   string // Grok's subagent id, and its session's
+	id          string // Grok's subagent id
 	owner       string // the session that spawned it
 	title, kind string
 	model       string
@@ -213,7 +213,7 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 	_ = json.Unmarshal(update, &u)
 	if a := f.agents[u.Meta.Call]; u.SessionUpdate == "user_message_chunk" && a != nil && !a.done {
 		// What the sub-agent was asked, under the call that asked it.
-		f.children[sessionID], a.child = a, sessionID
+		f.children[sessionID] = a
 		a.prompt = cmp.Or(a.prompt, u.Content.Text)
 		f.describe(s, a, f.spawns[sessionID])
 		return true

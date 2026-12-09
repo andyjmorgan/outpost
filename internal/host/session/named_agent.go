@@ -90,9 +90,6 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 			return nil, errf("invalid", "Plan is only available for Claude Code, Gemini and Grok")
 		}
 	}
-	if err := checkPolicy(adapter, mode, plan); err != nil {
-		return nil, err
-	}
 	model := currentModel
 	if settings.Model != nil {
 		model = *settings.Model
