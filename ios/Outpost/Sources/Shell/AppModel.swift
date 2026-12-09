@@ -14,6 +14,13 @@ final class AppModel {
     let preferences: AccountPreferences
     let usage: UsageStore
     let favorites = FavoriteAgents()
+    /// The server's grok switch: Grok is offered for new work only while it is on.
+    private(set) var grok = false {
+        didSet {
+            usage.grok = grok
+            if grok, !oldValue { Task { await usage.load() } }
+        }
+    }
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
@@ -105,6 +112,11 @@ final class AppModel {
         activity.resume()
         usage.start()
         Task { await preferences.refresh() }
+        Task { await refreshFeatures() }
+    }
+
+    func refreshFeatures() async {
+        if let features = try? await transport.relay.features() { grok = features["grok"] == true }
     }
 
     func pause() {

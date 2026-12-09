@@ -927,7 +927,7 @@ struct ResolvedRequestRow: View {
         case "question":
             if decision == "accept" { return "Answered" }
             return request.resolution?.feedback?.isEmpty == false ? "Discussed" : "Skipped"
-        case "plan": return decision == "accept" ? "Plan approved" : "Kept planning"
+        case "plan": return ["accept": "Plan approved", "cancel": "Plan abandoned"][decision] ?? "Kept planning"
         default:
             if request.kind == "elicitation" {
                 let accepted = request.detail["url"]?.stringValue != nil ? "Acknowledged" : "Submitted"

@@ -39,6 +39,7 @@ final class SessionScreenModel {
     private(set) var hostname: String?
     private(set) var capabilities: Set<String> = []
     private(set) var antigravityModes: [SessionMode]?
+    private(set) var grokModes: [SessionMode]?
     private(set) var answering: Set<String> = []
     var error: String?
     var commit: CommitRef?
@@ -103,7 +104,11 @@ final class SessionScreenModel {
     var session: Session? { view.state.session }
 
     func permissionModes(for harness: String) -> [SessionMode]? {
-        harness == "antigravity" ? antigravityModes : nil
+        switch harness {
+        case "antigravity": antigravityModes
+        case "grok": grokModes
+        default: nil
+        }
     }
 
     var opensCommits: Bool {
@@ -174,6 +179,7 @@ final class SessionScreenModel {
             hostname = info.host?.hostname
             capabilities = Set(info.host?.capabilities ?? [])
             antigravityModes = info.host?.antigravity?.permissionModes
+            grokModes = info.host?.grok?.permissionModes
             attached = conn
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))

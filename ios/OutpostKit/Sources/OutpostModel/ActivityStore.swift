@@ -33,6 +33,9 @@ public struct ActivityHost: Equatable, Sendable {
     /// Whether the machine offers Gemini (Antigravity ACP) and which permission modes it advertises.
     public var gemini = false
     public var geminiModes: [SessionMode]? = nil
+    /// Whether the machine's Grok CLI can run sessions; one too old advertises no modes.
+    public var grok = false
+    public var grokModes: [SessionMode]? = nil
     public var favoriteAgents = false
 }
 
@@ -149,6 +152,8 @@ public final class ActivityStore {
                 terminal: scopes.contains("terminal"),
                 gemini: info.host?.antigravity.map { !$0.version.isEmpty && !($0.permissionModes ?? []).isEmpty } ?? false,
                 geminiModes: info.host?.antigravity?.permissionModes,
+                grok: info.host?.grok.map { !$0.version.isEmpty && !($0.permissionModes ?? []).isEmpty } ?? false,
+                grokModes: info.host?.grok?.permissionModes,
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite")
             )
             failed.remove(hostId)

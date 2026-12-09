@@ -8,9 +8,11 @@ import SwiftUI
 final class LabsFeatures {
     private(set) var options: [FeatureOption] = []
     @ObservationIgnored private let relay: () -> RelayAPI
+    @ObservationIgnored private let changed: () async -> Void
 
-    init(relay: @escaping () -> RelayAPI) {
+    init(relay: @escaping () -> RelayAPI, changed: @escaping () async -> Void = {}) {
         self.relay = relay
+        self.changed = changed
     }
 
     func load() async {
@@ -28,6 +30,7 @@ final class LabsFeatures {
         }
         do {
             options = try await relay().setFeatureOption(name, on: on)
+            await changed()
         } catch {
             options = before
             throw error

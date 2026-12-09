@@ -43,6 +43,12 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
         #expect(ToolIcons.key(item("web_search")) == "globe")
     }
 
+    @Test func drawsGroksToolsByTheLabelItGivesThem() {
+        let keys = ["Read", "Search", "List Files", "read_file", "grep", "glob", "Generate Image"]
+            .map { ToolIcons.key(item("tool", ["name": .string($0), "server": nil])) }
+        #expect(keys == ["read", "text-search", "find", "read", "text-search", "find", "tool"])
+    }
+
     @Test func learnsAServersIconFromItsOtherSteps() {
         let first = item("tool", ["name": "mcp__github__list", "server": "github"])
         let later = item("tool", ["name": "mcp__github__get", "server": "github", "icon": "data:image/png;base64,AAAA"])

@@ -20,7 +20,9 @@ public enum ToolIcons {
     ]
 
     private static let builtin = ["Read": "read", "NotebookRead": "read", "Grep": "text-search", "Glob": "find", "LS": "find",
-                                  "WebFetch": "globe"]
+                                  "WebFetch": "globe",
+                                  // Grok's, by the label it gives each or its own name.
+                                  "Search": "text-search", "List Files": "find", "read_file": "read", "grep": "text-search", "glob": "find"]
     private static let wrappers: Set<String> = ["sudo", "env", "time", "nohup", "nice", "exec", "command"]
     private static let setup: Set<String> = ["cd", "pushd", "export", "set", "source", ".", "unset"]
 

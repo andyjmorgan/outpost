@@ -20,6 +20,7 @@ enum StepGlyph: Hashable {
         case "claude": .mark("HarnessClaude")
         case "codex": .mark("HarnessCodex")
         case "antigravity": .mark("HarnessGemini")
+        case "grok": .mark("HarnessGrok")
         case "git": .icon(.git)
         case "github": .icon(.github)
         case "text-search": .icon(.textSearch)

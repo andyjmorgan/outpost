@@ -18,8 +18,10 @@ final class UsageStore {
     static let refresh: TimeInterval = 5 * 60
 
     /// Nil until the machines have answered once.
-    private(set) var accounts: [Account]?
+    private var all: [Account]?
+    var accounts: [Account]? { all.map { $0.filter { grok || $0.harness != .grok } } }
     @ObservationIgnored var names: [String: String] = [:]
+    var grok = false
     @ObservationIgnored private let transport: Transport
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -53,7 +55,7 @@ final class UsageStore {
     func load() async {
         defer { loadedAt = Date() }
         guard let hosts = try? await transport.relay.hosts() else {
-            if accounts == nil { accounts = [] }
+            if all == nil { all = [] }
             return
         }
         let reads = hosts.enumerated().filter { $0.element.online }.map { index, host in
@@ -76,7 +78,7 @@ final class UsageStore {
                 }
             }
         }
-        accounts = merged.enumerated()
+        all = merged.enumerated()
             .sorted { $0.element.harness.rawValue == $1.element.harness.rawValue ? $0.offset < $1.offset
                 : $0.element.harness.rawValue < $1.element.harness.rawValue }
             .map(\.element)
@@ -99,9 +101,10 @@ final class UsageStore {
             case .claude: info.host?.claude
             case .codex: info.host?.codex
             case .gemini: info.host?.antigravity
+            case .grok: grok ? info.host?.grok : nil
             }
             guard let tool, !tool.version.isEmpty else { continue }
-            let profiles: [String?] = [nil] + (harness == .gemini ? [] : (tool.profiles ?? []).map { Optional($0) })
+            let profiles: [String?] = [nil] + (harness == .gemini || harness == .grok ? [] : (tool.profiles ?? []).map { Optional($0) })
             for profile in profiles {
                 guard let usage = try? await conn.call(HostMethods.usageRead,
                     HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),

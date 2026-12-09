@@ -21,12 +21,14 @@ final class NewSessionModel {
     enum Harness: String, CaseIterable, Identifiable {
         case claude, codex
         case gemini = "antigravity"
+        case grok
         var id: String { rawValue }
         var name: String {
             switch self {
             case .claude: "Claude Code"
             case .codex: "Codex"
             case .gemini: "Gemini"
+            case .grok: "Grok"
             }
         }
         var mark: String {
@@ -34,6 +36,7 @@ final class NewSessionModel {
             case .claude: "HarnessClaude"
             case .codex: "HarnessCodex"
             case .gemini: "HarnessGemini"
+            case .grok: "HarnessGrok"
             }
         }
     }
@@ -233,19 +236,20 @@ final class NewSessionModel {
         case .claude: info?.claude
         case .codex: info?.codex
         case .gemini: info?.antigravity
+        case .grok: app.grok ? info?.grok : nil
         }
     }
 
-    /// Gemini is offered when the machine advertises ACP permission modes for Antigravity.
+    /// Gemini and Grok are offered when the machine advertises permission modes for them.
     func installed(_ h: Harness) -> Bool {
         guard let tool = tool(h) else { return false }
-        return h != .gemini || !(tool.permissionModes ?? []).isEmpty
+        return h == .claude || h == .codex || !(tool.permissionModes ?? []).isEmpty
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
 
     func profiles(_ h: Harness) -> [String] {
-        h == .gemini ? [] : tool(h)?.profiles ?? []
+        h == .gemini || h == .grok ? [] : tool(h)?.profiles ?? []
     }
 
     /// The permission modes the machine accepts for this agent; Codex has no Plan.
@@ -331,6 +335,7 @@ final class NewSessionModel {
             case .claude: ["five_hour", "seven_day"].contains(limit.id)
             case .codex: true
             case .gemini: limit.id.hasPrefix("gemini-")
+            case .grok: true
             }
         }
         return limits.map(\.usedPercent).max()

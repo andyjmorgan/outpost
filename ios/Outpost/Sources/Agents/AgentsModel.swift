@@ -8,6 +8,8 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     let name: String
     var gemini = false
     var geminiModes: [SessionMode]? = nil
+    var grok = false
+    var grokModes: [SessionMode]? = nil
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -96,6 +98,8 @@ struct AgentListItem: Identifiable, Hashable {
     var favorite = false
     var gemini = false
     var geminiModes: [SessionMode]? = nil
+    var grok = false
+    var grokModes: [SessionMode]? = nil
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -132,6 +136,8 @@ struct AgentListItem: Identifiable, Hashable {
         self.favorite = favorite
         gemini = host?.gemini ?? false
         geminiModes = host?.geminiModes
+        grok = host?.grok ?? false
+        grokModes = host?.grokModes
     }
 }
 
@@ -241,7 +247,8 @@ final class AgentEditorModel: Identifiable {
          backend: AgentsBackend, now: Date = .now) {
         id = item.sessionId
         creating = false
-        machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes)]
+        machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
+                                  grok: item.grok, grokModes: item.grokModes)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -265,7 +272,7 @@ final class AgentEditorModel: Identifiable {
     var title: String { creating ? "New agent" : "Edit agent" }
     var confirmLabel: String { creating ? "Create" : "Save" }
     var valid: Bool {
-        scheduleOnly || (draft.complete && draft.iconUrlValid && permissionChosen && (harness != .gemini || !creating || offersGemini))
+        scheduleOnly || (draft.complete && draft.iconUrlValid && permissionChosen && (!creating || harnesses.contains(draft.harness)))
     }
     var dirty: Bool { (hasProfile && draft != (original ?? blank)) || timing != initialTiming || !removedWakes.isEmpty }
     var busy: Bool { saving || deleting }
@@ -276,13 +283,15 @@ final class AgentEditorModel: Identifiable {
 
     private var offersGemini: Bool { machine?.gemini == true }
 
-    var harnesses: [String] { offersGemini ? ["codex", "claude", "antigravity"] : ["codex", "claude"] }
+    private var offersGrok: Bool { machine?.grok == true }
+
+    var harnesses: [String] { ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + (offersGrok ? ["grok"] : []) }
 
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
         draft.machine = id
         draft.model = ""
-        if harness == .gemini, !offersGemini { draft.harness = "codex" }
+        if !harnesses.contains(draft.harness) { draft.harness = "codex" }
         if draft.plan, !offeredPermissions.contains(.plan) { draft.plan = false }
     }
 
@@ -295,7 +304,7 @@ final class AgentEditorModel: Identifiable {
 
     private var offeredPermissions: [PermissionMode] {
         PermissionMode.allCases.filter {
-            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .gemini ? machine?.geminiModes : nil)
+            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
         }
     }
 

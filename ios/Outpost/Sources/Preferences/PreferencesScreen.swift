@@ -15,7 +15,7 @@ struct PreferencesScreen: View {
         self.navigation = navigation
         _mcp = State(initialValue: MCPAccess(app: app))
         _github = State(initialValue: GitHubIntegration { app.transport.relay })
-        _labs = State(initialValue: LabsFeatures { app.transport.relay })
+        _labs = State(initialValue: LabsFeatures(relay: { app.transport.relay }, changed: { await app.refreshFeatures() }))
     }
 
     var body: some View {
