@@ -1148,7 +1148,7 @@ UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, w
 Gemini uses the host's default sign-in. Its `agy usage --json` buckets carry a provider group,
 such as Gemini models or Claude and GPT models. Each group has separate five-hour and weekly
 windows. A missing reset time is omitted. Session context size travels in `Session.contextUsage`.
-Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name.
+Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name. Its `accountKey` is the interactive sign-in's user id (`cursor::session` in `~/.grok/auth.json`, or `GROK_AUTH_PATH`), so the same plan on two machines is one row. An API key beside that login is not the seat.
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
 (the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed

@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
@@ -567,11 +569,60 @@ func TestCatalog(t *testing.T) {
 	if l := u.Limits[0]; l.ID != "weekly" || l.Label != "Weekly" || l.UsedPercent != 4.51 || l.ResetsAt != "2026-12-15T16:15:05Z" || l.WindowSeconds != 604800 {
 		t.Fatalf("limit: %+v", l)
 	}
+	// No sign-in file: the plan is still shown, and stays per machine.
+	if u.AccountKey != "" {
+		t.Fatalf("account key without a sign-in: %q", u.AccountKey)
+	}
 	if u, err := usage([]byte(`{"kind":"apiKey"}`)); err != nil || u.Reason != "unsupported" || len(u.Limits) != 0 {
 		t.Fatalf("no plan: %+v %v", u, err)
 	}
 	var failure *session.Failure
 	if _, err := fixture(t, "FAKE_GROK_SIGNED_OUT=1").Usage(t.Context()); !errors.As(err, &failure) {
 		t.Fatalf("signed out: %v", err)
+	}
+}
+
+func TestUsageSeat(t *testing.T) {
+	home := testdir.New(t)
+	auth := filepath.Join(home, "auth.json")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(auth, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		u, err := fixture(t, "GROK_AUTH_PATH="+auth).Usage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.AccountKey
+	}
+	write(`{"cursor::api_key":{"user_id":"key-user"},"cursor::session":{"user_id":"person"}}`)
+	want := catalog.AccountKey(session.HarnessGrok, "person", "person")
+	if read() != want {
+		t.Fatalf("session seat: %q", read())
+	}
+	// The same file read again is the same seat. A second person is not.
+	if read() != want {
+		t.Fatal("seat changed")
+	}
+	write(`{"cursor::session":{"user_id":"other"}}`)
+	if read() == want || read() == "" {
+		t.Fatal("a different sign-in stayed on the first seat")
+	}
+	// No session entry, and the API key is not a plan: nothing to group on.
+	write(`{"cursor::api_key":{"user_id":"key-user"}}`)
+	if read() != "" {
+		t.Fatalf("api key counted as a seat: %q", read())
+	}
+	write(`{"xai::login":{"user_id":"person"}}`)
+	if read() != want {
+		t.Fatal("a lone non-key login was not the seat")
+	}
+	write(`{"a":{"user_id":"one"},"b":{"user_id":"two"}}`)
+	if read() != "" {
+		t.Fatal("two logins were merged")
 	}
 }
