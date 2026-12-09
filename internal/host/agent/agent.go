@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -176,10 +177,9 @@ func New(opts Options) *Agent {
 	}}).Register(a.Router)
 	if opts.DetectTools {
 		env := opts.Env()
-		a.tools["codex"] = hostenv.Version(env, "codex")
-		a.tools["claude"] = hostenv.Version(env, "claude")
-		a.tools["agy"] = hostenv.Version(env, "agy")
-		a.tools["grok"] = hostenv.Version(env, "grok")
+		for _, c := range tools.CLIs {
+			a.tools[c.Bin] = hostenv.Version(env, c.Bin)
+		}
 		a.tools["python"] = hostenv.Version(env, "python3")
 	}
 	return a
@@ -363,7 +363,7 @@ func (a *Agent) probeMissing() {
 		return
 	}
 	a.toolsMu.Lock()
-	missing := a.tools["agy"] == "" || a.tools["codex"] == "" || a.tools["claude"] == "" || a.tools["grok"] == ""
+	missing := slices.ContainsFunc(tools.CLIs, func(c tools.CLI) bool { return a.tools[c.Bin] == "" })
 	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
 	if due {
 		a.probing, a.probedAt = true, time.Now()
@@ -379,7 +379,8 @@ func (a *Agent) probeMissing() {
 			a.toolsMu.Unlock()
 		}()
 		env := a.opts.Env()
-		for _, tool := range []string{"codex", "claude", "agy", "grok"} {
+		for _, c := range tools.CLIs {
+			tool := c.Bin
 			a.toolsMu.Lock()
 			have := a.tools[tool] != ""
 			a.toolsMu.Unlock()
@@ -396,6 +397,10 @@ func (a *Agent) probeMissing() {
 		}
 	}()
 }
+
+// allModes is the permission modes of a CLI that has them all, in the order clients list them.
+// Each hello gets its own copy.
+var allModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
 
 // Hello builds host.hello.
 func (a *Agent) Hello() wire.HostHelloParams {
@@ -418,7 +423,7 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		if antigravity.SupportsACP(v) {
 			modes := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
 			if antigravity.SupportsAuto(v) {
-				modes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+				modes = slices.Clone(allModes)
 			}
 			h.Antigravity.PermissionModes = modes
 		}
@@ -428,7 +433,7 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		// can be started on it.
 		h.Grok = &wire.ToolVersion{Version: v}
 		if grok.SupportsACP(v) {
-			h.Grok.PermissionModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+			h.Grok.PermissionModes = slices.Clone(allModes)
 		}
 	}
 	if v := a.tools["python"]; v != "" {
