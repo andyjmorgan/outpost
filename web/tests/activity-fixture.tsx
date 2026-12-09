@@ -10,15 +10,16 @@ const row = (id: string, machine: string, title: string, status: 'running' | 'id
   hostId: machine, machine, title, folder: '~/source/outpost',
   session: { id, title, harness: 'codex', status, cwd: '/source/outpost', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), repositories: repos.map(github => ({ github })) } as ActivityRow['session'],
 })
+const reminded = (r: ActivityRow, reminder: NonNullable<ActivityRow['session']['reminder']>): ActivityRow => ({ ...r, session: { ...r.session, reminder } })
 const initialRows = [
-  row('a', 'minigpu', 'Add Activity filters', 'running', 'andyjmorgan/outpost'),
-  row('b', 'minigpu', 'Update the homepage', 'idle', 'andyjmorgan/homepage'),
+  reminded(row('a', 'minigpu', 'Add Activity filters', 'running', 'andyjmorgan/outpost'), { at: new Date(Date.now() + 3_600_000).toISOString() }),
+  reminded(row('b', 'minigpu', 'Update the homepage', 'idle', 'andyjmorgan/homepage'), { at: new Date(Date.now() - 60_000).toISOString(), firedAt: new Date().toISOString() }),
   row('c', 'macbook', 'Review the mobile layout', 'idle', 'andyjmorgan/homepage', 'andyjmorgan/outpost'),
   row('d', 'studio', 'Explore a local project', 'idle'),
 ]
 let activity: Activity = {
   loaded: true, rows: initialRows, machines: { total: 3, online: 3, unreachable: 0 },
-  hosts: ['minigpu', 'macbook', 'studio'].map(machine => ({ hostId: machine, machine, gemini: false, manageAgents: false, favoriteAgents: false, deleteAgents: false, manageSchedules: false, terminal: false })),
+  hosts: ['minigpu', 'macbook', 'studio'].map(machine => ({ hostId: machine, machine, gemini: false, manageAgents: false, favoriteAgents: false, deleteAgents: false, manageSchedules: false, terminal: false, remind: machine === 'minigpu' })),
 }
 const listeners = new Set<() => void>()
 export function useActivity() {

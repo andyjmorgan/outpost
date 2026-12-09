@@ -1,5 +1,5 @@
 // Every control the session view can draw, from fixed data, with no machine needed
-// (docs/ux.md). The first half is one example of each shape in each state it can have; the
+// (/gallery). The first half is one example of each shape in each state it can have; the
 // second half is real recordings run through each agent's adapter (recorded.json and
 // recorded-codex.json, written by the gallery_test.go of each harness). The browser tests open
 // this page and fail if any shape falls through to the "unknown" control.
@@ -156,7 +156,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     note: 'file_change: being written, a new file, an edit with its diff, several files, failed, denied, and blocked by a hook.',
     items: [
       item('file_change', 'running', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: '' }] }),
-      item('file_change', 'completed', { changes: [{ path: 'docs/backlog.md', kind: 'add', diff: '@@ -0,0 +1,2 @@\n+# Backlog\n+- GitHub integration' }] }),
+      item('file_change', 'completed', { changes: [{ path: 'docs/notes.md', kind: 'add', diff: '@@ -0,0 +1,2 @@\n+# Notes\n+- GitHub integration' }] }),
       item('file_change', 'completed', { changes: [{ path: 'internal/host/session/rpc.go', kind: 'update', diff: DIFF }] }),
       item('file_change', 'completed', {
         changes: [

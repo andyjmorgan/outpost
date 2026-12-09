@@ -119,7 +119,7 @@ const (
 	MethodHostNotifyOperator = "host.notifyOperator"
 	// MethodOperatorNotice: A session's agent called notify_operator: the notice, for the owner's own clients to show. A client in use shows it in the app; the desktop app shows a steer notice as a system notification when the person is at the computer but not in Outpost. Sent only to the owner's own clients, never to a delegated key. The relay is told of the same notice by host.notifyOperator and alerts the phone when no client shows it.
 	MethodOperatorNotice = "operator.notice"
-	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due.
+	// MethodHostWakeReady: Sent after host.hello by an agent that keeps named-agent timers: the control plane may now send host.wake.due. Before it, the agent sends host.wake.set for every timer it holds, so a control plane that lost them (the machine was removed and enrolled again) has them back.
 	MethodHostWakeReady = "host.wake.ready"
 	// MethodHostWakeSet: Store or move one opaque timer on the control plane. The id and deadline are all it learns; what the timer is for stays on the machine.
 	MethodHostWakeSet = "host.wake.set"
@@ -207,7 +207,7 @@ const (
 	MethodUsageRead = "usage.read"
 	// MethodToolsCheck: The installed coding CLIs, their versions and whether a newer one is published.
 	MethodToolsCheck = "tools.check"
-	// MethodToolsUpdate: Run a CLI's own updater (claude, codex or antigravity). A running session keeps its version; the next one gets the new one.
+	// MethodToolsUpdate: Run a CLI's own updater (claude, codex, antigravity or grok). A running session keeps its version; the next one gets the new one.
 	MethodToolsUpdate = "tools.update"
 	// MethodShapesList: The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
 	MethodShapesList = "shapes.list"

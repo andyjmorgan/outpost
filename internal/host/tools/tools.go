@@ -39,6 +39,7 @@ var updaters = map[string][]string{
 	"claude":      {"claude", "update"},
 	"codex":       {"codex", "update"},
 	"antigravity": {"agy", "update"},
+	"grok":        {"grok", "update"},
 }
 
 // Service runs updates, one at a time per tool.
@@ -186,13 +187,13 @@ const latestFor = 30 * time.Minute
 // Check probes the CLIs independently so one slow publisher cannot consume the others' time.
 func (s *Service) Check(ctx context.Context) []Status {
 	env := s.Env()
-	tools := []string{"claude", "codex", "antigravity"}
+	tools := []string{"claude", "codex", "antigravity", "grok"}
 	statuses := make([]Status, len(tools))
 	var probes sync.WaitGroup
 	for i, tool := range tools {
 		probes.Go(func() {
 			if current := hostenv.Version(env, updaters[tool][0]); current != "" {
-				latest := s.latestVersion(ctx, tool)
+				latest := s.latestVersion(ctx, env, tool)
 				statuses[i] = Status{Tool: tool, Current: current, Latest: latest, Available: latest != "" && newer(latest, current)}
 			}
 		})
@@ -232,13 +233,25 @@ func (s *Service) versionURL(tool string) string {
 	return strings.TrimRight(base, "/") + "/" + packages[tool] + "/latest"
 }
 
-func (s *Service) latestVersion(ctx context.Context, tool string) string {
+func (s *Service) latestVersion(ctx context.Context, env []string, tool string) string {
 	s.mu.Lock()
 	if hit, ok := s.latest[tool]; ok && time.Since(hit.at) < latestFor {
 		s.mu.Unlock()
 		return hit.version
 	}
 	s.mu.Unlock()
+	if tool == "grok" {
+		version := grokLatest(ctx, env)
+		if version != "" {
+			s.mu.Lock()
+			if s.latest == nil {
+				s.latest = map[string]seen{}
+			}
+			s.latest[tool] = seen{version: version, at: time.Now()}
+			s.mu.Unlock()
+		}
+		return version
+	}
 	client := s.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 8 * time.Second}
@@ -265,6 +278,27 @@ func (s *Service) latestVersion(ctx context.Context, tool string) string {
 	s.latest[tool] = seen{version: body.Version, at: time.Now()}
 	s.mu.Unlock()
 	return body.Version
+}
+
+// grokLatest asks the Grok CLI what the newest version on its channel is. xAI publishes that
+// nowhere this could read it; the CLI's own check is the source.
+func grokLatest(ctx context.Context, env []string) string {
+	path := hostenv.LookPath(env, "grok")
+	if path == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "update", "--check", "--json")
+	cmd.Env = env
+	out, err := cmd.Output()
+	var body struct {
+		Latest string `json:"latestVersion"`
+	}
+	if err != nil || json.Unmarshal(out, &body) != nil {
+		return ""
+	}
+	return body.Latest
 }
 
 // newer reports whether version a is later than b, comparing their dotted numbers.

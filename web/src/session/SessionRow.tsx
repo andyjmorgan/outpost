@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { CircleCheck, RotateCcw } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
@@ -63,6 +64,9 @@ export function SessionRow({
   stale,
   onOpen,
   onArchive,
+  lead,
+  marks,
+  action,
 }: {
   cols?: string
   session: Session
@@ -73,6 +77,12 @@ export function SessionRow({
   onOpen: () => void
   /** Marks the session complete, or reopens a completed one. Left out, the row has no such button. */
   onArchive?: () => void
+  /** A small icon before the title, such as a flag. */
+  lead?: ReactNode
+  /** Small icons after the title, such as pinned or a reminder. */
+  marks?: ReactNode
+  /** Replaces the complete/reopen button at the end of the row, such as with a menu. */
+  action?: ReactNode
 }) {
   const st = sessionState(s, stale)
   const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
@@ -110,7 +120,13 @@ export function SessionRow({
       <div className={cn('group flex items-center hover:bg-elevated focus-within:bg-elevated', cols && 'md:hidden')}>
         <button type="button" onClick={onOpen} className="session-summary min-w-0 flex-1 cursor-pointer text-left focus-visible:-outline-offset-2" data-show-status={said}>
           <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} attention={attention} className="[grid-area:mark] @min-[700px]/activity:size-9" />
-          <span className="truncate text-sm font-medium leading-5 [grid-area:title]" title={title}>{title}</span>
+          {lead || marks ? (
+            <span className="flex min-w-0 items-center gap-1.5 [grid-area:title]">
+              {lead}
+              <span className="truncate text-sm font-medium leading-5" title={title}>{title}</span>
+              {marks}
+            </span>
+          ) : <span className="truncate text-sm font-medium leading-5 [grid-area:title]" title={title}>{title}</span>}
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [grid-area:meta] @min-[700px]/activity:flex-wrap">
             {machineName && <span className={cn('truncate', (repo || latestPR || location) && 'max-w-[46%] @min-[700px]/activity:max-w-full')} title={machineName}>{machineName}</span>}
             {machineName && (repo || latestPR || location) && <span aria-hidden="true">·</span>}
@@ -132,7 +148,7 @@ export function SessionRow({
             <span className="hidden @min-[700px]/activity:inline">{ago}</span>
           </span>
         </button>
-        {archive || (!cols && <span aria-hidden="true" className="w-11 shrink-0" />)}
+        {action || archive || (!cols && <span aria-hidden="true" className="w-11 shrink-0" />)}
       </div>
       {cols && <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>

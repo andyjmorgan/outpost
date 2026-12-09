@@ -298,7 +298,7 @@ func TestGitHubBehindItsFeature(t *testing.T) {
 
 func TestFeaturesFromEnv(t *testing.T) {
 	f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GITHUB=true", "OUTPOST_FEATURE_OFF=false", "OUTPOST_FEATURE_=1", "OUTPOST_FEATURE_X=On", "HOME=/x"})
-	if !f.On("github") || f.On("off") || !f.On("x") || len(f) != 2 {
+	if !f.On("github") || f.On("off") || !f.On("x") || len(f) != 3 || !f.forced("off") {
 		t.Fatalf("%v", f)
 	}
 }

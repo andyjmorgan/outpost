@@ -12,7 +12,11 @@ import (
 // PostgresStore keeps enrolments, agent wakes, account preferences and shared shapes in
 // PostgreSQL. It holds account-to-device ownership, opaque wake ids and times, settings and
 // message outlines, and nothing from inside a session.
-type PostgresStore struct{ pool *pgxpool.Pool }
+type PostgresStore struct {
+	pool *pgxpool.Pool
+	// sealer encrypts the secrets the store keeps (UseSealer). Nil stores them as they are.
+	sealer *Sealer
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS revoked_accounts (

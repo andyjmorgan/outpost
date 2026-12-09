@@ -1,6 +1,6 @@
 // Command outpost is the Outpost server: the relay hosts dial out to, the socket browsers
 // connect to, the small API around them, and the agent downloads. The web client is served on
-// its own by outpost-web (docs/web-deploy.md); any other path here is a plain 404.
+// its own by outpost-web (AGENTS.md "Deploying the web client"); any other path here is a plain 404.
 package main
 
 import (
@@ -96,6 +96,15 @@ func main() {
 		if err != nil {
 			log.Fatalf("database: %v", err)
 		}
+		// Secrets the server keeps (GitHub tokens) are sealed with this key, and sealed rows do
+		// not open without it, so it is required: `openssl rand -base64 32`, kept beside the DSN.
+		sealer, err := server.NewSealer(os.Getenv("OUTPOST_DATA_KEY"))
+		if err != nil {
+			log.Fatalf("set OUTPOST_DATA_KEY: %v", err)
+		}
+		if err := store.UseSealer(ctx, sealer); err != nil {
+			log.Fatalf("database: %v", err)
+		}
 		auth, err := server.NewOIDCAuth(ctx, *issuer, *audience, *webClient, *hostClient)
 		if err != nil {
 			log.Fatal(err)
@@ -103,7 +112,7 @@ func main() {
 		auth.OtherClients = *otherClients
 		id, secret := os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID"), os.Getenv("OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET")
 		if id != "" && secret != "" {
-			s.Keycloak, err = server.NewKeycloakAdmin(*issuer, id, secret)
+			s.Keycloak, err = server.NewKeycloakAdmin(*issuer, os.Getenv("OUTPOST_KEYCLOAK_ADMIN_URL"), id, secret)
 			if err != nil {
 				log.Fatal(err)
 			}

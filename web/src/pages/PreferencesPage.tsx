@@ -13,7 +13,7 @@ import { confirmShapes, savePreferences, sharesShapes, usePreferences, type Pref
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
-import { Feature } from '../features'
+import { Feature, featureOptions, setFeatureOption, type FeatureOption } from '../features'
 import { allowDesktopNotices, isDesktop } from '../desktop'
 import { desktopNoticesOn, setDesktopNotices } from '../session/desktopNotice'
 
@@ -77,6 +77,80 @@ function DesktopNotifications() {
 }
 
 const CARD = 'divide-y divide-border rounded-xl border border-border bg-card'
+
+// Per-user switches: work in progress this person can opt in to, or out of. Hidden when the
+// server offers none. A changed switch says so and can go back to its default.
+function Labs() {
+  const [options, setOptions] = useState<FeatureOption[]>()
+  useEffect(() => {
+    let current = true
+    featureOptions().then((o) => current && setOptions(o)).catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!options?.length) return null
+  const change = (o: FeatureOption, on: boolean | null) => {
+    const next = on ?? o.enabledByDefault
+    setOptions((all) => all?.map((x) => (x.name === o.name ? { ...x, on: next, choice: on ?? undefined } : x)))
+    setFeatureOption(o.name, on)
+      .then((fresh) => {
+        setOptions(fresh)
+        if (o.reload && next !== o.on) {
+          toast(`${o.label || o.name} is ${next ? 'on' : 'off'}`, {
+            description: 'Reload to see the change.',
+            action: { label: 'Reload', onClick: () => location.reload() },
+          })
+        }
+      })
+      .catch(() => {
+        toast.error('That could not be saved.')
+        featureOptions().then(setOptions).catch(() => {})
+      })
+  }
+  return (
+    <FormSection id="labs" title="Labs">
+      <p className="text-[11.5px] leading-4 text-faint-foreground">
+        Features still being built. They may change or go away. Your choices apply on every device.
+      </p>
+      <div className={CARD}>
+        {options.map((o) => (
+          <Row
+            key={o.name}
+            label={
+              <>
+                {o.label || o.name}
+                {o.reload && <span className="rounded-md bg-elevated px-1.5 py-px font-mono text-[10px] text-muted-foreground">reload</span>}
+              </>
+            }
+            hint={
+              (o.description || o.choice !== undefined) && (
+                <>
+                  {o.description}
+                  {o.choice !== undefined && (
+                    <>
+                      {o.description && ' '}
+                      <span>{o.enabledByDefault ? 'On' : 'Off'} by default. </span>
+                      <button
+                        type="button"
+                        className="underline decoration-accent/60 underline-offset-[3px] hover:text-accent"
+                        onClick={() => change(o, null)}
+                      >
+                        Reset
+                      </button>
+                    </>
+                  )}
+                </>
+              )
+            }
+          >
+            <Switch label={o.label || o.name} on={o.on} onChange={(on) => change(o, on)} />
+          </Row>
+        ))}
+      </div>
+    </FormSection>
+  )
+}
 
 export function PreferencesPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -207,6 +281,7 @@ export function PreferencesPage() {
         <GitHubConnect />
       </Feature>
       <McpAccess />
+      <Labs />
       <FormSection title="Help improve Outpost">
         <div className={CARD}>
           <Toggle

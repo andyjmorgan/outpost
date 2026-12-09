@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS worktree_drafts (session_id TEXT PRIMARY KEY, payload
 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, harness TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_pending_wakes (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL, caller TEXT NOT NULL, message TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS agent_pending_wakes_session ON agent_pending_wakes (session_id, due_at);
+CREATE TABLE IF NOT EXISTS session_reminders (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_schedules (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, caller TEXT NOT NULL, definition TEXT NOT NULL, due_at TEXT NOT NULL, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_documents (session_id TEXT PRIMARY KEY, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
@@ -118,6 +119,7 @@ type Finished struct {
 // history copied into a session nobody is following yet, which a client reads as a snapshot.
 type Write struct {
 	schedule      *scheduleChange
+	reminder      *reminderChange
 	ConsumeWake   string
 	ClearWakes    string
 	Draft         *worktreeDraft
@@ -191,6 +193,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 	}
 	if w.schedule != nil {
 		if err := w.schedule.apply(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	if w.reminder != nil {
+		if err := w.reminder.apply(ctx, tx); err != nil {
 			return nil, err
 		}
 	}
@@ -310,7 +317,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 			}
 		}
 		// A named agent's profile document, pending wakes and schedule go with its permanent chat.
-		for _, table := range []string{"agent_documents", "agent_pending_wakes", "agent_schedules"} {
+		for _, table := range []string{"agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}

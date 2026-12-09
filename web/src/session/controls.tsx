@@ -1,4 +1,4 @@
-// A control for every shape the session contract can send (docs/contract.md, docs/ux.md).
+// A control for every shape the session contract can send (docs/contract.md).
 // Each item type and request kind has one here; anything else falls to <Unknown>, which the
 // gallery's test treats as a failure, so a shape cannot be added without a control.
 
@@ -462,11 +462,11 @@ function Step({
         disabled={!has}
         aria-expanded={has ? open : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={cn('-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
+        className={cn('-mx-1.5 flex w-fit max-w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-1 text-left', has && 'cursor-pointer hover:bg-elevated/70')}
       >
         <Icon className={cn('size-3.5 shrink-0', red ? 'text-danger' : 'text-faint-foreground')} />
         <span className={cn('shrink-0 text-xs font-medium', red ? 'text-danger' : 'text-foreground')}>{label}</span>
-        <span className={cn('min-w-0 flex-1 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
+        <span className={cn('min-w-0 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
         <State status={status} />
         {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
@@ -842,6 +842,8 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
 const RESOLVED: Record<string, string> = { accept: 'Allowed', accept_session: 'Allowed for this session', decline: 'Denied', cancel: 'Denied and stopped' }
 const ELICITATION_OUTCOMES: Record<string, string> = { accept: 'Acknowledged', decline: 'Declined', cancel: 'Cancelled' }
 const FORM_OUTCOMES: Record<string, string> = { accept: 'Submitted', decline: 'Declined', cancel: 'Cancelled' }
+// Grok's plan can also be dropped (cancel): planning stops, where declining asks for another.
+const PLAN_OUTCOMES: Record<string, string> = { accept: 'Plan approved', decline: 'Kept planning', cancel: 'Plan abandoned' }
 
 const requestIcon = (r: Request) => (r.kind === 'question' ? MessageCircleQuestion : r.kind === 'plan' ? ListChecks : ShieldQuestion)
 
@@ -984,9 +986,7 @@ export function RequestControl({
               ? 'Answered'
               : 'Skipped'
             : r.kind === 'plan'
-              ? r.resolution?.decision === 'accept'
-                ? 'Plan approved'
-                : 'Kept planning'
+              ? (PLAN_OUTCOMES[r.resolution?.decision ?? ''] ?? 'Kept planning')
               : ((isURLRequest ? ELICITATION_OUTCOMES : isForm ? FORM_OUTCOMES : RESOLVED)[r.resolution?.decision ?? ''] ?? 'Answered')
     const answers = Object.values(r.resolution?.answers ?? {})
       .flat()

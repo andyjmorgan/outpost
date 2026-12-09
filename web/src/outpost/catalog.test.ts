@@ -79,3 +79,18 @@ it('tries the next subscription when Gemini only offers partner models', async (
       .mockResolvedValueOnce({ models: [geminiCatalog[0]] })
   expect(await lowestUsageHarness('machine', [{ id: 'codex' }, { id: 'antigravity' }])).toMatchObject({ id: 'codex' })
 })
+
+it("measures Grok by its one weekly window, and takes it when it has the most headroom", async () => {
+  call.mockResolvedValueOnce({ limits: [limit('five_hour', 50)] })
+      .mockResolvedValueOnce({ limits: [limit('primary', 40)] })
+      .mockResolvedValueOnce({ plan: 'SuperGrok', limits: [limit('weekly', 12)] })
+  expect(await lowestUsageHarness('machine', [...installed, { id: 'grok' }])).toEqual({ id: 'grok', usedPercent: 12 })
+  expect(call).toHaveBeenLastCalledWith('usage.read', { harness: 'grok', profile: undefined }, 60000)
+  // Nothing else is asked of it: any of its models runs on the plan.
+  expect(call).toHaveBeenCalledTimes(3)
+})
+
+it('ranks a Grok account with no plan window behind a measured one', async () => {
+  call.mockResolvedValueOnce({ limits: [limit('primary', 90)] }).mockResolvedValueOnce({ limits: [], reason: 'unsupported' })
+  expect(await lowestUsageHarness('machine', [{ id: 'codex' }, { id: 'grok' }])).toMatchObject({ id: 'codex', usedPercent: 90 })
+})

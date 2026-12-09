@@ -19,6 +19,27 @@ type Access struct {
 	// DefaultMode is the Default permissions the person saved in Preferences, or empty when
 	// they saved none. It is a preference, not a grant: Steer decides what is allowed.
 	DefaultMode string `json:"defaultMode,omitempty"`
+	// Grok says the Grok harness is switched on (the server's OUTPOST_FEATURE_GROK). Off, the
+	// tools neither list Grok on a machine nor start anything on it: a machine advertises Grok
+	// whenever its CLI is installed, and knows nothing of the server's switches.
+	Grok bool `json:"grok,omitempty"`
+}
+
+// ErrGrokOff is the answer to a request for Grok where it is not switched on.
+var ErrGrokOff = errors.New("Grok is not turned on for this Outpost yet. Use claude, codex or antigravity.")
+
+// harness checks the name of a coding agent a tool was given.
+func (a Access) harness(name string) error {
+	switch name {
+	case "claude", "codex", "antigravity":
+		return nil
+	case "grok":
+		if a.Grok {
+			return nil
+		}
+		return ErrGrokOff
+	}
+	return errors.New("the agent is claude, codex, antigravity or grok")
 }
 
 // AgentMode is the permission mode agent_create gives a new named agent: the saved default when

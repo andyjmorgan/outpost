@@ -208,27 +208,21 @@ export function FolderPanel({
               </button>
             </div>
             {recent.length > 0 && (
-              <div
-                className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5"
+              <select
                 aria-label="Recent folders"
+                value={recent.includes(chosen) ? chosen : ""}
+                onChange={(e) => e.target.value && jump(e.target.value)}
+                className="h-8 w-full min-w-0 cursor-pointer truncate rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground outline-none hover:text-foreground"
               >
+                <option value="" disabled>
+                  Recent folders…
+                </option>
                 {recent.map((dir) => (
-                  <button
-                    key={dir}
-                    type="button"
-                    title={dir}
-                    onClick={() => jump(dir)}
-                    className={cn(
-                      "shrink-0 cursor-pointer rounded-md border px-2 py-1.5 font-mono text-[11px] transition-colors",
-                      dir === chosen
-                        ? "border-current text-accent"
-                        : "border-border text-muted-foreground hover:text-foreground",
-                    )}
-                  >
+                  <option key={dir} value={dir} title={dir}>
                     {tilde(dir, home)}
-                  </button>
+                  </option>
                 ))}
-              </div>
+              </select>
             )}
           </div>
           {file && (

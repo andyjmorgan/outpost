@@ -3,6 +3,8 @@ import type { Activity, ActivityRow } from './activity'
 export interface ActivityFilter {
   machines: string[]
   repositories: string[]
+  /** Only sessions flagged on this device. */
+  flagged?: boolean
 }
 
 export interface FilterOption {
@@ -14,7 +16,7 @@ export interface FilterOption {
 // Cannot collide with a GitHub owner/name.
 export const NO_REPOSITORY = ':none'
 export const emptyActivityFilter = (): ActivityFilter => ({ machines: [], repositories: [] })
-export const hasActivityFilter = (filter: ActivityFilter) => !!(filter.machines.length || filter.repositories.length)
+export const hasActivityFilter = (filter: ActivityFilter) => !!(filter.machines.length || filter.repositories.length || filter.flagged)
 
 /** Use every confirmed GitHub repository, including one touched after the session started. */
 export function activityRepositories(row: ActivityRow): string[] {
@@ -22,11 +24,12 @@ export function activityRepositories(row: ActivityRow): string[] {
 }
 
 /** OR within each category, AND between categories. No selection means all. */
-export function filterActivity(rows: ActivityRow[], filter: ActivityFilter): ActivityRow[] {
+export function filterActivity(rows: ActivityRow[], filter: ActivityFilter, isFlagged?: (row: ActivityRow) => boolean): ActivityRow[] {
   const machines = new Set(filter.machines)
   const repositories = new Set(filter.repositories)
   return rows.filter(row => {
     if (row.session.agent || (machines.size && !machines.has(row.hostId))) return false
+    if (filter.flagged && !isFlagged?.(row)) return false
     if (!repositories.size) return true
     const repos = activityRepositories(row)
     return repos.length ? repos.some(repo => repositories.has(repo)) : repositories.has(NO_REPOSITORY)

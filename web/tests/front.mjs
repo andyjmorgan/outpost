@@ -1,4 +1,4 @@
-// The public host as the Cloudflare tunnel builds it (docs/web-deploy.md), for the browser
+// The public host as the Cloudflare tunnel builds it (AGENTS.md "Deploying the web client"), for the browser
 // tests: one origin that sends the server's paths (the API and its sockets, the install script
 // and the agent downloads) to the server and everything else to outpost-web.
 import { connect } from 'node:net'

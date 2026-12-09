@@ -233,6 +233,9 @@ func (s *Store) strings(ctx context.Context, query string, args ...any) ([]strin
 func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
+	if ok, err := s.deliverReminder(ctx, token); ok {
+		return err
+	}
 	var id, stamp, caller, message string
 	err := s.store.db.QueryRowContext(ctx, "SELECT session_id,due_at,caller,message FROM agent_pending_wakes WHERE token=?", token).Scan(&id, &stamp, &caller, &message)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -429,4 +432,29 @@ func paramTime(method string, s *string) (*time.Time, error) {
 		return nil, wire.Errorf(wire.CodeBadParams, "invalid params for %s: %v", method, err)
 	}
 	return &t, nil
+}
+
+// PendingTimers is every timer this device holds, by opaque token: pending wakes, running
+// schedules and session reminders. A paused schedule has none.
+func (s *Service) PendingTimers(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.store.db.QueryContext(ctx, `SELECT token, due_at FROM agent_pending_wakes
+		UNION ALL SELECT token, due_at FROM agent_schedules WHERE due_at <> ''
+		UNION ALL SELECT token, due_at FROM session_reminders`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var token, stamp string
+		if err := rows.Scan(&token, &stamp); err != nil {
+			return nil, err
+		}
+		at, err := time.Parse(time.RFC3339Nano, stamp)
+		if err != nil {
+			continue
+		}
+		out[token] = at
+	}
+	return out, rows.Err()
 }

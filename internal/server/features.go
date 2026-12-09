@@ -1,13 +1,25 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"sort"
 	"strings"
 )
 
-// Features are on/off switches for work in progress, set in the environment as
-// OUTPOST_FEATURE_<NAME>=true (or 1, on, yes). The web client reads them from
-// /api/v1/features and hides what is off. Names are lower case: OUTPOST_FEATURE_GITHUB is "github".
+// Features are on/off switches for work in progress. The web and iOS apps read them from
+// /api/v1/features and hide what is off. Names are lower case: OUTPOST_FEATURE_GITHUB is "github".
+//
+// A switch is set for everyone in the environment as OUTPOST_FEATURE_<NAME>=true (or 1, on, yes)
+// or =false (0, off, no). A switch listed in featureDefs has a default for when the environment
+// says nothing, and one marked PerUser is each person's own choice: Preferences lists it and they
+// opt in or out. The environment still wins, so it is how a per-user switch is forced on or off
+// for everyone (a kill switch); while it is set, Preferences does not offer it.
+//
+// Features holds what the environment said: true or false for each switch it named.
 type Features map[string]bool
 
 const featurePrefix = "OUTPOST_FEATURE_"
@@ -19,7 +31,7 @@ const FeatureGitHub = "github"
 const FeatureAPNS = "apns"
 
 // FeatureClientMux is announced by every server: it serves API v2, one socket per client with
-// a channel per machine (clientmux.go, docs/relay-mux.md), and nothing else. It is not a switch
+// a channel per machine (clientmux.go, docs/contract.md section 14), and nothing else. It is not a switch
 // any more, and OUTPOST_FEATURE_CLIENT_MUX changes nothing. It stays listed because web, desktop
 // and iOS builds from before v1 was removed check for it, and without it would try the v1
 // paths, which are gone.
@@ -41,6 +53,34 @@ const FeaturePresence = "presence"
 // alert, and shows none over itself while it is on screen.
 const FeaturePresenceOnly = "presence_only"
 
+// FeatureGrok offers the Grok harness: the web client shows it where a machine has the Grok CLI,
+// and the MCP tools list and start it (/api/v1/mcp-access carries the switch to the MCP
+// service). A machine advertises Grok in host.info whenever the CLI is installed, whatever this
+// says, so a client from before Grok must already ignore it; this hides it from the rest until
+// they can draw a Grok session.
+const FeatureGrok = "grok"
+
+// FeatureDef describes a switch beyond on and off.
+type FeatureDef struct {
+	// PerUser lets each person opt in or out in Preferences.
+	PerUser bool `json:"perUser"`
+	// EnabledByDefault is the switch's value when neither the environment nor (for a per-user
+	// switch) the person has said otherwise. Opt-in when false, opt-out when true.
+	EnabledByDefault bool `json:"enabledByDefault"`
+	// Label and Description are what Preferences shows for a per-user switch.
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	// Reload says the apps read the switch once, when they start: a change shows after a reload.
+	Reload bool `json:"reload,omitempty"`
+}
+
+// featureDefs are the switches with a default or a per-user choice. One not listed here is off
+// unless the environment turns it on, for everyone.
+//
+// To check a per-user switch on the server, use Server.featureFor with the request's owner, not
+// Features.On, which knows only the environment.
+var featureDefs = map[string]FeatureDef{}
+
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
 func FeaturesFromEnv(environ []string) Features {
 	f := Features{}
@@ -49,23 +89,217 @@ func FeaturesFromEnv(environ []string) Features {
 		if !ok || !strings.HasPrefix(k, featurePrefix) || len(k) == len(featurePrefix) {
 			continue
 		}
+		name := strings.ToLower(k[len(featurePrefix):])
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case "1", "true", "on", "yes":
-			f[strings.ToLower(k[len(featurePrefix):])] = true
+			f[name] = true
+		case "0", "false", "off", "no":
+			f[name] = false
 		}
 	}
 	return f
 }
 
-// On says whether the named switch is on.
-func (f Features) On(name string) bool { return f[name] }
+// On says whether the named switch is on for everyone: what the environment said, or the
+// switch's default.
+func (f Features) On(name string) bool {
+	if v, set := f[name]; set {
+		return v
+	}
+	return featureDefs[name].EnabledByDefault
+}
 
-func (s *Server) listFeatures(w http.ResponseWriter, _ *http.Request) {
+// forced says whether the environment decides the switch for everyone.
+func (f Features) forced(name string) bool {
+	_, set := f[name]
+	return set
+}
+
+// userFeatures are a person's choices for per-user switches, kept in their preferences under
+// "features". Only switches marked PerUser count.
+func (s *Server) userFeatures(ctx context.Context, owner string) (map[string]bool, error) {
+	saved, err := s.savedPreferences(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	return featureChoices(saved), nil
+}
+
+func featureChoices(saved map[string]any) map[string]bool {
+	out := map[string]bool{}
+	m, _ := saved[featuresPreference].(map[string]any)
+	for k, v := range m {
+		if b, ok := v.(bool); ok && featureDefs[k].PerUser {
+			out[k] = b
+		}
+	}
+	return out
+}
+
+// featureFor says whether a switch is on for one person.
+func (s *Server) featureFor(ctx context.Context, owner, name string) bool {
+	if !featureDefs[name].PerUser || s.Features.forced(name) || owner == "" {
+		return s.Features.On(name)
+	}
+	choices, err := s.userFeatures(ctx, owner)
+	if err != nil {
+		s.logf("reading feature choices: %v", err)
+		return s.Features.On(name)
+	}
+	return resolveFeature(s.Features, choices, name)
+}
+
+func resolveFeature(env Features, choices map[string]bool, name string) bool {
+	if v, ok := choices[name]; ok && featureDefs[name].PerUser && !env.forced(name) {
+		return v
+	}
+	return env.On(name)
+}
+
+// listFeatures serves every switch that is on. Without a sign-in (the sign-in page) that is what
+// holds for everyone; with one it is what holds for that person. A token that does not verify is
+// treated as none, not refused: the sign-in page asks with whatever it has.
+func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
+	var choices map[string]bool
+	if token := bearer(r); token != "" {
+		if owner, err := s.Auth.ClientToken(r.Context(), token); err == nil {
+			if choices, err = s.userFeatures(r.Context(), owner); err != nil {
+				s.logf("reading feature choices: %v", err)
+			}
+		}
+	}
+	w.Header().Set("Vary", "Authorization")
 	out := Features{FeaturePresence: true, FeatureClientMux: true}
-	for k, v := range s.Features {
-		if v {
+	names := make([]string, 0, len(s.Features)+len(featureDefs))
+	for k := range s.Features {
+		names = append(names, k)
+	}
+	for k := range featureDefs {
+		names = append(names, k)
+	}
+	for _, k := range names {
+		if resolveFeature(s.Features, choices, k) {
 			out[k] = true
 		}
 	}
 	writeJSON(w, out)
 }
+
+// FeatureOption is a per-user switch as Preferences shows it.
+type FeatureOption struct {
+	Name string `json:"name"`
+	FeatureDef
+	// On is the switch's value for this person; Choice is what they chose, absent when they
+	// have left it at the default.
+	On     bool  `json:"on"`
+	Choice *bool `json:"choice,omitempty"`
+}
+
+func featureOptions(env Features, choices map[string]bool) []FeatureOption {
+	out := []FeatureOption{}
+	for name, def := range featureDefs {
+		if !def.PerUser || env.forced(name) {
+			continue
+		}
+		o := FeatureOption{Name: name, FeatureDef: def, On: resolveFeature(env, choices, name)}
+		if v, ok := choices[name]; ok {
+			o.Choice = &v
+		}
+		out = append(out, o)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// getFeatureOptions lists the switches this person may opt in or out of.
+func (s *Server) getFeatureOptions(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	choices, err := s.userFeatures(r.Context(), owner)
+	if err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"features": featureOptions(s.Features, choices)})
+}
+
+// putFeatureOption sets one person's choice for a per-user switch: {"on": true}, {"on": false},
+// or {"on": null} to go back to the default. It answers with the options as they now are.
+func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if !featureDefs[name].PerUser || s.Features.forced(name) {
+		http.Error(w, "no such per-user feature", http.StatusNotFound)
+		return
+	}
+	store, ok := s.Devices.(PreferenceStore)
+	if !ok {
+		http.Error(w, "preferences are not stored on this server", http.StatusNotImplemented)
+		return
+	}
+	if !jsonRequest(w, r) {
+		return
+	}
+	var body struct {
+		On *bool `json:"on"`
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	if err != nil || json.Unmarshal(raw, &body) != nil {
+		http.Error(w, `the body must be {"on": true, false or null}`, http.StatusBadRequest)
+		return
+	}
+	var saved map[string]any
+	err = store.UpdatePreferences(r.Context(), owner, func(old json.RawMessage) (json.RawMessage, error) {
+		saved = map[string]any{}
+		if len(old) > 0 {
+			if err := decodePreferences(old, saved); err != nil {
+				return nil, err
+			}
+		}
+		m, _ := saved[featuresPreference].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+		}
+		if body.On == nil {
+			delete(m, name)
+		} else {
+			m[name] = *body.On
+		}
+		// Choices for switches that are gone are dropped as the map is written.
+		for k := range m {
+			if !featureDefs[k].PerUser {
+				delete(m, k)
+			}
+		}
+		if len(m) == 0 {
+			delete(saved, featuresPreference)
+		} else {
+			saved[featuresPreference] = m
+		}
+		doc, _ := json.Marshal(saved)
+		if len(doc) > maxPreferences {
+			return nil, &prefRefusal{http.StatusRequestEntityTooLarge, "too many preferences"}
+		}
+		return doc, nil
+	})
+	var refused *prefRefusal
+	switch {
+	case errors.As(err, &refused):
+		http.Error(w, refused.text, refused.status)
+		return
+	case err != nil:
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"features": featureOptions(s.Features, featureChoices(saved))})
+}
+
+// featuresPreference is the preferences key that holds per-user switch choices. It is written
+// only through /api/v1/features/options, so the general preferences endpoint neither shows nor
+// takes it.
+const featuresPreference = "features"

@@ -9,10 +9,12 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Input } from '../ui/components/input'
-import { HarnessIcon, SessionIcon, harnessNames } from '../components/HarnessIcon'
+import { HarnessIcon, SessionIcon, harnessName } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { chatPath, command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { setAgentFavorite } from '../agents/profiles'
+import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
+import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
@@ -20,6 +22,7 @@ import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
+import { ForkDialog } from '../session/ForkDialog'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
 import { SubagentCanvas } from '../session/SubagentCanvas'
@@ -234,28 +237,26 @@ function SessionPage() {
   const [deleteError, setDeleteError] = useState('')
   const cleanup = sessionWorktree(session)
   const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
+  // Opening a session whose reminder has gone off is seeing it: the reminder is done.
+  const reminderFired = snap.session?.reminder?.firedAt
+  const canRemind = canSteer && !!machine?.capabilities?.includes('session.remind')
+  useEffect(() => {
+    if (reminderFired && canRemind) void command(hostId, 'session.remind', sessionId, {}).catch(() => {})
+  }, [reminderFired, canRemind, hostId, sessionId])
   const navigate = useNavigate()
+  // A named agent's profile and schedule are edited from its own menu, as from the Agents page.
+  const activity = useActivity()
+  const agentRow = activity.rows.find((r) => r.hostId === hostId && r.session.id === sessionId && r.session.agent)
+  const agentHost = activity.hosts.find((h) => h.hostId === hostId)
+  const agentEditor = useAgentEditor(() => navigate('/agents'))
   // Forking: the replies it can be done from, and the one being named in the dialog.
   const forkable = useMemo(() => (canSteer && snap.session ? forkPoints(snap.session, snap.items, snap.turns) : new Set<string>()), [canSteer, snap.session, snap.items, snap.turns])
-  const [forking, setForking] = useState<{ itemId: string; name: string; busy?: boolean } | null>(null)
+  const [forking, setForking] = useState<{ itemId: string; title: string } | null>(null)
   // Read when the button is pressed, so a row kept from an earlier render still names the fork
   // after the session's current title.
   const titleNow = useRef('')
   titleNow.current = snap.session ? sessionTitle(snap.session) : ''
-  const forkFrom = useCallback((item: Item) => (forkable.has(item.id) ? () => setForking({ itemId: item.id, name: forkName(titleNow.current) }) : undefined), [forkable])
-  const fork = async () => {
-    if (!forking?.name.trim() || forking.busy) return
-    const id = 'ses_' + crypto.randomUUID()
-    setForking({ ...forking, busy: true })
-    try {
-      await command(hostId, 'session.fork', sessionId, { sessionId: id, fromItemId: forking.itemId, title: forking.name.trim() })
-      setForking(null)
-      navigate(chatPath(hostId, { id }))
-    } catch (e) {
-      toast.error(refusal(e))
-      setForking((f) => f && { ...f, busy: false })
-    }
-  }
+  const forkFrom = useCallback((item: Item) => (forkable.has(item.id) ? () => setForking({ itemId: item.id, title: titleNow.current }) : undefined), [forkable])
 
   const run = useCallback(
     (op: string, args: CommandArgs): Promise<boolean> =>
@@ -584,6 +585,11 @@ function SessionPage() {
                     )}
                   </>
                 )}
+                {agentRow && agentHost && canEditAgent(agentHost) && (
+                  <DropdownMenuItem disabled={!!agentEditor.opening || agentRow.stale} onSelect={() => void agentEditor.edit(agentRow, agentHost)}>
+                    {agentEditor.opening ? <LoaderCircle className="animate-spin" /> : <Pencil />} Edit agent
+                  </DropdownMenuItem>
+                )}
                 {session?.agent && host.status === 'ready' && host.info.scopes.includes('admin') && machine?.capabilities?.includes('agents.setFavorite') && (
                   <DropdownMenuItem onSelect={() => void setAgentFavorite(hostId, sessionId, !session.agent?.favoritedAt).catch((e) => toast.error(refusal(e)))}>
                     <Star fill={session.agent.favoritedAt ? 'currentColor' : 'none'} /> {session.agent.favoritedAt ? 'Unfavorite' : 'Favorite'}
@@ -757,7 +763,7 @@ function SessionPage() {
               value={draft}
               disabled={!canSteer || !session || preparing}
               readOnly={sending}
-              placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'claude' ? 'Claude' : session ? harnessNames[session.harness] : 'agent'}…`}
+              placeholder={!online ? 'Waiting for the machine…' : preparing ? 'Setting up the worktree…' : !canSteer ? 'This browser can only view this session' : working ? (queueing ? 'Add to the queue…' : 'Steer the agent…') : `Message ${session?.agent ? sessionTitle(session) : session?.harness === 'claude' ? 'Claude' : session ? harnessName(session.harness) : 'agent'}…`}
               className={cn('max-h-40 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-1 text-[13px] leading-5 outline-none [field-sizing:content] placeholder:text-faint-foreground disabled:opacity-50', open ? 'order-first basis-full px-1.5 pb-1 pt-1' : 'order-2 flex-1')}
               onPaste={(e) => {
                 const files = imagesIn(e.clipboardData.files)
@@ -853,33 +859,17 @@ function SessionPage() {
         </Dialog>
       )}
       {forking && (
-        <Dialog open onOpenChange={(open) => !open && !forking.busy && setForking(null)}>
-          <DialogContent className="max-w-md" aria-describedby={undefined}>
-            <form
-              className="contents"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void fork()
-              }}
-            >
-              <DialogHeader>
-                <DialogTitle>Fork session</DialogTitle>
-              </DialogHeader>
-              <DialogBody>
-                <Input aria-label="Session name" autoFocus value={forking.name} onChange={(e) => setForking({ ...forking, name: e.target.value })} onFocus={(e) => e.target.select()} />
-              </DialogBody>
-              <DialogFooter>
-                <Button type="button" variant="outline" disabled={forking.busy} onClick={() => setForking(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={!forking.name.trim() || forking.busy}>
-                  {forking.busy && <LoaderCircle className="animate-spin" />}
-                  Fork
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <ForkDialog
+          hostId={hostId}
+          sessionId={sessionId}
+          title={forking.title}
+          fromItemId={forking.itemId}
+          onClose={() => setForking(null)}
+          onForked={(id) => {
+            setForking(null)
+            navigate(chatPath(hostId, { id }))
+          }}
+        />
       )}
       <ConfirmDialog
         open={deleting}
@@ -915,6 +905,7 @@ function SessionPage() {
           </label>
         )}
       </ConfirmDialog>
+      {agentEditor.dialogs}
       {!desktop && child}
     </div>
     </AgentNavigation.Provider>

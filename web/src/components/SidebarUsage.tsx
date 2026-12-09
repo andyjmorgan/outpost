@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { Gauge } from 'lucide-react'
 import { cn } from '../lib'
 import { quotaGroups, type Limit } from '../outpost/catalog'
 import { resetsIn } from '../session/Limits'
 import { useAccounts, type Account } from '../session/usage'
-import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
-import { HarnessGlyph, harnessNames } from './HarnessIcon'
+import { HarnessGlyph, harnessName } from './HarnessIcon'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 
 const clamp = (p: number) => Math.max(0, Math.min(100, p))
@@ -15,7 +13,7 @@ const ink = (p: number) => (p >= 90 ? 'text-danger' : p >= 75 ? 'text-warning' :
 const RINGS = [13.5, 8.5, 3.5]
 
 function accountLabel(a: Account) {
-  return [harnessNames[a.harness], ...a.machines].join(' · ')
+  return [harnessName(a.harness), ...a.machines].join(' · ')
 }
 
 function summaryLimits(a: Account) {
@@ -25,7 +23,7 @@ function summaryLimits(a: Account) {
   }))
 }
 
-function Wheel({ account, collapsed }: { account: Account; collapsed: boolean }) {
+function Wheel({ account }: { account: Account }) {
   const limits = summaryLimits(account)
   const worst = Math.max(...limits.map((l) => clamp(l.usedPercent)))
   // Google's bucket IDs identify the pools even when the CLI omits one or changes their order.
@@ -36,7 +34,7 @@ function Wheel({ account, collapsed }: { account: Account; collapsed: boolean })
     <span data-testid="usage-wheel" role="meter" aria-label={`${accountLabel(account)} usage`}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(worst)}
       aria-valuetext={limits.map(l => `${l.label} ${Math.round(clamp(l.usedPercent))}%`).join(', ')}
-      className={cn('relative block shrink-0', collapsed ? 'size-6' : 'size-[26px]')}>
+      className={'relative block size-[26px] shrink-0'}>
       <svg viewBox="0 0 32 32" className="absolute inset-0 -rotate-90" aria-hidden>
         {rings.map((l, i) => {
           if (!l) return null
@@ -82,7 +80,7 @@ function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTML
     <div className="flex items-center gap-2.5">
       <HarnessGlyph harness={a.harness} px={28} />
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold">{harnessNames[a.harness]}</h3>
+        <h3 className="text-sm font-semibold">{harnessName(a.harness)}</h3>
         <p className="break-words text-xs text-muted-foreground">{[a.usage.plan, ...a.machines].filter(Boolean).join(' · ')}</p>
       </div>
     </div>
@@ -93,7 +91,7 @@ function UsageDetails({ a, now, ref }: { a: Account; now: number; ref?: Ref<HTML
   </section>
 }
 
-export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
+export function SidebarUsage() {
   const accounts = useAccounts()
   const [folded, toggle] = useSidebarCollapsed('outpost-sidebar-usage-collapsed')
   const [now, setNow] = useState(() => Date.now())
@@ -109,11 +107,11 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
     setSelected(key)
   }
   if (!accounts?.length) return null
-  const wheels = collapsed || accounts.length > 2
-  const overflow = !collapsed && accounts.length > 4
+  const wheels = accounts.length > 2
+  const overflow = accounts.length > 4
   const visible = overflow ? accounts.slice(0, 3) : accounts
-  return <section aria-label="Usage" className={cn('relative shrink-0 border-t border-border px-3 py-1', collapsed && 'max-h-[35%] overflow-y-auto px-1')}>
-    {!collapsed && <div className="flex items-center">
+  return <section aria-label="Usage" className="relative shrink-0 border-t border-border px-3 py-1">
+    <div className="flex items-center">
       <h2 className="min-w-0 flex-1">
         <button type="button" aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}
           className="sidebar-heading block min-h-6 w-full cursor-pointer rounded-md px-3 py-1 text-left hover:bg-elevated hover:text-foreground focus-visible:outline-accent">
@@ -121,24 +119,18 @@ export function SidebarUsage({ collapsed }: { collapsed: boolean }) {
         </button>
       </h2>
       <SidebarDisclosure title="Usage" folded={folded} toggle={toggle} />
-    </div>}
-    {collapsed && folded && (
-      <Button variant="ghost" size="icon" className="h-11 w-full text-muted-foreground" aria-label="Usage" title="Usage"
-        aria-haspopup="dialog" onClick={e => show(e.currentTarget, 'all')}>
-        <Gauge aria-hidden="true" />
-      </Button>
-    )}
-    <div hidden={folded} className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1', collapsed && 'flex-col')}>
+    </div>
+    <div hidden={folded} className={cn('flex', wheels ? 'items-center justify-center gap-2' : 'flex-col gap-1')}>
       {visible.map(a => {
         const label = accountLabel(a)
         return <button key={a.key} type="button" aria-label={`${label} usage`} title={label} aria-haspopup="dialog"
           onClick={e => show(e.currentTarget, a.key)} data-testid={wheels ? 'usage-pair' : 'usage-card'}
           className={cn('group flex min-h-11 min-w-11 cursor-pointer items-center rounded-md hover:bg-elevated focus-visible:outline-accent',
-            wheels ? 'justify-center gap-1' : 'w-full gap-2.5 px-2 py-1 text-left', collapsed && 'flex-col-reverse')}>
-          <HarnessGlyph harness={a.harness} px={wheels ? collapsed ? 16 : 18 : 24} />
+            wheels ? 'justify-center gap-1' : 'w-full gap-2.5 px-2 py-1 text-left')}>
+          <HarnessGlyph harness={a.harness} px={wheels ? 18 : 24} />
           {wheels ? <>
-            <Wheel account={a} collapsed={collapsed} />
-            {!collapsed && <span aria-hidden className="pointer-events-none absolute inset-x-1 bottom-full z-10 hidden w-fit max-w-full justify-self-center rounded-md border border-border bg-card px-2 py-1 text-xs group-focus-visible:block">{label}</span>}
+            <Wheel account={a} />
+            <span aria-hidden className="pointer-events-none absolute inset-x-1 bottom-full z-10 hidden w-fit max-w-full justify-self-center rounded-md border border-border bg-card px-2 py-1 text-xs group-focus-visible:block">{label}</span>
           </> : <div className="min-w-0 flex-1">
             {accounts.some(b => b.key !== a.key && b.harness === a.harness) && <p className="mb-1 truncate text-[11px] font-medium">{a.machines.join(', ')}</p>}
             <ul className="space-y-1.5">{summaryLimits(a).map(l => <LimitBar key={l.id} limit={l} now={now} />)}</ul>

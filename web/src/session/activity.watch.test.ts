@@ -16,6 +16,7 @@ vi.mock('../outpost/hosts', async () => {
     listRelayHosts: vi.fn(async () => [{ hostId: 'h', name: 'Box', online: true }]),
     machineLabel: (r: { name?: string } | undefined, hostname?: string) => hostname || r?.name || 'Unnamed machine',
     supportsGemini: () => false,
+    supportsGrok: () => false,
     reasonOf: (e: unknown) => (e instanceof ChannelClosed ? e.reason : 'error'),
     whenBack: (_: string, fn: () => void) => {
       backs.add(fn)

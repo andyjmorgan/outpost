@@ -25,6 +25,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/gitops"
 	"github.com/andyjmorgan/outpost/internal/host/harness/antigravity"
 	"github.com/andyjmorgan/outpost/internal/host/harness/claudecode"
+	"github.com/andyjmorgan/outpost/internal/host/harness/grok"
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/metrics"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
@@ -178,6 +179,7 @@ func New(opts Options) *Agent {
 		a.tools["codex"] = hostenv.Version(env, "codex")
 		a.tools["claude"] = hostenv.Version(env, "claude")
 		a.tools["agy"] = hostenv.Version(env, "agy")
+		a.tools["grok"] = hostenv.Version(env, "grok")
 		a.tools["python"] = hostenv.Version(env, "python3")
 	}
 	return a
@@ -225,7 +227,8 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 		debug.record(id, direction, line)
 		a.journal.record(id, direction, line)
 	}
-	googleAdapter := &antigravity.Adapter{Env: opts.Env, OnWire: onWire}
+	googleAdapter := &antigravity.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
+	grokAdapter := &grok.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	if links := a.OpenURL; links != nil {
@@ -241,10 +244,10 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 			}
 			return env, func(pid int) { links.Bind(token, pid) }, func() { links.Revoke(token) }
 		}
-		claudeAdapter.Spawn, codexAdapter.Spawn, googleAdapter.Spawn = spawn, spawn, spawn
+		claudeAdapter.Spawn, codexAdapter.Spawn, googleAdapter.Spawn, grokAdapter.Spawn = spawn, spawn, spawn, spawn
 	}
 	svc := session.New(store)
-	a.startCatalog(dir, svc, claudeAdapter, codexAdapter, googleAdapter)
+	a.startCatalog(dir, svc, claudeAdapter, codexAdapter, googleAdapter, grokAdapter)
 	svc.Logf = log.Printf
 	if links := a.OpenURL; links != nil {
 		// A tool server's sign-in is returned to the details pane; allow its callback there.
@@ -284,7 +287,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 
 // startCatalog serves models.list and usage.read. Limits a running Claude session reports go
 // into what usage.read returns.
-func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter, googleAdapter *antigravity.Adapter) {
+func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter, googleAdapter *antigravity.Adapter, grokAdapter *grok.Adapter) {
 	a.Catalog = catalog.New()
 	a.Catalog.Logf = log.Printf
 	a.profiles = make(map[string][]string)
@@ -320,6 +323,8 @@ func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *cl
 	}
 	svc.AddProfile("", googleAdapter)
 	a.Catalog.Add("", googleAdapter)
+	svc.AddProfile("", grokAdapter)
+	a.Catalog.Add("", grokAdapter)
 	a.Catalog.Register(a.Router)
 }
 
@@ -342,7 +347,7 @@ func (a *Agent) Capabilities() []string {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {
-		methods = append(methods, session.ReloadCapability)
+		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability)
 	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,
@@ -358,7 +363,7 @@ func (a *Agent) probeMissing() {
 		return
 	}
 	a.toolsMu.Lock()
-	missing := a.tools["agy"] == "" || a.tools["codex"] == "" || a.tools["claude"] == ""
+	missing := a.tools["agy"] == "" || a.tools["codex"] == "" || a.tools["claude"] == "" || a.tools["grok"] == ""
 	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
 	if due {
 		a.probing, a.probedAt = true, time.Now()
@@ -374,7 +379,7 @@ func (a *Agent) probeMissing() {
 			a.toolsMu.Unlock()
 		}()
 		env := a.opts.Env()
-		for _, tool := range []string{"codex", "claude", "agy"} {
+		for _, tool := range []string{"codex", "claude", "agy", "grok"} {
 			a.toolsMu.Lock()
 			have := a.tools[tool] != ""
 			a.toolsMu.Unlock()
@@ -416,6 +421,14 @@ func (a *Agent) Hello() wire.HostHelloParams {
 				modes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
 			}
 			h.Antigravity.PermissionModes = modes
+		}
+	}
+	if v := a.tools["grok"]; v != "" {
+		// An older CLI is listed, so that it can be updated from here, with no modes: nothing
+		// can be started on it.
+		h.Grok = &wire.ToolVersion{Version: v}
+		if grok.SupportsACP(v) {
+			h.Grok.PermissionModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
 		}
 	}
 	if v := a.tools["python"]; v != "" {

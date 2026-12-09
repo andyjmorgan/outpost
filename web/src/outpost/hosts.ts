@@ -4,7 +4,7 @@
 // browser pins that key the first time it connects and refuses a different one afterwards. The
 // machine trusts this browser when it is shown your identity token for this browser's key.
 
-import type { HostHelloParams, HostInfoResult } from '@wire/hostWire'
+import type { Harness, HostHelloParams, HostInfoResult } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { api, identityToken, IdentityError } from '../auth'
@@ -45,6 +45,20 @@ export type HostInfo = Omit<HostInfoResult, 'host'> & { host: Partial<HostHelloP
 export function supportsGemini(host?: HostInfo['host']): boolean {
   const cli = host?.antigravity
   return !!cli?.version && !!cli.permissionModes?.length
+}
+
+/** Grok sessions can start here. A Grok CLI too old to drive is reported with no permission modes. */
+export function supportsGrok(host?: HostInfo['host']): boolean {
+  const cli = host?.grok
+  return !!cli?.version && !!cli.permissionModes?.length
+}
+
+/** Every harness a machine may report, in the order they are listed. */
+export const HARNESSES = ['claude', 'codex', 'antigravity', 'grok'] as const satisfies readonly Harness[]
+
+/** The harnesses offered for new work. Grok only while the server's grok switch is on. */
+export function offeredHarnesses(grok: boolean): Harness[] {
+  return HARNESSES.filter((h) => grok || h !== 'grok')
 }
 
 /**
@@ -559,3 +573,13 @@ export function explain(reason: string): string {
 
 export const reasonOf = (e: unknown) =>
   e instanceof ChannelClosed ? e.reason : e instanceof IdentityError ? e.code : 'error: ' + ((e as Error)?.message ?? String(e))
+
+/** How many timers the server holds for a machine, and when the next is due: all it knows of the
+ *  machine's schedules, wakes and reminders. Shown for machines that are offline. */
+export interface TimerSummary { device: string; count: number; nextAt: string }
+
+export async function listTimers(): Promise<TimerSummary[]> {
+  const res = await api('/api/v1/timers', { cache: 'no-store', signal: AbortSignal.timeout(6000) })
+  if (!res.ok) throw new Error(`the server answered ${res.status}`)
+  return ((await res.json()) as { machines: TimerSummary[] }).machines
+}

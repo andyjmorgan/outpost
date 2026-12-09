@@ -30,7 +30,7 @@ const maxPreferences = 16 << 10
 // is how this is used; it is shown and changeable for every session.
 //
 // mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
-// not read them from here; a trusted browser applies them to each machine (docs/mcp.md).
+// not read them from here; a trusted browser applies them to each machine (AGENTS.md "MCP service").
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
 	"mcp": false, "mcpSteer": false}
 
@@ -40,6 +40,7 @@ var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": t
 func shownPreferences(saved map[string]any) map[string]any {
 	out := maps.Clone(defaultPreferences)
 	maps.Copy(out, saved)
+	delete(out, featuresPreference) // served by /api/v1/features/options
 	out["mcpFullAccess"] = out["mcp"] == true && out["mcpSteer"] == true
 	return out
 }
@@ -146,6 +147,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		if _, ok := patch["mcpRevision"]; ok {
 			return nil, refuse(http.StatusUnprocessableEntity, "mcpRevision is set by the server")
 		}
+		if _, ok := patch[featuresPreference]; ok {
+			return nil, refuse(http.StatusUnprocessableEntity, "features are set at /api/v1/features/options")
+		}
 		mcpChanged := false
 		for _, k := range []string{"mcp", "mcpSteer"} {
 			if _, ok := patch[k]; ok {
@@ -242,6 +246,11 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	// needs steering here and the terminal scope on the machine.
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
+	}
+	// The MCP service is another process and reads no switches of its own: this tells it
+	// whether its tools may list and start Grok.
+	if s.Features.On(FeatureGrok) {
+		out["grok"] = true
 	}
 	writeJSON(w, out)
 }

@@ -16,6 +16,8 @@ If you already have the Outpost iOS app, sign in with the same account to connec
 
 The app offers Apple, GitHub, Google and Microsoft sign-in. Available controls depend on your installed iOS build; the native app updates separately from your hosts and desktop app.
 
+If **Use a password** appears, it is for an account already given a password by the operator. It does not create an account or add public password registration.
+
 When you add a host, the machine page may ask you to **Sign in again**, even though the app is already signed in. This protects the end-to-end encrypted connection: the new host needs fresh proof linking this iPhone or iPad’s encryption key to your account. Choose **Sign in again**, use the same account on the server’s sign-in page, then return to the machine. You do not need to reinstall the host. See [how this pairing check works](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
 
 The app is your view into the work. Your [Outpost hosts](/docs/) run the coding tools and keep the session history. Switching apps or putting your phone away leaves the agents working there.
@@ -111,4 +113,4 @@ A named agent can use `notify_operator` to send you a note. While you use Outpos
 
 <span id="native-client-protocol"></span>
 
-For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/relay-mux.md). Supporting iOS builds use one relay connection for all machines, with an encrypted channel for each. Older builds and fallback connections may still use one socket per machine.
+For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/contract.md#14-the-client-socket-api-v2). Updated iOS builds use one relay connection for all machines, with an encrypted channel for each. The hosted service no longer accepts the older per-machine connection. If machines appear online but never open, [update the app](/docs/updates/#if-machines-appear-online-but-will-not-open).

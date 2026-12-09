@@ -1,22 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, Pencil, Server, Trash2, X } from 'lucide-react'
+import { Check, Copy, EllipsisVertical, Pencil, Server, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
-import { Cell, ListBar, ListCard, ListEmpty, ListHead, ListRow, ListRows, Primary } from '../components/ListCard'
-import { IconTile } from '../components/IconTile'
+import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
 import { StatusPill } from '../components/StatusPill'
 import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
 import { cn, relativeTime, absoluteTime } from '../lib'
 import { controlPlane, isDesktop, thisMachine } from '../desktop'
-
-const COLS = 'minmax(0,1.6fr) 130px minmax(0,1fr) 150px 72px'
 
 interface Row extends RelayHost {
   label: string
@@ -76,7 +74,6 @@ export function MachinesPage() {
     }
   }, [])
 
-  const online = rows?.filter((r) => r.online).length ?? 0
   const open = (row: Row) => navigate(`/machines/${encodeURIComponent(row.hostId)}`)
   const rename = async (row: Row, name: string) => {
     const next = name.trim()
@@ -105,17 +102,6 @@ export function MachinesPage() {
       setBusy(false)
     }
   }
-  const actions = (row: Row) => (
-    // The row opens the machine on a click or Enter; the buttons' own presses stop here.
-    <div className="flex shrink-0 items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <Button variant="ghost" size="iconSm" aria-label={`Rename ${row.label}`} title="Rename" onClick={() => setEditing(row.hostId)}>
-        <Pencil />
-      </Button>
-      <Button variant="ghost" size="iconSm" className="hover:text-danger" aria-label={`Remove ${row.label}`} title="Remove" onClick={() => { setRemoveError(undefined); setRemoving(row) }}>
-        <Trash2 />
-      </Button>
-    </div>
-  )
   return (
     <>
       <PageHeader
@@ -123,77 +109,61 @@ export function MachinesPage() {
         actions={<PageAddButton label="Add a machine" onClick={() => setAdding(true)} />}
       />
       {error && <Callout tone="danger">Your machines could not be loaded. Trying again.</Callout>}
-      <ListCard>
-        <ListBar>
-          <span>{rows ? (rows.length === 0 ? 'No machines' : `${online} of ${rows.length} online`) : 'Loading…'}</span>
-        </ListBar>
-        <ListHead cols={COLS}>
-          <span>Machine</span>
-          <span>Status</span>
-          <span>System</span>
-          <span>Added</span>
-          <span />
-        </ListHead>
-        <ListRows>
-          {rows?.length === 0 && (
-            <ListEmpty
-              icon={Server}
-              title="Add your first machine"
-              hint="One command on the computer you want to reach. It appears here as soon as it is done."
-              action={
-                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-                  Show me how
-                </Button>
-              }
-            />
-          )}
-          {rows?.map((row) => {
-            const tile = row.online ? 'accent' : 'muted'
+      {!rows?.length && (
+        <ListCard>
+          <ListEmpty
+            icon={Server}
+            title={rows ? 'Add your first machine' : 'Loading machines…'}
+            hint={rows ? 'One command on the computer you want to reach. It appears here as soon as it is done.' : undefined}
+            action={rows && (
+              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+                Show me how
+              </Button>
+            )}
+          />
+        </ListCard>
+      )}
+      {!!rows?.length && (
+        <ListRows className="@container/machines -mx-2 divide-border/60 md:-mx-3">
+          {rows.map((row) => {
             if (editing === row.hostId) {
-              return <RenameRow key={row.hostId} row={row} tone={tile} onSave={(name) => void rename(row, name)} onCancel={() => setEditing(null)} />
+              return <RenameRow key={row.hostId} row={row} onSave={(name) => void rename(row, name)} onCancel={() => setEditing(null)} />
             }
-            return [
-              // Phone: one compact line per machine.
-              <div key={row.hostId + 'm'} className="flex items-center gap-1 pr-2 md:hidden">
-                <button type="button" onClick={() => open(row)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pl-4 text-left active:bg-elevated">
-                  <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg', row.online ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted-foreground')}>
-                    <Server className="size-3.5" />
-                  </span>
+            const sub = [row.self ? 'This machine' : '', row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')
+            const added = relativeTime(row.enrolledAt)
+            return (
+              <div key={row.hostId} className={cn('grid grid-cols-[minmax(0,1fr)_2.75rem] items-center pr-1 hover:bg-elevated focus-within:bg-elevated', !row.online && 'opacity-60')}>
+                <button type="button" onClick={() => open(row)} aria-label={`Open ${row.label}`}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-4 pr-2 text-left focus-visible:-outline-offset-2 @min-[700px]/machines:min-h-[67px]">
+                  <MachineMark online={row.online} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold leading-5">{row.label}</span>
-                    <span className="block truncate text-xs leading-4 text-muted-foreground">{[row.self ? 'This machine' : '', system(row), row.agentVersion ? `agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ')}</span>
+                    <span className="block truncate text-sm font-semibold">{row.label}</span>
+                    {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+                    <span className="block truncate text-xs text-faint-foreground @min-[700px]/machines:hidden">{`${system(row)} · ${added}`}</span>
                   </span>
-                  <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold', row.online ? 'text-success' : 'text-muted-foreground')}>
-                    <span className="size-1.5 rounded-full bg-current" />
-                    {row.online ? 'Online' : 'Offline'}
+                  <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground @min-[700px]/machines:block">{system(row)}</span>
+                  <span className="hidden w-28 shrink-0 font-mono text-xs text-muted-foreground @min-[700px]/machines:block" title={absoluteTime(row.enrolledAt)}>{added}</span>
+                  <span className="text-right @min-[700px]/machines:w-[72px] @min-[700px]/machines:text-left">
+                    <StatusPill tone={row.online ? 'success' : 'muted'} className={row.online ? undefined : 'font-medium'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
                   </span>
                 </button>
-                {actions(row)}
-              </div>,
-              <div key={row.hostId} className="hidden md:block">
-                <ListRow cols={COLS} onClick={() => open(row)}>
-                  <div className="flex min-w-0 items-center gap-3">
-                    <IconTile icon={Server} tone={tile} />
-                    <Primary title={row.label} subtitle={[row.self ? 'This machine' : '', row.displayName && row.own !== row.displayName ? row.own : '', row.agentVersion ? `Agent ${row.agentVersion}` : ''].filter(Boolean).join(' · ') || undefined} />
-                  </div>
-                  <Cell label="Status">
-                    <StatusPill tone={row.online ? 'success' : 'muted'}>{row.online ? 'Online' : 'Offline'}</StatusPill>
-                  </Cell>
-                  <Cell label="System">
-                    <span className="text-sm text-muted-foreground">{system(row)}</span>
-                  </Cell>
-                  <Cell label="Added">
-                    <span className="font-mono text-xs text-muted-foreground" title={absoluteTime(row.enrolledAt)}>
-                      {relativeTime(row.enrolledAt)}
-                    </span>
-                  </Cell>
-                  {actions(row)}
-                </ListRow>
-              </div>,
-            ]
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${row.label}`}>
+                      <EllipsisVertical />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">
+                    <DropdownMenuItem onSelect={() => setEditing(row.hostId)}><Pencil /> Rename</DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => { setRemoveError(undefined); setRemoving(row) }}><Trash2 /> Remove</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            )
           })}
         </ListRows>
-      </ListCard>
+      )}
       {adding && <AddMachineDialog onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={!!removing}
@@ -209,18 +179,27 @@ export function MachinesPage() {
   )
 }
 
+/** A machine's mark: a server glyph, no tile behind it, accent while it is online. */
+function MachineMark({ online }: { online: boolean }) {
+  return (
+    <span aria-hidden="true" className={cn('grid size-10 shrink-0 place-items-center', online ? 'text-accent' : 'text-muted-foreground')}>
+      <Server className="size-5" />
+    </span>
+  )
+}
+
 /** A machine's row while it is being renamed: Enter or the tick saves, Escape or the cross cancels. */
-function RenameRow({ row, tone, onSave, onCancel }: { row: Row; tone: 'accent' | 'muted'; onSave: (name: string) => void; onCancel: () => void }) {
+function RenameRow({ row, onSave, onCancel }: { row: Row; onSave: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState(row.displayName ?? row.label)
   return (
     <form
-      className="flex items-center gap-2 px-4 py-2.5 md:px-5 md:py-4"
+      className="flex items-center gap-3 py-3 pl-4 pr-1"
       onSubmit={(e) => {
         e.preventDefault()
         onSave(name)
       }}
     >
-      <IconTile icon={Server} tone={tone} className="hidden md:grid" />
+      <MachineMark online={row.online} />
       <Input
         autoFocus
         value={name}

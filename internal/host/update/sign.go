@@ -29,7 +29,7 @@ const sigHeader = "outpost-release v1"
 
 // ReleaseKey is a public key releases may be signed with.
 type ReleaseKey struct {
-	// Name says what the key is for: current, next or recovery (docs/releases.md).
+	// Name says what the key is for: current, next or recovery (AGENTS.md "Releases").
 	Name string
 	Key  ed25519.PublicKey
 }

@@ -70,3 +70,17 @@ it('stops asking for older history once a page with null lists says there is no 
   await view.older()
   expect(calls.filter((c) => c.method === 'session.page')).toHaveLength(1)
 })
+
+it('offers a fork where each agent can branch: Codex at any turn it names, Claude Code and Grok at the latest reply', async () => {
+  const { forkPoints } = await import('./sessions')
+  const turn = (id: string, ordinal: number, nativeId: string) => ({ id, ordinal, status: 'completed', nativeId })
+  const turns = new Map([turn('t1', 1, 'n1'), turn('t2', 2, 'n2')].map((t) => [t.id, t])) as any
+  const reply = (id: string, turnId: string) => ({ id, turnId, type: 'assistant_message', status: 'completed', body: { text: 'done' } })
+  const items = [reply('a', 't1'), reply('b', 't2')] as any
+  const points = (harness: string) => [...forkPoints({ id: 's', status: 'idle', harness } as any, items, turns)]
+
+  expect(points('codex')).toEqual(['a', 'b'])
+  expect(points('claude')).toEqual(['b'])
+  expect(points('grok')).toEqual(['b'])
+  expect(points('antigravity')).toEqual([])
+})

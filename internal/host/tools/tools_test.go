@@ -126,3 +126,34 @@ func TestAntigravityUpdatesAgyAndRefreshesHostInfo(t *testing.T) {
 		t.Fatalf("update %+v, refreshed %q at %q", res, executable, version)
 	}
 }
+
+// Grok's newest version comes from the CLI's own check: there is no registry to ask.
+func TestGrokChecksAndUpdatesItself(t *testing.T) {
+	dir := t.TempDir()
+	fakeCLI(t, dir, "grok", `installed=2.0.15; if test -f "$HOME/upgraded"; then installed=2.0.16; fi
+	case "$*" in
+	  --version) echo "grok $installed (f5c6f2a85b5a, public 1.0.106) [unified]" ;;
+	  "update --check --json") echo "{\"currentVersion\":\"$installed\",\"installedVersion\":\"$installed\",\"latestVersion\":\"2.0.16\",\"updateAvailable\":true}" ;;
+	  update) : > "$HOME/upgraded" ;;
+	  *) exit 2 ;;
+	esac`)
+	var executable, version string
+	s := Service{
+		Env:      func() []string { return []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + dir} },
+		Registry: "http://127.0.0.1:1", AntigravityManifests: "http://127.0.0.1:1",
+		Refresh: func(name, v string) { executable, version = name, v },
+	}
+	if got := s.Check(context.Background()); len(got) != 1 || got[0] != (Status{Tool: "grok", Current: "2.0.15", Latest: "2.0.16", Available: true}) {
+		t.Fatalf("check: %+v", got)
+	}
+	res, err := s.Update(context.Background(), "grok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Changed || res.Before != "2.0.15" || res.After != "2.0.16" || executable != "grok" || version != res.After {
+		t.Fatalf("update %+v, refreshed %q at %q", res, executable, version)
+	}
+	if got := s.Check(context.Background()); len(got) != 1 || got[0].Available {
+		t.Fatalf("after the update: %+v", got)
+	}
+}

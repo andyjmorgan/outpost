@@ -136,21 +136,21 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="-mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-elevated/70"
+        className="-mx-1.5 block w-fit max-w-[calc(100%+0.75rem)] cursor-pointer rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-elevated/70"
       >
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2">
-            <span className={cn('truncate font-medium tabular-nums', live && 'text-foreground')}>
-              {live ? 'Working' : 'Worked'}
-              {took && ` for ${took}`}
-            </span>
-            <span className="truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span className={cn('truncate font-medium tabular-nums', live && 'text-foreground')}>
+            {live ? 'Working' : 'Worked'}
+            {took && ` for ${took}`}
           </span>
-          {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
+          <span className="truncate">{`${steps} ${steps === 1 ? 'step' : 'steps'}`}</span>
+          {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
+          <span className="flex shrink-0 items-center gap-2">
+            <ToolStack items={items} serverIcons={ctx.serverIcons} />
+            <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+          </span>
         </span>
-        {failed > 0 && <span className="sr-only">{`, ${failed} failed`}</span>}
-        <ToolStack items={items} serverIcons={ctx.serverIcons} />
-        <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />
+        {phrases && <WorkPhrase live={live} turn={items[0].turnId} turnRunning={turnRunning} />}
       </button>
       {open && <div className="mt-1">{renderRows()}</div>}
     </div>

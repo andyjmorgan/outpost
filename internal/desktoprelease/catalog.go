@@ -1,6 +1,6 @@
 // Package desktoprelease describes a desktop release in R2: desktop/<version>/ holds the
 // packages, SHA256SUMS and SHA256SUMS.sig, and desktop/latest.json names the newest one
-// (docs/desktop.md#releases). The public site reads the catalog to offer downloads, and the
+// (AGENTS.md "Desktop app"). The public site reads the catalog to offer downloads, and the
 // desktop app reads it to find updates.
 //
 // The catalog is a convenience, not a trust anchor: whoever acts on it checks SHA256SUMS.sig

@@ -7,6 +7,7 @@ public enum Harness: Codable, Hashable, Sendable {
     case claude
     case codex
     case antigravity
+    case grok
     case unknown(String)
 
     public init(rawValue: String) {
@@ -14,6 +15,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case "claude": self = .claude
         case "codex": self = .codex
         case "antigravity": self = .antigravity
+        case "grok": self = .grok
         default: self = .unknown(rawValue)
         }
     }
@@ -23,6 +25,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case .claude: "claude"
         case .codex: "codex"
         case .antigravity: "antigravity"
+        case .grok: "grok"
         case .unknown(let value): value
         }
     }
@@ -441,6 +444,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var codex: ToolVersion?
     public var claude: ToolVersion?
     public var antigravity: ToolVersion?
+    public var grok: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -458,10 +462,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case codex
         case claude
         case antigravity
+        case grok
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -476,6 +481,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.codex = codex
         self.claude = claude
         self.antigravity = antigravity
+        self.grok = grok
         self.python = python
     }
 
@@ -495,6 +501,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.codex = try c.decodeIfPresent(ToolVersion.self, forKey: .codex)
         self.claude = try c.decodeIfPresent(ToolVersion.self, forKey: .claude)
         self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
+        self.grok = try c.decodeIfPresent(ToolVersion.self, forKey: .grok)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -514,6 +521,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(codex, forKey: .codex)
         try c.encodeIfPresent(claude, forKey: .claude)
         try c.encodeIfPresent(antigravity, forKey: .antigravity)
+        try c.encodeIfPresent(grok, forKey: .grok)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -548,19 +556,22 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     /// For a generic ping, the current host-minted pending request ID, when present.
     public var requestId: String?
     public var kind: NoticeKind?
+    public var reason: NoticeReason?
 
     enum CodingKeys: String, CodingKey {
         case message
         case sessionId
         case requestId
         case kind
+        case reason
     }
 
-    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil) {
         self.message = message
         self.sessionId = sessionId
         self.requestId = requestId
         self.kind = kind
+        self.reason = reason
     }
 
     public init(from decoder: Decoder) throws {
@@ -569,6 +580,7 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.kind = try c.decodeIfPresent(NoticeKind.self, forKey: .kind)
+        self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -577,6 +589,36 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(reason, forKey: .reason)
+    }
+}
+
+/// A notice Outpost itself sends, in place of a message: each device words it in its own language, and no text passes through the relay or the push service. reminder: the owner's reminder about the session (sessionId) went off. Never with message or requestId; needs sessionId. A push for one carries the alert as loc-key notice.<reason>.
+public enum NoticeReason: Codable, Hashable, Sendable {
+    case reminder
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "reminder": self = .reminder
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .reminder: "reminder"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -620,6 +662,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
     public var kind: NoticeKind
     /// The agent's own words. Absent for the generic alert.
     public var message: String?
+    public var reason: NoticeReason?
     /// The session's pending request, when the notice is about one.
     public var requestId: String?
     public var at: String
@@ -629,15 +672,17 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         case sessionId
         case kind
         case message
+        case reason
         case requestId
         case at
     }
 
-    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, requestId: String? = nil, at: String) {
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, reason: NoticeReason? = nil, requestId: String? = nil, at: String) {
         self.id = id
         self.sessionId = sessionId
         self.kind = kind
         self.message = message
+        self.reason = reason
         self.requestId = requestId
         self.at = at
     }
@@ -648,6 +693,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
         self.kind = try c.decode(NoticeKind.self, forKey: .kind)
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
+        self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.at = try c.decode(String.self, forKey: .at)
     }
@@ -658,6 +704,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(sessionId, forKey: .sessionId)
         try c.encode(kind, forKey: .kind)
         try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(reason, forKey: .reason)
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encode(at, forKey: .at)
     }
@@ -5719,9 +5766,9 @@ public struct Command: Codable, Hashable, Sendable {
     public var id: String
     /// The session acted on; absent only for session.start, which names its session in args.
     public var sessionId: String?
-    /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+    /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -6392,6 +6439,35 @@ public struct SessionForkedFrom: Codable, Hashable, Sendable {
     }
 }
 
+/// The owner's reminder about a session. When due, their devices are notified; the agent is not woken.
+public struct SessionReminder: Codable, Hashable, Sendable {
+    public var at: String
+    /// Set once it has gone off, until cleared (session.remind with no at).
+    public var firedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case at
+        case firedAt
+    }
+
+    public init(at: String, firedAt: String? = nil) {
+        self.at = at
+        self.firedAt = firedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.firedAt = try c.decodeIfPresent(String.self, forKey: .firedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(firedAt, forKey: .firedAt)
+    }
+}
+
 public struct SessionPendingRequest: Codable, Hashable, Sendable {
     public var id: String
     public var kind: RequestKind
@@ -6490,6 +6566,7 @@ public struct Session: Codable, Hashable, Sendable {
     /// When an explicit harness reload last succeeded.
     public var reloadedAt: String?
     public var forkedFrom: SessionForkedFrom?
+    public var reminder: SessionReminder?
 
     enum CodingKeys: String, CodingKey {
         case preparation
@@ -6521,9 +6598,10 @@ public struct Session: Codable, Hashable, Sendable {
         case archivedAt
         case reloadedAt
         case forkedFrom
+        case reminder
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil, reminder: SessionReminder? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -6553,6 +6631,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.archivedAt = archivedAt
         self.reloadedAt = reloadedAt
         self.forkedFrom = forkedFrom
+        self.reminder = reminder
     }
 
     public init(from decoder: Decoder) throws {
@@ -6586,6 +6665,7 @@ public struct Session: Codable, Hashable, Sendable {
         self.archivedAt = try c.decodeIfPresent(String.self, forKey: .archivedAt)
         self.reloadedAt = try c.decodeIfPresent(String.self, forKey: .reloadedAt)
         self.forkedFrom = try c.decodeIfPresent(SessionForkedFrom.self, forKey: .forkedFrom)
+        self.reminder = try c.decodeIfPresent(SessionReminder.self, forKey: .reminder)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -6619,6 +6699,7 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encodeIfPresent(archivedAt, forKey: .archivedAt)
         try c.encodeIfPresent(reloadedAt, forKey: .reloadedAt)
         try c.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
+        try c.encodeIfPresent(reminder, forKey: .reminder)
     }
 }
 
@@ -8147,6 +8228,8 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     public var zone: String?
     /// Optional assignment text.
     public var task: String?
+    /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
+    public var paused: Bool?
 
     enum CodingKeys: String, CodingKey {
         case kind
@@ -8155,15 +8238,17 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         case time
         case zone
         case task
+        case paused
     }
 
-    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil) {
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil) {
         self.kind = kind
         self.at = at
         self.hours = hours
         self.time = time
         self.zone = zone
         self.task = task
+        self.paused = paused
     }
 
     public init(from decoder: Decoder) throws {
@@ -8174,6 +8259,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.time = try c.decodeIfPresent(String.self, forKey: .time)
         self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
         self.task = try c.decodeIfPresent(String.self, forKey: .task)
+        self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -8184,6 +8270,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         try c.encodeIfPresent(time, forKey: .time)
         try c.encodeIfPresent(zone, forKey: .zone)
         try c.encodeIfPresent(task, forKey: .task)
+        try c.encodeIfPresent(paused, forKey: .paused)
     }
 }
 
@@ -8527,7 +8614,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex | antigravity
+    /// claude | codex | antigravity | grok
     public var tool: String
 
     enum CodingKeys: String, CodingKey {

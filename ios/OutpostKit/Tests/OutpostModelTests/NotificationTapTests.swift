@@ -31,4 +31,8 @@ import OutpostWire
     // A note in the agent's own words is shown nowhere else.
     #expect(NotificationTap.showsOverApp(["hostId": "h", "sessionId": "s"]))
     #expect(NotificationTap.showsOverApp([:]))
+    // So is a reminder, which carries a reason and no words; tapping it opens the session.
+    let reminder: [AnyHashable: Any] = ["hostId": "h", "sessionId": "s", "reason": "reminder"]
+    #expect(NotificationTap.showsOverApp(reminder))
+    #expect(NotificationTap(reminder) == NotificationTap(["hostId": "h", "sessionId": "s"]))
 }

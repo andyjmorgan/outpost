@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""Stand-in for the Grok CLI in host tests. Reads only its process environment and stdio.
+
+The frames are Grok 2.0.15's, cut down from transcripts of the real CLI: field names, their
+placement (_meta beside the update or inside it), the two-step tool calls and the notifications
+that surround a turn are as it sends them.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+argv = sys.argv[1:]
+version_file = os.environ.get("FAKE_GROK_VERSION_FILE")
+version = os.environ.get("FAKE_GROK_VERSION", "2.0.15")
+if version_file and Path(version_file).exists():
+    version = Path(version_file).read_text()
+if argv == ["--version"]:
+    print(f"grok {version} (f5c6f2a85b5a, public 1.0.106) [unified]")
+    sys.exit()
+if argv == ["update", "--check", "--json"]:
+    print(json.dumps({"currentVersion": version, "installedVersion": version, "latestVersion": "2.0.16", "updateAvailable": version != "2.0.16"}))
+    sys.exit()
+if argv == ["update"] and version_file:
+    Path(version_file).write_text("2.0.16")
+    sys.exit()
+
+launch = ""
+if argv[:1] == ["--permission-mode"]:
+    launch, argv = argv[1], argv[2:]
+assert argv == ["agent", "stdio"], sys.argv
+assert launch in ("", "acceptEdits", "auto"), launch
+assert os.environ.get("GROK_DISABLE_AUTOUPDATER") == "1"
+
+def send(**msg):
+    print(json.dumps({"jsonrpc": "2.0", **msg}), flush=True)
+
+sid = "9d0b2a51-6f0e-4c58-9a35-0c1f6f1a7e10"
+child = "5b1d8c33-1f8c-4d0e-8a0f-3f6a0c9d2e77"
+prompt_id = "387a7f96-8aa8-46c8-aa43-ba4358e592f9"
+state = {"mode": "default", "yolo": False, "auto": False, "model": "grok-4.7", "effort": "high", "rules": ""}
+stale = dict(state)  # what config_option_update and model_changed report: the choice before the last
+
+MODELS = {"currentModelId": "grok-4.7", "availableModels": [
+    {"modelId": "default", "name": "Auto", "description": "Balanced quality and speed", "_meta": {"agentType": "grok-build-plan", "totalContextTokens": 256000}},
+    {"modelId": "grok-4.7", "name": "Grok 4.7", "description": "The most powerful model", "_meta": {
+        "agentType": "grok-build-plan", "totalContextTokens": 256000, "contextWindows": [256000, 500000], "supportsReasoningEffort": True,
+        "reasoningEfforts": [{"id": e, "value": e, "label": e.title(), "description": None, "default": e == "high"} for e in ["low", "medium", "high", "xhigh"]],
+        "reasoningEffort": "high"}},
+    {"modelId": "composer-2.5", "name": "Composer 2.5", "description": "Fast and efficient", "_meta": {"agentType": "grok-build-plan", "totalContextTokens": 200000}},
+    {"modelId": "claude-opus-5-5", "name": "Claude Opus 5.5", "description": "Not on a standard plan", "_meta": {
+        "totalContextTokens": 200000, "supportsReasoningEffort": True,
+        "reasoningEfforts": [{"id": "high", "value": "high", "label": "High", "description": None, "default": True}]}},
+], "_meta": {"acceptsUnlistedModelIds": True}}
+COMMANDS = [{"name": "compact", "description": "Compress conversation history to save context window", "input": None},
+            {"name": "always-approve", "description": "Toggle always-approve mode (skip all permission prompts)", "input": {"hint": "on|off"}},
+            {"name": "context", "description": "Show context usage", "input": None},
+            {"name": "review", "description": "Review the working tree", "input": {"hint": "[focus]"}, "_meta": {"scope": "user", "path": "/home/u/.claude/skills/review"}}]
+
+def options(of=None):
+    of = of or state
+    out = [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": of["model"],
+            "options": [{"value": m["modelId"], "name": m["name"]} for m in MODELS["availableModels"]]}]
+    if of["model"] != "default":  # Auto has no effort to choose
+        out.append({"id": "reasoning_effort", "name": "Reasoning Effort", "category": "thought_level", "type": "select", "currentValue": of["effort"],
+                    "options": [{"value": e, "name": e.title()} for e in ["low", "medium", "high", "xhigh"]]})
+    out.append({"id": "fast", "name": "Speed", "type": "select", "currentValue": "false", "options": [{"value": "false", "name": "Standard"}, {"value": "true", "name": "Fast"}]})
+    return out
+
+def update(session_update, session=None, meta=None, **fields):
+    params = {"sessionId": session or sid, "update": {"sessionUpdate": session_update, **fields}}
+    if meta is not False:
+        params["_meta"] = meta or {"promptId": prompt_id, "turnStartMs": 1796749731330}
+    send(method="session/update", params=params)
+def note(kind, **fields):
+    send(method="_x.ai/session_notification", params={"sessionId": sid, "update": {"sessionUpdate": kind, **fields}})
+def text(value, **kw):
+    update("agent_message_chunk", content={"type": "text", "text": value}, **kw)
+def commands(total=None):
+    update("available_commands_update", availableCommands=COMMANDS, meta={"totalTokens": total} if total else False,
+           _meta={"tools": ["run_terminal_command", "read_file", "search_replace"]})
+
+queue = []  # the turns Grok has made of steered messages and not yet run: {"id", "text"}
+def queue_changed(running=None):
+    """Sent whenever the queue or what is running changes, and as every turn ends."""
+    params = {"sessionId": sid, "entries": [{"id": e["id"], "version": 0, "kind": "prompt", "text": e["text"], "position": i} for i, e in enumerate(queue)]}
+    if running:
+        params.update(runningPromptId=running, runningKind="prompt")
+    send(method="_x.ai/queue/changed", params=params)
+
+USAGE = {"inputTokens": 131566, "outputTokens": 239, "totalTokens": 131805, "cachedReadTokens": 107520, "cacheCreationTokens": 1000,
+         "reasoningTokens": 88, "modelCalls": 5}
+def finish(id, reason="end_turn", **extra):
+    """How every turn ends: two notifications that repeat the answer, then the answer."""
+    note("turn_completed", prompt_id=prompt_id, stop_reason=reason, usage={**USAGE, "apiDurationMs": 0})
+    send(method="_x.ai/session/prompt_complete", params={"sessionId": sid, "promptId": prompt_id, "stopReason": reason, "agentResult": None, **extra})
+    queue_changed()
+    send(id=id, result={"stopReason": reason, "_meta": {"sessionId": sid, "requestId": prompt_id, "promptId": prompt_id, "totalTokens": 26488,
+                                                        "modelId": state["model"], "inputTokens": 131566, "outputTokens": 239,
+                                                        "cachedReadTokens": 107520, "reasoningTokens": 88, "usage": USAGE, **extra}})
+def fail(id, code, message, data, reason="error"):
+    error = {"code": code, "message": message, "data": data}
+    note("turn_completed", prompt_id=prompt_id, stop_reason=reason, error=error, elapsed_ms=585)
+    send(id=id, error=error)
+
+def tool_id(n):
+    # A real id is two parts with a newline between them.
+    return f"call-14aff42a-3b8b-4cd4-9389-124884014e4d-{n}\nfc_0e972f39-3624-9415-8185-d44455b0752{n}_0"
+def xtool(name, kind, label, read_only=False):
+    return {"x.ai/tool": {"version": 1, "name": name, "kind": kind, "namespace": "grok_build", "label": label, "read_only": read_only}}
+def announce(n, name, kind, label, raw_input, read_only=False):
+    """A call arrives in two steps: its bare name, then the readable title, kind and variant."""
+    update("tool_call", toolCallId=tool_id(n), title=name, rawInput=raw_input, _meta=xtool(name, kind, label, read_only))
+def bash(text, exit_code, command="", total=0):
+    return {"type": "Bash", "output": list(text.encode()), "output_for_prompt": text, "exit_code": exit_code, "command": command,
+            "truncated": False, "signal": None, "timed_out": False, "description": None, "current_dir": "", "output_file": "", "total_bytes": total}
+def run(n, command, description, output, exit_code):
+    announce(n, "run_terminal_command", "execute", "Run Command", {"command": command, "description": description})
+    update("tool_call_update", toolCallId=tool_id(n), kind="execute", title=f"Execute `{command}`",
+           content=[{"type": "content", "content": {"type": "text", "text": description}}],
+           rawInput={"variant": "Bash", "command": command, "description": description, "is_background": False},
+           _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    # Still running, with what it has printed so far and an exit code that means nothing yet.
+    update("tool_call_update", toolCallId=tool_id(n), status="in_progress", rawOutput=bash(output[:3], 0))
+    # A non-zero exit is still "completed".
+    update("tool_call_update", toolCallId=tool_id(n), kind="execute", status="completed", title=f"Execute `{command}`",
+           content=[{"type": "content", "content": {"type": "text", "text": output}}], rawInput={"command": command, "description": description},
+           rawOutput=bash(output, exit_code, command, len(output)), _meta=xtool("run_terminal_command", "execute", "Run Command"))
+
+EDIT = {"file_path": "/repo/calc.py", "old_string": "    return a - b", "new_string": "    return a + b"}
+DIFF = {"type": "diff", "path": "/repo/calc.py", "oldText": "    return a - b", "newText": "    return a + b"}
+def propose_edit(n):
+    announce(n, "search_replace", "edit", "Edit", EDIT)
+    update("tool_call_update", toolCallId=tool_id(n), kind="edit", title="Edit `/repo/calc.py`", locations=[{"path": "/repo/calc.py"}],
+           content=[{**DIFF, "_meta": {"old_line": 2, "new_line": 2}}], rawInput={**EDIT, "replace_all": False, "variant": "SearchReplace"},
+           _meta=xtool("search_replace", "edit", "Edit"))
+def apply_edit(n):
+    update("tool_call_update", toolCallId=tool_id(n), status="completed",
+           content=[{**DIFF, "_meta": {"details": [{"old_string": EDIT["old_string"], "old_line": 2, "new_string": EDIT["new_string"], "new_line": 2}]}}],
+           rawOutput={"type": "SearchReplace", "EditsApplied": {**EDIT, "tool_output_for_prompt": "The file /repo/calc.py has been updated successfully."}})
+
+def work(id):
+    send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": prompt_id, "runningKind": "prompt"})
+    note("hook_execution", event_name="session_start", runs=[{"name": "plugin/hooks:session_start[0]", "status": {"status": "success", "elapsed_ms": 104}}])
+    update("user_message_chunk", content={"type": "text", "text": "work"})
+    update("agent_thought_chunk", content={"type": "text", "text": "The bug is in add."})
+    text("I'll fix it.")
+    note("response_completed", usage={"input_tokens": 0, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "reasoning_tokens": 0})
+
+    # 0: read a file.
+    announce(0, "read_file", "read", "Read", {"target_file": "/repo/calc.py"}, read_only=True)
+    update("tool_call_update", toolCallId=tool_id(0), kind="read", title="Read `/repo/calc.py`", locations=[{"path": "/repo/calc.py"}],
+           rawInput={"variant": "ReadFile", "target_file": "/repo/calc.py"}, _meta=xtool("read_file", "read", "Read", True))
+    update("tool_call_update", toolCallId=tool_id(0), kind="read", status="completed", title="Read `/repo/calc.py`",
+           content=[{"type": "content", "content": {"type": "text", "text": "1→def add(a, b):\n    return a - b\n"}}],
+           rawInput={"target_file": "/repo/calc.py"},
+           rawOutput={"type": "ReadFile", "FileContent": {"content": "1→def add(a, b):\n    return a - b\n", "absolute_path": "/repo/calc.py", "total_lines": 2}},
+           _meta=xtool("read_file", "read", "Read", True))
+    note("session_summary_generated", session_summary="Fix calc.py add bug and verify")
+    update("session_info_update", title="Fix calc.py add bug and verify", meta=False)
+    commands(27991)
+
+    # 1: edit it. The last update names no tool.
+    propose_edit(1)
+    apply_edit(1)
+
+    # 2, 3: a command that works and one that exits 3.
+    run(2, "python3 -c 'import calc; print(calc.add(2,3))'", "Run calc.add(2, 3)", "5\n", 0)
+    run(3, "echo to-err >&2; exit 3", "Write stderr and exit 3", "to-err\n", 3)
+
+    # 4: Grok looks its MCP tool up, 5: calls it. The last update has only the variant to go on.
+    announce(4, "search_tool", "search_tool", "Search Tools", {"query": "outpost-session-local__sessions_list"})
+    update("tool_call_update", toolCallId=tool_id(4), kind="other", status="completed", title="Search tools outpost-session-local__sessions_list",
+           rawInput={"variant": "SearchTool", "query": "outpost-session-local__sessions_list"},
+           rawOutput={"type": "SearchTool", "result_count": 1, "content": "{\"results\": []}"}, _meta=xtool("search_tool", "search_tool", "Search Tools"))
+    mcp = {"tool_name": "outpost-session-local__sessions_list", "tool_input": {"limit": 3}}
+    announce(5, "use_tool", "use_tool", "Use Tool", mcp)
+    update("tool_call_update", toolCallId=tool_id(5), kind="other", title="outpost-session-local__sessions_list",
+           rawInput={"variant": "MCPTool", **mcp}, _meta=xtool("use_tool", "use_tool", "Use Tool"))
+    update("tool_call_update", toolCallId=tool_id(5), kind="other", status="completed", title="outpost-session-local__sessions_list",
+           rawInput={"variant": "MCPTool", **mcp},
+           rawOutput={"type": "MCP", "tool_name": "sessions_list", "server_name": "outpost-session-local", "output": {"OkayOutput": "3 sessions"}})
+    # 6: an MCP call that fails.
+    bad = {"tool_name": "probe__always_fails", "tool_input": {}}
+    announce(6, "use_tool", "use_tool", "Use Tool", bad)
+    update("tool_call_update", toolCallId=tool_id(6), kind="other", status="failed", title="probe__always_fails", rawInput={"variant": "MCPTool", **bad},
+           rawOutput={"type": "MCP", "tool_name": "always_fails", "server_name": "probe", "output": {"Error": "boom: deliberate failure"}, "is_error": True})
+
+    # 7: the to-do list, as a tool call and as the plan update that is shown.
+    todos = [{"id": "fix", "content": "Fix add", "status": "completed"}, {"id": "verify", "content": "Verify the fix", "status": "in_progress"}]
+    announce(7, "todo_write", "plan", "Plan", {"merge": False, "todos": todos})
+    update("plan", entries=[{"content": t["content"], "priority": "medium", "status": t["status"]} for t in todos])
+    update("tool_call_update", toolCallId=tool_id(7), kind="think", status="completed", title="Updating plan", rawInput={"merge": False, "todos": todos},
+           rawOutput={"type": "Todo", "TodosUpdated": {"summary_for_prompt": "- [completed] fix: Fix add\n"}}, _meta=xtool("todo_write", "plan", "Plan"))
+
+    # 8: a web search, 9: a fetch, which has no input, 10: a delete, 11: a search with no content.
+    announce(8, "web_search", "web_search", "Web Search", {"query": "agent client protocol"}, read_only=True)
+    update("tool_call_update", toolCallId=tool_id(8), kind="search", status="completed", title="Web search: \"agent client protocol\"",
+           rawInput={"query": "agent client protocol"},
+           rawOutput={"type": "WebSearch", "query": "agent client protocol", "content": "Links:\n1. [Introduction](https://agentclientprotocol.com)", "citations": []},
+           _meta=xtool("web_search", "web_search", "Web Search", True))
+    update("tool_call", toolCallId=tool_id(9), title="web_fetch", _meta=xtool("web_fetch", "web_fetch", "Web Fetch", True))
+    update("tool_call_update", toolCallId=tool_id(9), kind="fetch", status="completed", title="https://example.com",
+           content=[{"type": "content", "content": {"type": "text", "text": "Example Domain"}}], _meta=xtool("web_fetch", "web_fetch", "Web Fetch", True))
+    announce(10, "Delete", "delete", "Delete", {"path": "/repo/old.txt"})
+    update("tool_call_update", toolCallId=tool_id(10), kind="delete", status="completed", title="/repo/old.txt", locations=[{"path": "/repo/old.txt"}],
+           rawInput={"path": "/repo/old.txt"},
+           rawOutput={"type": "SearchReplace", "EditsApplied": {"old_string": "", "new_string": "", "tool_output_for_prompt": "Successfully deleted file"}},
+           _meta=xtool("Delete", "delete", "Delete"))
+    announce(11, "grep", "search", "Search", {"pattern": "TODO"}, read_only=True)
+    update("tool_call_update", toolCallId=tool_id(11), kind="search", status="completed", title="TODO", rawInput={"pattern": "TODO", "path": "/repo"},
+           rawOutput={"type": "GrepSearch", "stdout": [], "stderr": [], "exit_code": 0, "match_count": 1,
+                      "file_matches": [{"path": "/repo/multi.py", "matches": [{"line_number": 2, "content": "    value = 1  # TODO one"}]}]},
+           _meta=xtool("grep", "search", "Search", True))
+    # 12: a new file, whole in one update. 13: an edit that does not match, known only from an update.
+    update("tool_call", toolCallId=tool_id(12), title="Write `/repo/one.txt`", kind="edit", status="completed",
+           content=[{"type": "diff", "path": "/repo/one.txt", "oldText": None, "newText": "one"}], locations=[{"path": "/repo/one.txt"}],
+           rawInput={"file_path": "/repo/one.txt", "content": "one", "variant": "Write"},
+           rawOutput={"type": "SearchReplace", "EditsApplied": {"old_string": "", "new_string": "one"}}, _meta=xtool("write", "write", "Write"))
+    update("tool_call_update", toolCallId=tool_id(13), kind="edit", status="failed", title="Edit `/repo/calc.py`",
+           content=[{"type": "content", "content": {"type": "text", "text": "old_string was not found in the file"}}],
+           rawInput={"variant": "SearchReplace", "file_path": "/repo/calc.py", "old_string": "nope", "new_string": "x"})
+    commands(28745)
+    text(" Done: add returns 5.")
+    note("hook_run_started", event_name="stop", count=1)
+    finish(id)
+
+PLAN = "---\nname: Add multiply\noverview: \"Add multiply(a, b) to calc.py.\"\ntodos:\n  - id: add\n    content: \"Add multiply\"\n    status: pending\nisProject: false\n---\n\n# Add multiply\n\nAdd `multiply(a, b)`."
+QUESTIONS = [{"id": "fruits", "question": "Which fruits do you like?", "multiSelect": True, "options": [
+                 {"id": "apple", "label": "Apple", "description": "Crisp"}, {"id": "banana", "label": "Banana", "description": ""}]},
+             {"id": "colour", "question": "Which colour?", "multiSelect": False, "options": [
+                 {"id": "red", "label": "Red", "description": ""}, {"id": "blue", "label": "Blue", "description": ""}]}]
+FORM = {"type": "object", "required": ["age", "colour"], "properties": {
+    "age": {"type": "integer", "title": "Age", "minimum": 1, "maximum": 150},
+    "colour": {"type": "string", "title": "Colour", "enum": ["red", "green"]}}}
+
+def ask(id, method, what, **params):
+    """A request of Grok's own, made under the tool call that wants the answer."""
+    asked[id] = what
+    send(id=id, method=method, params={"sessionId": sid, "toolCallId": tool_id(1), **params})
+def present_plan(id, content=PLAN):
+    update("current_mode_update", currentModeId="plan", meta=False)
+    state["mode"] = "plan"
+    ask(id, "_x.ai/exit_plan_mode", "plan-exit", planContent=content)
+def leave_plan():
+    update("current_mode_update", currentModeId="default", meta=False)
+    state["mode"] = "default"
+remotes = 0
+lingering = None  # the turn of Grok's own that runs until it is cancelled
+def remote_id():
+    global remotes
+    remotes += 1
+    return f"remote-turn-2c21fa14-1eba-4fda-91ad-df79b198859{remotes}"
+def remote_turn(rid, said, named=False):
+    """A turn Grok makes of a steered message: no prompt, no answer, an id of its own. What the
+    message says picks how it goes."""
+    global lingering
+    if not named:
+        queue_changed(rid)
+    if said == "ask-first":
+        # It begins by asking, before it has said anything.
+        asking.append(rid)
+        ask(5, "_x.ai/ask_user_question", "remote-ask", questions=QUESTIONS[1:], mode="default")
+        return
+    if said not in ("silent", "fail"):  # these two end without an update
+        text("late: " + said, meta={"promptId": rid, "turnStartMs": 1796762471680})
+    if said == "linger":
+        lingering = rid
+        return
+    if said == "die":
+        sys.exit()
+    queue_changed()
+    if said.endswith("fail"):
+        error = {"code": -32603, "message": "Internal error", "data": {"message": "The model stopped answering.", "error_kind": "http"}}
+        note("turn_completed", prompt_id=rid, stop_reason="error", error=error, usage=USAGE, elapsed_ms=585)
+    else:
+        note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+    if said == "twice":
+        note("turn_completed", prompt_id=rid, stop_reason="end_turn", usage=USAGE, elapsed_ms=7919)
+asking = []  # the turns of Grok's own that are waiting on a question
+def run_queue():
+    """Grok runs what is queued, one turn after another, when nothing else is running."""
+    while queue and lingering is None:
+        entry = queue.pop(0)
+        remote_turn(entry["id"], entry["text"])
+
+# Background work: commands that outlive their call, sub-agents, and the turns Grok starts by
+# itself when one of them ends.
+FORKED = "c0ffee00-6f0e-4c58-9a35-0c1f6f1a7e10"
+WAKES = ["6a4d861d-3ce1-4f2a-8dea-13725a3520c5", "7b5e972e-3ce1-4f2a-8dea-13725a3520c5"]
+running = set()  # task and sub-agent ids
+numbers = {}  # task id: its tool call's number
+started = 0  # commands sent to the background by a prompt that asked for one
+def own(method, **fields):
+    """A notification sent under a method of its own, with the update shape of the rest."""
+    send(method=method, params={"sessionId": sid, "update": {"sessionUpdate": method.split("/")[-1], **fields}})
+def background(n, command):
+    """A command sent to the background: its task id is its tool call's."""
+    tid, inp = tool_id(n), {"command": command, "description": "Wait"}
+    announce(n, "run_terminal_command", "execute", "Run Command", inp)
+    update("tool_call_update", toolCallId=tid, kind="execute", title=f"Execute `{command}`", rawInput={"variant": "Bash", **inp, "is_background": True},
+           _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    own("_x.ai/task_backgrounded", tool_call_id=tid, task_id=tid, command=command, cwd="/repo", output_file="/x/terminals/364472.txt",
+        description="Wait", background_reason="requested")
+    update("tool_call_update", toolCallId=tid, kind="execute", status="completed", title=f"[bg] {command} (364472)", rawInput=inp,
+           rawOutput={"type": "BackgroundTaskStarted", "task_id": tid, "task_type": "bash", "output_file": "/x/terminals/364472.txt"},
+           _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    running.add(tid)
+    numbers[tid] = n
+def task_done(n, command, output, exit_code=0, signal=None, killed=False):
+    tid = tool_id(n)
+    if output:
+        # What it has printed so far, under the call's id and no prompt's.
+        update("tool_call_update", toolCallId=tid, rawInput={}, rawOutput=bash(output, 0), meta=False)
+    own("_x.ai/task_completed", task_snapshot={"task_id": tid, "command": command, "cwd": "/repo", "start_time": {"secs_since_epoch": 1796750890, "nanos_since_epoch": 1},
+        "end_time": {"secs_since_epoch": 1796750910, "nanos_since_epoch": 2}, "output": output, "exit_code": exit_code, "signal": signal,
+        "completed": True, "kind": "bash", "explicitly_killed": killed, "owner_session_id": sid, "is_backgrounded": True}, will_wake=not killed)
+    running.discard(tid)
+def wake_turn(woke, n, said):
+    """A turn Grok starts by itself: named as running like a steered message's, its updates
+    under a prompt id of its own, ended by turn_completed alone. said picks how it goes."""
+    global lingering
+    pid = f"{woke}#{WAKES[n]}"
+    meta = {"promptId": pid, "turnStartMs": 1796749731330}
+    queue_changed("remote-turn-" + WAKES[n])
+    if said == "silent":
+        note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE)
+        queue_changed()
+        return
+    update("user_message_chunk", content={"type": "text", "text": "<system-reminder>\nBackground task completed.\n</system-reminder>"}, meta=meta,
+           _meta={"messageId": "7909287b", "hideFromScrollback": True})
+    text(said, meta=meta)
+    if said == "linger":
+        lingering = pid
+        return
+    if said == "die":
+        sys.exit()
+    if said == "fail":
+        error = {"code": -32603, "message": "Internal error", "data": {"message": "The model stopped answering.", "error_kind": "http"}}
+        note("turn_completed", prompt_id=pid, stop_reason="error", error=error, usage=USAGE, elapsed_ms=585)
+    else:
+        update("tool_call", toolCallId=tool_id(28 + n), title="read_file", rawInput={"target_file": "/x/terminals/364472.txt"}, meta=meta, _meta=xtool("read_file", "read", "Read", True))
+        update("tool_call_update", toolCallId=tool_id(28 + n), kind="read", status="completed", title="Read `/x/terminals/364472.txt`", meta=meta,
+               rawOutput={"type": "ReadFile", "FileContent": {"content": "late"}}, _meta=xtool("read_file", "read", "Read", True))
+        note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE, elapsed_ms=9519)
+    queue_changed()
+SPAWN = {"prompt": "count the lines of a", "description": "counter"}
+def child_update(session_update, **fields):
+    update(session_update, session=child, meta=False, **fields)
+def spawn(n, in_background):
+    """A sub-agent: a session of its own, whose first update names the call that made it."""
+    cid = tool_id(n)
+    announce(n, "spawn_subagent", "task", "Task", SPAWN)
+    update("tool_call_update", toolCallId=cid, kind="other", title="counter", rawInput={"variant": "Task", **SPAWN, "run_in_background": False, "task_id": None},
+           _meta=xtool("spawn_subagent", "task", "Task"))
+    send(method="_x.ai/queue/changed", params={"sessionId": child, "entries": [], "parentSessionId": sid})
+    send(method="_x.ai/session_notification", params={"sessionId": sid, "update": {
+        "sessionUpdate": "subagent_spawned", "subagent_id": "sa1", "parent_session_id": sid, "parent_prompt_id": prompt_id, "child_session_id": child,
+        "subagent_type": "general-purpose", "description": "counter", "effective_context_source": "new", "model": "grok-4.7-high", "agentAddress": "sa1"},
+        "_meta": {"x.ai/subagentModelName": "Grok 4.7 High", "x.ai/childQueueActions": True}})
+    if in_background:
+        started = "Subagent started in background.\nsubagent_id: sa1\ndescription: counter"
+        update("tool_call_update", toolCallId=cid, kind="other", status="completed", title="counter", rawInput={**SPAWN, "run_in_background": False, "model": "grok-4.7-high"},
+               content=[{"type": "content", "content": {"type": "text", "text": started}}], rawOutput={"type": "Text", "text": started}, _meta=xtool("spawn_subagent", "task", "Task"))
+    child_update("user_message_chunk", content={"type": "text", "text": SPAWN["prompt"]}, _meta={"taskCallId": cid, "messageId": "subagent-task-" + cid})
+    running.add("sa1")
+COUNT = {"command": "wc -l a", "description": "Count"}
+def child_starts():
+    child_update("agent_thought_chunk", content={"type": "text", "text": "Counting."})
+    child_update("agent_message_chunk", content={"type": "text", "text": "I'll count."})
+    send(method="_x.ai/session_notification", params={"sessionId": child, "update": {"sessionUpdate": "response_completed", "usage": {}}})
+    child_update("tool_call", toolCallId=tool_id(31), title="run_terminal_command", rawInput=COUNT, _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", title="Execute `wc -l a`", rawInput={"variant": "Bash", **COUNT, "is_background": False},
+                 _meta=xtool("run_terminal_command", "execute", "Run Command"))
+def child_ends(n):
+    child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", status="completed", title="Execute `wc -l a`", rawInput=COUNT,
+                 rawOutput=bash("3 a\n", 0, "wc -l a", 4), _meta=xtool("run_terminal_command", "execute", "Run Command"))
+    child_update("agent_message_chunk", content={"type": "text", "text": "3 lines"})
+    child_done("completed", output="3 lines")
+def child_done(status, **how):
+    note("subagent_finished", subagent_id="sa1", child_session_id=child, status=status, tool_calls=1, turns=1, duration_ms=22644, tokens_used=0, will_wake=False, **how)
+    running.discard("sa1")
+def child_asks(id):
+    """A sub-agent's approval comes on the session that spawned it, naming the sub-agent's."""
+    asked[id] = "child-edit"
+    send(id=id, method="session/request_permission", params={"sessionId": sid, "toolCall": {
+        "toolCallId": tool_id(31), "kind": "execute", "title": "Execute `wc -l a`", "rawInput": {"variant": "Bash", **COUNT},
+        "_meta": {**xtool("run_terminal_command", "execute", "Run Command"), "x.ai/requestingSessionId": child}},
+        "options": [{"optionId": "allow-once", "name": "Yes, proceed", "kind": "allow_once"}, {"optionId": "reject-once", "name": "No", "kind": "reject_once"}],
+        "_meta": {"approvalId": "f3450a01:subagent:" + child + ":call-1"}})
+
+held = None
+holding = ""  # the word of the turn that is running, or of the last one
+steers = 0    # messages steered into it
+asked = {}    # our request id -> what to do with the answer
+withdrawn = set()  # requests whose turn was cancelled: their answers end nothing
+for line in sys.stdin:
+    msg = json.loads(line)
+    id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
+    if method == "initialize":
+        assert p["protocolVersion"] == 1
+        send(method="_x.ai/settings/update", params={"dock_enabled": True})
+        methods = [{"id": "grok.com", "name": "Cursor", "description": "Sign in with Cursor"}]
+        if not os.getenv("FAKE_GROK_SIGNED_OUT"):
+            methods.insert(0, {"id": "cached_token", "name": "cached_token", "description": "Cached token from ~/.grok/auth.json"})
+        send(id=id, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"list": {}, "resume": {}, "close": {}}},
+                            "authMethods": methods, "_meta": {"agentVersion": version, "defaultAuthMethodId": "cached_token", "modelState": MODELS}})
+    elif method == "_x.ai/models/list":
+        send(method="_x.ai/announcements/update", params={})
+        send(id=id, result={"result": MODELS})
+    elif method == "_x.ai/account/usage":
+        if os.getenv("FAKE_GROK_SIGNED_OUT"):
+            send(id=id, error={"code": -32000, "message": "Authentication required", "data": "noLogin"})
+        else:
+            send(id=id, result={"kind": "planUsage", "plan": "Premium", "period": "weekly", "usedPercent": 4.507367812770876,
+                                "resetsAtMs": 1797351305307, "onDemand": {"mode": "unlimited", "usedCents": 0}, "partialFailure": None})
+    elif method in ("session/new", "session/resume"):
+        assert p["cwd"] == os.getcwd()
+        meta = p["_meta"]
+        assert meta["rules"] and "systemPromptOverride" not in meta, meta
+        # Any other shape for a server is refused by the real CLI with -32602.
+        for server in p["mcpServers"]:
+            if server.get("type") == "http":
+                assert set(server) == {"type", "name", "url", "headers"} and isinstance(server["headers"], list), server
+            else:
+                assert set(server) == {"name", "command", "args", "env"} and isinstance(server["env"], list), server
+        state.update(yolo=meta["yoloMode"], auto=meta["autoMode"], rules=meta["rules"], servers=",".join(s["name"] for s in p["mcpServers"]))
+        result = {"modes": {"currentModeId": state["mode"], "availableModes": [{"id": "default", "name": "Agent"}, {"id": "plan", "name": "Plan"}, {"id": "ask", "name": "Ask"}]},
+                  "models": MODELS, "configOptions": options()}
+        if method == "session/resume":
+            if os.getenv("FAKE_GROK_LOST"):
+                send(id=id, error={"code": -32603, "message": "Internal error", "data": {"code": "FS_NOT_FOUND", "message": "session not found"}})
+                continue
+            if os.getenv("FAKE_GROK_HELD"):
+                send(id=id, error={"code": -32600, "message": "Invalid request", "data": {
+                    "code": "held_by_other_process", "heldBy": "other_window", "message": "session is open in another grok process (pid 98519)."}})
+                continue
+            sid = "wrong" if os.getenv("WRONG_RESUME") else p["sessionId"]
+            # A resumed session may have been left in full access, and the answer does not say.
+            state["yolo"] = bool(os.getenv("FAKE_GROK_LEFT_YOLO")) or state["yolo"]
+            result["_meta"] = {"sessionId": sid, "x.ai/session/turnCount": 2, "x.ai/resumeQuality": {"replay_disposition": "skipped"}}
+        else:
+            result["sessionId"] = sid
+        commands()
+        send(id=id, result=result)
+        send(method="_x.ai/mcp_initialized", params={"sessionId": sid})
+    elif method == "_x.ai/session/fork":
+        assert set(p) == {"sourceSessionId", "sourceCwd", "newCwd"} and p["sourceCwd"] == p["newCwd"] and os.path.realpath(p["newCwd"]) == os.path.realpath(os.getcwd()), p
+        if p["sourceSessionId"] == "gone":
+            send(id=id, error={"code": -32002, "message": "Resource not found", "data": "No session 'gone' found in this folder."})
+            continue
+        send(id=id, result={"newSessionId": FORKED, "chatMessagesCopied": 13, "updatesCopied": 17, "planStateCopied": False, "newCwd": p["newCwd"],
+                            "parentSessionId": p["sourceSessionId"]})
+    elif method == "_x.ai/task/kill":
+        assert set(p) == {"sessionId", "taskId"} and p["sessionId"] == sid, p
+        if p["taskId"] not in running:
+            send(id=id, result={"result": {"taskId": p["taskId"], "outcome": "not_found"}})
+            continue
+        # Said to have ended before the call is answered. No turn follows a kill.
+        task_done(numbers[p["taskId"]], "sleep 20; echo late", "", None, "killed", True)
+        send(id=id, result={"result": {"taskId": p["taskId"], "outcome": "killed"}})
+    elif method == "_x.ai/subagent/cancel":
+        assert set(p) == {"sessionId", "subagentId"} and p["sessionId"] == sid, p
+        if p["subagentId"] not in running:
+            send(id=id, result={"result": {"subagentId": p["subagentId"], "cancelled": False, "outcome": {"kind": "not_found"}}})
+            continue
+        child_update("tool_call_update", toolCallId=tool_id(31), kind="execute", status="failed", title="Execute `wc -l a`", rawInput=COUNT)
+        send(id=id, result={"result": {"subagentId": "sa1", "cancelled": True, "outcome": {"kind": "cancelled"}}})
+        child_done("cancelled", error="Subagent was cancelled")
+        wake_turn("subagent-completed-sa1", 0, "NOTED")
+    elif method == "session/set_mode":
+        state["mode"] = p["modeId"]
+        update("current_mode_update", currentModeId=p["modeId"], meta=False)
+        send(id=id, result={})
+    elif method == "session/set_config_option":
+        if p["configId"] == "reasoning_effort" and state["model"] == "default":
+            send(id=id, error={"code": -32602, "message": "Invalid params", "data": "unknown config option: reasoning_effort"})
+            continue
+        before = dict(state)
+        if p["configId"] == "model":
+            state.update(model=p["value"], effort="high")  # a model starts at its own default effort
+        else:
+            state["effort"] = p["value"]
+        # Both of these report the choice before the one just made.
+        note("model_changed", model_id=stale["model"], reasoning_effort=stale["effort"])
+        update("config_option_update", configOptions=options(stale), meta=False)
+        stale = before
+        send(id=id, result={"configOptions": options()})
+    elif method == "session/cancel":
+        if lingering:
+            queue_changed()
+            note("turn_completed", prompt_id=lingering, stop_reason="cancelled", elapsed_ms=5552)
+            lingering = None
+            run_queue()
+        elif held is not None and holding == "ask-late":
+            # Grok asks once more before it winds the stopped turn up, and waits for the answer.
+            withdrawn.update(asked)
+            asked.clear()
+            ask(8, "_x.ai/exit_plan_mode", "late-plan", planContent=PLAN)
+        elif held is not None:
+            # The interrupted call gets no last update. What is queued stays queued, and runs.
+            withdrawn.update(asked)
+            asked.clear()
+            finish(held, "cancelled", cancellationCategory="MidTurnAbort")
+            held = None
+            run_queue()
+    elif method == "_x.ai/interject":
+        assert set(p) == {"sessionId", "text"} and p["sessionId"] == sid, p
+        said = p["text"]
+        steers += 1
+        if holding.startswith("hold-race") and held is not None:
+            # The turn ended as the message was on its way.
+            finish(held)
+            held = None
+        if said == "die-now":
+            sys.exit()
+        if holding == "hold-race-refused":
+            send(id=id, error={"code": -32603, "message": "Internal error", "data": {"message": "The session is closing."}})
+            continue
+        send(method="_x.ai/session/interjection", params={"sessionId": sid, "text": said})
+        if lingering:
+            # Into the turn Grok started by itself: read at its next step, like any other.
+            send(id=id, result={"result": {"status": "queued"}})
+            text("steered: " + said, meta={"promptId": lingering, "turnStartMs": 1796762471680})
+        elif held is None and said == "unseen":
+            # Taken, and nothing started for it.
+            send(id=id, result={"result": {"status": "queued"}})
+        elif held is None and said == "woken":
+            # A turn for a background task started as it arrived: named as running the way a
+            # steered message's is, and the message is read in it.
+            wake = "task-completed-bg1#6a4d861d-3ce1-4f2a-8dea-13725a3520c5"
+            queue_changed("remote-turn-6a4d861d-3ce1-4f2a-8dea-13725a3520c5")
+            send(id=id, result={"result": {"status": "queued"}})
+            text("the wake turn's text", meta={"promptId": wake, "turnStartMs": 1796749731330})
+            queue_changed()
+            note("turn_completed", prompt_id=wake, stop_reason="end_turn", usage=USAGE)
+        elif held is None:
+            # Nothing is running: it is a turn of its own at once, named before the answer.
+            rid = remote_id()
+            queue_changed(rid)
+            send(id=id, result={"result": {"status": "queued"}})
+            remote_turn(rid, said, named=True)
+            run_queue()
+        elif holding == "hold-early":
+            # The turn is over and the message's own has begun before the prompt is answered.
+            send(id=id, result={"result": {"status": "queued"}})
+            rid = remote_id()
+            own = {"promptId": rid, "turnStartMs": 1796762471680}
+            queue_changed(rid)
+            text("late: " + said, meta=own)
+            finish(held)
+            held = None
+            text(", and on", meta=own)
+            queue_changed()
+            note("turn_completed", prompt_id=rid, stop_reason="end_turn", usage=USAGE, elapsed_ms=7919)
+        elif holding == "hold-late" or (holding == "hold-twice" and steers > 1):
+            # The turn was stopping: the message waits in the queue and runs once it has.
+            if "mute" not in said:  # "mute": the interject is never answered
+                send(id=id, result={"result": {"status": "queued"}})
+            queue.append({"id": remote_id(), "text": said})
+            queue_changed(prompt_id)
+            if said in ("stay", "and stay"):
+                continue  # more is sent, or the person stops the turn first
+            text("too late for it")
+            finish(held)
+            held = None
+            if said == "vanish":
+                # Taken out of the queue without being run.
+                queue.clear()
+                queue_changed()
+            elif not said.startswith("wait"):  # "wait": the next prompt arrives before it has said anything
+                run_queue()
+        else:
+            # Read at the model's next step, in the same turn.
+            send(id=id, result={"result": {"status": "queued"}})
+            text("steered: " + said)
+            if holding == "hold-twice":
+                continue
+            finish(held)
+            held = None
+    elif method == "session/prompt":
+        assert p["sessionId"] == sid
+        word = p["prompt"][0]["text"]
+        holding, steers = word, 0
+        if queue:
+            # A prompt waits behind what Grok has queued: that runs first.
+            waiting = {"id": prompt_id, "version": 0, "kind": "prompt", "text": word, "position": 0}
+            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [waiting], "runningPromptId": queue[0]["id"], "runningKind": "prompt"})
+            run_queue()
+        if word in ("/always-approve on", "/always-approve off"):
+            # Handled by the CLI itself: no model call, and an answer with nothing but the prompt id.
+            state["yolo"] = word.endswith("on")
+            state["toggles"] = state.get("toggles", 0) + 1
+            note("turn_completed", prompt_id=prompt_id, stop_reason="end_turn", elapsed_ms=3)
+            send(method="_x.ai/session/prompt_complete", params={"sessionId": sid, "promptId": prompt_id, "stopReason": "end_turn", "agentResult": None})
+            send(id=id, result={"stopReason": "end_turn", "_meta": {"promptId": prompt_id}})
+        elif word == "report":
+            text(" ".join(f"{k}={state.get(k)}" for k in ["mode", "yolo", "auto", "model", "effort", "servers", "toggles"]) + f" launch={launch}")
+            finish(id)
+        elif word == "rules":
+            text(state["rules"])
+            finish(id)
+        elif word == "work":
+            work(id)
+        elif word == "ask-edit":
+            held = id
+            propose_edit(1)
+            asked[0] = "edit"
+            send(id=0, method="session/request_permission", params={"sessionId": sid, "toolCall": {
+                "toolCallId": tool_id(1), "kind": "edit", "title": "Edit `/repo/calc.py`", "rawInput": {"variant": "SearchReplace", **EDIT, "replace_all": False},
+                "_meta": {**xtool("search_replace", "edit", "Edit"), "x.ai/requestingSessionId": sid}},
+                "options": [{"optionId": "allow-edits-session", "name": "Yes, allow edits in repo/ and memory for this session", "kind": "allow_always"},
+                            {"optionId": "allow-once", "name": "Yes", "kind": "allow_once"},
+                            {"optionId": "reject-once", "name": "No, and tell Grok what to do differently", "kind": "reject_once"}],
+                "_meta": {"approvalId": "56ca1aee-3b91-4e1a-93c6-0eb16beedd5b:host:1"}})
+        elif word.startswith("hold") or word == "ask-late":
+            held = id
+            announce(2, "run_terminal_command", "execute", "Run Command", {"command": "sleep 30", "description": "Sleep 30 seconds in foreground"})
+            update("tool_call_update", toolCallId=tool_id(2), kind="execute", title="Execute `sleep 30`",
+                   content=[{"type": "content", "content": {"type": "text", "text": "Sleep 30 seconds in foreground"}}],
+                   rawInput={"variant": "Bash", "command": "sleep 30", "description": "Sleep 30 seconds in foreground", "is_background": False},
+                   _meta=xtool("run_terminal_command", "execute", "Run Command"))
+        elif word == "dangle":
+            # A command still running when the turn ends, with an exit code that means nothing.
+            announce(3, "run_terminal_command", "execute", "Run Command", {"command": "make", "description": "Build"})
+            update("tool_call_update", toolCallId=tool_id(3), status="in_progress", rawOutput=bash("go", 0, "make"))
+            finish(id)
+        elif word == "fail-limit":
+            fail(id, -32003, "Rate limited", {"message": "GPT-5.4 Mini is not included in your weekly usage: Buy credits or switch to a Grok model to continue.",
+                                              "failure": "usage_pricing_required"}, "rate_limit")
+        elif word == "fail-auth":
+            send(id=id, error={"code": -32000, "message": "Authentication required", "data": "noLogin"})
+        elif word == "fail-net":
+            note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="retrying", attempt=2, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="failed", error_type="http", message="Connection failed repeatedly")
+            fail(id, -32603, "Internal error", {"message": "Connection failed repeatedly", "error_kind": "http"})
+        elif word == "fail-filter":
+            fail(id, -32602, "Invalid params", {"message": "The provider refused this content.", "failure": "content_filter"})
+        elif word == "question":
+            held = id
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS[1:], mode="default")
+        elif word == "questions":
+            held = id
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS, mode="default")
+        elif word == "questions-same":
+            # Two questions with the same words: Grok reads one answer for both.
+            held = id
+            ask(5, "_x.ai/ask_user_question", word, questions=[QUESTIONS[1], {**QUESTIONS[1], "id": "again", "multiSelect": True}], mode="default")
+        elif word == "question-exit":
+            ask(5, "_x.ai/ask_user_question", word, questions=QUESTIONS[1:], mode="default")
+            sys.exit()
+        elif word in ("plan-exit", "plan-same"):
+            held = id
+            present_plan(5)
+        elif word == "plan-leave":
+            # Asked to stop planning with no plan written.
+            held = id
+            present_plan(5, None)
+        elif word == "elicit":
+            held = id
+            ask(5, "_x.ai/mcp/elicit", word, serverName="probe", message="How old are you?", mode="form", requestedSchema=FORM)
+        elif word == "elicit-url":
+            held = id
+            ask(5, "_x.ai/mcp/elicit", word, serverName="probe", message="Please authorize the probe.", mode="url",
+                url="https://example.com/authorize?state=abc", elicitationId="elic-123")
+        elif word == "odd":
+            held = id
+            note("brand_new_kind", detail=1)
+            send(method="_x.ai/brand/new", params={"n": 1})
+            update("mystery_update", detail=1)
+            send(id=6, method="_x.ai/unasked", params={"n": 2})
+            asked[6] = "unasked"
+        elif word == "retry-ok":
+            note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+            note("retry_state", type="retrying", attempt=2, max_retries=10, reason="", error_type="http")
+            text("ok after all")
+            finish(id)
+        elif word == "retry-cut":
+            held = id
+            note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
+        elif word == "/compact":
+            note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window", no_estimate=True)
+            note("auto_compact_completed", tokens_before=30531, tokens_after=9000, elapsed_ms=8648, summary_preview=None)
+            finish(id)
+        elif word == "compact-cut":
+            held = id
+            note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window")
+        elif word.startswith("bg"):
+            # A command in the background, which outlives the turn. What follows the turn's end
+            # is what Grok sends once the command has finished.
+            command = "sleep 20; echo late"
+            # A task's id is never used twice by one process.
+            n = 40 + started if started else 20
+            started += 1
+            background(n, command)
+            if word == "bg-two":
+                background(21, "false")
+            text("STARTED")
+            finish(id)
+            if word == "bg-keep":
+                continue
+            task_done(n, command, "early\nlate\n")
+            woke = "task-completed-" + tool_id(n)
+            if word == "bg-two":
+                wake_turn(woke, 0, "first")
+                task_done(21, "false", "", 2)
+                wake_turn("task-completed-364473", 1, "second")
+            else:
+                wake_turn(woke, 0, {"bg": "late"}.get(word, word[3:]))
+        elif word == "sub":
+            # A sub-agent in the foreground: the call waits for it.
+            spawn(22, False)
+            child_starts()
+            child_ends(0)
+            done = "3 lines\n\n<subagent_meta>id=sa1, tool_calls=1, turns=1, duration_ms=22644</subagent_meta>"
+            update("tool_call_update", toolCallId=tool_id(22), kind="other", status="completed", title="counter", rawInput={**SPAWN, "run_in_background": False},
+                   content=[{"type": "content", "content": {"type": "text", "text": done}}], rawOutput={"type": "SubagentCompleted", "output": "3 lines", "subagent_id": "sa1"})
+            text("The file has 3 lines.")
+            finish(id)
+        elif word == "sub-cut":
+            # Stopped while its sub-agent works: Grok says nothing more of either.
+            held = id
+            spawn(22, False)
+            child_starts()
+        elif word.startswith("sub-bg"):
+            # A sub-agent in the background: the call and the turn end, and it works on.
+            spawn(22, True)
+            text("STARTED")
+            finish(id)
+            child_starts()
+            if word == "sub-bg-ask":
+                child_asks(12)
+            elif word == "sub-bg":
+                child_ends(0)
+                wake_turn("subagent-completed-sa1", 0, "CHILD SAID 3 lines")
+        elif word == "wake":
+            # A turn Grok started by itself runs into the person's: its updates carry a prompt id
+            # of its own, and a sub-agent's come under another session id with none.
+            wake = {"promptId": "task-completed-bg1#6a4d861d-3ce1-4f2a-8dea-13725a3520c5", "turnStartMs": 1796749731330}
+            send(method="_x.ai/queue/changed", params={"sessionId": sid, "entries": [], "runningPromptId": "remote-turn-" + WAKES[0], "runningKind": "prompt"})
+            update("user_message_chunk", content={"type": "text", "text": "<system>background task finished</system>"}, meta=wake, _meta={"hideFromScrollback": True})
+            text("the wake turn's text", meta=wake)
+            update("tool_call", toolCallId=tool_id(8), title="read_file", rawInput={"target_file": "/repo/x"}, meta=wake, _meta=xtool("read_file", "read", "Read", True))
+            text("the sub-agent's text", session=child, meta=False)
+            # The sub-agent asks a question of its own: answered, and not the person's turn's.
+            asked[7] = "child-question"
+            send(id=7, method="_x.ai/ask_user_question", params={"sessionId": child, "toolCallId": tool_id(9), "questions": [
+                {"id": "q1", "question": "Which file?", "multiSelect": False, "options": []}]})
+            note("subagent_spawned", subagent_id="sa1", parent_session_id=sid, child_session_id=child, description="count lines", model="grok-4.7")
+            send(method="_x.ai/task_completed", params={"sessionId": sid, "task_snapshot": {"exit_code": 0, "signal": None, "output": "bgdone", "kind": "bash"}})
+            note("turn_completed", prompt_id=wake["promptId"], stop_reason="end_turn", usage=USAGE)
+            text("the person's turn")
+            finish(id)
+        else:
+            raise ValueError(word)
+    elif method is None and id in asked:
+        what = asked.pop(id)
+        if what == "edit":
+            note("interaction_resolved", tool_call_id=tool_id(1))
+            outcome = msg["result"]["outcome"]
+            if outcome.get("optionId") in ("allow-once", "allow-edits-session"):
+                apply_edit(1)
+                text("perm:" + outcome["optionId"])
+                finish(held)
+            else:
+                # Saying no ends the turn, as cancelled. So does cancelling the request.
+                update("tool_call_update", toolCallId=tool_id(1), status="failed",
+                       content=[{"type": "content", "content": {"type": "text", "text": "User rejected the execution for tool `search_replace`"}}],
+                       _meta={"toolNotRun": "rejected"})
+                finish(held, "cancelled", cancellationCategory="PermissionRejected",
+                       cancellationContext={"tool_name": "search_replace", "reason": "User rejected the execution"})
+        elif what == "remote-ask":
+            rid = asking.pop()
+            text("answered: " + json.dumps(msg["result"], sort_keys=True), meta={"promptId": rid, "turnStartMs": 1796762471680})
+            queue_changed()
+            note("turn_completed", prompt_id=rid, stop_reason="end_turn", elapsed_ms=7919)
+            continue
+        elif what == "child-edit":
+            if msg["result"]["outcome"].get("optionId") == "allow-once":
+                child_ends(0)
+                wake_turn("subagent-completed-sa1", 0, "CHILD SAID 3 lines")
+            else:
+                # Saying no ends the sub-agent, and nothing else.
+                child_update("tool_call_update", toolCallId=tool_id(31), status="failed", _meta={"toolNotRun": "rejected"},
+                             content=[{"type": "content", "content": {"type": "text", "text": "User rejected the execution"}}])
+                child_done("failed", error="The user rejected a tool call")
+            continue
+        elif what == "child-question":
+            assert msg["result"] == {"outcome": "cancelled"}, msg
+        elif what == "late-plan":
+            # Asked of a turn the person had stopped: each is answered as nobody having seen it.
+            assert msg["result"] == {"outcome": "abandoned"}, msg
+            ask(9, "_x.ai/ask_user_question", "late-question", questions=QUESTIONS[1:], mode="default")
+            continue
+        elif what == "late-question":
+            assert msg["result"] == {"outcome": "cancelled"}, msg
+            ask(10, "_x.ai/mcp/elicit", "late-form", serverName="probe", message="How old are you?", mode="form", requestedSchema=FORM)
+            continue
+        elif what == "late-form":
+            assert msg["result"] == {"outcome": "cancel"}, msg
+            asked[11] = "late-edit"
+            send(id=11, method="session/request_permission", params={"sessionId": sid, "toolCall": {"toolCallId": tool_id(1), "kind": "edit", "title": "Edit `/repo/calc.py`"},
+                                                                     "options": [{"optionId": "allow-once", "name": "Yes", "kind": "allow_once"}]})
+            continue
+        elif what == "late-edit":
+            assert msg["result"] == {"outcome": {"outcome": "cancelled"}}, msg
+            finish(held, "cancelled", cancellationCategory="MidTurnAbort")
+        elif what == "unasked":
+            assert msg["error"]["code"] == -32601, msg
+            finish(held)
+        elif what == "plan-exit":
+            note("interaction_resolved", tool_call_id=tool_id(1))
+            outcome = msg["result"]["outcome"]
+            if outcome == "revise":
+                # Plan mode is kept and the plan presented again, in the same turn.
+                text("revising: " + msg["result"].get("feedback", "(nothing said)") + ". ")
+                # "plan-same": under the number the first one had.
+                present_plan(id if holding == "plan-same" else id + 1, PLAN.replace("multiply", "times"))
+                continue
+            assert msg["result"] == {"outcome": outcome} and outcome in ("approved", "abandoned"), msg
+            if outcome == "approved":
+                note("plan_executing")
+            leave_plan()
+            text("plan " + outcome)
+            finish(held)
+        else:
+            if what == "elicit-url":
+                assert msg["result"] == {"outcome": "cancel"}, msg
+            note("interaction_resolved", tool_call_id=tool_id(1))
+            text(what + ": " + json.dumps(msg["result"], sort_keys=True))
+            finish(held)
+        held = None
+    elif method is None and id in withdrawn:
+        withdrawn.discard(id)
+    else:
+        raise ValueError(method)

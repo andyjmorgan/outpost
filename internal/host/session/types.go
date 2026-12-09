@@ -19,6 +19,7 @@ const (
 	HarnessAntigravity = "antigravity"
 	HarnessClaude      = "claude"
 	HarnessCodex       = "codex"
+	HarnessGrok        = "grok"
 )
 
 // Session status: the state of its latest turn. Whether a CLI process is alive is not status.
@@ -94,6 +95,10 @@ type Failure struct {
 	Message string     `json:"message"`
 	ResetAt *time.Time `json:"resetAt,omitempty"`
 }
+
+// Error makes a Failure an error an adapter can return from Open: the turn that needed the
+// session then fails with this class and message, not as a lost connection.
+func (f *Failure) Error() string { return f.Message }
 
 type ContextUsage struct {
 	Used   int64 `json:"used"`
@@ -209,6 +214,8 @@ type Session struct {
 	ReloadedAt   *time.Time       `json:"reloadedAt,omitempty"`
 	// ForkedFrom is set on a session that was branched off another one.
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
+	// Reminder is the owner's reminder about this session, while one is set.
+	Reminder *Reminder `json:"reminder,omitempty"`
 }
 
 // ForkedFrom says where a forked session came from. The fork carries the source's conversation

@@ -59,6 +59,35 @@ extension CharacterSet {
 }
 
 /// The account's GitHub sign-in, which the server keeps.
+/// A per-user feature switch, as Preferences → Labs offers it (/api/v1/features/options).
+public struct FeatureOption: Codable, Equatable, Sendable, Identifiable {
+    public let name: String
+    public let label: String
+    public let description: String?
+    public let perUser: Bool
+    public let enabledByDefault: Bool
+    /// The apps read it when they start: a change shows after a relaunch.
+    public let reload: Bool?
+    /// Whether it is on for this account.
+    public let on: Bool
+    /// What the account chose; nil while it is left at the default.
+    public let choice: Bool?
+
+    public var id: String { name }
+
+    public init(name: String, label: String, description: String? = nil, perUser: Bool = true, enabledByDefault: Bool = false,
+                reload: Bool? = nil, on: Bool, choice: Bool? = nil) {
+        self.name = name
+        self.label = label
+        self.description = description
+        self.perUser = perUser
+        self.enabledByDefault = enabledByDefault
+        self.reload = reload
+        self.on = on
+        self.choice = choice
+    }
+}
+
 public struct GitHubStatus: Codable, Equatable, Sendable {
     /// The server has an OAuth app set up.
     public let available: Bool
@@ -161,16 +190,30 @@ public actor RelayAPI {
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
-    /// A ticket for the API v2 socket (docs/relay-mux.md). The relay answers 404 while v2 is off.
+    /// A ticket for the API v2 socket (docs/contract.md section 14). The relay answers 404 while v2 is off.
     public func ticketV2() async throws -> String {
         struct Body: Decodable { let ticket: String }
         return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v2/ws-ticket",
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
     }
 
-    /// The server's feature switches; anything absent is off.
+    /// The server's feature switches for this account, its own opt-ins and opt-outs included; anything absent is off.
     public func features() async throws -> [String: Bool] {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
+    }
+
+    /// The per-user switches this account may opt in to or out of.
+    public func featureOptions() async throws -> [FeatureOption] {
+        struct Body: Decodable { let features: [FeatureOption]? }
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", "api/v1/features/options", timeout: 6)).features ?? []
+    }
+
+    /// Opts in (true), out (false), or back to the default (nil); answers with the options as they now are.
+    public func setFeatureOption(_ name: String, on: Bool?) async throws -> [FeatureOption] {
+        struct Body: Decodable { let features: [FeatureOption]? }
+        let payload = on.map { #"{"on":\#($0)}"# } ?? #"{"on":null}"#
+        let path = "api/v1/features/options/" + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+        return try JSONDecoder().decode(Body.self, from: try await request("PUT", path, body: Data(payload.utf8))).features ?? []
     }
 
     /// Says whether someone is using this app, as a lease the server keeps for 45 seconds

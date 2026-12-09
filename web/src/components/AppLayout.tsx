@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -32,7 +32,7 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
   return (
     <h2 className="min-w-0 flex-1">
       <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
-        className={rail ? cn(ROW, 'justify-center px-0 py-2') : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
+        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
         {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
       </NavLink>
     </h2>
@@ -129,20 +129,20 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   if (!machines.size) return null
   const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
-    <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 py-2 md:block', collapsed && 'md:px-2')}>
+    <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 md:block', collapsed ? 'py-1 md:px-2' : 'py-2')}>
       {!collapsed && <h2 aria-label="Terminals"><SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle /></h2>}
       {collapsed && folded && (
-        <Button variant="ghost" size="icon" className="h-11 w-full text-muted-foreground" aria-label="Show Terminals"
+        <button type="button" className={cn(ROW, 'justify-center px-0 py-2', ROW_REST)} aria-label="Show Terminals"
           aria-expanded={false} title="Show Terminals" onClick={toggle}>
-          <SquareTerminal aria-hidden="true" />
-        </Button>
+          <SquareTerminal aria-hidden="true" className="size-4" />
+        </button>
       )}
       {!folded && [...machines].sort((a, b) => a[1].localeCompare(b[1])).map(([hostId, machine]) => {
         const win = windows.find((w) => w.hostId === hostId)
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
           <button key={hostId} type="button" aria-label={machine} aria-current={current ? 'page' : undefined}
-            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0', current ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -213,7 +213,7 @@ function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: b
       to="/machines" end={fill}
       onClick={onOpen}
       title={title} aria-label={label}
-      className={cn(ROW, 'py-1.5', collapsed && 'md:justify-center md:px-0')}
+      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
     >
       <span className="relative shrink-0">
         <Server className="size-4" />
@@ -257,7 +257,8 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   }, [open, desktop])
   useEffect(() => {
     if (!open || desktop) return
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    // A dialog over the drawer handles its own Escape (and marks it so); that one stays with it.
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && setOpen(false)
     document.addEventListener('keydown', esc)
     return () => document.removeEventListener('keydown', esc)
   }, [open, desktop])
@@ -280,8 +281,18 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       >
         <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => setOpen(false)} onNewSession={onNewSession} />
         <Terminals collapsed={rail} tmux={tmux} />
-        <SidebarUsage collapsed={rail} />
+        {!rail && <SidebarUsage />}
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
+          <NavLink
+            to="/triggers"
+            onClick={() => setOpen(false)}
+            title={collapsed ? 'Triggers' : undefined}
+            aria-label="Triggers"
+            className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+          >
+            <Timer className="size-4 shrink-0" />
+            <span className={cn('truncate', collapsed && 'md:hidden')}>Triggers</span>
+          </NavLink>
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
             <NavLink
@@ -289,7 +300,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
               onClick={() => setOpen(false)}
               title={collapsed ? 'Preferences' : undefined}
               aria-label="Preferences"
-              className={cn(ROW, 'min-w-0 flex-1 py-1.5', collapsed && 'md:justify-center md:px-0 md:py-2')}
+              className={({ isActive }) => cn(SUB, 'min-h-8 w-full min-w-0 flex-1 gap-3 px-3', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
             >
               <SlidersHorizontal className="size-4 shrink-0" />
               <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
@@ -297,7 +308,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
             <Button
               variant="outline"
               size="iconSm"
-              className="hidden shrink-0 md:inline-flex"
+              className="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
               onClick={toggleCollapsed}
               aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
               aria-expanded={!collapsed}

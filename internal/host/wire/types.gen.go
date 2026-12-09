@@ -15,7 +15,8 @@ type HostPingParams struct {
 type HostNotifyOperatorParams struct {
 	Kind *NoticeKind `json:"kind,omitempty"`
 	// Explicit lock-screen text.
-	Message *string `json:"message,omitempty"`
+	Message *string       `json:"message,omitempty"`
+	Reason  *NoticeReason `json:"reason,omitempty"`
 	// For a generic ping, the current host-minted pending request ID, when present.
 	RequestID *string `json:"requestId,omitempty"`
 	// Opaque session ID attributed by the host.
@@ -28,7 +29,8 @@ type OperatorNoticeParams struct {
 	ID   string     `json:"id"`
 	Kind NoticeKind `json:"kind"`
 	// The agent's own words. Absent for the generic alert.
-	Message *string `json:"message,omitempty"`
+	Message *string       `json:"message,omitempty"`
+	Reason  *NoticeReason `json:"reason,omitempty"`
 	// The session's pending request, when the notice is about one.
 	RequestID *string `json:"requestId,omitempty"`
 	// The session whose agent sent it, when the caller is one.
@@ -944,9 +946,10 @@ type HostHelloParams struct {
 	Claude       *ToolVersion `json:"claude,omitempty"`
 	Codex        *ToolVersion `json:"codex,omitempty"`
 	// uuid v4 minted at enrolment
-	DeviceID string `json:"deviceId"`
-	Home     string `json:"home"`
-	Hostname string `json:"hostname"`
+	DeviceID string       `json:"deviceId"`
+	Grok     *ToolVersion `json:"grok,omitempty"`
+	Home     string       `json:"home"`
+	Hostname string       `json:"hostname"`
 	// uuid of this agent run; a new one means processes from an earlier run are gone
 	InstanceID string `json:"instanceId"`
 	// GOOS: linux, darwin
@@ -1085,6 +1088,7 @@ type Session struct {
 	// When an explicit harness reload last succeeded.
 	ReloadedAt *string            `json:"reloadedAt,omitempty"`
 	ForkedFrom *SessionForkedFrom `json:"forkedFrom,omitempty"`
+	Reminder   *SessionReminder   `json:"reminder,omitempty"`
 }
 
 // Set on a named agent's permanent session.
@@ -1187,6 +1191,14 @@ type SessionPullRequest struct {
 	State  PullRequestState `json:"state"`
 	// Empty until the title is known.
 	Title string `json:"title"`
+}
+
+// The owner's reminder about a session. When due, their devices are notified; the agent is
+// not woken.
+type SessionReminder struct {
+	At string `json:"at"`
+	// Set once it has gone off, until cleared (session.remind with no at).
+	FiredAt *string `json:"firedAt,omitempty"`
 }
 
 type SessionRepository struct {
@@ -1394,7 +1406,9 @@ type Command struct {
 	// }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
 	// same conversation in a fresh harness once idle (session.reload capability).
 	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-	// sessionId, fromItemId?, title? }. worktree.cancel { attempt }. worktree.retry { attempt,
+	// sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's
+	// reminder (a future time), or with no at clears it, including one that has gone off
+	// (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt,
 	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
 	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
@@ -1418,9 +1432,9 @@ type Command struct {
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.rename, session.configure, session.reload, session.archive,
-	// session.delete, session.fork, worktree.cancel, worktree.retry, turn.send, turn.interrupt,
-	// message.send_now, message.remove, request.answer, subagent.send, subagent.stop or
-	// task.stop. Anything else is 422.
+	// session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send,
+	// turn.interrupt, message.send_now, message.remove, request.answer, subagent.send,
+	// subagent.stop or task.stop. Anything else is 422.
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start, which names its session in args.
 	SessionID *string `json:"sessionId,omitempty"`
@@ -1667,6 +1681,10 @@ type AgentScheduleSpec struct {
 	Zone *string `json:"zone,omitempty"`
 	// Optional assignment text.
 	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
 }
 
 type AgentScheduleState struct {
@@ -1742,7 +1760,7 @@ type ToolStatus struct {
 }
 
 type ToolsUpdateParams struct {
-	// claude | codex | antigravity
+	// claude | codex | antigravity | grok
 	Tool string `json:"tool"`
 }
 
@@ -1856,6 +1874,16 @@ const (
 	NoticeKindSteer NoticeKind = "steer"
 )
 
+// A notice Outpost itself sends, in place of a message: each device words it in its own
+// language, and no text passes through the relay or the push service. reminder: the owner's
+// reminder about the session (sessionId) went off. Never with message or requestId; needs
+// sessionId. A push for one carries the alert as loc-key notice.<reason>.
+type NoticeReason string
+
+const (
+	NoticeReasonReminder NoticeReason = "reminder"
+)
+
 // What the session needs, or cleared: the pending request named by requestId was answered
 // or went away, and needs nobody any more. Sent by agents that list host.lifecycle.cleared
 // in host.hello.
@@ -1918,6 +1946,7 @@ const (
 	HarnessAntigravity Harness = "antigravity"
 	HarnessClaude      Harness = "claude"
 	HarnessCodex       Harness = "codex"
+	HarnessGrok        Harness = "grok"
 )
 
 // What a request asks the user for.

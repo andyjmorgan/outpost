@@ -27,7 +27,7 @@ import (
 // what follows on the channel is the open, the handshake and the records, which the relay
 // cannot read. A
 // close frame from either side ends the channel and leaves the socket open. Text messages
-// are JSON-RPC 2.0 between the client and the relay itself. docs/relay-mux.md is the contract.
+// are JSON-RPC 2.0 between the client and the relay itself. docs/contract.md section 14 is the contract.
 
 const (
 	// MuxProtocol is the version relay.hello announces.

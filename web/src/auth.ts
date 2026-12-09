@@ -242,6 +242,9 @@ async function accessToken(): Promise<string> {
   return user.access_token
 }
 
+/** Whether there is a sign-in to send with a request (false on the sign-in page). */
+export const hasSession = (): boolean => dev || !!user
+
 /** fetch against this server's API with the bearer token. */
 export async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)

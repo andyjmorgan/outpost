@@ -21,7 +21,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/update"
 )
 
-// The app looks for a newer release in the desktop catalog in R2 (docs/desktop.md#updates)
+// The app looks for a newer release in the desktop catalog in R2 (AGENTS.md "Desktop app")
 // and offers it. Nothing is installed without the person saying so. Before anything is opened
 // or run, the release's SHA256SUMS must be signed by a release key built into the app, for
 // exactly the version offered, and the package must match it. The catalog itself is not

@@ -247,7 +247,8 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 		if len(msg.Params) > 4096 || dec.Decode(&p) != nil || (p.SessionID != nil && !wire.IsOpaqueSessionID(*p.SessionID)) ||
 			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
 			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) ||
-			(p.Kind != nil && *p.Kind != wire.NoticeKindSteer && *p.Kind != wire.NoticeKindInfo) {
+			(p.Kind != nil && *p.Kind != wire.NoticeKindSteer && *p.Kind != wire.NoticeKindInfo) ||
+			(p.Reason != nil && (*p.Reason != wire.NoticeReasonReminder || p.SessionID == nil || p.Message != nil || p.RequestID != nil)) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
 			return
 		}
@@ -265,6 +266,9 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	info := p.Kind != nil && *p.Kind == wire.NoticeKindInfo
 	told := p.Kind != nil
 	alert := pushAlert{text: wire.Val(p.Message, "Your Outpost agent needs your attention."), sessionID: p.SessionID, requestID: p.RequestID}
+	if p.Reason != nil {
+		alert.text, alert.reason = "", *p.Reason
+	}
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}

@@ -13,7 +13,7 @@ Run `npm run build` to generate `dist/`. Run `npm run preview` to serve the prod
 
 The landing page is `src/pages/index.astro`. Add guides under `src/content/guides/` with a title, navigation label, group, order and description. The build generates the guide URLs, contents lists and sidebar from these files.
 
-Desktop downloads come from the release catalog in R2 (`desktopCatalogURL` in `src/config.ts`), which the desktop workflow updates after each desktop release. The home page's `DesktopDownloads` component reads it in the browser, so a desktop release needs no site change. Until it loads, or when it can't, every download goes to the GitHub list of `desktop-*` releases. The package labels live in the component; a package the catalog doesn't list is left out. See the repository's `docs/desktop.md` for the catalog's format. The desktop guide links to this download section so package URLs have one source.
+Desktop downloads come from the release catalog in R2 (`desktopCatalogURL` in `src/config.ts`), which the desktop workflow updates after each desktop release. The home page's `DesktopDownloads` component reads it in the browser, so a desktop release needs no site change. Until it loads, or when it can't, every download goes to the GitHub list of `desktop-*` releases. The package labels live in the component; a package the catalog doesn't list is left out. The catalog's format is `internal/desktoprelease` in the repository. The desktop guide links to this download section so package URLs have one source.
 
 ## Production
 

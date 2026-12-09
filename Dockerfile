@@ -1,11 +1,11 @@
 # The Outpost server (the relay, its API and the agent downloads) and the MCP service, in one
 # small image. The web client is not in it: it ships in its own image (Dockerfile.web,
-# docs/web-deploy.md), so building this runs no npm.
+# AGENTS.md "Deploying the web client"), so building this runs no npm.
 #
 #   docker build --build-arg VERSION=v0.1.N .
 #
 # VERSION must be a published GitHub release: the agents the server ships under /download/ are
-# that release's signed binaries, not built here (docs/releases.md).
+# that release's signed binaries, not built here (AGENTS.md "Releases").
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -53,7 +53,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/outpost /outpost
 COPY --from=build /out/outpost-mcp /outpost-mcp
 # The agents GET /api/v1/agent/latest offers until a target version is set in the database; after
-# that, the fallback when the target can't be fetched (docs/releases.md#shipping-an-agent).
+# that, the fallback when the target can't be fetched (AGENTS.md "Releases").
 COPY --from=agents /downloads /downloads
 ENV OUTPOST_ADDR=0.0.0.0:8080 OUTPOST_DOWNLOADS=/downloads
 EXPOSE 8080

@@ -1,5 +1,5 @@
 # The Outpost web client on its own (outpost-web), deployed apart from the server so a client
-# change doesn't restart the pod that holds every machine's and browser's socket. docs/web-deploy.md.
+# change doesn't restart the pod that holds every machine's and browser's socket. AGENTS.md "Deploying the web client".
 #
 #   docker build -f Dockerfile.web \
 #     --build-arg VERSION=v0.1.N \

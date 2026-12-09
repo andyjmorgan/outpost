@@ -22,11 +22,17 @@ A release build of the host checks for updates after startup and roughly every f
 
 A pending approval or other request for your input holds the restart until you answer. An active turn can delay the restart for up to 12 hours. Development builds skip automatic updates.
 
-The server operator chooses the host release offered to machines and can pin a machine to a specific release. A newer GitHub release may therefore differ from the version your host is offered. Hosts do not automatically install an older or equal version. Operators can follow the repository’s [host release procedure](https://github.com/andyjmorgan/outpost/blob/main/docs/releases.md#shipping-an-agent).
+The server operator chooses the host release offered to machines and can pin a machine to a specific release. A newer GitHub release may therefore differ from the version your host is offered. Hosts do not automatically install an older or equal version. Operators can follow the repository’s [host release procedure](https://github.com/andyjmorgan/outpost/blob/main/AGENTS.md#shipping-an-agent).
 
 ## Update the desktop app
 
-Desktop updates are manual and separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) to install a newer app package.
+The desktop app checks for newer releases and asks before installing one. These updates are separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) for your operating system.
+
+## If machines appear online but will not open
+
+Reload an old browser tab, or update your desktop or iOS app. The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
+
+If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
 
 ## Use Gemini with approvals
 
@@ -48,6 +54,20 @@ outpost-host update --check
 
 The `updates:` line in the status output explains whether an update is waiting, was installed or was refused.
 
+## Update or roll back by hand
+
+```sh
+outpost-host update             # install a newer release now and restart the service
+outpost-host update --force     # ... even while a session waits on you
+outpost-host update --rollback  # put back the version the last update replaced
+```
+
+`outpost-host update` warns when a turn is running and will not restart while a session waits on you unless you add `--force`.
+
+A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host puts the previous version back on its own and skips the failed version until a newer one is published. A network outage during probation can also cause this; the next release updates the host as usual.
+
+To turn automatic updates off, install with `OUTPOST_UPDATE=off outpost-host install`, or run the host in the foreground with `outpost-host run --no-update`.
+
 ## Check the release keys
 
-On first install, compare the fingerprints in `outpost-host status` with the [published release keys](https://github.com/andyjmorgan/outpost#check-the-host-agents-release-keys). The [release guide](https://github.com/andyjmorgan/outpost/blob/main/docs/releases.md) covers manual updates and rollback.
+On first install, compare the fingerprints in `outpost-host status` with the [published release keys](https://github.com/andyjmorgan/outpost#check-the-host-agents-release-keys).

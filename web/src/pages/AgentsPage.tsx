@@ -2,57 +2,25 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bot, EllipsisVertical, LoaderCircle, Pencil, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
+import { AgentProfileDialog } from '../agents/AgentProfileDialog'
+import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { chatPath, refusal } from '../outpost/sessions'
-import { cancelWake, setAgentFavorite, deleteAgent, readProfile, saveProfile, readSchedule, saveSchedule } from '../agents/profiles'
-import { ConfirmDialog } from '../components/ConfirmDialog'
+import { setAgentFavorite, saveProfile } from '../agents/profiles'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
-import { useActivity, type ActivityRow, type Activity } from '../session/activity'
+import { useActivity } from '../session/activity'
 import { sessionState } from '../session/SessionRow'
 import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 
-type Editor = {
-  row: ActivityRow
-  definition?: Awaited<ReturnType<typeof readProfile>>
-  schedule?: Awaited<ReturnType<typeof readSchedule>>
-}
-
 export function AgentsPage() {
   const { rows, hosts, machines, loaded } = useActivity()
   const [creating, setCreating] = useState('')
-  const [editor, setEditor] = useState<Editor>()
-  const [opening, setOpening] = useState<string>()
-  const openEditor = async (row: ActivityRow, host: Activity['hosts'][number]) => {
-    setOpening(row.hostId + '/' + row.session.id)
-    try {
-      const [definition, schedule] = await Promise.all([
-        host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
-        host.manageSchedules ? readSchedule(row.hostId, row.session.id) : undefined,
-      ])
-      setEditor({ row, definition, schedule })
-    } catch (e) {
-      toast.error(refusal(e))
-    } finally {
-      setOpening(undefined)
-    }
-  }
-  const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
-  const remove = async () => {
-    if (!deleting) return
-    setDeleting({ ...deleting, busy: true, error: undefined })
-    try {
-      await deleteAgent(deleting.row.hostId, deleting.row.session.id)
-      setDeleting(undefined)
-    } catch (e) {
-      setDeleting({ ...deleting, busy: false, error: refusal(e) })
-    }
-  }
+  const { edit: openEditor, remove, opening, dialogs } = useAgentEditor()
   const navigate = useNavigate()
-  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes }))
+  const choices = hosts.filter((host) => host.manageAgents).map((host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes }))
   const agents = rows.filter((row) => row.session.agent).sort((a, b) => a.title.localeCompare(b.title))
   return (
     <>
@@ -67,7 +35,7 @@ export function AgentsPage() {
             const host = hosts.find((h) => h.hostId === hostId)
             const profile = session.agent!
             const status = sessionState(session)
-            const canEdit = host?.manageAgents || host?.manageSchedules
+            const canEdit = canEditAgent(host)
             return (
               <div key={hostId + '/' + session.id} className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-center pr-1 hover:bg-elevated focus-within:bg-elevated">
                 <Link to={chatPath(hostId, session)} aria-label={`Open ${title}`}
@@ -108,7 +76,7 @@ export function AgentsPage() {
                       {canEdit && <DropdownMenuItem onSelect={() => void openEditor(row, host)}><Pencil /> Edit</DropdownMenuItem>}
                       {host.deleteAgents && <>
                         {(canEdit || host.favoriteAgents) && <DropdownMenuSeparator />}
-                        <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => setDeleting({ row })}><Trash2 /> Delete</DropdownMenuItem>
+                        <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => remove(row)}><Trash2 /> Delete</DropdownMenuItem>
                       </>}
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -118,32 +86,7 @@ export function AgentsPage() {
           })}
       </ListRows>}
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
-      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule}
-        machines={[{ id: editor.row.hostId, name: editor.row.machine, gemini: hosts.find((h) => h.hostId === editor.row.hostId)?.gemini, geminiModes: hosts.find((h) => h.hostId === editor.row.hostId)?.geminiModes }]} onClose={() => setEditor(undefined)}
-        onDelete={hosts.find((h) => h.hostId === editor.row.hostId)?.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
-        onSave={async (draft, schedule, removedWakes = []) => {
-          const { row, definition } = editor
-          let profileSaved = false
-          if (definition && (Object.keys(definition.profile) as (keyof AgentProfile)[]).some((key) => draft[key] !== definition.profile[key])) {
-            const effort = draft.effort !== definition.profile.effort ? draft.effort : undefined
-            const result = await saveProfile(row.session.id, { ...draft, effort }, definition.revision)
-            setEditor({ ...editor, definition: { profile: draft, revision: result.agent!.revision } })
-            profileSaved = true
-          }
-          if (editor.schedule && (schedule !== undefined || removedWakes.length)) {
-            try {
-              if (schedule !== undefined) await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
-              for (const id of removedWakes) await cancelWake(row.hostId, row.session.id, id)
-            } catch (e) {
-              if (profileSaved) throw new Error(`Profile saved. Schedule: ${refusal(e)}`)
-              throw e
-            }
-          }
-          setEditor(undefined)
-        }} />}
-      <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.row.title ?? 'this agent'}?`}
-        description="Its profile, standing prompt, schedule and permanent chat are removed from the machine for good. Files it changed stay as they are."
-        busy={deleting?.busy} error={deleting?.error} onCancel={() => !deleting?.busy && setDeleting(undefined)} onConfirm={() => void remove()} />
+      {dialogs}
       {creating && <AgentProfileDialog machines={choices} onClose={() => setCreating('')} onSave={async (profile) => {
         const session = await saveProfile(creating, profile)
         navigate(chatPath(profile.machine, session))

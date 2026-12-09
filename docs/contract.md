@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio
                         ▲
                     relay (ciphertext)
 ```
@@ -30,9 +30,9 @@ browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app
 - The server relays ciphertext. Hosts can also send automatic attention signals or an explicit
   lock-screen message for Apple push (section 9).
 - The relay may run as several processes. What that adds to the wire (the `relay_moved` close reason,
-  `host.relocate`, two close codes) is in [relay-ha.md](relay-ha.md).
+  `host.relocate`, two close codes) is in section 14.
 - A client reaches all its machines over one socket to the relay, with a channel per machine (API v2).
-  The contract for that socket is [relay-mux.md](relay-mux.md).
+  The contract for that socket is section 14.
 
 Fabric put the harness protocol in the cloud (Claude) and in the browser (Codex), kept session state in
 process memory, and buffered one stream three times. None of that carries over.
@@ -121,13 +121,17 @@ where a wake without a message carries a fixed reminder to check the latest assi
 
 Each named chat also has one independent recurring assignment. The encrypted `agents.getSchedule { sessionId }` and `agents.setSchedule { sessionId, schedule?, cancel?, revision? }` methods require steer access. The result contains `schedule` (null when absent), `revision`, the deadline `nextAt` when present, and `wakes`, the pending wakes soonest first as `{ id, at, message? }`. Hosts from before several wakes send `wakeAt` instead. Supplying the revision on an edit detects changes from another client. The empty revision represents an empty schedule.
 
+A schedule with `paused: true` is kept but not run: the host withdraws its control-plane timer and reports no `nextAt`, so the control plane holds nothing for it. Saving it again with `paused` false resumes it from the next occurrence after now; an interval keeps its phase. A stray delivery of a paused schedule's old timer runs nothing. Hosts that understand the flag advertise `agents.pauseSchedule`; an older host drops it and saves the schedule running, so clients offer pause only where it is advertised.
+
+`GET /api/v1/timers` (signed-in clients) returns `{ machines: [{ device, count, nextAt }] }`: for each of the account's machines with a timer, how many it has and the soonest due time. It is everything the control plane knows of a machine's schedules, wakes and reminders. The Triggers page shows it for machines whose own lists it cannot read, such as offline ones.
+
 Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "interval"`, supply an RFC3339 first run in `at` and a positive integer in `hours`. A one-off run is a wake, not a schedule. New first runs must be in the future. Intervals count elapsed hours from that instant across clock changes and downtime. Both kinds accept optional assignment text in `task`, delivered as `Scheduled assignment from Outpost:`, a blank line and the task. The host stores the definition. On each delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late recurring timer queues one catch-up turn.
 
 ### Session
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -275,8 +279,8 @@ Decision = 'accept' | 'accept_session' | 'decline' | 'cancel'
   answer is checked against `options`, so a client can send only a decision that is listed. Most
   requests list `decline`, but not all: Codex can offer accept, accept for the session and cancel
   only.
-- `questions` carry what a `question` asks and the fields of a Codex MCP form `elicitation`. An
-  answer is `answers: { [question.id]: string[] }`: option labels, or the typed text. Every question
+- `questions` carry what a `question` asks and the fields of a tool server's form (an MCP
+  `elicitation`, from Codex or Grok). An answer is `answers: { [question.id]: string[] }`: option labels, or the typed text. Every question
   needs an answer unless `optional` (a form field the server does not require; leave it out of
   `answers`; `[]` for a multi-choice field means none chosen, `[""]` for a text field means empty
   text). `default` is what the field starts as, in the same terms; `input` says a typed
@@ -316,13 +320,13 @@ Event { seq: number, at: string, commandId: string | null,
 `backgroundTasks` is what the harness lists as running, each with `status: 'running'`. A command
 that leaves the list moves to `recentTasks` (at most 12, newest first, kept with the session). Its
 `status` is `completed`, `failed` or `stopped` only on the harness's own word: Claude Code's
-`task_updated` and `task_notification`, a Codex command item that completed with an exit code, or a
-Codex terminal Outpost terminated on `task.stop`. Without that word it is `unknown`; leaving the
+`task_updated` and `task_notification`, a Codex command item that completed with an exit code, a
+Codex terminal Outpost terminated on `task.stop`, or Grok's `_x.ai/task_completed`. Without that word it is `unknown`; leaving the
 list, or the process exiting, is never taken as success; word that arrives after a task went
 `unknown` still settles it, and a list that still names a task the harness said ended does not
 start it again. `exitCode` is present only when the harness reported one. `endedAt` is present only
-with that word: the harness's own time when it gives one (Claude Code), otherwise when the host
-received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
+with that word: the harness's own time when it gives one (Claude Code, Grok), otherwise when the
+host received the word (Codex). An `unknown` task has no `endedAt`, so no duration is shown for it. A
 completion with a non-zero exit code, or a later `failed` without one, is `failed`; a stop stands
 whatever code follows it. A task id is one task at a time: when the harness lists an id the session
 holds for a different item (Codex process ids can repeat after its app-server restarts), the older
@@ -534,6 +538,9 @@ renames it; left out, the source's title with " (fork)"). The source is not touc
     latest turn, and only while the session is not working. (The CLI has a hidden
     `--resume-session-at`; it is not in `--help`, so it is not relied on.)
   - Gemini supports `latest` through ACP `session/fork` on an idle conversation.
+  - Grok, `latest`: `_x.ai/session/fork` copies the whole conversation. (It takes a
+    `targetPromptIndex`, but Outpost holds no index of Grok's prompts it could trust, with the turns
+    Grok starts itself among them.)
   - A turn with no native id can be forked while it is the latest. Anything else is `conflict`.
   A client offers the fork on the last reply of each turn that qualifies.
 - **History is copied.** The source's turns, items and requests up to the fork point are written into
@@ -649,8 +656,9 @@ Models and usage limits are not on the adapter: each harness has a separate cata
 (section 10).
 
 Capabilities are a handful of values, not a matrix: `Steer`, `QueueFirst` (section 5, "Commands"),
-`External`, `EffortAtStart` (a new effort needs the process restarted) and `Fork` (`turn`, `latest`
-or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
+`External`, `EffortAtStart` (a new effort needs the process restarted), `ModesAtStart` (the
+permission modes a launch flag selects, so moving into, out of or between them needs the process
+restarted; section 7) and `Fork` (`turn`, `latest` or none; "Forking", section 5). `Open` on a session with `forkedFrom` and no `nativeId` forks the
 source's native conversation instead of starting one.
 
 Rules every adapter obeys:
@@ -711,27 +719,132 @@ because the agent is one Go binary; the SDK's type definitions are the reference
 Google login. The wire ID is `antigravity`. ACP `session/resume` must return the stored native ID.
 A steer sends another `session/prompt` to the same conversation while the original is pending.
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
-changes apply before the next turn. [Host tests and proposed web surfaces](design/gemini/README.md)
+changes apply before the next turn.
+
+**Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
+and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the
+client Gemini uses, plus xAI's `_x.ai/…` extensions. The wire ID is `grok`. It needs Grok CLI 2.0.15
+or later: an older one is reported in `host.info` with no permission modes, and nothing starts a
+session on it.
+
+- `session/new` and `session/resume` carry Outpost's notes to the agent in `_meta.rules`, and
+  Outpost's MCP servers as `outpost-session-local` and `outpost-session` (Grok also loads the MCP
+  servers of the user's Claude and Codex settings, where `outpost-local` and `outpost` may already
+  be). The hosted server needs a sign-in Grok cannot do for a server passed this way, so only the
+  local one answers.
+- The answer to `session/resume` carries the session ID only in `_meta.sessionId`; it must be the
+  stored native ID. A conversation the CLI no longer has is started again only when nothing was
+  said in it yet; with history it fails, so nothing is lost without a word.
+- A tool call arrives in two steps (its bare name, then a title, kind and input) under an ID with a
+  line break in it; `_meta["x.ai/tool"].name` says which tool it is. Shell commands become
+  `command` items, edits `file_change` items from ACP diffs, web searches `web_search`, and the
+  ACP plan a `plan` item.
+- Grok asks the person with requests of its own, which become Outpost requests:
+
+  | Grok asks | Request | Answers sent back |
+  |---|---|---|
+  | `_x.ai/ask_user_question` | `question`; every question also takes typed text | `accept`: `{outcome: "accepted", answers}`, keyed by each question's text, a string or (multi-select) a list. `decline`: `{outcome: "cancelled"}`. Questions with the same text can have one answer between them, and are asked once |
+  | `_x.ai/exit_plan_mode` | `plan`, with the plan in `detail.plan` | `accept`: `{outcome: "approved"}`. `decline`: `{outcome: "revise", feedback?}`. `cancel`: `{outcome: "abandoned"}` |
+  | `_x.ai/mcp/elicit`, a form | `elicitation`, its fields as questions | `accept`: `{outcome: "accept", content}`. `decline` and `cancel`: `{outcome}` |
+
+  Approved, Grok leaves plan mode by itself and builds; an approval carries no comments. Asked to
+  revise, it stays in plan mode and presents the plan again in the same turn. Abandoned, it leaves
+  plan mode and builds nothing. The session's `plan` setting is the person's and does not follow:
+  while it is on, the next turn starts in plan mode again. A request still open when its turn is
+  stopped or ends gets the answer of someone who never saw it (`cancelled`, `abandoned`,
+  `cancel`) and closes as `cancelled`. So does one from a sub-agent, one made with no turn open,
+  and one Grok makes after its turn was stopped and before it has wound the turn up (a permission
+  request too): those are not shown at all. A tool server's link to open (`_x.ai/mcp/elicit` in
+  URL mode) and a form that cannot be drawn are cancelled at once, with a notice. A request's
+  `key` is made for each showing of it and is not Grok's request id.
+- A message is steered into the running turn with `_x.ai/interject {sessionId, text}`. Grok says it
+  back in `_x.ai/session/interjection`, answers `{result: {status: "queued"}}` and reads it at the
+  model's next step. It takes text only: a message with images becomes the next turn.
+- A message Grok does not read in the turn is answered in a turn Grok starts itself. One that
+  arrives where the turn stops (it is ending, or a plan was just approved) goes in Grok's queue,
+  which `_x.ai/queue/changed` lists (`remote-turn-<uuid>`, with the message's text). One that
+  arrives when the turn is already over at Grok's end starts its turn at once, named as running in
+  `_x.ai/queue/changed` before the interject is answered. Such a turn has no `session/prompt`: its
+  updates carry `_meta.promptId: "remote-turn-…"` and a `turn_completed` notification ends it,
+  with its stop reason, error and usage. The host opens the turn when Grok names it as running, so
+  one that begins by asking the person something can be shown, and one that ends without an update
+  is reported all the same. A `turn_completed` said twice ends one turn.
+- The end of each turn names in `Steered` the message Grok answers next (the first in its queue, or
+  one still on its way when the turn ended), and the service gives it the coming turn. This holds
+  for a stopped turn too: `session/cancel` stops the running turn only and leaves the queue. Grok
+  names neither the message a queue entry was made of nor an interject, so they are matched by
+  order: messages go one at a time, and once Grok queues one of a turn it queues those after it.
+  When the turn that was named does not come (Grok refused the message, read it somewhere else,
+  or took its entry out of the queue without running it), the host opens and ends it itself, as
+  failed or as empty. What Grok did with a message outweighs a lost answer to the interject: one
+  it said back, queued or began to answer is never reported as failed or sent again.
+- Grok runs one turn at a time, and a `session/prompt` sent while it has a turn of its own to run
+  waits behind that. The host does not send one while it knows such a turn is coming. If one was
+  sent first, the person sees a single turn, the prompt's: Grok's answer to the earlier message, a
+  notice where that ends (a warning with the error if it failed), then the prompt's answer. The
+  same holds the other way round, when Grok's own turn begins before the answer to the prompt
+  before it has arrived: the open turn takes it in. The turn ends when both are over, and the
+  usage of both is counted.
+- A turn Grok started itself is ended by its `turn_completed`, by the person (Grok answers
+  `session/cancel` with `turn_completed`, `stop_reason: "cancelled"`) or by the process exiting.
+- A turn Grok starts when background work finishes is the same kind of turn, shown with
+  `trigger: 'background'`. Its updates carry a prompt id of their own
+  (`task-completed-…#<uuid>` or `subagent-completed-…#<uuid>`); the `<uuid>` is the one in
+  `remote-turn-<uuid>`, which is how the two names are known to be one turn. One that runs before a
+  prompt Outpost has sent is taken into that prompt's turn, with a notice saying so.
+- A command Grok leaves in the background (`_x.ai/task_backgrounded`) is one of the session's
+  background tasks, under its tool call's id. What it prints arrives as updates to that call with no
+  prompt id and replaces the output kept so far. `_x.ai/task_completed` ends it with Grok's exit
+  code and end time: `stopped` when it was killed, `failed` on a signal or a non-zero code.
+  `task.stop` sends `_x.ai/task/kill {sessionId, taskId}`.
+- A sub-agent (`spawn_subagent`) is a `subagent` item. It runs in a session of its own on the same
+  process, whose first message names the call that started it (`_meta.taskCallId`); its text,
+  reasoning and tool calls are items under the card. `subagent_spawned` gives its id, kind and
+  model, `subagent_finished` its result, status and counts of tool calls and turns. One started in
+  the background is also a background task until it finishes, and its card stays open after the
+  turn. `task.stop` with the card's `agentId` sends `_x.ai/subagent/cancel {sessionId, subagentId}`;
+  Grok then starts a turn to say so. A sub-agent's permission request arrives on the parent's
+  session with `_meta["x.ai/requestingSessionId"]`, is shown under its card, and stays open across
+  the parent's turns until it is answered or the sub-agent ends. A sub-agent cannot be messaged, and
+  Grok reports no token count for one.
+- `auto_compact_started` and `auto_compact_completed` are a `compaction` item with the context size
+  before and after. `retry_state` is one `notice` item that stays `running` while Grok tries its
+  model again, and closes when the turn goes on, fails or is stopped.
+- A fork is `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}`, then `session/resume` of the
+  session it names. It copies the whole conversation, so only the latest turn can be forked.
+- Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
+  `GET /api/v1/features`). With it off the MCP tools neither list nor start Grok. A host's local MCP
+  server reads the same variable from the host agent's environment.
 
 ## 7. Permission modes
 
-The table gives the Claude, Codex and Gemini mappings. Clients discover a host's supported Gemini
-modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or later;
-Plan is available whenever the host advertises `ask`).
+The table gives the Claude, Codex, Gemini and Grok mappings. Clients discover a host's supported
+Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
+later; Plan is available whenever the host advertises `ask`) and its Grok modes in
+`host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini |
-|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` |
-| plan | `plan` | not available | ACP mode `plan` |
+| Mode | Claude | Codex | Gemini | Grok |
+|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
 conversation before the next idle turn; switching among `ask`, `accept-edits`, `auto` and `plan`
 applies in place through `session/set_config_option`. ACP `session/request_permission` requests are
 forwarded as Outpost permission requests.
+
+Grok's `accept-edits` and `auto` are launch flags of `grok agent stdio` (`ModesAtStart`), so moving a
+Grok session into, out of or between them restarts its process and resumes its conversation before
+the next idle turn. Full access and Plan apply in place: full access is the CLI's own
+`/always-approve on` (and `off` to leave it), sent as a prompt that makes no model call and shows no
+turn, and Plan is `session/set_mode`. A resumed conversation does not say whether it was left in
+full access, so the first turn after a resume sets it either way. Grok's "always allow" answer to a
+command or an MCP tool is remembered for the project, not only the session; Outpost offers it under
+Grok's own wording.
 
 Codex full access uses a granular policy, not `never`, because `never` also rejects prompts the user
 should still see. The Codex column differs from Fabric's presets, which left the sandbox at
@@ -803,9 +916,12 @@ resumed (`thread/resume`).
 ## 9. What the server can see
 
 Session content is encrypted. An explicit `notify_operator` call can supply a separate
-lock-screen message that the relay forwards to Apple. The server also sees which machine a client
+lock-screen message that the relay forwards to Apple. A notice Outpost sends itself (a session
+reminder) carries a `reason` instead: the push holds only the key `notice.<reason>` (`aps.alert.loc-key`),
+and the phone words it from the app's own strings, so no text reaches the server or Apple. The
+server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
-name or user), named agents' opaque wake and schedule timers, and the shape outlines an account
+name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
 With Apple push enabled and an app installation registered, the relay includes
@@ -960,7 +1076,7 @@ client saw it, and not what is on screen otherwise.
 ### Notes from an agent
 
 An agent can tell the person something itself with the `notify_operator` tool
-([docs/mcp.md](mcp.md#on-each-machine-outpost-local)). A note is one of two kinds:
+(the `outpost-local` MCP server on its machine). A note is one of two kinds:
 
 - `steer` (the default): the agent needs the person. Treated like a request.
 - `info`: something to know, such as a finished job. Never repeated, and never interrupts
@@ -971,8 +1087,11 @@ encrypted channel, as an `operator.notice` notification (scope `view`):
 
 ```ts
 { id: string, sessionId?: string, kind: 'steer' | 'info', message?: string,
-  requestId?: string, at: string }
+  reason?: 'reminder', requestId?: string, at: string }
 ```
+
+`reason` marks a notice Outpost sends itself, in place of `message`: `reminder` when the owner's
+reminder about the session goes off (`session.remind`). Each client words it in its own language.
 
 And to the relay, as the `host.notifyOperator` request it has always sent, now with `kind`.
 A relay from before kinds refuses the field, and the agent sends again without it. The relay
@@ -1007,6 +1126,9 @@ the phone whoever is in an app, as it always did.
 - Claude: the `initialize` control response carries `models[]` (`value`, `displayName`,
   `supportsEffort`, `supportedEffortLevels`), `commands[]` and `account`.
 - Gemini reads the ID and label from `agy models` and groups the advertised reasoning levels by model.
+- Grok: `_x.ai/models/list` on a short-lived `grok agent stdio` gives `modelId`, `name`,
+  `description` and `_meta.reasoningEfforts`. Only xAI's own models are offered (`default`,
+  `grok-…`, `composer-…`): the list also names other providers' models that a standard plan cannot use.
 
 ```ts
 ModelsResult { models: Model[], fetchedAt }
@@ -1026,6 +1148,7 @@ UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, w
 Gemini uses the host's default sign-in. Its `agy usage --json` buckets carry a provider group,
 such as Gemini models or Claude and GPT models. Each group has separate five-hour and weekly
 windows. A missing reset time is omitted. Session context size travels in `Session.contextUsage`.
+Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name.
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
 (the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed
@@ -1051,7 +1174,7 @@ erase a newer one's settings.
 ```ts
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
-  quiet: boolean                                                 // default: true; see docs/ux.md
+  quiet: boolean                                                 // default: true; folds a turn's steps and thinking into one run line
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
@@ -1059,7 +1182,7 @@ Preferences {
   palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
-  mcp: boolean                                                   // default: false; the Outpost MCP setting, docs/mcp.md
+  mcp: boolean                                                   // default: false; the Outpost MCP setting (AGENTS.md, "MCP service")
   mcpSteer: boolean                                              // default: false
   mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
 }
@@ -1105,6 +1228,10 @@ Configure a confidential Keycloak client in the realm of `OUTPOST_OIDC_ISSUER`
 (for example the realm's `realm-management/manage-users` role), and supply
 `OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID` and `OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET` to each
 Outpost server. The server obtains its own token with the client credentials grant.
+Where the realm's admin API is not served on the issuer's public address, set
+`OUTPOST_KEYCLOAK_ADMIN_URL` to an address of that Keycloak the server can reach (the part of
+the issuer before `/realms/`, such as `http://keycloak.auth.svc:8080`). The token and the
+deletion both go there; the realm still comes from the issuer.
 Set `OUTPOST_MAX_ACCESS_TOKEN_LIFETIME` (Go duration, default `24h`) to cover the longest
 access token lifetime of any accepted client, including realm and per-client overrides.
 Until those tokens and outstanding GitHub sign-in requests expire, Outpost retains a
@@ -1186,3 +1313,241 @@ Known open points, to settle as they come up:
   `updatedPermissions` (which "accept for session" needs), how `ExitPlanMode` arrives, and what the
   CLI does on stdin EOF. The recordings in `testdata/recorded` drive the CLI directly and hold these
   control frames; the SDK's type definitions and the 9 November capture note fill the gaps.
+
+## 14. The client socket (API v2)
+
+A client opens one WebSocket to the relay and reaches each of its machines on a channel of it.
+This section is the contract for that socket. The web app, the desktop app (which runs the web
+app), the iOS app and the Go client in `internal/client` (used by the MCP service and the
+tests) all build against it.
+
+It is the only way a client reaches a machine through the relay. API v1, which opened one
+WebSocket per machine (`POST /api/v1/ws-ticket`, then `GET /api/v1/clients/connect?host=`),
+has been removed: both paths answer 404. Nothing changed for machines or their agents.
+
+`/api/v1/features` still lists `client_mux: true`, on every server, whatever
+`OUTPOST_FEATURE_CLIENT_MUX` says (it is ignored). Clients built while v2 was behind a switch
+check for that entry before they use v2, and without it would try the v1 paths. A new client
+does not need to check it.
+
+The desktop app also reaches the agent on the same computer directly, without the relay, at
+`/desktop/host`. That path carries one channel per WebSocket, with the frames below minus the
+channel number. It is not part of this contract.
+
+### What a channel carries
+
+- The relay cannot read a channel. The Noise handshake and every record after it are between
+  the client and the machine.
+- `GET /api/v1/hosts` lists machines and says which are online.
+- A channel carries the open frame, the handshake and the encrypted records, each as
+  `[kind][payload]` after the channel number. The machine sees the same frames whichever path
+  the client came by.
+
+### Opening the socket
+
+```
+POST /api/v2/ws-ticket                    -> {"ticket": "..."}
+GET  /api/v2/clients/connect?ticket=...   (WebSocket upgrade)
+```
+
+The ticket is single use, short lived and good at any relay process. Buy it with the bearer
+token, so the token never goes in a URL. Send `X-Outpost-Client: browser` or `ios` on the
+ticket request or on the upgrade (below).
+
+| Answer to the upgrade | Meaning | Client |
+|---|---|---|
+| 101 | Open. | |
+| 401 | The ticket is missing, spent or expired. | Get a new ticket and try again. |
+| 503 | That process is restarting. The ticket was not spent. | Try again at once with the same ticket. |
+
+The relay's first message is `relay.hello` (below). Read it before dialling.
+
+### Frames
+
+Binary messages carry channels:
+
+```
+[channel: u32 big-endian][kind: u8][payload]
+```
+
+| Kind | Name | From | Payload |
+|---|---|---|---|
+| 5 | dial | client | `{"host": "<machine id>"}`. Opens the channel. |
+| 1 | open | client | `{"v": 1, "clientId": "...", "pattern": "IK" or "KK"}`, first after the dial. |
+| 2 | handshake | both | A Noise handshake message. |
+| 3 | transport | both | An encrypted record. |
+| 4 | close | both | A reason, as text. Ends the channel. |
+
+A frame is at most 1 MiB plus the four-byte channel number.
+
+Text messages are JSON-RPC 2.0 between the client and the relay (below). They are not part of
+any channel.
+
+### A channel's life
+
+1. **Dial.** The client picks a channel number and sends a dial frame naming the machine.
+   Numbers start at 1 and must go up: each dial uses a number higher than every one before it
+   on that socket. A number is never reused. Breaking this closes the socket with code 1008.
+2. **No answer on success.** The client may send `open` and the handshake straight after the
+   dial, without waiting. The relay keeps them in order. The first thing to come back is the
+   machine's handshake reply.
+3. **A refusal is a close frame** on that channel, with a reason from the table below. The
+   socket and its other channels are untouched.
+4. **Either side ends the channel with a close frame.** The relay does not answer a close
+   from the client. After a channel has ended, ignore any frame that still arrives for it; the
+   relay does the same.
+5. **The socket closing ends every channel.** Each machine is told its client has gone.
+
+Several channels to the same machine are allowed. A socket may have 64 channels open at once
+(`maxChannels` in `relay.hello`). A channel the client has closed no longer counts.
+
+A channel does not end silently: unless the client closed it or the socket has gone, its last
+frame is a close frame with a reason.
+
+#### Close reasons from the relay
+
+| Reason | Meaning | Client |
+|---|---|---|
+| `host_offline` | No such machine, not yours, or not connected. One answer for all three. | Mark it offline. Dial again when `/api/v1/hosts` says it is online. |
+| `host_gone` | The machine's socket went while the channel was open. | Mark it offline, retry with backoff. |
+| `relay_moved` | This path closed and the machine is still online. | Dial again at once, on a new channel or, during a move, on the new socket (below). Show nothing. |
+| `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, or 32 MiB across the socket. | Dial again. |
+| `relay_unavailable` | The relay could not look the machine up. | Dial again after a moment. |
+| `too_many_channels` | The socket already has `maxChannels` open. | Close one first. |
+| `protocol_error` | The dial frame could not be read. | A bug: do not retry. |
+
+Reasons that come from the machine itself (`unknown_client`, `not_trusted`, `revoked` and the
+rest) arrive the same way: a close frame on the channel.
+
+`relay_moved` on a channel means only that channel's path moved: the machine connected at
+another relay process. Dial the machine again on a new channel number and handshake again; the
+outcome of a request that was in flight is unknown, as with any close.
+
+Where to dial again depends on the socket. If the relay has not sent `relay.relocate` on it,
+dial on the same socket. If it has, or if the new dial is itself refused with `relay_moved`,
+this process is stopping: open a new socket and dial there. Do not dial again and again on a
+socket that answers `relay_moved`.
+
+### Messages between the client and the relay
+
+JSON-RPC 2.0, as text messages.
+
+#### `relay.hello` (relay to client, notification)
+
+```json
+{"jsonrpc": "2.0", "method": "relay.hello", "params": {"protocol": 1, "maxChannels": 64}}
+```
+
+Always the first message. `protocol` is the version of this contract. Ignore fields you do not
+know.
+
+#### `relay.relocate` (relay to client, notification)
+
+```json
+{"jsonrpc": "2.0", "method": "relay.relocate", "params": {"withinSeconds": 30}}
+```
+
+The process this socket is at is about to stop. The client should:
+
+1. Get a new ticket and open a second socket. It lands at a process that is staying.
+2. Dial each machine it needs on the second socket and handshake.
+3. Switch to the new channels, then close the first socket.
+
+While the client does this the first socket stays open. What happens to its channels depends
+on where each machine is:
+
+- A channel to a machine held by another process keeps working until the client closes it.
+- A channel to a machine held by the stopping process ends with `relay_moved` as that machine
+  moves, usually within a second or two of `relay.relocate`. Dial it on the second socket.
+
+A new dial on the first socket is refused with `relay_moved`. If the client has not gone when
+the time is up, each remaining channel is closed with `relay_moved` and then the socket with
+code 4411. A client too slow to take those frames may see only the socket close.
+
+Rarely a socket is opened at a process in the instant it starts to stop. The relay sends
+`relay.relocate` on it straight after `relay.hello`.
+
+#### `relay.ping` (client to relay, request)
+
+```json
+{"jsonrpc": "2.0", "id": 1, "method": "relay.ping"}
+{"jsonrpc": "2.0", "id": 1, "result": {}}
+```
+
+For a client that wants to know the socket is alive, for instance when the app returns to the
+foreground. Optional. Any other method is answered with error `-32601`. A message to the relay
+is at most 4 KiB, and a client that sends requests faster than it reads may lose answers.
+
+The relay also sends a WebSocket ping every 25 seconds and closes a socket that has not
+answered within 10. Browsers and URLSession answer these by themselves.
+
+### Socket close codes
+
+| Code | Meaning | Client |
+|---|---|---|
+| 1000, 1001, 1006 | Closed or lost. | Open a new socket, with backoff after the first try. |
+| 1008 | The client broke the channel numbering. | A bug: do not retry blindly. |
+| 4411 | The process stopped and the client had not moved. | Open a new socket at once. |
+
+### What a client should watch for
+
+- One slow machine does not stall the others at the relay: its channel is closed with
+  `backpressure`. But all channels share one TCP connection, so a slow network slows all of
+  them together.
+- The relay does not slow one channel for another's sake: a client sending faster than its
+  machine reads is not held back by the socket, and past the limits above the channel is
+  closed. Anything that sends in bulk must pace itself by the machine's acknowledgements.
+- Losing the socket loses every channel at once. Reconnect the socket first, then dial the
+  machines the screen needs first.
+- Keep per-machine state (sessions listed, a page that is open) through `relay_moved`,
+  `relay.relocate` and a socket reconnect. Only `host_offline` and `host_gone` say the machine
+  itself is unreachable.
+
+### Client type
+
+`X-Outpost-Client: browser` or `ios`, on `POST /api/v2/ws-ticket` or on the upgrade (the upgrade
+wins), labels the socket for telemetry and for alert routing: an open app socket can hold a phone
+alert back, so only a ticket bought with the Outpost app's own sign-in carries a category. A
+socket opened with any other token of the account (the MCP service's, for one) is always Other.
+Older clients with a browser user agent count as Browser; anything else unlabelled is Other. The
+category grants no permissions.
+
+### Several relay processes
+
+The relay runs as several identical processes behind one address. Nothing changes in the HTTP
+API: `online` in `GET /api/v1/hosts` is true whichever process holds the machine, and a ticket
+from one process is good once at any other.
+
+`relay_moved` (above) is sent when the machine moved to another process, or when the client's
+socket is at a process that is stopping and the client did not move in time. Treat it as a
+reconnect the person is not told about: no toast, no offline mark, no spinner unless the new
+connection takes over about a second. Read state again after reconnecting rather than resending
+a request that was in flight. A client that does not know `relay_moved` still works: it takes it
+for an unknown close.
+
+A restarting process may still be sent a new connection for a few seconds. It answers the
+WebSocket upgrade, for clients and machines alike, with `503`. Try again at once, then with the
+usual backoff.
+
+**The agent.** The relay sends `host.relocate` on the machine's control plane:
+
+```json
+{"jsonrpc": "2.0", "method": "host.relocate", "params": {"withinSeconds": 30}}
+```
+
+The agent opens a second socket to the same address, proves its key on it, and only then lets go
+of the first. Channels on the first end with `relay_moved`; the agent reports no disconnect and
+does not back off. If the second socket can't be opened it keeps the first until the relay closes
+it. An agent from before this message is closed with 4411 when the time is up.
+
+| Machine socket close code | Meaning | Agent |
+|---|---|---|
+| 4401 | Not authorised. | Refresh the token, retry. |
+| 4403 | The machine was removed. | Stop for good. |
+| 4409 | Replaced. No longer sent. | (Stopped for good.) |
+| 4410 | A newer connection of this machine took over. | Retry. |
+| 4411 | This process is restarting. | Retry. |
+| 1013 | The machine's key is held by a live connection that proved it, or storage is briefly unavailable. | Retry. |
+
+Two copies of one enrolment that share a key take the machine from each other in turn; a copy
+with a different key is refused (1013).

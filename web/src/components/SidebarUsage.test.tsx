@@ -18,9 +18,9 @@ const google: Account = {
   },
 }
 const codex: Account = { ...google, key: 'codex', harness: 'codex', usage: { ...google.usage, limits: [{ id: 'primary', label: 'Session', usedPercent: 7 }] } }
-const render = (accounts: Account[], collapsed = false) => {
+const render = (accounts: Account[]) => {
   vi.mocked(useAccounts).mockReturnValue(accounts)
-  return renderToStaticMarkup(<SidebarUsage collapsed={collapsed} />)
+  return renderToStaticMarkup(<SidebarUsage />)
 }
 
 beforeEach(() => vi.mocked(useAccounts).mockReset())
@@ -35,9 +35,23 @@ it('shows labeled bars through two accounts, taking the tightest window in each 
 })
 
 it('keeps the Google and partner rings in their slots when windows are reordered or missing', () => {
-  expect(render([google], true).match(/data-ring="[^"]+"/g)).toEqual(['data-ring="gemini-5h"', 'data-ring="3p-weekly"'])
+  // Three accounts or more are drawn as wheels.
+  const others = [codex, { ...codex, key: 'codex-2' }]
+  expect(render([google, ...others]).match(/data-ring="[^"]+"/g)?.slice(0, 2)).toEqual(['data-ring="gemini-5h"', 'data-ring="3p-weekly"'])
   const partnerOnly = { ...google, usage: { ...google.usage, limits: google.usage.limits.filter(l => l.group === 'Partners') } }
-  expect(render([partnerOnly], true)).toMatch(/data-ring="3p-weekly"><circle[^>]+r="8.5"/)
+  expect(render([partnerOnly, ...others])).toMatch(/data-ring="3p-weekly"><circle[^>]+r="8.5"/)
+})
+
+it("draws Grok's one weekly window as one bar, and as one outer ring among wheels", () => {
+  const grok: Account = { key: 'grok', machines: ['Laptop'], harness: 'grok', usage: { fetchedAt: google.usage.fetchedAt, plan: 'SuperGrok', limits: [{ id: 'weekly', label: 'Weekly', usedPercent: 37, windowSeconds: 604800 }] } }
+  const bars = render([codex, grok])
+  expect(bars).toContain('aria-label="Grok · Laptop usage"')
+  expect(bars.match(/role="meter"/g)).toHaveLength(2)
+  expect(bars).toMatch(/aria-label="Weekly"[^>]+aria-valuenow="37"/)
+  const wheels = render([codex, { ...codex, key: 'codex-2' }, grok])
+  expect(wheels).toMatch(/aria-label="Grok · Laptop usage"[^>]+aria-valuenow="37" aria-valuetext="Weekly 37%"/)
+  expect(wheels.match(/data-ring="weekly"/g)).toHaveLength(1)
+  expect(wheels).toMatch(/data-ring="weekly"><circle[^>]+r="13.5"/)
 })
 
 it('shows four seats directly and reserves the fourth slot for overflow from five onwards', () => {
@@ -46,5 +60,4 @@ it('shows four seats directly and reserves the fourth slot for overflow from fiv
   const html = render(seats)
   expect(html.match(/data-testid="usage-pair"/g)).toHaveLength(3)
   expect(html).toContain('Show all 5 subscriptions')
-  expect(render(seats, true).match(/data-testid="usage-pair"/g)).toHaveLength(5)
 })

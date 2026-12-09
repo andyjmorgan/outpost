@@ -40,6 +40,7 @@ import {
   type RelayHost,
   machineLabel,
   supportsGemini,
+  supportsGrok,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
 import { cn, tilde } from "../lib";
@@ -61,7 +62,8 @@ interface Harness {
   modes: Mode[];
 }
 
-function harnessesOf(info: HostInfo | null): Harness[] {
+/** The agents the picker lists for a machine. Grok only while the server's grok switch is on. */
+export function harnessesOf(info: HostInfo | null, grok: boolean): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   const agents: Harness[] = [
     {
@@ -87,6 +89,13 @@ function harnessesOf(info: HostInfo | null): Harness[] {
     agents.push({
       id: "antigravity", name: "Gemini", version: clean(google?.version),
       installed: true, supported: true, modes: modesForHarness("antigravity", google?.permissionModes),
+    });
+  }
+  const xai = info?.host.grok;
+  if (grok && supportsGrok(info?.host)) {
+    agents.push({
+      id: "grok", name: "Grok", version: clean(xai?.version),
+      installed: true, supported: true, modes: modesForHarness("grok", xai?.permissionModes),
     });
   }
   return agents;
@@ -168,12 +177,39 @@ function rememberFolder(hostId: string, path: string) {
   }
 }
 
+// Where the last session started: a folder, or a GitHub repository (by name). Kept in this
+// browser like the folder above.
+const LAST_ORIGIN_KEY = "outpost-last-origin";
+interface LastOrigin {
+  origin: "folder" | "github";
+  repo?: string;
+}
+function lastOrigin(): LastOrigin {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_ORIGIN_KEY) ?? "{}");
+    if (v?.origin === "github")
+      return { origin: "github", repo: typeof v.repo === "string" ? v.repo : undefined };
+  } catch {
+    // Unreadable: start from a folder.
+  }
+  return { origin: "folder" };
+}
+function rememberOrigin(v: LastOrigin) {
+  try {
+    localStorage.setItem(LAST_ORIGIN_KEY, JSON.stringify(v));
+  } catch {
+    // As above.
+  }
+}
+
 /** A session start as sent, kept to send again unchanged if its answer was lost. */
 interface Start {
   hostId: string;
   id: string;
   args: CommandArgs;
   folder: string;
+  /** The GitHub repository it starts from, if it does. */
+  github?: string;
   harness: Harness["id"];
   model: string;
 }
@@ -241,9 +277,10 @@ export function NewSessionDialog({
   // Where the session works: a folder on the machine, or a GitHub repository the machine
   // clones into its own folder (only when the server has GitHub, the account is connected,
   // and the machine can clone).
-  const [origin, setOrigin] = useState<"folder" | "github">("folder");
+  const [last] = useState(lastOrigin);
+  const [origin, setOrigin] = useState<"folder" | "github">(last.origin);
   const [gh, setGh] = useState<GitHubStatus | null>(null);
-  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: "", base: "" });
+  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: last.repo ?? "", base: "" });
   const githubFeature = useFeature("github");
   useEffect(() => {
     if (githubFeature) githubStatus().then(setGh, () => setGh(null));
@@ -371,7 +408,10 @@ export function NewSessionDialog({
   const conn = here?.conn;
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
-  const harnesses = useMemo(() => harnessesOf(info), [info]);
+  const grokOffered = useFeature("grok");
+  const harnesses = useMemo(() => harnessesOf(info, grokOffered), [info, grokOffered]);
+  // Three agents sit side by side. More than that is a list to pick from, at any width.
+  const manyAgents = harnesses.length > 3;
   const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
@@ -599,6 +639,7 @@ export function NewSessionDialog({
             first || firstImages ? "msg_" + crypto.randomUUID() : undefined,
         },
         folder: fromGitHub ? "" : folder,
+        github: fromGitHub ? ghChoice.repo : undefined,
         harness: harness.id,
         model: model.trim(),
       });
@@ -629,6 +670,7 @@ export function NewSessionDialog({
     }
     pending();
     if (start.folder) rememberFolder(start.hostId, start.folder);
+    rememberOrigin(start.github ? { origin: "github", repo: start.github } : { origin: "folder" });
     // Remember the agent's model for next time; a failure to save is not worth stopping for.
     const remembered = getPreferences().defaultModel ?? {};
     if ((remembered[start.harness] ?? "") !== start.model)
@@ -681,7 +723,7 @@ export function NewSessionDialog({
                       label="Machine"
                       value={hostId ?? ""}
                       onChange={(id) => {
-                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity") setPickedHarness(undefined);
+                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity" || pickedHarness === "grok") setPickedHarness(undefined);
                         setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
@@ -716,13 +758,13 @@ export function NewSessionDialog({
                       )}
                     </span>
                   }>
-                    <span aria-hidden className="flex items-center gap-1.5 text-sm sm:hidden">
+                    <span aria-hidden className={cn("flex items-center gap-1.5 text-sm", manyAgents ? "sm:font-medium" : "sm:hidden")}>
                       {usable && <HarnessGlyph harness={harness.id} px={16} />}
                       {harnessId && info ? harness.name : "Choose agent"}
                       <ChevronsUpDown className="size-3.5 text-faint-foreground" />
                     </span>
                     <div
-                      className="hidden min-w-0 rounded-lg border border-border p-0.5 sm:flex"
+                      className={cn("hidden min-w-0 rounded-lg border border-border p-0.5", !manyAgents && "sm:flex")}
                       role="radiogroup"
                       aria-label="Agent"
                       aria-describedby="new-session-agent-usage"
@@ -763,7 +805,7 @@ export function NewSessionDialog({
                     </div>
                   </Row>
                   <select aria-label="Agent" aria-describedby="new-session-agent-usage"
-                    className="absolute inset-0 size-full cursor-pointer opacity-0 sm:hidden"
+                    className={cn("absolute inset-0 size-full cursor-pointer opacity-0", !manyAgents && "sm:hidden")}
                     value={harnessId ?? ""} disabled={!info}
                     onChange={e => { const agent = harnesses.find(h => h.id === e.target.value); if (agent) chooseHarness(agent) }}>
                     <option value="" disabled>Choose agent</option>

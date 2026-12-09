@@ -817,3 +817,22 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 		}
 	}
 }
+
+// The MCP service reads no switches of its own: whether its tools may offer Grok comes with
+// the account's MCP setting.
+func TestMCPAccessCarriesTheGrokSwitch(t *testing.T) {
+	for on, want := range map[bool]string{
+		false: `{"enabled":false,"fullAccess":false,"steer":false}`,
+		true:  `{"enabled":false,"fullAccess":false,"grok":true,"steer":false}`,
+	} {
+		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: on}}).Handler())
+		h := &harness{t: t, srv: srv}
+		if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != want+"\n" {
+			t.Errorf("grok %v: %d %s", on, code, body)
+		}
+		srv.Close()
+	}
+	if f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GROK=true"}); !f.On(FeatureGrok) {
+		t.Fatal("OUTPOST_FEATURE_GROK is not the grok switch")
+	}
+}

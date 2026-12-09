@@ -9,7 +9,7 @@ Run Claude Code, Codex or Gemini on your own machine and pick up the session fro
 
 Start a change in its own Git worktree, close the tab and come back when the agent needs you. You can review its diff, approve a command or finish a tool’s sign-in from the same conversation.
 
-[Open Outpost](https://dash.agentoutpost.app) · [Desktop app](docs/desktop.md) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Build the public site and guides](site/README.md)
+[Open Outpost](https://dash.agentoutpost.app) · [Desktop app](https://agentoutpost.app/docs/desktop/) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Build the public site and guides](site/README.md)
 
 ## Start your first session
 
@@ -22,9 +22,9 @@ After adding an MCP server, skill, or plugin on the machine, choose **Reload har
 
 ## Start a session from GitHub
 
-Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **A GitHub repository**, pick the repository and branch, and name the new branch. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
+Instead of a folder on the machine, a session can start from a GitHub repository and branch. Connect GitHub once under **Preferences → Integrations**. Then in **New session**, set **Work in** to **GitHub**, pick the repository and branch, and name the new branch. The GitHub choice appears after connecting the integration, on a host that supports it. The machine clones the repository into `~/outpost/repos/<owner>/<name>` the first time, fetches the branch every time, and starts the session in a new worktree off it.
 
-Unlike session content, the GitHub sign-in is held by the Outpost server. The server lists your repositories and branches with it. A machine asks the server for the token over its control socket only when it clones or fetches, and is given it only once it has proved its key. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and revokes the grant on GitHub.
+The Outpost server holds your GitHub sign-in and encrypts the stored tokens in its database with a server-held key. The server can use them to list repositories and branches; this is separate from the end-to-end encryption of session content. A machine asks the server for the token over its control socket only when it clones or fetches, and is given it only once it has proved its key. It gives the token to Git in the environment for that one command and never writes it to the clone. Pushing from the session uses the machine's own Git credentials, as before. **Disconnect** forgets the token and asks GitHub to revoke the grant. If GitHub cannot confirm revocation, Outpost asks you to remove its grant under **GitHub Settings → Applications** too.
 
 It is behind a feature flag: set `OUTPOST_FEATURE_GITHUB=true` on the server to show it. To offer it on your own server, also create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Then set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot work out its public address from the request. The app asks for the `repo` scope, so it can clone private repositories.
 
@@ -32,7 +32,7 @@ It is behind a feature flag: set `OUTPOST_FEATURE_GITHUB=true` on the server to 
 
 Your browser encrypts each message before it reaches the relay. The host agent decrypts it on your machine, runs the coding CLI there and encrypts the reply. The machine keeps the session history in a local SQLite database. The CLI still communicates with its model provider as usual.
 
-![The browser and host agent exchange encrypted messages through a relay that can only forward the ciphertext.](docs/diagrams/encrypted-session.png)
+![The browser and host agent exchange encrypted messages through a relay that can only forward the ciphertext.](.github/readme/encrypted-session.png)
 
 The relay can see which account connects to which machine, when it connects and how much data moves. Only the endpoints hold the keys that decrypt session traffic.
 
@@ -46,7 +46,7 @@ The host agent installs an update only when the release's `SHA256SUMS` carries a
 | next | `SHA256:IjhLhbkW+hxDdEzoZy6czoZwOgRZFLGmIYcf3ApB1fo` | `4JTRPFez1Q/MxJ3zIqUwap/71XIzNhblBwrlMuh9X0Q=` |
 | recovery | `SHA256:1HzuOodgairRV0KhNWPH3mtFsf2f9/RLY/Fs6hr3nMQ` | `twiyZyrF3L10jMjtIo+SM2iYmohT1jlA91LJvO1kDoM=` |
 
-To check the binary too, compare `sha256sum ~/.local/bin/outpost-host` with the `SHA256SUMS` of the [GitHub release](https://github.com/andyjmorgan/outpost/releases) that `outpost-host version` names. The [release guide](docs/releases.md#signed-releases) explains the signature and how the keys rotate.
+To check the binary too, compare `sha256sum ~/.local/bin/outpost-host` with the `SHA256SUMS` of the [GitHub release](https://github.com/andyjmorgan/outpost/releases) that `outpost-host version` names. [AGENTS.md](AGENTS.md#signed-releases) explains the signature and how the keys rotate.
 
 On first connection, the browser pins the machine’s public key supplied by the relay. The machine checks that your identity provider signed a token for both your account and this browser’s key. On later connections, the two ends use their remembered keys for a mutual Noise handshake. This design trusts the identity provider, the first host key and the server that delivers the browser’s JavaScript.
 
@@ -54,7 +54,7 @@ On first connection, the browser pins the machine’s public key supplied by the
 
 A tool can pause a task to ask you for input. The Model Context Protocol (MCP) calls this elicitation. For example, if a tool needs you to sign in, Outpost shows its destination in the conversation. Open the link, finish on the service’s site and choose **I’m done, continue** when you return.
 
-<img src="docs/images/mcp-sign-in.png" width="520" alt="A GitHub sign-in request in Outpost shows the destination, a button to open it and controls to continue or decline.">
+<img src=".github/readme/mcp-sign-in.png" width="520" alt="A GitHub sign-in request in Outpost shows the destination, a button to open it and controls to continue or decline.">
 
 Both Claude Code and Codex sessions support these URL requests. Codex sessions can also show simple forms. A tool can ask which project to use, for example, and receive your selection as a structured answer.
 
@@ -64,14 +64,14 @@ To check your machines from claude.ai or another MCP client, add `https://mcp.ag
 
 First turn it on: in a trusted Outpost browser, open **Preferences → Outpost MCP** and switch on **Allow MCP**. Switch on **Allow steering** too if clients may act, not only read; it asks you to confirm. The setting covers all your machines, including ones you add later. There is no approval step after that: claude.ai, Claude Code, Codex and named agents all sign in as you and use your one MCP key.
 
-![A trusted browser turns MCP on for a machine, which fetches the account's key from the MCP service. The MCP client signs in and the service reads sessions over the encrypted channel.](docs/diagrams/mcp-access.png)
+![A trusted browser turns MCP on for a machine, which fetches the account's key from the MCP service. The MCP client signs in and the service reads sessions over the encrypted channel.](.github/readme/mcp-access.png)
 
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
 | Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions in any permission mode and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. Anyone holding the key gets the equivalent of a shell on your machines. |
 
-Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with steering, a session it starts or answers can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](docs/mcp.md).
+Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with steering, a session it starts or answers can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](https://agentoutpost.app/docs/mcp/).
 
 ## Run Outpost locally
 
@@ -176,10 +176,11 @@ Capture records new messages in both directions, including while your browser is
 | --- | --- |
 | Follow a message from browser to host | [Browser transport](web/src/outpost), [Noise protocol and record format](internal/securechannel), [host trust and grants](internal/host/peer) |
 | Work on the relay or either coding CLI | [Relay server](internal/server), [Claude Code and Codex adapters](internal/host/harness), [host RPC contract](wire/host.openrpc.json) |
-| Monitor connections and relay traffic | [OpenTelemetry metrics and Datadog setup](docs/relay-telemetry.md) |
-| Run your own MCP service | [MCP configuration](docs/mcp.md#configuration), [service entry point](cmd/outpost-mcp) |
-| Install a released build or manage host updates | [GitHub releases](https://github.com/andyjmorgan/outpost/releases), [release and update guide](docs/releases.md) |
-| Ship a new host agent without a server deploy | [Shipping an agent](docs/releases.md#shipping-an-agent): publish, pin a canary, set the target; [one-time Cloudflare R2 setup](docs/releases.md#setting-up-cloudflare-r2-once) |
+| Monitor connections and relay traffic | [Relay telemetry](AGENTS.md#telemetry) |
+| Run your own MCP service | [MCP service](AGENTS.md#mcp-service), [service entry point](cmd/outpost-mcp) |
+| Install a released build or manage host updates | [GitHub releases](https://github.com/andyjmorgan/outpost/releases), [software updates guide](https://agentoutpost.app/docs/updates/) |
+| Add a feature flag, or let people opt in or out of one | [Feature switches](AGENTS.md#feature-switches) |
+| Ship a new host agent without a server deploy | [Shipping an agent](AGENTS.md#shipping-an-agent): publish, pin a canary, set the target |
 
 To run the Go and browser tests after building the local app, install tmux and run the following from the repository root. The browser suite uses stand-in coding CLIs.
 
