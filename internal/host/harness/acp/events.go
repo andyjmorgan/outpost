@@ -58,7 +58,7 @@ func (t *Tool) Changes(failure string) Object {
 		if d.Old != nil {
 			old = *d.Old
 		}
-		room := min(itemTextLimit, left)
+		room := min(TextLimit, left)
 		var diff string
 		// A client draws an added or deleted file from its whole text, not from a diff. A file
 		// that was there and empty is changed, not added.
@@ -302,7 +302,7 @@ func (rt *Runtime) receive(f frame) {
 		key := string(f.ID)
 		rt.requests[key] = pending{id: f.ID, kind: "elicitation", form: fm}
 		rt.finishText()
-		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, rt.cfg.Name+" has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}})
+		rt.out.Send(session.AdapterEvent{Kind: session.EventRequestOpened, Request: &session.RequestOpen{Key: key, Kind: "elicitation", Title: cmp.Or(p.Message, rt.cfg.Name+" has a question"), Answer: session.AnswerLive, Questions: fm.Questions, Options: mcpform.Options()}})
 	default:
 		rt.unknown("request "+f.Method, f.Params)
 		rt.reply(Object{"id": f.ID, "error": Object{"code": -32601, "message": "Unsupported ACP client method"}})
@@ -311,8 +311,8 @@ func (rt *Runtime) receive(f frame) {
 
 func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOption) (*session.RequestOpen, map[string]string) {
 	var prior *Tool
-	if tc.ToolCallID != "" && rt.tools != nil {
-		prior = rt.tools[tc.ToolCallID]
+	if tc.ToolCallID != "" {
+		prior = rt.tools.Get(tc.ToolCallID)
 	}
 	kind, name, title := tc.Kind, tc.Name, tc.Title
 	rawInput := tc.RawInput
@@ -385,7 +385,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 	case "edit", "delete", "move":
@@ -405,7 +405,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 	case "switch_mode":
@@ -428,7 +428,7 @@ func (rt *Runtime) permissionRequest(key string, tc update, opts []permissionOpt
 		if name != "" {
 			detail["tool"] = name
 		}
-		if len(in) > 0 && len(rawInput) <= itemTextLimit {
+		if len(in) > 0 && len(rawInput) <= TextLimit {
 			detail["input"] = in
 		}
 		if len(textParts) > 0 {
@@ -615,13 +615,7 @@ func (rt *Runtime) update(u update, raw json.RawMessage) {
 			return
 		}
 		rt.finishText()
-		t := rt.tools[u.ToolCallID]
-		if t == nil {
-			// An update for a call never announced (one that failed validation, say) opens it.
-			t = &Tool{Status: session.ItemRunning}
-			rt.tools[u.ToolCallID] = t
-			rt.toolOrder = append(rt.toolOrder, u.ToolCallID)
-		}
+		t := rt.tools.Open(u.ToolCallID)
 		t.merge(u, rt.cfg.Name+" tool")
 		rt.reportTool(u.ToolCallID, t, raw)
 	default:
@@ -706,7 +700,7 @@ func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
 	if rt.flavour.ToolCall(&State{rt}, id, t, raw) {
 		return
 	}
-	out, cut := boundedTail(t.Output)
+	out, cut := Tail(t.Output)
 	if len(t.Diffs) > 0 {
 		failure := ""
 		if t.Status == session.ItemFailed {
@@ -725,87 +719,146 @@ func (rt *Runtime) reportTool(id string, t *Tool, raw json.RawMessage) {
 			return
 		}
 	}
-	var input any = t.Input
-	if len(t.Input) > itemTextLimit {
-		input = Object{"omitted": true, "bytes": len(t.Input)}
-	}
-	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": input, "output": out, "isError": t.Status == session.ItemFailed})
+	rt.item(id, "tool", t.Status, Object{"name": t.Name, "input": BoundedInput(t.Input), "output": out, "isError": t.Status == session.ItemFailed})
 }
 
-// closeTools settles each tool call the agent never finished reporting: one cut off by an
-// interrupt, or refused without a word, gets no last update. A call left open in a turn that
-// completed did not produce a result, so it failed; in any other turn it was cut off with it.
+// closeTools settles each tool call of the turn that the agent never finished reporting.
 func (rt *Runtime) closeTools(turn string) {
+	rt.tools.Close(turn == session.TurnCompleted, func(id string, t *Tool) { rt.reportTool(id, t, nil) })
+}
+
+// Tools is the tool calls of one turn, or of one sub-agent that a flavour keeps, in the order
+// they were first seen. The zero value is ready to use.
+type Tools struct {
+	calls map[string]*Tool
+	order []string
+}
+
+// Get is the call id, or nil when nothing has been said of it.
+func (ts *Tools) Get(id string) *Tool { return ts.calls[id] }
+
+// Open is the call id, opened as running if it was not known: an update for a call never
+// announced (one that failed validation, say) opens it.
+func (ts *Tools) Open(id string) *Tool {
+	t := ts.calls[id]
+	if t == nil {
+		if ts.calls == nil {
+			ts.calls = map[string]*Tool{}
+		}
+		t = &Tool{Status: session.ItemRunning}
+		ts.calls[id] = t
+		ts.order = append(ts.order, id)
+	}
+	return t
+}
+
+// Close settles each call the agent never finished reporting, and gives it to report: one cut
+// off by an interrupt, or refused without a word, gets no last update. completed says whether
+// what the calls were made in (a turn, a sub-agent) completed: a call left open then did not
+// produce a result, so it failed. Otherwise it was cut off with it.
+func (ts *Tools) Close(completed bool, report func(id string, t *Tool)) {
 	status := session.ItemInterrupted
-	if turn == session.TurnCompleted {
+	if completed {
 		status = session.ItemFailed
 	}
-	for _, id := range rt.toolOrder {
-		if t := rt.tools[id]; t != nil && t.Status == session.ItemRunning {
+	for _, id := range ts.order {
+		if t := ts.calls[id]; t.Status == session.ItemRunning {
 			t.Status = status
-			rt.reportTool(id, t, nil)
+			report(id, t)
 		}
 	}
 }
 
 // unknown reports a message this code has no mapping for (the shape flywheel).
 func (rt *Runtime) unknown(where string, raw json.RawMessage) {
-	if rt.cfg.OnUnknown != nil {
-		rt.cfg.OnUnknown(where, raw)
+	if rt.cfg.OnUnknown == nil {
+		return
 	}
+	if rt.cfg.Report != "" {
+		where = rt.cfg.Report + " " + where
+	}
+	rt.cfg.OnUnknown(where, raw)
 }
 
-// Leave room for escaped JSON strings and the other fields of a persisted item.
-const itemTextLimit = session.MaxItemBody / 12
+// TextLimit is the most text one field of an item holds. It leaves room for escaped JSON
+// strings and the other fields of a persisted item.
+const TextLimit = session.MaxItemBody / 12
 
-func boundedTail(s string) (string, bool) {
-	if len(s) <= itemTextLimit {
+// Tail is s, or the end of it that fits an item, which is where a command's result is, and
+// whether it was cut.
+func Tail(s string) (string, bool) {
+	if len(s) <= TextLimit {
 		return s, false
 	}
-	n := len(s) - itemTextLimit
+	n := len(s) - TextLimit
 	for !utf8.RuneStart(s[n]) {
 		n++
 	}
 	return "…" + s[n:], true
 }
 
-// Split long assistant responses on UTF-8 boundaries so the session store
-// retains all the text, even when the CLI sends it in a single large frame.
-func (rt *Runtime) appendText(kind, delta string) {
-	if rt.textKind != kind {
-		rt.finishText()
+// BoundedInput is a tool's input, or a note of its size when it is too big to keep. Input
+// that is JSON already is measured as it came.
+func BoundedInput(input any) any {
+	raw, ok := input.(json.RawMessage)
+	if !ok {
+		raw, _ = json.Marshal(input)
+	}
+	if len(raw) > TextLimit {
+		return Object{"omitted": true, "bytes": len(raw)}
+	}
+	return input
+}
+
+// Text is a message or reasoning as it is streamed: the session's own, or a sub-agent's that a
+// flavour keeps. The zero value is ready to use.
+type Text struct {
+	// Parent is the item the text's items go under, when it is not the session's own.
+	Parent          string
+	key, kind, text string
+}
+
+// Append adds delta to the item being written, and reports it. A change of kind starts a new
+// item. Long text is split on UTF-8 boundaries into items that can each be kept, so the session
+// store retains all of it, even when the CLI sends it in a single large frame.
+func (t *Text) Append(s *State, kind, delta string) {
+	if t.kind != kind {
+		t.Finish(s)
 	}
 	for len(delta) > 0 {
-		if rt.textKey == "" {
-			rt.textKey = wire.NewUUID()
-			rt.textKind = kind
+		if t.key == "" {
+			t.key, t.kind = wire.NewUUID(), kind
 		}
-		n := min(len(delta), itemTextLimit-len(rt.text))
+		n := min(len(delta), TextLimit-len(t.text))
 		if n < len(delta) {
 			for n > 0 && !utf8.RuneStart(delta[n]) {
 				n--
 			}
 		}
-		rt.text += delta[:n]
+		t.text += delta[:n]
 		delta = delta[n:]
 		if len(delta) > 0 {
-			rt.finishText()
+			t.Finish(s)
 			continue
 		}
-		rt.item(rt.textKey, kind, session.ItemRunning, Object{"text": rt.text, "streaming": true})
+		s.Item(t.key, t.Parent, kind, session.ItemRunning, Object{"text": t.text, "streaming": true})
 	}
 }
-func (rt *Runtime) item(key, kind, status string, body Object) {
-	raw, _ := json.Marshal(body)
-	rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: kind, Status: status, Body: raw}})
-}
-func (rt *Runtime) finishText() {
-	if rt.textKey == "" {
+
+// Finish completes the item being written, if there is one.
+func (t *Text) Finish(s *State) {
+	if t.key == "" {
 		return
 	}
-	rt.item(rt.textKey, rt.textKind, session.ItemCompleted, Object{"text": rt.text, "streaming": false})
-	rt.textKey, rt.textKind, rt.text = "", "", ""
+	s.Item(t.key, t.Parent, t.kind, session.ItemCompleted, Object{"text": t.text, "streaming": false})
+	t.key, t.kind, t.text = "", "", ""
 }
+
+func (rt *Runtime) item(key, kind, status string, body Object) {
+	(&State{rt}).Item(key, "", kind, status, body)
+}
+func (rt *Runtime) appendText(kind, delta string) { rt.text.Append(&State{rt}, kind, delta) }
+func (rt *Runtime) finishText()                   { rt.text.Finish(&State{rt}) }
 
 func (rt *Runtime) ComposerCommands() ([]session.ComposerCommand, error) {
 	rt.mu.Lock()

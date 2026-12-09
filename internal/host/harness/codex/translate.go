@@ -1462,7 +1462,7 @@ func (t *Translator) request(f frame) (session.AdapterEvent, bool) {
 		// A form: its fields become questions, and the answers become what is sent back.
 		if fm, ok := mcpform.Parse(a.Schema); ok {
 			p.form, open.Questions, p.questions = fm, fm.Questions, fm.Questions
-			open.Options = []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}
+			open.Options = mcpform.Options()
 			break
 		}
 		// A form this client cannot draw. Accepting it would send the server nothing in place

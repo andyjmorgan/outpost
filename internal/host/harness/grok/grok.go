@@ -6,13 +6,9 @@ package grok
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"os"
 	"os/exec"
-	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
-	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"golang.org/x/mod/semver"
 )
@@ -46,21 +42,10 @@ func (*Adapter) Capabilities() session.Capabilities {
 }
 
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	env := os.Environ()
-	if a.Env != nil {
-		env = a.Env()
-	}
-	// On Windows, nothing named without a path is looked for in the session's folder first.
-	env = hostenv.Harness(env)
-	path := hostenv.LookPath(env, "grok")
-	if path == "" {
-		return nil, errors.New("Grok CLI (grok) is not installed on this machine")
-	}
-	cmd := exec.CommandContext(ctx, path, args...)
-	// A session must not find its CLI replaced under it; updates are asked for (tools.update).
-	cmd.Env = append(env, "GROK_DISABLE_AUTOUPDATER=1")
-	cmd.WaitDelay = 2 * time.Second
-	return cmd, nil
+	cli := acp.CLI{Binary: "grok", Missing: "Grok CLI (grok) is not installed on this machine", Env: a.Env,
+		// A session must not find its CLI replaced under it; updates are asked for (tools.update).
+		ExtraEnv: []string{"GROK_DISABLE_AUTOUPDATER=1"}}
+	return cli.Command(ctx, args...)
 }
 
 // The names Outpost's own MCP servers go by in a Grok session. Grok also loads the servers in

@@ -13,9 +13,9 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// ask is one of the requests Grok makes with its own extensions: a question, a plan to approve,
-// a tool server's form.
-type ask struct {
+// extension is one of the requests Grok makes outside the standard protocol: a question, a plan
+// to approve, a tool server's form.
+type extension struct {
 	// unseen is the answer when nobody will see the request: it is a sub-agent's, no turn is
 	// open, the turn ended first, or it cannot be shown. A request with no answer holds its turn
 	// for ever, so each has the answer that is safest for a person who never saw it.
@@ -25,7 +25,7 @@ type ask struct {
 	open func(params json.RawMessage) (open *session.RequestOpen, answer func(session.Answer) (object, error), notice string)
 }
 
-var asks = map[string]ask{
+var extensions = map[string]extension{
 	// The question goes unanswered; Grok carries on without the answer.
 	"_x.ai/ask_user_question": {object{"outcome": "cancelled"}, question},
 	// Approving would let a plan nobody read be built. Asking for a revision has Grok present it
@@ -36,7 +36,7 @@ var asks = map[string]ask{
 }
 
 func (f *flavour) Request(s *acp.State, id json.RawMessage, method string, params json.RawMessage) bool {
-	a, ok := asks[method]
+	a, ok := extensions[method]
 	if !ok && method != "session/request_permission" {
 		return false
 	}
@@ -201,7 +201,7 @@ func elicitation(params json.RawMessage) (*session.RequestOpen, func(session.Ans
 		return nil, nil, from + " asked for input in a form Outpost cannot show. The request was cancelled."
 	}
 	open := &session.RequestOpen{Kind: "elicitation", Title: from + " needs something", Questions: fm.Questions,
-		Options: []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}}
+		Options: mcpform.Options()}
 	open.Detail, _ = json.Marshal(object{"message": p.Message, "server": p.Server})
 	return open, func(a session.Answer) (object, error) {
 		switch a.Decision {
@@ -232,6 +232,6 @@ func (f *flavour) permission(s *acp.State, id, params json.RawMessage) bool {
 	if a == nil || a.done {
 		return false
 	}
-	f.finishText(s, a)
+	a.text.Finish(s)
 	return s.OpenPermission(id, params, a.key)
 }

@@ -18,14 +18,10 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 	// /context prints nothing over ACP. /always-approve is how full access is switched: only the
 	// mode picker sends it, so that the session's mode and Grok's cannot disagree, and so that
 	// a message cannot take full access without the right to set it.
-	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", OnWire: a.OnWire, Spawn: a.Spawn,
+	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", Report: "grok", OnWire: a.OnWire, OnUnknown: a.OnUnknown, Spawn: a.Spawn,
 		SkipCommands: []string{"context", "always-approve"}, RefuseCommands: map[string]string{
 			"always-approve": "Full access is set with the permission mode, not with /always-approve",
 		}}
-	if a.OnUnknown != nil {
-		// Named for the harness, as the other adapters' reports are.
-		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("grok "+where, raw) }
-	}
 	rt, err := acp.Open(ctx, cfg, newFlavour(a), s)
 	if err != nil {
 		return nil, err
@@ -253,14 +249,14 @@ func explain(err error) error {
 	if call.Code == -32000 {
 		return signedOut()
 	}
-	if msg := said(&call.RPCError); msg != call.Message {
+	if msg := message(&call.RPCError); msg != call.Message {
 		return fmt.Errorf("%s: %s", call.Method, msg)
 	}
 	return err
 }
 
-// said is the message in a JSON-RPC error from Grok: its data's, when that has one.
-func said(e *acp.RPCError) string {
+// message is what a JSON-RPC error from Grok says: its data's message, when that has one.
+func message(e *acp.RPCError) string {
 	var text string
 	var data struct{ Message string }
 	switch {
