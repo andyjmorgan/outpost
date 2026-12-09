@@ -206,7 +206,7 @@ func TestPassesServerPathsThrough(t *testing.T) {
 	if r.Header.Get("Origin") != up || r.Host != s.upstream.Host || r.Header.Get("Referer") != "" {
 		t.Fatalf("forwarded as origin %q host %q referer %q", r.Header.Get("Origin"), r.Host, r.Header.Get("Referer"))
 	}
-	for _, p := range []string{"/install.sh", "/download/outpost-host-linux-amd64"} {
+	for _, p := range []string{"/install.sh", "/install.ps1", "/download/outpost-host-linux-amd64"} {
 		if w := do(s, "GET", p, nil, nil); w.Body.String() != "upstream "+p {
 			t.Fatalf("%s: %q", p, w.Body.String())
 		}
@@ -217,7 +217,7 @@ func TestPassesServerPathsThrough(t *testing.T) {
 // get to do nothing there, and it must set no cookies.
 func TestPassedAnswersCannotActAsPages(t *testing.T) {
 	s, _, _ := newTest(t)
-	for _, p := range []string{"/api/v1/page", "/api/v1/hosts", "/install.sh", "/download/x"} {
+	for _, p := range []string{"/api/v1/page", "/api/v1/hosts", "/install.sh", "/install.ps1", "/download/x"} {
 		h := do(s, "GET", p, nil, nil).Header()
 		if got := h.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox; default-src 'none'; frame-ancestors 'none'" {
 			t.Errorf("%s: content policy %q", p, got)

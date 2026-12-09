@@ -166,7 +166,7 @@ The web client ships in its own image, `outpost/web` (`Dockerfile.web`, served b
 socket; rolling the server drains each pod and moves its machines.
 
 - **Routing** on `dash.agentoutpost.app` is split by path at the Cloudflare tunnel: `/api/…`,
-  `/install.sh` and `/download/…` go to the server, everything else to the web pods. The browser
+  `/install.sh`, `/install.ps1` and `/download/…` go to the server, everything else to the web pods. The browser
   sees one origin. The same split is in `web/vite.config.ts` and `web/tests/front.mjs`. A new
   server path outside `/api/` must be added to all three and the tunnel, so keep server routes
   under `/api/`.
@@ -262,7 +262,7 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
 `desktop/` is the web client in a native window (Wails v3.1.0, Go). Its rules:
 
 - A loopback server at the fixed address `127.0.0.1:47615` serves the built-in web client and
-  proxies `/api/`, `/install.sh` and `/download/` to `dash.agentoutpost.app`. The port is fixed
+  proxies `/api/`, `/install.sh`, `/install.ps1` and `/download/` to `dash.agentoutpost.app`. The port is fixed
   because the web view's storage (browser key, sign-in) is keyed by origin.
 - It refuses a Host other than `127.0.0.1:47615`, a foreign Origin, and `/desktop/…` requests
   without the `X-Outpost-Desktop` header. Every `/desktop/…` path except `enter` and `callback`

@@ -14,7 +14,7 @@ import (
 // what the tunnel in front of dash.agentoutpost.app routes to the server (AGENTS.md "Deploying the web client").
 // web/vite.config.ts proxies the same paths in development.
 func ServerPath(p string) bool {
-	return strings.HasPrefix(p, "/api/") || p == "/install.sh" || strings.HasPrefix(p, "/download/")
+	return strings.HasPrefix(p, "/api/") || p == "/install.sh" || p == "/install.ps1" || strings.HasPrefix(p, "/download/")
 }
 
 // Handler serves the built web client from the directory dir. See HandlerFS.

@@ -30,6 +30,7 @@ func TestHandler(t *testing.T) {
 		{"/api/v2/clients/connect", "", "no-store", 404},
 		{"/healthz", "", "no-store", 404},
 		{"/install.sh", "", "no-store", 404},
+		{"/install.ps1", "", "no-store", 404},
 		{"/download/outpost-host-linux-amd64", "", "no-store", 404},
 		{"/livez", "ok", "", 200},
 		{"/readyz", "ok", "", 200},

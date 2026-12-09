@@ -12,6 +12,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: server, ws: true },
       '/install.sh': server,
+      '/install.ps1': server,
       '/download/': server,
     },
   },
