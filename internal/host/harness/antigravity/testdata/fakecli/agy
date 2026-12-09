@@ -38,7 +38,6 @@ def finish(id, reason="end_turn"):
     send(id=id, result={"stopReason":reason, "usage":{"inputTokens":17,"outputTokens":6}})
 def text(value):
     update("agent_message_chunk", content={"type":"text","text":value})
-held = None
 for line in sys.stdin:
     msg = json.loads(line)
     id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
@@ -57,37 +56,10 @@ for line in sys.stdin:
     elif method == "session/set_config_option":
         config[p["configId"]] = p["value"]
         send(id=id,result={"configOptions":options()})
-    elif method == "session/cancel":
-        finish(held,"cancelled")
-        held = None
     elif method == "session/prompt":
         assert p["sessionId"] == sid
         word = p["prompt"][0]["text"]
-        if word == "hold":
-            held = id
-            update("tool_call",toolCallId="t1",name="checkpoint",status="in_progress",rawInput={"n":1})
-        elif word == "steer":
-            finish(held)
-            held=id
-            send(id="q1",method="elicitation/create",params={"message":"Choose the word","mode":"form",
-                 "requestedSchema":{"type":"object","properties":{"word":{"type":"string"}},"required":["word"]}})
-        elif word == "ask-cmd":
-            held = id
-            update("tool_call",toolCallId="c1",name="run_command",title="Run tests",kind="execute",status="pending",
-                   rawInput={"CommandLine":"go test ./...","Cwd":os.getcwd()})
-            send(id="p1",method="session/request_permission",params={"sessionId":sid,
-                 "toolCall":{"toolCallId":"c1"},
-                 "options":[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},
-                            {"optionId":"allow-always","name":"Always allow go test","kind":"allow_always"},
-                            {"optionId":"reject-once","name":"Deny","kind":"reject_once"}]})
-        elif word == "ask-edit":
-            held = id
-            send(id="p2",method="session/request_permission",params={"sessionId":sid,
-                 "toolCall":{"toolCallId":"e1","name":"edit_file","kind":"edit","status":"pending",
-                             "locations":[{"path":os.path.join(os.getcwd(),"README.md")}]},
-                 "options":[{"optionId":"allow-once","name":"Allow","kind":"allow_once"},
-                            {"optionId":"reject-once","name":"Deny","kind":"reject_once"}]})
-        elif word == "report-mode":
+        if word == "report-mode":
             text(f"mode={config['mode']} skip={skip_permissions}")
             finish(id)
         elif word == "report-options":
@@ -102,21 +74,5 @@ for line in sys.stdin:
             update("usage_update",used=25,size=100)
             text("OUTPOST-GREEN-482")
             finish(id)
-    elif method is None and id=="q1":
-        assert msg["result"] == {"action":"accept","content":{"word":"blue"}}
-        update("tool_call_update",toolCallId="t1",status="completed",rawOutput={"result":"ok"})
-        text("steered ")
-        text("blue")
-        finish(held)
-        held=None
-    elif method is None and id in ("p1","p2"):
-        outcome = msg["result"]["outcome"]
-        if outcome["outcome"] == "selected":
-            text(f"perm:{id}:{outcome['optionId']}")
-            finish(held)
-            held = None
-        else:
-            # Cancelled permission wait; session/cancel will finish the prompt if not already ended.
-            pass
     else:
         raise ValueError(method)

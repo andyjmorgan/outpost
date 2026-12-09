@@ -3,12 +3,14 @@
 package grok
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/harnesstest"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
@@ -18,7 +20,7 @@ func through(t *testing.T, rt session.Runtime, stop func(session.AdapterEvent) b
 	t.Helper()
 	var events []session.AdapterEvent
 	for {
-		e := next(t, rt)
+		e := harnesstest.Next(t, rt)
 		if events = append(events, e); stop(e) {
 			return events
 		}
@@ -54,7 +56,7 @@ const taskKey = "call-14aff42a-3b8b-4cd4-9389-124884014e4d-20%0Afc_0e972f39-3624
 // says how it ended, with what it printed. The turn Grok then starts by itself is shown as one.
 func TestBackgroundCommand(t *testing.T) {
 	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-	first := turn(t, rt, "bg")
+	first := harnesstest.Turn(t, rt, "bg")
 	if _, last := items(first); !strings.HasPrefix(last[taskKey], `command completed {"background":true,"command":"sleep 20; echo late"`) {
 		t.Fatalf("command: %s", last[taskKey])
 	}
@@ -88,9 +90,9 @@ func TestBackgroundCommand(t *testing.T) {
 		t.Fatalf("still listed: %q", got)
 	}
 	order, last := items(after)
-	if e := end(t, after); e.Status != session.TurnCompleted || e.Usage == nil || *e.Usage != used || saidIn(after) != "late" ||
+	if e := end(t, after); e.Status != session.TurnCompleted || e.Usage == nil || *e.Usage != used || harnesstest.Said(after) != "late" ||
 		len(order) != 1 || !strings.HasPrefix(last[order[0]], `tool completed {"input":{"target_file"`) {
-		t.Fatalf("wake turn: %+v %+v, said %q, items %q", e, e.Usage, saidIn(after), last)
+		t.Fatalf("wake turn: %+v %+v, said %q, items %q", e, e.Usage, harnesstest.Said(after), last)
 	}
 	if got := report(t, rt); !strings.Contains(got, "mode=default") {
 		t.Fatalf("the session did not go on: %s", got)
@@ -102,7 +104,7 @@ func TestBackgroundCommand(t *testing.T) {
 func TestWakeTurns(t *testing.T) {
 	start := func(t *testing.T, word string) session.Runtime {
 		rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-		turn(t, rt, word)
+		harnesstest.Turn(t, rt, word)
 		through(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventTurnStarted })
 		return rt
 	}
@@ -110,8 +112,8 @@ func TestWakeTurns(t *testing.T) {
 		rt := start(t, "bg-two")
 		ended(t, rt, false, session.TurnCompleted, "first")
 		second := through(t, rt, turnEnd)
-		if e := end(t, second); e.Status != session.TurnCompleted || saidIn(second) != "second" {
-			t.Fatalf("second: %+v, said %q", e, saidIn(second))
+		if e := end(t, second); e.Status != session.TurnCompleted || harnesstest.Said(second) != "second" {
+			t.Fatalf("second: %+v, said %q", e, harnesstest.Said(second))
 		}
 		// The second command failed, and was over before its turn.
 		for _, e := range second {
@@ -149,7 +151,7 @@ func TestWakeTurns(t *testing.T) {
 	})
 	t.Run("the process exits", func(t *testing.T) {
 		rt := start(t, "bg-die")
-		e := until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventExit })
+		e := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventExit })
 		if e.Status != session.TurnFailed || e.Failure == nil {
 			t.Fatalf("exit: %+v", e)
 		}
@@ -161,7 +163,7 @@ func TestWakeTurns(t *testing.T) {
 // session's stays out, and its question is answered for it (the stand-in checks how).
 func TestWakeTurnInsideAPrompt(t *testing.T) {
 	rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk})
-	events := turn(t, rt, "wake")
+	events := harnesstest.Turn(t, rt, "wake")
 	_, last := items(events)
 	var notices []string
 	for _, item := range last {
@@ -170,8 +172,8 @@ func TestWakeTurnInsideAPrompt(t *testing.T) {
 		}
 	}
 	want := `notice completed {"level":"info","text":"Grok first followed up on background work that finished. This turn's message is next."}`
-	if saidIn(events) != "the wake turn's textthe person's turn" || !slices.Equal(notices, []string{want}) {
-		t.Fatalf("said %q, notices %q", saidIn(events), notices)
+	if harnesstest.Said(events) != "the wake turn's textthe person's turn" || !slices.Equal(notices, []string{want}) {
+		t.Fatalf("said %q, notices %q", harnesstest.Said(events), notices)
 	}
 	e := end(t, events)
 	if e.Status != session.TurnCompleted || e.Usage == nil || e.Usage.Output != 2*used.Output {
@@ -221,14 +223,14 @@ func own(events []session.AdapterEvent) string {
 			top = append(top, e)
 		}
 	}
-	return saidIn(top)
+	return harnesstest.Said(top)
 }
 
 func TestSubagent(t *testing.T) {
 	work := []string{"reasoning completed", "assistant_message completed", "command completed", "assistant_message completed"}
 	t.Run("in the foreground", func(t *testing.T) {
 		rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-		events := turn(t, rt, "sub")
+		events := harnesstest.Turn(t, rt, "sub")
 		kinds, card := nested(t, events)
 		want := `completed {"agentId":"sa1","agentType":"general-purpose","background":false,"childSessionId":null,"lastTool":"Run Command","model":"grok-4.7-high","prompt":"count the lines of a","result":"3 lines","title":"counter","toolCount":1,"turnCount":1}`
 		if !slices.Equal(kinds, work) || card != want {
@@ -243,7 +245,7 @@ func TestSubagent(t *testing.T) {
 	// work still put under its item, and then a turn Grok starts to say so.
 	t.Run("in the background", func(t *testing.T) {
 		rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-		first := turn(t, rt, "sub-bg")
+		first := harnesstest.Turn(t, rt, "sub-bg")
 		if _, card := nested(t, first); !strings.HasPrefix(card, `running {"agentId":"sa1","agentType":"general-purpose","background":true,`) {
 			t.Fatalf("card: %s", card)
 		}
@@ -271,7 +273,7 @@ func TestSubagent(t *testing.T) {
 			a := fixture(t)
 			w := tap(a)
 			rt := connect(t, a, session.Session{Mode: session.ModeAsk})
-			turn(t, rt, "sub-bg-ask")
+			harnesstest.Turn(t, rt, "sub-bg-ask")
 			r := through(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened })
 			open := r[len(r)-1].Request
 			if open.ParentKey != agentKey || open.Kind != "command" || open.Title != "Execute `wc -l a`" {
@@ -294,9 +296,9 @@ func TestSubagent(t *testing.T) {
 		a := fixture(t)
 		w := tap(a)
 		rt := connect(t, a, session.Session{Mode: session.ModeAsk})
-		turn(t, rt, "sub-bg-ask")
+		harnesstest.Turn(t, rt, "sub-bg-ask")
 		through(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventRequestOpened })
-		for _, e := range turn(t, rt, "report") {
+		for _, e := range harnesstest.Turn(t, rt, "report") {
 			if e.Kind == session.EventRequestClosed {
 				t.Fatalf("closed by another turn's end: %+v", e)
 			}
@@ -313,8 +315,8 @@ func TestSubagent(t *testing.T) {
 		if !closed || !strings.HasPrefix(card, "interrupted ") || !strings.Contains(card, `"result":"Subagent was cancelled"`) || !slices.Contains(kinds, "command failed") {
 			t.Fatalf("closed %v, card %s, nested %q", closed, card, kinds)
 		}
-		if got := w.answer(t, "12"); !strings.Contains(got, `"cancelled"`) || len(w.with(`"_x.ai/subagent/cancel"`)) != 1 || saidIn(events) != "NOTED" {
-			t.Fatalf("answer %s, said %q", got, saidIn(events))
+		if got := w.answer(t, "12"); !strings.Contains(got, `"cancelled"`) || len(w.with(`"_x.ai/subagent/cancel"`)) != 1 || harnesstest.Said(events) != "NOTED" {
+			t.Fatalf("answer %s, said %q", got, harnesstest.Said(events))
 		}
 	})
 	// Stopped in the foreground, Grok says nothing more of it: it is closed with its turn.
@@ -323,7 +325,7 @@ func TestSubagent(t *testing.T) {
 		if err := rt.StartTurn(session.TurnInput{Text: "sub-cut"}); err != nil {
 			t.Fatal(err)
 		}
-		until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Key == childKey })
+		harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Item != nil && e.Item.Key == childKey })
 		if err := rt.Interrupt(); err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +341,7 @@ func TestStopTask(t *testing.T) {
 	a := fixture(t)
 	w := tap(a)
 	rt := connect(t, a, session.Session{Mode: session.ModeFullAccess})
-	turn(t, rt, "bg-keep")
+	harnesstest.Turn(t, rt, "bg-keep")
 	if err := rt.StopTask("nothing"); err == nil {
 		t.Fatal("stopped a task that is not there")
 	}
@@ -388,7 +390,7 @@ func TestCompactionAndRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			if strings.HasSuffix(tc.word, "-cut") {
-				until(t, rt, func(e session.AdapterEvent) bool {
+				harnesstest.Until(t, rt, func(e session.AdapterEvent) bool {
 					return e.Item != nil && e.Item.Type == tc.kind && e.Item.Status == session.ItemRunning
 				})
 				if err := rt.Interrupt(); err != nil {
@@ -402,7 +404,7 @@ func TestCompactionAndRetry(t *testing.T) {
 			if tc.word == "/compact" {
 				var usage *session.ContextUsage
 				for _, e := range events {
-					usage = cmpOr(e.ContextUsage, usage)
+					usage = cmp.Or(e.ContextUsage, usage)
 				}
 				if usage == nil || usage.Used != 26488 {
 					t.Fatalf("context: %+v", usage)
@@ -410,13 +412,6 @@ func TestCompactionAndRetry(t *testing.T) {
 			}
 		})
 	}
-}
-
-func cmpOr[T any](a, b *T) *T {
-	if a != nil {
-		return a
-	}
-	return b
 }
 
 func TestFork(t *testing.T) {
@@ -428,7 +423,7 @@ func TestFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	if e := next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID != "c0ffee00-6f0e-4c58-9a35-0c1f6f1a7e10" {
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID != "c0ffee00-6f0e-4c58-9a35-0c1f6f1a7e10" {
 		t.Fatalf("identity: %+v", e)
 	}
 	var resumed struct{ Params struct{ SessionID string } }

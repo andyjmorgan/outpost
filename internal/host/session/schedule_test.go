@@ -84,18 +84,13 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timers := map[string]time.Time{}
+	tm := timers{}
 	var fail bool
-	changeWake := func(_ context.Context, token string, at *time.Time) error {
+	changeWake := func(ctx context.Context, token string, at *time.Time) error {
 		if fail {
 			return errors.New("scheduler offline")
 		}
-		if at == nil {
-			delete(timers, token)
-		} else {
-			timers[token] = *at
-		}
-		return nil
+		return tm.change(ctx, token, at)
 	}
 	r.svc.ChangeWake = changeWake
 	wakeAt := time.Now().UTC().Add(time.Hour)
@@ -107,14 +102,14 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 		return r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: def, Cancel: def == nil, Revision: rev}, "delegate")
 	}
 	state, err := save(daily, nil)
-	if err != nil || len(state.Wakes) != 1 || !state.Wakes[0].At.Equal(wakeAt) || state.NextAt == nil || len(timers) != 2 {
-		t.Fatalf("independent wake and schedule = %+v, timers=%d, %v", state, len(timers), err)
+	if err != nil || len(state.Wakes) != 1 || !state.Wakes[0].At.Equal(wakeAt) || state.NextAt == nil || len(tm) != 2 {
+		t.Fatalf("independent wake and schedule = %+v, timers=%d, %v", state, len(tm), err)
 	}
 	stale := "old-revision"
 	if _, err := save(nil, &stale); err == nil {
 		t.Fatal("stale editor could cancel the assignment")
 	}
-	if retry, err := save(daily, nil); err != nil || retry.Revision != state.Revision || len(timers) != 2 {
+	if retry, err := save(daily, nil); err != nil || retry.Revision != state.Revision || len(tm) != 2 {
 		t.Fatal("retry replaced schedule", err)
 	}
 	r.restart()
@@ -146,8 +141,8 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 	if _, err := r.store.db.Exec("CREATE TRIGGER reject_schedule BEFORE UPDATE ON agent_schedules BEGIN SELECT RAISE(ABORT,'disk error'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.DeliverWake(r.ctx, row.token); err == nil || len(timers) != 2 {
-		t.Fatal("failed commit left a replacement timer", err, timers)
+	if err := r.svc.DeliverWake(r.ctx, row.token); err == nil || len(tm) != 2 {
+		t.Fatal("failed commit left a replacement timer", err, tm)
 	}
 	if _, err := r.store.db.Exec("DROP TRIGGER reject_schedule"); err != nil {
 		t.Fatal(err)
@@ -167,7 +162,7 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 		t.Fatalf("queued assignment: %+v, %v", items, err)
 	}
 	next, err := r.store.loadSchedule(r.ctx, scheduleBySession, id)
-	if err != nil || next == nil || next.token == row.token || next.Revision != state.Revision || !timers[next.token].After(time.Now()) {
+	if err != nil || next == nil || next.token == row.token || next.Revision != state.Revision || !tm[next.token].After(time.Now()) {
 		t.Fatalf("next occurrence: %+v, %v", next, err)
 	}
 	makeDue(next.token)
@@ -187,18 +182,9 @@ func TestStandingScheduleSurvivesDowntimeAndTemporaryWakes(t *testing.T) {
 func TestAPausedScheduleKeepsItsDefinitionAndLeavesNoTimer(t *testing.T) {
 	r := newRig(t, true)
 	const id = "paused-report"
-	if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: "Report", Job: "Report", Harness: "fake"}, "instructions"); err != nil {
-		t.Fatal(err)
-	}
-	timers := map[string]time.Time{}
-	r.svc.ChangeWake = func(_ context.Context, token string, at *time.Time) error {
-		if at == nil {
-			delete(timers, token)
-		} else {
-			timers[token] = *at
-		}
-		return nil
-	}
+	newAgent(t, r, id)
+	tm := timers{}
+	r.svc.ChangeWake = tm.change
 	save := func(def AgentSchedule) ScheduleState {
 		t.Helper()
 		state, err := r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: &def}, "delegate")
@@ -210,27 +196,20 @@ func TestAPausedScheduleKeepsItsDefinitionAndLeavesNoTimer(t *testing.T) {
 	anchor := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	interval := AgentSchedule{Kind: "interval", At: anchor.Format(time.RFC3339Nano), Hours: 6, Task: "check"}
 	running := save(interval)
-	if running.NextAt == nil || len(timers) != 1 {
-		t.Fatalf("running: %+v, timers %v", running, timers)
+	if running.NextAt == nil || len(tm) != 1 {
+		t.Fatalf("running: %+v, timers %v", running, tm)
 	}
 	old, _ := r.store.loadSchedule(r.ctx, scheduleBySession, id)
 
 	paused := interval
 	paused.Paused = true
 	state := save(paused)
-	if state.NextAt != nil || state.Schedule == nil || !state.Schedule.Paused || state.Schedule.Task != "check" || len(timers) != 0 {
-		t.Fatalf("paused: %+v, timers %v", state, timers)
+	if state.NextAt != nil || state.Schedule == nil || !state.Schedule.Paused || state.Schedule.Task != "check" || len(tm) != 0 {
+		t.Fatalf("paused: %+v, timers %v", state, tm)
 	}
 	// It reads back paused, across a restart, and a stray delivery of the old timer runs nothing.
 	r.restart()
-	r.svc.ChangeWake = func(_ context.Context, token string, at *time.Time) error {
-		if at == nil {
-			delete(timers, token)
-		} else {
-			timers[token] = *at
-		}
-		return nil
-	}
+	r.svc.ChangeWake = tm.change
 	r.svc.CanWake = func(string) bool { return true }
 	read, err := r.svc.schedule(r.ctx, id, nil, "")
 	if err != nil || read.NextAt != nil || read.Schedule == nil || !read.Schedule.Paused {
@@ -251,7 +230,7 @@ func TestAPausedScheduleKeepsItsDefinitionAndLeavesNoTimer(t *testing.T) {
 	resumed.At = anchor.Add(-25 * time.Hour).Format(time.RFC3339Nano)
 	state = save(resumed)
 	want := anchor.Add(-25 * time.Hour).Add(30 * time.Hour) // the first 6-hour slot after now
-	if state.NextAt == nil || !state.NextAt.Equal(want) || len(timers) != 1 {
-		t.Fatalf("resumed: next %v, want %v, timers %v", state.NextAt, want, timers)
+	if state.NextAt == nil || !state.NextAt.Equal(want) || len(tm) != 1 {
+		t.Fatalf("resumed: next %v, want %v, timers %v", state.NextAt, want, tm)
 	}
 }

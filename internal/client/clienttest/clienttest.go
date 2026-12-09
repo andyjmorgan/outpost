@@ -6,7 +6,6 @@ package clienttest
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -56,10 +55,10 @@ func ServeRelay(t testing.TB, clientKey []byte, r *Relay, serve func(*Machine)) 
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v2/ws-ticket", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST "+sc.TicketPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte(`{"ticket":"t"}`))
 	})
-	mux.HandleFunc("GET /api/v2/clients/connect", func(w http.ResponseWriter, req *http.Request) {
+	mux.HandleFunc("GET "+sc.ConnectPath, func(w http.ResponseWriter, req *http.Request) {
 		n := int(r.Sockets.Add(1))
 		ws, err := websocket.Accept(w, req, nil)
 		if err != nil {
@@ -68,7 +67,7 @@ func ServeRelay(t testing.TB, clientKey []byte, r *Relay, serve func(*Machine)) 
 		defer ws.CloseNow()
 		ws.SetReadLimit(1<<20 + 4)
 		ctx := req.Context()
-		if ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"relay.hello","params":{"protocol":1,"maxChannels":64}}`)) != nil {
+		if ws.Write(ctx, websocket.MessageText, []byte(`{"jsonrpc":"2.0","method":"`+sc.MethodRelayHello+`","params":{"protocol":1,"maxChannels":64}}`)) != nil {
 			return
 		}
 		m := &Machine{t: t, ws: ws}
@@ -142,18 +141,15 @@ func (m *Machine) read(ctx context.Context) (ch uint32, kind byte, payload []byt
 			m.t.Errorf("the client said %q to the relay", data)
 			continue
 		}
-		if len(data) < 5 {
+		if ch, kind, payload, ok = sc.SplitFrame(data); !ok {
 			m.t.Errorf("a frame of %d bytes", len(data))
-			return 0, 0, nil, false
 		}
-		return binary.BigEndian.Uint32(data), data[4], data[5:], true
+		return ch, kind, payload, ok
 	}
 }
 
 func (m *Machine) write(kind byte, payload []byte) bool {
-	b := binary.BigEndian.AppendUint32(nil, m.ch)
-	b = append(b, kind)
-	return m.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...)) == nil
+	return m.ws.Write(context.Background(), websocket.MessageBinary, sc.Frame(m.ch, kind, payload)) == nil
 }
 
 // Relay sends the client a message from the relay itself, as text.

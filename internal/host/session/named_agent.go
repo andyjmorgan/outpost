@@ -203,9 +203,7 @@ func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublis
 		return errf("conflict", "cancel worktree setup first")
 	}
 	// The cloud timers of its wakes, its schedule and a reminder set on its chat.
-	tokens, err := s.store.strings(ctx, `SELECT token FROM agent_pending_wakes WHERE session_id=?
-		UNION ALL SELECT token FROM agent_schedules WHERE session_id=?
-		UNION ALL SELECT token FROM session_reminders WHERE session_id=?`, id, id, id)
+	tokens, err := s.store.timerTokens(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -228,11 +226,6 @@ func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublis
 		l.effects.push(func() { _ = rt.Close() })
 	}
 	l.loaded, l.keys = false, map[string]string{}
-	for _, token := range tokens {
-		if s.ChangeWake != nil {
-			// Best effort: an orphaned timer that still fires finds no wake and does nothing.
-			_ = s.ChangeWake(ctx, token, nil)
-		}
-	}
+	s.withdraw(ctx, tokens...)
 	return nil
 }

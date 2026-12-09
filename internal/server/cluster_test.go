@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -196,7 +195,8 @@ func (m *machine) frame(t *testing.T) (uint32, byte, []byte) {
 	t.Helper()
 	select {
 	case b := <-m.frames:
-		return binary.BigEndian.Uint32(b), b[4], b[5:]
+		ch, kind, payload, _ := sc.SplitFrame(b)
+		return ch, kind, payload
 	case <-time.After(5 * time.Second):
 		t.Fatal("the machine got no frame")
 	}
@@ -204,9 +204,7 @@ func (m *machine) frame(t *testing.T) (uint32, byte, []byte) {
 }
 
 func (m *machine) sendFrame(ch uint32, kind byte, payload []byte) {
-	b := binary.BigEndian.AppendUint32(nil, ch)
-	b = append(b, kind)
-	_ = m.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...))
+	_ = m.ws.Write(context.Background(), websocket.MessageBinary, sc.Frame(ch, kind, payload))
 }
 
 // browserChannel is the channel a oneChannel client reaches its machine on.
@@ -262,8 +260,8 @@ func (o *oneChannel) ended(t *testing.T) string {
 	for {
 		select {
 		case b := <-o.frames:
-			if binary.BigEndian.Uint32(b) == browserChannel && b[4] == sc.KindClose {
-				return string(b[5:])
+			if ch, kind, reason, _ := sc.SplitFrame(b); ch == browserChannel && kind == sc.KindClose {
+				return string(reason)
 			}
 		case <-o.closed:
 			return "socket closed"
@@ -942,7 +940,7 @@ func (p *echoPeers) Attach(send func([]byte) error) {
 }
 
 func (p *echoPeers) HandleFrame(frame []byte) {
-	if len(frame) < 5 || frame[4] != sc.KindTransport {
+	if _, kind, _, ok := sc.SplitFrame(frame); !ok || kind != sc.KindTransport {
 		return
 	}
 	p.mu.Lock()

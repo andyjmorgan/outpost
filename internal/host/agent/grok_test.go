@@ -4,7 +4,7 @@ package agent_test
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/agent"
-	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/testdir"
@@ -56,23 +55,14 @@ func checkGrokHost(t *testing.T, live bool) {
 	if hello == nil || !slices.Equal(hello.PermissionModes, wantModes) {
 		t.Fatalf("inventory: %+v", hello)
 	}
-	call := func(method string, args any, scopes ...string) (any, error) {
-		raw, err := json.Marshal(args)
-		must(t, err)
-		handler, _, ok := a.Router.Lookup(method)
-		if !ok {
-			t.Fatalf("missing method %s", method)
-		}
-		return handler(&rpc.Call{Ctx: ctx, Method: method, Params: raw, Caller: rpc.Caller{Scopes: scopes}})
-	}
 	p := wire.HarnessParams{Harness: wire.HarnessGrok}
-	v, err := call(wire.MethodModelsList, p)
+	v, err := hostCall(t, ctx, a, wire.MethodModelsList, p)
 	must(t, err)
 	models := v.(wire.ModelsListResult).Models
 	if len(models) == 0 {
 		t.Fatal("empty model list")
 	}
-	v, err = call(wire.MethodUsageRead, p)
+	v, err = hostCall(t, ctx, a, wire.MethodUsageRead, p)
 	must(t, err)
 	limits := v.(wire.UsageReadResult).Limits
 	if len(limits) == 0 {
@@ -80,42 +70,33 @@ func checkGrokHost(t *testing.T, live bool) {
 	}
 	id := "ses_grok_test"
 	cmd := func(op string, args map[string]any, scopes ...string) error {
-		raw, err := json.Marshal(args)
-		must(t, err)
-		c := wire.Command{ID: wire.NewUUID(), Args: raw, Op: op}
-		if op != "session.start" {
-			c.SessionID = &id
-		}
-		_, err = call(wire.MethodCommand, c, scopes...)
-		return err
+		return sessionCommand(t, ctx, a, id, op, args, scopes...)
 	}
-	// reply waits for the nth turn to complete and returns what the agent said in it.
-	reply := func(n int) string {
-		for {
-			sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-			must(t, err)
-			sub.Close()
+	// watch reads the session until done says it has what it was waiting for. A session that
+	// failed will not get there.
+	watch := func(what string, done func(*session.Snapshot) bool) *session.Snapshot {
+		return watchSession(t, ctx, a, id, what, func(snap *session.Snapshot) bool {
 			if snap.Session.Status == session.StatusFailed {
 				t.Fatalf("session failed: %+v", snap.Session.LastError)
 			}
-			if len(snap.Turns) == n && snap.Turns[n-1].Status == session.TurnCompleted {
-				if snap.Session.NativeID == nil {
-					t.Fatal("missing Grok session id")
-				}
-				var said []string
-				for _, item := range snap.Items {
-					if item.Type == "assistant_message" && item.TurnID == snap.Turns[n-1].ID {
-						said = append(said, string(item.Body))
-					}
-				}
-				return strings.Join(said, "\n")
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatalf("waiting for turn %d: %v", n, ctx.Err())
-			case <-time.After(100 * time.Millisecond):
+			return done(snap)
+		})
+	}
+	// reply waits for the nth turn to complete and returns what the agent said in it.
+	reply := func(n int) string {
+		snap := watch(fmt.Sprintf("turn %d", n), func(snap *session.Snapshot) bool {
+			return len(snap.Turns) == n && snap.Turns[n-1].Status == session.TurnCompleted
+		})
+		if snap.Session.NativeID == nil {
+			t.Fatal("missing Grok session id")
+		}
+		var said []string
+		for _, item := range snap.Items {
+			if item.Type == "assistant_message" && item.TurnID == snap.Turns[n-1].ID {
+				said = append(said, string(item.Body))
 			}
 		}
+		return strings.Join(said, "\n")
 	}
 	args := map[string]any{"harness": "grok", "sessionId": id, "cwd": home, "mode": "yolo"}
 	if err := cmd("session.start", args, "terminal", "steer"); err == nil {
@@ -138,9 +119,7 @@ func checkGrokHost(t *testing.T, live bool) {
 	if got := reply(1); !strings.Contains(got, wantFirst) {
 		t.Fatalf("first turn said %q, want %q", got, wantFirst)
 	}
-	sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-	must(t, err)
-	sub.Close()
+	snap := snapshot(t, ctx, a, id)
 	native := *snap.Session.NativeID
 
 	// Accept edits is fixed when the CLI starts, so the next turn runs in a new process that
@@ -150,37 +129,9 @@ func checkGrokHost(t *testing.T, live bool) {
 	if got := reply(2); !strings.Contains(got, wantSecond) {
 		t.Fatalf("second turn said %q, want %q", got, wantSecond)
 	}
-	sub, snap, _, err = a.Sessions2.Subscribe(ctx, id, 0)
-	must(t, err)
-	sub.Close()
+	snap = snapshot(t, ctx, a, id)
 	if snap.Session.Mode != session.ModeAcceptEdits || *snap.Session.NativeID != native {
 		t.Fatalf("after the mode change: mode %s, id %s (was %s)", snap.Session.Mode, *snap.Session.NativeID, native)
-	}
-	// watch reads the session until done says it has what it was waiting for.
-	watch := func(what string, done func(*session.Snapshot) bool) *session.Snapshot {
-		for {
-			sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-			must(t, err)
-			sub.Close()
-			if snap.Session.Status == session.StatusFailed {
-				t.Fatalf("session failed: %+v", snap.Session.LastError)
-			}
-			if done(snap) {
-				return snap
-			}
-			select {
-			case <-ctx.Done():
-				// What the session did get to, for a live run that stalled.
-				for _, turn := range snap.Turns {
-					t.Logf("turn %d: %s", turn.Ordinal, turn.Status)
-				}
-				for _, item := range snap.Items {
-					t.Logf("%s %s %.200s", item.Type, item.Status, item.Body)
-				}
-				t.Fatalf("waiting for %s: %v", what, ctx.Err())
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
 	}
 
 	// A question of Grok's own is put to the person, and their answer is what Grok is given.
@@ -327,26 +278,13 @@ func checkGrokHost(t *testing.T, live bool) {
 		if got := reply(turns + 1); strings.Contains(got, "launch=acceptEdits") {
 			t.Fatalf("the process was replaced under a running command: %q", got)
 		}
-		sub, now, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-		must(t, err)
-		sub.Close()
-		if len(now.Session.BackgroundTasks) != 1 || now.Session.BackgroundTasks[0].ID != task.ID {
+		if now := snapshot(t, ctx, a, id); len(now.Session.BackgroundTasks) != 1 || now.Session.BackgroundTasks[0].ID != task.ID {
 			t.Fatalf("the command did not outlive the mode change: %+v", now.Session.BackgroundTasks)
 		}
 		must(t, cmd("task.stop", map[string]any{"taskId": task.ID}, "steer"))
-		for {
-			sub, now, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-			must(t, err)
-			sub.Close()
-			if len(now.Session.BackgroundTasks) == 0 && len(now.Session.RecentTasks) > 0 && now.Session.RecentTasks[0].Status == session.TaskStopped {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				t.Fatalf("waiting for the stop: %+v", now.Session.BackgroundTasks)
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
+		watch("the stop", func(now *session.Snapshot) bool {
+			return len(now.Session.BackgroundTasks) == 0 && len(now.Session.RecentTasks) > 0 && now.Session.RecentTasks[0].Status == session.TaskStopped
+		})
 		must(t, cmd("turn.send", map[string]any{"messageId": wire.NewUUID(), "text": "report"}, "steer"))
 		if got := reply(turns + 2); !strings.Contains(got, "launch=acceptEdits") {
 			t.Fatalf("after the stop the turn said %q", got)

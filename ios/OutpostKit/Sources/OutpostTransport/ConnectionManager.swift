@@ -323,23 +323,20 @@ public actor ConnectionManager {
                 return
             }
             if reason == .known(.hostOffline) {
-                recoveries[hostId] = nil
-                endOutage(hostId)
+                endRecovery(hostId)
                 pendingFirstToast.remove(hostId)
                 toastContinuation.yield(.dismiss(id: Self.toastId(hostId)))
                 watchUntilOnline(hostId)
                 return
             }
             if reason.isFinal {
-                recoveries[hostId] = nil
-                endOutage(hostId)
+                endRecovery(hostId)
                 toastContinuation.yield(.show(Toast(id: Self.toastId(hostId), kind: .error,
                                                     title: reason.message, duration: .seconds(8))))
                 return
             }
             if state.attempt >= Self.attempts {
-                recoveries[hostId] = nil
-                endOutage(hostId)
+                endRecovery(hostId)
                 giveUp(hostId)
                 return
             }
@@ -454,6 +451,12 @@ public actor ConnectionManager {
             try? await self.sleep(Self.firstToastGrace)
             if !self.socketOutage.isEmpty { self.showOutpostReconnecting() }
         }
+    }
+
+    /// The machine is no longer being reopened, and not because it came back.
+    private func endRecovery(_ hostId: String) {
+        recoveries[hostId] = nil
+        endOutage(hostId)
     }
 
     private func endOutage(_ hostId: String, reconnected: Bool = false) {

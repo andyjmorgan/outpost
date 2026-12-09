@@ -344,8 +344,7 @@ func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure)
 
 func (f *flavour) notice(s *acp.State, text, level string) {
 	s.FinishText()
-	body, _ := json.Marshal(object{"text": text, "level": level})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
+	s.Item("notice:"+wire.NewUUID(), "", "notice", session.ItemCompleted, object{"text": text, "level": level})
 }
 
 // sum is two turns' usage as one. Either may be nil.

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"sort"
@@ -116,7 +115,7 @@ func (f Features) forced(name string) bool {
 }
 
 // userFeatures are a person's choices for per-user switches, kept in their preferences under
-// "features". Only switches marked PerUser count.
+// "features". Only switches marked PerUser count, so those are all it holds.
 func (s *Server) userFeatures(ctx context.Context, owner string) (map[string]bool, error) {
 	saved, err := s.savedPreferences(ctx, owner)
 	if err != nil {
@@ -138,19 +137,21 @@ func featureChoices(saved map[string]any) map[string]bool {
 
 // featureFor says whether a switch is on for one person.
 func (s *Server) featureFor(ctx context.Context, owner, name string) bool {
+	// Nobody's choices are read for a switch they could not change.
 	if !featureDefs[name].PerUser || s.Features.forced(name) || owner == "" {
 		return s.Features.On(name)
 	}
 	choices, err := s.userFeatures(ctx, owner)
 	if err != nil {
 		s.logf("reading feature choices: %v", err)
-		return s.Features.On(name)
 	}
 	return resolveFeature(s.Features, choices, name)
 }
 
+// resolveFeature is a switch's value for the person whose choices (userFeatures) these are:
+// their choice unless the environment decides, then what holds for everyone.
 func resolveFeature(env Features, choices map[string]bool, name string) bool {
-	if v, ok := choices[name]; ok && featureDefs[name].PerUser && !env.forced(name) {
+	if v, ok := choices[name]; ok && !env.forced(name) {
 		return v
 	}
 	return env.On(name)
@@ -170,14 +171,13 @@ func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Vary", "Authorization")
 	out := Features{FeaturePresence: true, FeatureClientMux: true}
-	names := make([]string, 0, len(s.Features)+len(featureDefs))
-	for k := range s.Features {
-		names = append(names, k)
+	// What the environment said holds whatever anyone chose.
+	for k, on := range s.Features {
+		if on {
+			out[k] = true
+		}
 	}
 	for k := range featureDefs {
-		names = append(names, k)
-	}
-	for _, k := range names {
 		if resolveFeature(s.Features, choices, k) {
 			out[k] = true
 		}
@@ -237,12 +237,8 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such per-user feature", http.StatusNotFound)
 		return
 	}
-	store, ok := s.Devices.(PreferenceStore)
+	store, ok := s.preferenceStore(w, r)
 	if !ok {
-		http.Error(w, "preferences are not stored on this server", http.StatusNotImplemented)
-		return
-	}
-	if !jsonRequest(w, r) {
 		return
 	}
 	var body struct {
@@ -253,14 +249,7 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `the body must be {"on": true, false or null}`, http.StatusBadRequest)
 		return
 	}
-	var saved map[string]any
-	err = store.UpdatePreferences(r.Context(), owner, func(old json.RawMessage) (json.RawMessage, error) {
-		saved = map[string]any{}
-		if len(old) > 0 {
-			if err := decodePreferences(old, saved); err != nil {
-				return nil, err
-			}
-		}
+	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
 		m, _ := saved[featuresPreference].(map[string]any)
 		if m == nil {
 			m = map[string]any{}
@@ -281,19 +270,9 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 		} else {
 			saved[featuresPreference] = m
 		}
-		doc, _ := json.Marshal(saved)
-		if len(doc) > maxPreferences {
-			return nil, &prefRefusal{http.StatusRequestEntityTooLarge, "too many preferences"}
-		}
-		return doc, nil
+		return nil
 	})
-	var refused *prefRefusal
-	switch {
-	case errors.As(err, &refused):
-		http.Error(w, refused.text, refused.status)
-		return
-	case err != nil:
-		http.Error(w, "storage error", http.StatusInternalServerError)
+	if !ok {
 		return
 	}
 	writeJSON(w, map[string]any{"features": featureOptions(s.Features, featureChoices(saved))})

@@ -56,10 +56,16 @@ struct PreferencesScreen: View {
             }
             #endif
         }
-        .task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) }
+        .task { await load() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) } }
+            if phase == .active { Task { await load() } }
         }
+    }
+
+    private func load() async {
+        async let g: Void = github.load()
+        async let l: Void = labs.load()
+        _ = await (g, l)
     }
 }
 
@@ -138,7 +144,7 @@ struct PreferencesContent<Developer: View>: View {
 
     private func refuse() {
         refused += 1
-        toasts.show(OPToast(id: "preferences.refused", kind: .error, title: "That could not be saved."))
+        toasts.show(OPToast(id: "preferences.refused", kind: .error, title: "That could not be saved"))
     }
 
     private func binding<T>(_ value: KeyPath<AccountPreferences, T>, key: String,

@@ -8,13 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
-	"github.com/andyjmorgan/outpost/internal/host/hostenv"
+	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"golang.org/x/mod/semver"
 )
@@ -42,20 +41,8 @@ func (*Adapter) Capabilities() session.Capabilities {
 	return session.Capabilities{Steer: true, Fork: session.ForkLatest, FullAccessAtStart: true}
 }
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	env := os.Environ()
-	if a.Env != nil {
-		env = a.Env()
-	}
-	// On Windows, nothing named without a path is looked for in the session's folder first.
-	env = hostenv.Harness(env)
-	path := hostenv.LookPath(env, "agy")
-	if path == "" {
-		return nil, errors.New("Antigravity CLI (agy) is not installed on this machine")
-	}
-	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = env
-	cmd.WaitDelay = 2 * time.Second
-	return cmd, nil
+	cli := acp.CLI{Binary: "agy", Missing: "Antigravity CLI (agy) is not installed on this machine", Env: a.Env}
+	return cli.Command(ctx, args...)
 }
 
 // The CLI emits one tab-separated ID and label per model/effort pair. Fold only

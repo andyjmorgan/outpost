@@ -167,7 +167,7 @@ func (p *PostgresStore) ChangeGitHubCredentials(ctx context.Context, owner, toke
 func (p *PostgresStore) UseSealer(ctx context.Context, s *Sealer) error {
 	p.sealer = s
 	rows, err := p.pool.Query(ctx, `SELECT owner FROM github_accounts
-		WHERE (token <> '' AND token NOT LIKE 'v1:%') OR (refresh_token <> '' AND refresh_token NOT LIKE 'v1:%')`)
+		WHERE (token <> '' AND token NOT LIKE $1) OR (refresh_token <> '' AND refresh_token NOT LIKE $1)`, sealedPrefix+"%")
 	if err != nil {
 		return err
 	}

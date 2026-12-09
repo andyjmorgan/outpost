@@ -51,10 +51,8 @@ type agent struct {
 	last        string // the tool it used last
 
 	calls map[string]*call
-	tools map[string]*acp.Tool
-	order []string // its tool calls, in the order they were first seen
-	// The message or reasoning it is writing.
-	textKey, textKind, text string
+	tools acp.Tools
+	text  acp.Text // the message or reasoning it is writing
 }
 
 // spawned is what subagent_spawned says of a sub-agent's session.
@@ -75,7 +73,7 @@ func (f *flavour) spawn(s *acp.State, id, parent string, c *call, status, title,
 	a := f.agents[id]
 	if a == nil {
 		a = &agent{key: itemKey(id), parent: parent, owner: s.SessionID(), status: session.ItemRunning, started: time.Now().UTC(),
-			calls: map[string]*call{}, tools: map[string]*acp.Tool{}}
+			calls: map[string]*call{}, text: acp.Text{Parent: itemKey(id)}}
 		f.agents[id] = a
 	}
 	a.title, a.prompt = cmp.Or(title, a.title), cmp.Or(prompt, a.prompt)
@@ -123,8 +121,7 @@ func (f *flavour) card(s *acp.State, a *agent) {
 	if a.turns > 0 {
 		body["turnCount"] = a.turns
 	}
-	raw, _ := json.Marshal(body)
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.key, ParentKey: a.parent, Type: "subagent", Status: a.status, Body: raw}})
+	s.Item(a.key, a.parent, "subagent", a.status, body)
 }
 
 // finish closes a sub-agent and everything open in it: what it was writing, the calls it was
@@ -134,18 +131,9 @@ func (f *flavour) finish(s *acp.State, a *agent, status, result string) {
 		return
 	}
 	a.done, a.status, a.result = true, status, cmp.Or(result, a.result)
-	f.finishText(s, a)
-	closed := session.ItemInterrupted
-	if status == session.ItemCompleted {
-		closed = session.ItemFailed // it said it was done and the call never reported a result
-	}
-	for _, id := range a.order {
-		if t := a.tools[id]; t.Status == session.ItemRunning {
-			t.Status = closed
-			f.tool(s, a.calls, a.key, id, t, nil)
-		}
-	}
-	a.calls, a.tools, a.order = nil, nil, nil
+	a.text.Finish(s)
+	a.tools.Close(status == session.ItemCompleted, func(id string, t *acp.Tool) { f.tool(s, a.calls, a.key, id, t, nil) })
+	a.calls, a.tools = nil, acp.Tools{}
 	s.CancelRequests(a.key)
 	f.card(s, a)
 	f.listTasks(s)
@@ -228,20 +216,15 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 		if u.SessionUpdate == "agent_thought_chunk" {
 			kind = "reasoning"
 		}
-		if u.Content.Type == "text" && u.Content.Text != "" {
-			f.write(s, a, kind, u.Content.Text)
+		if text := strings.ToValidUTF8(u.Content.Text, ""); u.Content.Type == "text" && text != "" {
+			a.text.Append(s, kind, text)
 		}
 	case "tool_call", "tool_call_update":
 		if u.ToolCallID == "" || f.taskOutput(s, sessionID, u.ToolCallID, update) {
 			break
 		}
-		f.finishText(s, a)
-		t := a.tools[u.ToolCallID]
-		if t == nil {
-			t = &acp.Tool{Status: session.ItemRunning}
-			a.tools[u.ToolCallID] = t
-			a.order = append(a.order, u.ToolCallID)
-		}
+		a.text.Finish(s)
+		t := a.tools.Open(u.ToolCallID)
 		t.Update(update)
 		f.tool(s, a.calls, a.key, u.ToolCallID, t, update)
 		if c := a.calls[u.ToolCallID]; !c.hidden && !c.counted {
@@ -252,31 +235,6 @@ func (f *flavour) ForeignUpdate(s *acp.State, sessionID string, update json.RawM
 		}
 	}
 	return true
-}
-
-// write adds to the message or reasoning a sub-agent is writing. A long one is cut into items
-// that can each be kept.
-func (f *flavour) write(s *acp.State, a *agent, kind, delta string) {
-	if a.textKind != kind || len(a.text)+len(delta) > textLimit {
-		f.finishText(s, a)
-	}
-	if a.textKey == "" {
-		a.textKey, a.textKind = wire.NewUUID(), kind
-	}
-	a.text += strings.ToValidUTF8(delta, "")
-	f.say(s, a, session.ItemRunning)
-}
-
-func (f *flavour) finishText(s *acp.State, a *agent) {
-	if a.textKey != "" {
-		f.say(s, a, session.ItemCompleted)
-		a.textKey, a.textKind, a.text = "", "", ""
-	}
-}
-
-func (f *flavour) say(s *acp.State, a *agent, status string) {
-	body, _ := json.Marshal(object{"text": clip(a.text), "streaming": status == session.ItemRunning})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: a.textKey, ParentKey: a.key, Type: a.textKind, Status: status, Body: body}})
 }
 
 // ours reports whether a notification's session is this one or one of its sub-agents'.
@@ -298,7 +256,7 @@ func (f *flavour) backgrounded(s *acp.State, owner string, raw json.RawMessage) 
 	}
 	f.tasks[p.ID] = &command{id: p.ID, owner: owner, task: session.BackgroundTask{
 		ID: taskID(p.ID), Kind: "command", Title: cmp.Or(p.Description, p.Command), Key: itemKey(cmp.Or(p.Call, p.ID)),
-		StartedAt: ptr(time.Now().UTC()), Command: p.Command, Cwd: p.Cwd, CanStop: true}}
+		StartedAt: wire.Ptr(time.Now().UTC()), Command: p.Command, Cwd: p.Cwd, CanStop: true}}
 	f.taskOrder = append(f.taskOrder, p.ID)
 	f.listTasks(s)
 }
@@ -314,11 +272,7 @@ func (f *flavour) taskOutput(s *acp.State, owner, call string, update json.RawMe
 		RawOutput struct{ Output []int }
 	}
 	if json.Unmarshal(update, &u) == nil && len(u.RawOutput.Output) > 0 {
-		raw := make([]byte, len(u.RawOutput.Output))
-		for i, b := range u.RawOutput.Output {
-			raw[i] = byte(b)
-		}
-		f.printed(s, c, strings.ToValidUTF8(string(raw), ""))
+		f.printed(s, c, decode(u.RawOutput.Output))
 	}
 	return true
 }
@@ -368,7 +322,7 @@ func (f *flavour) completed(s *acp.State, raw json.RawMessage) {
 		end.Status = session.TaskFailed
 	}
 	if snap.End != nil && snap.End.Secs > 0 {
-		end.EndedAt = ptr(time.Unix(snap.End.Secs, 0).UTC())
+		end.EndedAt = wire.Ptr(time.Unix(snap.End.Secs, 0).UTC())
 	}
 	s.Send(session.AdapterEvent{Kind: session.EventTaskEnded, TaskEnd: end})
 	f.dropTask(s, snap.ID)
@@ -395,7 +349,7 @@ func (f *flavour) listTasks(s *acp.State) {
 	}
 	slices.SortFunc(agents, func(a, b *agent) int { return cmp.Or(a.started.Compare(b.started), cmp.Compare(a.key, b.key)) })
 	for _, a := range agents {
-		tasks = append(tasks, session.BackgroundTask{ID: a.id, Kind: "subagent", Title: a.title, Key: a.key, StartedAt: ptr(a.started),
+		tasks = append(tasks, session.BackgroundTask{ID: a.id, Kind: "subagent", Title: a.title, Key: a.key, StartedAt: wire.Ptr(a.started),
 			AgentType: a.kind, Tools: a.count, LastTool: a.last, CanStop: true})
 	}
 	now, _ := json.Marshal(tasks)
@@ -458,5 +412,3 @@ func (f *flavour) lost(s *acp.State, id string) {
 		}
 	}
 }
-
-func ptr[T any](v T) *T { return &v }

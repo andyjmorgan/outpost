@@ -1,7 +1,6 @@
 package grok
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -15,8 +14,8 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/catalog"
+	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
-	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -31,66 +30,8 @@ func (a *Adapter) ask(ctx context.Context, method string, result any) error {
 	}
 	// Not in anybody's project: Grok keeps notes of the folders it is started in.
 	cmd.Dir = os.TempDir()
-	procgroup.Own(cmd)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := procgroup.Start(cmd); err != nil {
-		return err
-	}
-	// Grok and the daemon it starts go when stdin closes; the kill is for one that does not.
-	defer func() {
-		_ = in.Close()
-		_ = procgroup.Kill(cmd.Process.Pid)
-		_ = cmd.Wait()
-	}()
-	lines := bufio.NewScanner(out)
-	lines.Buffer(make([]byte, 64*1024), 32<<20)
-	call := func(id int, method string, params object, result any) error {
-		line, _ := json.Marshal(object{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
-		if _, err := in.Write(append(line, '\n')); err != nil {
-			return err
-		}
-		for lines.Scan() {
-			var f struct {
-				ID     json.RawMessage
-				Method string
-				Result json.RawMessage
-				Error  *struct {
-					Code    int
-					Message string
-				}
-			}
-			// Grok's notifications, and anything that is not the protocol, are passed over.
-			if json.Unmarshal(lines.Bytes(), &f) != nil || f.Method != "" || string(f.ID) != fmt.Sprint(id) {
-				continue
-			}
-			if f.Error != nil {
-				if f.Error.Code == -32000 {
-					return signedOut()
-				}
-				return fmt.Errorf("%s: %s (%d)", method, f.Error.Message, f.Error.Code)
-			}
-			return json.Unmarshal(f.Result, result)
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errors.New("Grok CLI exited before answering " + method)
-	}
 	var h hello
-	if err := call(1, "initialize", object{"protocolVersion": 1, "clientInfo": object{"name": "outpost", "version": "1"}, "clientCapabilities": object{}}, &h); err != nil {
-		return err
-	}
-	if err := h.check(); err != nil {
-		return err
-	}
-	return call(2, method, object{}, result)
+	return explain(acp.Ask(ctx, "Grok CLI", cmd, &h, func() error { return h.check() }, method, result))
 }
 
 // offered says whether a model runs on a standard Grok plan: xAI's own (grok-*), Cursor's own

@@ -1,125 +1,35 @@
 //go:build unix
 
-// They drive stand-in CLIs that are shell scripts (testdata), so they need a Unix system.
+// They drive a stand-in CLI that is a script (testdata), so they need a Unix system.
+//
+// What the shared ACP code makes of the stream, of a steer and of the agent's requests is
+// tested in package acp. These tests keep to what is Antigravity's own: its launch arguments,
+// sign-in, session parameters, modes and options.
 
 package antigravity
 
 import (
 	"encoding/json"
-	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
+	"github.com/andyjmorgan/outpost/internal/host/harness/harnesstest"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 func fixture(t *testing.T, extra ...string) *Adapter {
 	t.Helper()
-	bin, err := filepath.Abs("testdata/fakecli")
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := append([]string{"PATH=" + bin + ":/bin:/usr/bin", "HOME=" + testdir.New(t)}, extra...)
-	return &Adapter{Env: func() []string { return env }}
+	return &Adapter{Env: harnesstest.Env(t, "testdata/fakecli", extra...)}
 }
-func connect(t *testing.T, a *Adapter, s session.Session) session.Runtime {
-	t.Helper()
-	rt, err := a.Open(t.Context(), s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		rt.Close()
-		<-rt.Done()
-		for range rt.Events() {
-		}
-	})
-	return rt
-}
-func next(t *testing.T, rt session.Runtime) session.AdapterEvent {
-	t.Helper()
-	select {
-	case e, ok := <-rt.Events():
-		if !ok {
-			t.Fatal("early exit")
-		}
-		return e
-	case <-time.After(5 * time.Second):
-		t.Fatal("missing ACP event")
-		return session.AdapterEvent{}
-	}
-}
-func TestOverlappingSteerAndAnswer(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess})
-	if e := next(t, rt); e.NativeSessionID == nil {
-		t.Fatal("missing identity")
-	}
-	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
-		t.Fatal(err)
-	}
-	if e := next(t, rt); e.Kind != session.EventTurnStarted {
-		t.Fatal(e)
-	}
-	if e := next(t, rt); e.Item == nil || e.Item.Key != "t1" {
-		t.Fatal(e)
-	}
-	if err := rt.Steer(session.TurnInput{Text: "steer"}); err != nil {
-		t.Fatal(err)
-	}
-	// The fixture replies end_turn to the original before opening the question.
-	e := next(t, rt)
-	if e.Request == nil || len(e.Request.Questions) != 1 {
-		t.Fatalf("early turn end or lost question: %+v", e)
-	}
-	if err := rt.Answer(e.Request.Key, session.Answer{Decision: "accept", Answers: map[string][]string{"word": {"blue"}}}); err != nil {
-		t.Fatal(err)
-	}
-	var text, tool bool
-	for {
-		e = next(t, rt)
-		if e.Kind == session.EventTurnStarted {
-			t.Fatal("steer opened a second turn")
-		}
-		if e.Item != nil && e.Item.Status == session.ItemCompleted {
-			text = text || e.Item.Type == "assistant_message" && strings.Contains(string(e.Item.Body), "steered blue")
-			tool = tool || e.Item.Type == "tool" && e.Item.Key == "t1" && strings.Contains(string(e.Item.Body), "checkpoint")
-		}
-		if e.Kind == session.EventTurnEnded {
-			break
-		}
-	}
-	if e.Status != session.TurnCompleted || e.Usage == nil || e.Usage.Input != 17 || !tool || !text {
-		t.Fatalf("bad aggregate turn: %+v, tool=%v text=%v", e, tool, text)
-	}
-	var missed *session.TurnEndedError
-	if err := rt.Steer(session.TurnInput{Text: "late"}); !errors.As(err, &missed) {
-		t.Fatalf("late steer: %v", err)
-	}
-	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.Steer(session.TurnInput{Text: "old turn", TurnsEnded: 0}); !errors.As(err, &missed) {
-		t.Fatal("stale steer entered new turn")
-	}
-	if err := rt.Interrupt(); err != nil {
-		t.Fatal(err)
-	}
-	for e = next(t, rt); e.Kind != session.EventTurnEnded; e = next(t, rt) {
-	}
-	if e.Status != session.TurnInterrupted {
-		t.Fatal(e)
-	}
-}
+
 func TestResumeForkAndExit(t *testing.T) {
 	a := fixture(t)
 	sid := "original"
 	s := session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess, NativeID: &sid}
-	rt := connect(t, a, s)
-	if id := next(t, rt).NativeSessionID; id == nil || *id != sid {
+	rt := harnesstest.Open(t, a, s)
+	if id := harnesstest.Next(t, rt).NativeSessionID; id == nil || *id != sid {
 		t.Fatal("resume lost identity")
 	}
 	if _, err := fixture(t, "WRONG_RESUME=1").Open(t.Context(), s); err == nil {
@@ -127,20 +37,21 @@ func TestResumeForkAndExit(t *testing.T) {
 	}
 	s.NativeID = nil
 	s.ForkedFrom = &session.ForkedFrom{NativeID: sid}
-	fork := connect(t, a, s)
-	if id := next(t, fork).NativeSessionID; id == nil || *id == sid {
+	fork := harnesstest.Open(t, a, s)
+	if id := harnesstest.Next(t, fork).NativeSessionID; id == nil || *id == sid {
 		t.Fatal("fork lost identity")
 	}
 	if err := rt.StartTurn(session.TurnInput{Text: "crash"}); err != nil {
 		t.Fatal(err)
 	}
-	if next(t, rt).Kind != session.EventTurnStarted {
+	if harnesstest.Next(t, rt).Kind != session.EventTurnStarted {
 		t.Fatal("missing turn")
 	}
-	if e := next(t, rt); e.Kind != session.EventExit || e.Status != session.TurnFailed || e.Failure == nil || e.Failure.Class != "transport" {
+	if e := harnesstest.Next(t, rt); e.Kind != session.EventExit || e.Status != session.TurnFailed || e.Failure == nil || e.Failure.Class != "transport" {
 		t.Fatal(e)
 	}
 }
+
 func TestModelAndUsageCatalog(t *testing.T) {
 	a := fixture(t)
 	models, err := a.Models(t.Context())
@@ -159,10 +70,8 @@ func TestModelAndUsageCatalog(t *testing.T) {
 	}
 }
 
-// What the shared ACP code makes of the stream is tested in package acp. These tests keep to
-// what is Antigravity's own: its launch arguments, sign-in, session parameters and modes.
 func TestStartupCommands(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*acp.Runtime)
+	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeFullAccess}).(*acp.Runtime)
 	if !rt.HasSlashCommand("/compact") {
 		t.Fatal("lost command update before session identity")
 	}
@@ -173,12 +82,11 @@ func TestUnknownShapeReported(t *testing.T) {
 	a := fixture(t)
 	var seen []string // written on the reader's goroutine before the turn's end is sent
 	a.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
-	rt := connect(t, a, session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	rt := harnesstest.Open(t, a, session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
 	if err := rt.StartTurn(session.TurnInput{Text: "odd"}); err != nil {
 		t.Fatal(err)
 	}
-	for e := next(t, rt); e.Kind != session.EventTurnEnded; e = next(t, rt) {
-	}
+	harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventTurnEnded })
 	if len(seen) != 1 || seen[0] != "gemini update mystery_update" {
 		t.Fatalf("reported %q", seen)
 	}
@@ -187,8 +95,8 @@ func TestUnknownShapeReported(t *testing.T) {
 // Effort is Antigravity's thought_level option. An empty choice goes back to what the session
 // started with.
 func TestModelAndEffortOptions(t *testing.T) {
-	rt := connect(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
-	if e := next(t, rt); e.NativeSessionID == nil {
+	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil {
 		t.Fatal("missing identity")
 	}
 	model, low, unset := "partner", "low", ""
@@ -202,55 +110,30 @@ func TestModelAndEffortOptions(t *testing.T) {
 		if err := rt.Configure(tc.cfg); err != nil {
 			t.Fatal(err)
 		}
-		if err := rt.StartTurn(session.TurnInput{Text: "report-options"}); err != nil {
-			t.Fatal(err)
-		}
-		var got string
-		for e := next(t, rt); e.Kind != session.EventTurnEnded; e = next(t, rt) {
-			if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-				var b struct{ Text string }
-				_ = json.Unmarshal(e.Item.Body, &b)
-				got += b.Text
-			}
-		}
-		if got != tc.want {
+		if got := harnesstest.Said(harnesstest.Turn(t, rt, "report-options")); got != tc.want {
 			t.Fatalf("got %q, want %q", got, tc.want)
 		}
 	}
 }
 
-func TestPermissionModesAndRequests(t *testing.T) {
+func TestPermissionModes(t *testing.T) {
 	a := fixture(t)
 	cwd := testdir.New(t)
-	rt := connect(t, a, session.Session{Cwd: cwd, Mode: session.ModeAsk})
-	if e := next(t, rt); e.NativeSessionID == nil {
+	rt := harnesstest.Open(t, a, session.Session{Cwd: cwd, Mode: session.ModeAsk})
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil {
 		t.Fatal("missing identity")
 	}
-	report := func(want string) {
+	report := func(rt session.Runtime, want string) {
 		t.Helper()
-		if err := rt.StartTurn(session.TurnInput{Text: "report-mode"}); err != nil {
-			t.Fatal(err)
+		events := harnesstest.Turn(t, rt, "report-mode")
+		if e := events[len(events)-1]; e.Status != session.TurnCompleted {
+			t.Fatalf("turn ended %v: %+v", e.Status, e.Failure)
 		}
-		var got string
-		for {
-			e := next(t, rt)
-			if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-				var b struct{ Text string }
-				_ = json.Unmarshal(e.Item.Body, &b)
-				got += b.Text
-			}
-			if e.Kind == session.EventTurnEnded {
-				if e.Status != session.TurnCompleted {
-					t.Fatalf("turn ended %v: %+v", e.Status, e.Failure)
-				}
-				break
-			}
-		}
-		if got != want {
+		if got := harnesstest.Said(events); got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	}
-	report("mode=default skip=False")
+	report(rt, "mode=default skip=False")
 	for _, tc := range []struct {
 		cfg  session.Config
 		want string
@@ -263,89 +146,13 @@ func TestPermissionModesAndRequests(t *testing.T) {
 		if err := rt.Configure(tc.cfg); err != nil {
 			t.Fatal(err)
 		}
-		report(tc.want)
-	}
-
-	// Command permission request merges details from the earlier tool_call and maps allow_always.
-	if err := rt.StartTurn(session.TurnInput{Text: "ask-cmd"}); err != nil {
-		t.Fatal(err)
-	}
-	var req *session.RequestOpen
-	for req == nil {
-		e := next(t, rt)
-		if e.Kind == session.EventRequestOpened {
-			req = e.Request
-		}
-	}
-	if req.Kind != "command" || req.Title != "Run tests" || !strings.Contains(string(req.Detail), "go test ./...") {
-		t.Fatalf("bad command request: %+v %s", req, req.Detail)
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err != nil {
-		t.Fatal(err)
-	}
-	var replied string
-	for {
-		e := next(t, rt)
-		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-			replied += string(e.Item.Body)
-		}
-		if e.Kind == session.EventTurnEnded {
-			break
-		}
-	}
-	if !strings.Contains(replied, "perm:p1:allow-always") {
-		t.Fatalf("missing permission outcome: %s", replied)
-	}
-
-	// File-change permission request refuses an unoffered accept_session and cancels cleanly.
-	if err := rt.StartTurn(session.TurnInput{Text: "ask-edit"}); err != nil {
-		t.Fatal(err)
-	}
-	req = nil
-	for req == nil {
-		e := next(t, rt)
-		if e.Kind == session.EventRequestOpened {
-			req = e.Request
-		}
-	}
-	if req.Kind != "file_change" || !strings.Contains(string(req.Detail), "README.md") {
-		t.Fatalf("bad file_change request: %+v %s", req, req.Detail)
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err == nil {
-		t.Fatal("accepted unoffered accept_session option")
-	}
-	if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		e := next(t, rt)
-		if e.Kind == session.EventTurnEnded {
-			if e.Status != session.TurnInterrupted {
-				t.Fatalf("cancel ended with %v, want interrupted", e.Status)
-			}
-			break
-		}
+		report(rt, tc.want)
 	}
 
 	// Full access launches with --dangerously-skip-permissions.
-	full := connect(t, a, session.Session{Cwd: cwd, Mode: session.ModeFullAccess})
-	if e := next(t, full); e.NativeSessionID == nil {
+	full := harnesstest.Open(t, a, session.Session{Cwd: cwd, Mode: session.ModeFullAccess})
+	if e := harnesstest.Next(t, full); e.NativeSessionID == nil {
 		t.Fatal("missing identity")
 	}
-	if err := full.StartTurn(session.TurnInput{Text: "report-mode"}); err != nil {
-		t.Fatal(err)
-	}
-	var fullText string
-	for {
-		e := next(t, full)
-		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-			fullText += string(e.Item.Body)
-		}
-		if e.Kind == session.EventTurnEnded {
-			break
-		}
-	}
-	if !strings.Contains(fullText, "mode=default skip=True") {
-		t.Fatalf("full access mode report: %s", fullText)
-	}
+	report(full, "mode=default skip=True")
 }

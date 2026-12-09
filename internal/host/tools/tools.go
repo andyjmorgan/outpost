@@ -34,13 +34,25 @@ const DefaultRegistry = "https://registry.npmjs.org"
 // The platform manifests used by Google's official Antigravity CLI installer.
 const antigravityManifests = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 
-// Each CLI updates itself; this only knows which command to run.
-var updaters = map[string][]string{
-	"claude":      {"claude", "update"},
-	"codex":       {"codex", "update"},
-	"antigravity": {"agy", "update"},
-	"grok":        {"grok", "update"},
+// CLI is one agent CLI: the harness it serves, which names it to clients, and its executable.
+type CLI struct{ Harness, Bin string }
+
+// CLIs is every agent CLI, in the order they are listed. A new harness is one line here.
+var CLIs = []CLI{
+	{"claude", "claude"},
+	{"codex", "codex"},
+	{"antigravity", "agy"},
+	{"grok", "grok"},
 }
+
+// Each CLI updates itself with its own "update"; this only knows which command to run.
+var updaters = func() map[string][]string {
+	out := make(map[string][]string, len(CLIs))
+	for _, c := range CLIs {
+		out[c.Harness] = []string{c.Bin, "update"}
+	}
+	return out
+}()
 
 // Service runs updates, one at a time per tool.
 type Service struct {
@@ -187,14 +199,13 @@ const latestFor = 30 * time.Minute
 // Check probes the CLIs independently so one slow publisher cannot consume the others' time.
 func (s *Service) Check(ctx context.Context) []Status {
 	env := s.Env()
-	tools := []string{"claude", "codex", "antigravity", "grok"}
-	statuses := make([]Status, len(tools))
+	statuses := make([]Status, len(CLIs))
 	var probes sync.WaitGroup
-	for i, tool := range tools {
+	for i, c := range CLIs {
 		probes.Go(func() {
-			if current := hostenv.Version(env, updaters[tool][0]); current != "" {
-				latest := s.latestVersion(ctx, env, tool)
-				statuses[i] = Status{Tool: tool, Current: current, Latest: latest, Available: latest != "" && newer(latest, current)}
+			if current := hostenv.Version(env, c.Bin); current != "" {
+				latest := s.latestVersion(ctx, env, c.Harness)
+				statuses[i] = Status{Tool: c.Harness, Current: current, Latest: latest, Available: latest != "" && newer(latest, current)}
 			}
 		})
 	}
@@ -240,17 +251,23 @@ func (s *Service) latestVersion(ctx context.Context, env []string, tool string) 
 		return hit.version
 	}
 	s.mu.Unlock()
-	if tool == "grok" {
-		version := grokLatest(ctx, env)
-		if version != "" {
-			s.mu.Lock()
-			if s.latest == nil {
-				s.latest = map[string]seen{}
-			}
-			s.latest[tool] = seen{version: version, at: time.Now()}
-			s.mu.Unlock()
+	version := s.fetchLatest(ctx, env, tool)
+	if version != "" {
+		s.mu.Lock()
+		if s.latest == nil {
+			s.latest = map[string]seen{}
 		}
-		return version
+		s.latest[tool] = seen{version: version, at: time.Now()}
+		s.mu.Unlock()
+	}
+	return version
+}
+
+// fetchLatest asks for a tool's newest version: the Grok CLI itself, the others' publishers over
+// HTTP. It is empty when that could not be found out.
+func (s *Service) fetchLatest(ctx context.Context, env []string, tool string) string {
+	if tool == "grok" {
+		return grokLatest(ctx, env)
 	}
 	client := s.HTTP
 	if client == nil {
@@ -271,12 +288,6 @@ func (s *Service) latestVersion(ctx context.Context, env []string, tool string) 
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body) != nil || body.Version == "" {
 		return ""
 	}
-	s.mu.Lock()
-	if s.latest == nil {
-		s.latest = map[string]seen{}
-	}
-	s.latest[tool] = seen{version: body.Version, at: time.Now()}
-	s.mu.Unlock()
 	return body.Version
 }
 

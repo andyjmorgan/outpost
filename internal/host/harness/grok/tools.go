@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
@@ -146,10 +145,7 @@ func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, 
 	}
 	t.Status = status
 	key := itemKey(id)
-	send := func(kind, status string, body object) {
-		raw, _ := json.Marshal(body)
-		s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
-	}
+	send := func(kind, status string, body object) { s.Item(key, parent, kind, status, body) }
 	str := func(keys ...string) string {
 		for _, k := range keys {
 			if v, ok := c.input[k].(string); ok && v != "" {
@@ -225,10 +221,10 @@ func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, 
 		if server != "" {
 			from = server
 		}
-		send("tool", status, object{"name": cmp.Or(name, "MCP tool"), "server": from, "input": bounded(c.input["tool_input"]), "output": clip(text), "isError": failed || out.IsError})
+		send("tool", status, object{"name": cmp.Or(name, "MCP tool"), "server": from, "input": acp.BoundedInput(c.input["tool_input"]), "output": clip(text), "isError": failed || out.IsError})
 
 	default:
-		send("tool", status, object{"name": cmp.Or(c.label, c.name, t.Title, "Grok tool"), "server": nil, "input": bounded(c.input), "output": clip(cmp.Or(c.text, readable(c.out))), "isError": failed})
+		send("tool", status, object{"name": cmp.Or(c.label, c.name, t.Title, "Grok tool"), "server": nil, "input": acp.BoundedInput(c.input), "output": clip(cmp.Or(c.text, readable(c.out))), "isError": failed})
 	}
 }
 
@@ -245,14 +241,8 @@ func (c *call) command(status string) (object, string) {
 		Dir       string `json:"current_dir"`
 	}
 	_ = json.Unmarshal(c.out, &out)
-	// What the command printed comes as an array of bytes. A snapshot can end part-way
-	// through a character; the next one completes it.
-	raw := make([]byte, len(out.Output))
-	for i, b := range out.Output {
-		raw[i] = byte(b)
-	}
-	text := strings.ToValidUTF8(string(raw), "")
-	if len(raw) == 0 {
+	text := decode(out.Output)
+	if len(out.Output) == 0 {
 		text = out.ForPrompt
 	}
 	if c.out == nil && status == session.ItemFailed {
@@ -265,12 +255,22 @@ func (c *call) command(status string) (object, string) {
 			status = session.ItemFailed
 		}
 	}
-	output, cut := tail(text)
+	output, cut := acp.Tail(text)
 	body := object{"command": out.Command, "output": output, "outputTruncated": cut || out.Truncated, "exitCode": exit}
 	if out.Dir != "" {
 		body["cwd"] = out.Dir
 	}
 	return body, status
+}
+
+// decode is what a command printed, which Grok gives as an array of bytes. A snapshot can end
+// part-way through a character; the next one completes it.
+func decode(output []int) string {
+	raw := make([]byte, len(output))
+	for i, b := range output {
+		raw[i] = byte(b)
+	}
+	return strings.ToValidUTF8(string(raw), "")
 }
 
 // readable is the text in a tool's rawOutput, for a call that showed no content of its own:
@@ -309,30 +309,8 @@ func readable(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// Leave room for escaped JSON strings and the other fields of a persisted item.
-const textLimit = session.MaxItemBody / 12
-
-// tail keeps the end of s, which is where a command's result is.
-func tail(s string) (string, bool) {
-	if len(s) <= textLimit {
-		return s, false
-	}
-	n := len(s) - textLimit
-	for !utf8.RuneStart(s[n]) {
-		n++
-	}
-	return "…" + s[n:], true
-}
-
+// clip is the end of s that fits an item.
 func clip(s string) string {
-	s, _ = tail(s)
+	s, _ = acp.Tail(s)
 	return s
-}
-
-// bounded is a tool's input, or a note of its size when it is too big to keep.
-func bounded(input any) any {
-	if raw, _ := json.Marshal(input); len(raw) > textLimit {
-		return object{"omitted": true, "bytes": len(raw)}
-	}
-	return input
 }

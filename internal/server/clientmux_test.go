@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -26,7 +25,7 @@ type muxClient struct {
 }
 
 func muxURL(base, ticket string) string {
-	return "ws" + strings.TrimPrefix(base, "http") + "/api/v2/clients/connect?ticket=" + ticket
+	return "ws" + strings.TrimPrefix(base, "http") + sc.ConnectPath + "?ticket=" + ticket
 }
 
 // mux opens the account's one socket at a process, with a ticket from another, and takes the
@@ -76,7 +75,7 @@ func openMux(t *testing.T, base, ticket string, header http.Header) (*muxClient,
 	hello := m.text()
 	var p RelayHelloParams
 	json.Unmarshal(hello.Params, &p)
-	if hello.Method != MethodRelayHello || p.Protocol != MuxProtocol || p.MaxChannels != muxMaxChannels {
+	if hello.Method != sc.MethodRelayHello || p.Protocol != MuxProtocol || p.MaxChannels != muxMaxChannels {
 		t.Fatalf("the relay's first message: %s %s", hello.Method, hello.Params)
 	}
 	return m, 101
@@ -95,9 +94,7 @@ func (m *muxClient) text() wire.Message {
 
 func (m *muxClient) send(ch uint32, kind byte, payload string) {
 	m.t.Helper()
-	b := binary.BigEndian.AppendUint32(nil, ch)
-	b = append(b, kind)
-	if err := m.ws.Write(context.Background(), websocket.MessageBinary, append(b, payload...)); err != nil {
+	if err := m.ws.Write(context.Background(), websocket.MessageBinary, sc.Frame(ch, kind, []byte(payload))); err != nil {
 		m.t.Fatal(err)
 	}
 }
@@ -112,7 +109,8 @@ func (m *muxClient) frame() (uint32, byte, string) {
 	m.t.Helper()
 	select {
 	case b := <-m.frames:
-		return binary.BigEndian.Uint32(b), b[4], string(b[5:])
+		ch, kind, payload, _ := sc.SplitFrame(b)
+		return ch, kind, string(payload)
 	case <-time.After(5 * time.Second):
 		m.t.Fatal("the client got no frame")
 	}
@@ -130,7 +128,8 @@ func (m *muxClient) quiet(d time.Duration) {
 	m.t.Helper()
 	select {
 	case b := <-m.frames:
-		m.t.Fatalf("an unexpected frame on channel %d: kind %d %q", binary.BigEndian.Uint32(b), b[4], b[5:])
+		ch, kind, payload, _ := sc.SplitFrame(b)
+		m.t.Fatalf("an unexpected frame on channel %d: kind %d %q", ch, kind, payload)
 	case err := <-m.closed:
 		m.t.Fatalf("the socket closed: %v", err)
 	case <-time.After(d):
@@ -585,9 +584,8 @@ func TestASocketThatStopsAnsweringIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	b := binary.BigEndian.AppendUint32(nil, 1)
-	_ = ws.Write(ctx, websocket.MessageBinary, append(append(b, sc.KindDial), `{"host":"box1"}`...))
-	_ = ws.Write(ctx, websocket.MessageBinary, append(append(b, sc.KindOpen), `{}`...))
+	_ = ws.Write(ctx, websocket.MessageBinary, sc.Frame(1, sc.KindDial, []byte(`{"host":"box1"}`)))
+	_ = ws.Write(ctx, websocket.MessageBinary, sc.Frame(1, sc.KindOpen, []byte(`{}`)))
 	ch, _, _ := box.frame(t)
 	if got, k, p := box.frame(t); got != ch || k != sc.KindClose || string(p) != "client_gone" {
 		t.Fatalf("the machine was told %d %q", k, p)

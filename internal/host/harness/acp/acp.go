@@ -8,8 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
+	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -25,13 +28,42 @@ type Config struct {
 	// OnUnknown is told about a request, notification or session/update kind neither this
 	// package nor the flavour has a mapping for (the shape flywheel).
 	OnUnknown func(where string, raw json.RawMessage)
-	Spawn     func(sessionID string) (env []string, started func(int), done func())
+	// Report is put before where in what OnUnknown is told, as in "gemini update plan": the
+	// reports are named for the harness, as the other adapters' are.
+	Report string
+	Spawn  func(sessionID string) (env []string, started func(int), done func())
 	// SkipCommands are slash commands the agent lists that are not offered to the person, by
 	// name without the slash: ones that do nothing over ACP, or that this client sends itself.
 	SkipCommands []string
 	// RefuseCommands are slash commands a message may not begin with, each with why: a turn or a
 	// steer that starts with one is refused and nothing is sent to the agent.
 	RefuseCommands map[string]string
+}
+
+// CLI is an agent's program on this machine, and how an adapter's processes are made from it.
+type CLI struct {
+	Binary   string          // the program's name, as in "agy"
+	Missing  string          // what to say when it is not installed
+	Env      func() []string // the environment it runs in; nil is this process's
+	ExtraEnv []string        // set on top of that for every process
+}
+
+// Command is the program with args, not yet started.
+func (c CLI) Command(ctx context.Context, args ...string) (*exec.Cmd, error) {
+	env := os.Environ()
+	if c.Env != nil {
+		env = c.Env()
+	}
+	// On Windows, nothing named without a path is looked for in the session's folder first.
+	env = hostenv.Harness(env)
+	path := hostenv.LookPath(env, c.Binary)
+	if path == "" {
+		return nil, errors.New(c.Missing)
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = append(env, c.ExtraEnv...)
+	cmd.WaitDelay = 2 * time.Second
+	return cmd, nil
 }
 
 // Flavour is one ACP agent's own behaviour. Open is given one Flavour per session, so it may
@@ -151,6 +183,12 @@ func (s *State) Asking() bool { return s.rt.asking() }
 
 // Send reports an event. FinishText first when it should follow the text streamed so far.
 func (s *State) Send(e session.AdapterEvent) { s.rt.out.Send(e) }
+
+// Item reports an item as it now stands, under the item parent when that is not "".
+func (s *State) Item(key, parent, kind, status string, body Object) {
+	raw, _ := json.Marshal(body)
+	s.rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
+}
 
 // FinishText completes the assistant message or reasoning item being streamed, if there is one.
 func (s *State) FinishText() { s.rt.finishText() }

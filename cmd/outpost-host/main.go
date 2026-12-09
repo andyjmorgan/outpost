@@ -1246,6 +1246,21 @@ func cmdUnenrol(_ []string) error {
 	if err != nil {
 		return err
 	}
+	// Stop the agent before deleting the sign-in. It rotates the refresh token and writes the
+	// new one back; a token deleted underneath it is replaced, and the next enrol then skips
+	// the browser ("Already signed in").
+	notes, uerr := install.Uninstall(hostenv.Host().Home, install.Exec)
+	for _, n := range notes {
+		fmt.Println(n)
+	}
+	if uerr != nil {
+		fmt.Printf("warning: removing the service: %v\n", uerr)
+	}
+	release, err := claimInstance(dir, instanceHandover)
+	if err != nil {
+		return fmt.Errorf("the host agent is still running, so the sign-in was left in place: %w", err)
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if st, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID); err == nil {
@@ -1257,25 +1272,68 @@ func cmdUnenrol(_ []string) error {
 				fmt.Println("revoked the sign-in (Keycloak offline session)")
 			}
 		}
-		if err := st.Delete(); err != nil {
-			fmt.Printf("warning: deleting the stored token: %v\n", err)
-		}
 	}
-	notes, err := install.Uninstall(hostenv.Host().Home, install.Exec)
-	for _, n := range notes {
-		fmt.Println(n)
-	}
-	if err != nil {
-		fmt.Printf("warning: removing the service: %v\n", err)
-	}
-	// The trusted keys go with the enrolment: they were trusted for the account being left.
-	// The machine's own key (noise.json) stays, so browsers that pinned it still know it.
-	for _, name := range []string{"device.json", "credentials.json", "status.json", "peers.json"} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fmt.Printf("warning: %v\n", err)
-		}
+	if err := forgetLocalSignIn(dir, dev); err != nil {
+		return err
 	}
 	fmt.Printf("unenrolled device %s; delete it in the web app to remove it there too\n", dev.DeviceID)
+	return nil
+}
+
+// forgetLocalSignIn removes the enrolment and every copy of its refresh token. It fails if
+// either is still readable, so a later enrol cannot reuse the sign-in. The machine's own key
+// (noise.json) stays, so browsers that pinned it still know it. The trusted keys were for the
+// account being left.
+func forgetLocalSignIn(dir string, dev *config.Device) error {
+	if err := forgetRefreshToken(dir, dev); err != nil {
+		return err
+	}
+	for _, name := range []string{"device.json", "credentials.json", "status.json", "peers.json"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("removing %s: %w", name, err)
+		}
+	}
+	if _, err := config.LoadDevice(dir); !errors.Is(err, config.ErrNotEnrolled) {
+		if err == nil {
+			return errors.New("the local enrolment is still on disk")
+		}
+		return fmt.Errorf("the local enrolment is still on disk: %w", err)
+	}
+	return nil
+}
+
+// forgetRefreshToken deletes the refresh token from the file and, when that is where this
+// machine kept it, from the keychain. A copy left behind is an error: enrol would read it and
+// register again without a new sign-in.
+func forgetRefreshToken(dir string, dev *config.Device) error {
+	file, err := config.OpenStore(dir, "file", dev.DeviceID)
+	if err != nil {
+		return err
+	}
+	if err := file.Delete(); err != nil {
+		return fmt.Errorf("deleting the stored token: %w", err)
+	}
+	if dev.CredentialStore == "keychain" {
+		kc, err := config.OpenStore(dir, "keychain", dev.DeviceID)
+		if err != nil {
+			return err
+		}
+		if err := kc.Delete(); err != nil {
+			return fmt.Errorf("deleting the stored token: %w", err)
+		}
+		if _, err := kc.Get(); !errors.Is(err, config.ErrNoToken) {
+			if err == nil {
+				return errors.New("the keychain still has the refresh token")
+			}
+			return fmt.Errorf("deleting the stored token: %w", err)
+		}
+	}
+	if _, err := file.Get(); !errors.Is(err, config.ErrNoToken) {
+		if err == nil {
+			return errors.New("credentials.json still has the refresh token")
+		}
+		return fmt.Errorf("deleting the stored token: %w", err)
+	}
 	return nil
 }
 

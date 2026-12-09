@@ -144,13 +144,7 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		return err
 	}
 	var withdrawTokens []string
-	defer func() {
-		if s.ChangeWake != nil {
-			for _, token := range withdrawTokens {
-				_ = s.ChangeWake(ctx, token, nil)
-			}
-		}
-	}()
+	defer func() { s.withdraw(ctx, withdrawTokens...) }()
 	if sess.ArchivedAt != nil {
 		s.wakeMu.Lock()
 		defer s.wakeMu.Unlock()
@@ -172,7 +166,7 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 	}
 	var pendingWakes []string
 	if sess.ArchivedAt != nil {
-		if pendingWakes, err = s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=?", sess.ID); err != nil {
+		if pendingWakes, err = s.store.wakeTokens(ctx, sess.ID); err != nil {
 			return err
 		}
 	}

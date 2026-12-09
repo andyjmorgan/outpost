@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -46,8 +45,6 @@ const (
 	// muxControlLimit is the longest message the relay reads from the client for itself.
 	muxControlLimit = 4 << 10
 
-	// MethodRelayHello is the relay's first message on a socket.
-	MethodRelayHello = "relay.hello"
 	// MethodRelayRelocate asks the client to open a new socket and move its channels to it:
 	// the process this one is at is about to stop.
 	MethodRelayRelocate = "relay.relocate"
@@ -137,9 +134,7 @@ func (c *muxChan) write(ctx context.Context, frame []byte) error {
 		c.wmu.Unlock()
 		return io.ErrClosedPipe
 	}
-	b := make([]byte, 4, 4+len(frame))
-	binary.BigEndian.PutUint32(b, c.id)
-	err := c.m.ws.Write(ctx, websocket.MessageBinary, append(b, frame...))
+	err := c.m.ws.Write(ctx, websocket.MessageBinary, sc.OnChannel(c.id, frame))
 	last := err == nil && len(frame) > 0 && frame[0] == sc.KindClose
 	if last {
 		c.dead.Store(true)
@@ -165,9 +160,8 @@ func (c *muxChan) finish(reason string) {
 		return
 	}
 	if reason != "" && !c.fromClient.Load() && c.m.ctx.Err() == nil {
-		b := binary.BigEndian.AppendUint32(nil, c.id)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = c.m.ws.Write(ctx, websocket.MessageBinary, append(append(b, sc.KindClose), reason...))
+		_ = c.m.ws.Write(ctx, websocket.MessageBinary, sc.Frame(c.id, sc.KindClose, []byte(reason)))
 		cancel()
 	}
 	c.dead.Store(true)
@@ -276,7 +270,7 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 	if deleted, err := s.Devices.RevokedOwners(ctx, []string{pass.owner}); err != nil || len(deleted) != 0 {
 		return
 	}
-	if m.notify(MethodRelayHello, RelayHelloParams{Protocol: MuxProtocol, MaxChannels: muxMaxChannels}) != nil {
+	if m.notify(sc.MethodRelayHello, RelayHelloParams{Protocol: MuxProtocol, MaxChannels: muxMaxChannels}) != nil {
 		return
 	}
 	go m.keepAlive()
@@ -296,18 +290,18 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		s.traffic.record(relayIn, len(data))
-		if len(data) < 5 {
+		ch, frame, valid := sc.OffChannel(data)
+		if !valid {
 			continue
 		}
-		ch, kind := binary.BigEndian.Uint32(data), data[4]
+		kind := frame[0]
 		if kind == sc.KindDial {
-			if !m.dial(ch, data[5:]) {
+			if !m.dial(ch, frame[1:]) {
 				ws.Close(websocket.StatusPolicyViolation, "channel numbers must go up, from 1")
 				return
 			}
 			continue
 		}
-		frame := data[4:]
 		m.mu.Lock()
 		c := m.chans[ch]
 		if c == nil {

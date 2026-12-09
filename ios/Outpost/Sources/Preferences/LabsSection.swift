@@ -21,10 +21,9 @@ final class LabsFeatures {
     /// server refuses it.
     func set(_ name: String, on: Bool?) async throws {
         let before = options
-        options = options.map { o in
-            o.name == name ? FeatureOption(name: o.name, label: o.label, description: o.description, perUser: o.perUser,
-                                           enabledByDefault: o.enabledByDefault, reload: o.reload,
-                                           on: on ?? o.enabledByDefault, choice: on) : o
+        if let i = options.firstIndex(where: { $0.name == name }) {
+            options[i].on = on ?? options[i].enabledByDefault
+            options[i].choice = on
         }
         do {
             options = try await relay().setFeatureOption(name, on: on)
