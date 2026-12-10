@@ -28,7 +28,7 @@ var ErrGrokOff = errors.New("Grok is not turned on for this Outpost yet. Use cla
 // harness checks the name of a coding agent a tool was given.
 func (a Access) harness(name string) error {
 	switch name {
-	case "claude", "codex", "antigravity":
+	case "claude", "codex", "antigravity", "opencode":
 		return nil
 	case "grok":
 		if a.Grok {
@@ -36,7 +36,7 @@ func (a Access) harness(name string) error {
 		}
 		return ErrGrokOff
 	}
-	return errors.New("the agent is claude, codex, antigravity or grok")
+	return errors.New("the agent is claude, codex, antigravity, grok or opencode")
 }
 
 // The plain answers a tool gives when the account's setting does not allow it.

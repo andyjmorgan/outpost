@@ -23,7 +23,6 @@ import {
   ImageIcon,
   Info,
   KeyRound,
-  Bot,
   Brain,
   ListChecks,
   LoaderCircle,
@@ -48,10 +47,12 @@ import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
-import { PulseDots } from '../components/HarnessIcon'
+import { AgentIcon } from '../agents/AgentIcon'
+import { HarnessGlyph, PulseDots } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { parseAgentMessage } from './agentMessage'
+import { parseAgentMessage, type AgentMessage } from './agentMessage'
 import { McpMark } from './McpMark'
+import type { SenderMark } from './senders'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 const REQUEST_KINDS: readonly string[] = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
@@ -73,6 +74,8 @@ export interface Ctx {
   pinned?: string
   /** Each tool server's icon in this conversation, for its steps that did not carry it. */
   serverIcons?: Map<string, string>
+  /** Sessions this browser can see, keyed by session id, so a message can show the sender's icon. */
+  senders?: ReadonlyMap<string, SenderMark>
   /** Whether a message is still waiting in a queued turn of its own. */
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
@@ -606,14 +609,35 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
     }
     case 'assistant_message':
       return !a.ctx.fork?.(a.item) === !b.ctx.fork?.(b.item)
-    case 'user_message':
+    case 'user_message': {
+      const left = senderMark(a.item, a.ctx.senders)
+      const right = senderMark(b.item, b.ctx.senders)
       return a.ctx.onQueued === b.ctx.onQueued && !a.ctx.queued?.(a.item) === !b.ctx.queued?.(b.item)
+        && left?.name === right?.name && left?.harness === right?.harness
+        && !!left?.agent === !!right?.agent && left?.agent?.iconUrl === right?.agent?.iconUrl && left?.agent?.iconColor === right?.agent?.iconColor
+    }
     case 'subagent':
       // Its own steps are drawn inside it, from ctx.
       return false
     default:
       return true
   }
+}
+
+function senderMark(item: Item, senders?: ReadonlyMap<string, SenderMark>): SenderMark | undefined {
+  const text = item.body?.text
+  if (typeof text !== 'string') return undefined
+  const msg = parseAgentMessage(text)
+  if (!msg?.session || msg.source === 'mcp') return undefined
+  return senders?.get(msg.session)
+}
+
+/** The sender's own mark. A named agent uses its icon; any other known session uses its harness. */
+function SenderIcon({ message, title, sender }: { message: AgentMessage; title: string; sender?: SenderMark }) {
+  if (message.source === 'mcp') return <McpMark className="size-4 shrink-0" />
+  if (sender?.agent) return <AgentIcon name={sender.name || title} iconUrl={sender.agent.iconUrl} iconColor={sender.agent.iconColor} px={16} />
+  if (sender) return <HarnessGlyph harness={sender.harness} px={16} className="shrink-0" />
+  return <AgentIcon name={title} iconUrl="" px={16} />
 }
 
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
@@ -627,15 +651,13 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         return (
           <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
             <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
-              <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
-                {mcp ? <McpMark className="size-4 shrink-0" /> : <Bot className="size-4 shrink-0" />}
-                <span className="font-medium text-foreground">{title}</span>
-                {mcp && agent.from ? <span>MCP</span> : null}
+              <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
+                <SenderIcon message={agent} title={title} sender={!mcp && agent.session ? ctx.senders?.get(agent.session) : undefined} />
+                <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+                {mcp && agent.from ? <span className="shrink-0">MCP</span> : null}
+                {!mcp && agent.machine ? <span className="shrink-0 font-mono">{agent.machine}</span> : null}
                 {agent.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
               </div>
-              {(agent.session || agent.machine) && (
-                <div className="truncate pl-6 font-mono text-[11.5px] leading-4 text-muted-foreground">{[agent.session, agent.machine].filter(Boolean).join(' · ')}</div>
-              )}
               {agent.body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{agent.body}</LinkedText></div> : null}
             </div>
             <MessageMeta

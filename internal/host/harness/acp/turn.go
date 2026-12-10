@@ -59,6 +59,9 @@ func (rt *Runtime) dispatch(in session.TurnInput, steer bool) error {
 	rt.control.Lock()
 	defer rt.control.Unlock()
 	if name, ok := strings.CutPrefix(strings.TrimSpace(in.Text), "/"); ok {
+		if rt.cfg.DisableCommands != "" {
+			return errors.New(rt.cfg.DisableCommands)
+		}
 		if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
 			name = name[:i]
 		}

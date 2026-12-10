@@ -288,7 +288,7 @@ final class NewSessionModel {
     private var selection: Choice? {
         if let picked { return picked }
         guard preferencesLoaded else { return nil }
-        if defaultHarness != "lowest-usage" { return Choice(harness: Harness(rawValue: defaultHarness) ?? .claude) }
+        if let preferred { return Choice(harness: preferred) }
         let available = choices
         if available.count == 1, available.first?.harness != .gemini { return available.first }
         guard available.allSatisfy(attempted.contains) else { return nil }
@@ -296,10 +296,20 @@ final class NewSessionModel {
         return eligible.min { (Self.used(usage[$0], $0.harness) ?? .infinity) < (Self.used(usage[$1], $1.harness) ?? .infinity) }
     }
 
+    /// The default agent where the machine has it. Otherwise, as for a lowest-usage default (and
+    /// one this app cannot start, such as Grok), the most headroom among the agents it has.
+    private var preferred: Harness? {
+        guard defaultHarness != "lowest-usage", let h = Harness(rawValue: defaultHarness), installed(h) else { return nil }
+        return h
+    }
+
+    /// The dialog chooses the agent: nothing picked, and no default agent this machine has.
+    private var automatic: Bool { picked == nil && preferred == nil }
+
     var harness: Harness? { selection?.harness }
     var profile: String? { selection?.profile }
     var usable: Bool { selection.map { choices.contains($0) } ?? false }
-    var automaticGemini: Bool { picked == nil && defaultHarness == "lowest-usage" && harness == .gemini }
+    var automaticGemini: Bool { automatic && harness == .gemini }
 
     func pick(_ h: Harness, profile: String? = nil) {
         guard installed(h) else { return }
@@ -310,7 +320,7 @@ final class NewSessionModel {
     }
 
     func loadUsage() async {
-        let wanted = defaultHarness == "lowest-usage" && picked == nil ? choices : [selection].compactMap { $0 }
+        let wanted = automatic ? choices : [selection].compactMap { $0 }
         let missing = wanted.filter { !attempted.contains($0) }
         guard let hostId, connected, !missing.isEmpty, let conn = try? await app.transport.manager.connect(hostId) else { return }
         checkingUsage = true
@@ -319,7 +329,7 @@ final class NewSessionModel {
             let params = HarnessParams(harness: OutpostWire.Harness(rawValue: choice.harness.rawValue), profile: choice.profile)
             let result = try? await conn.call(HostMethods.usageRead, params, timeout: .seconds(60))
             guard hostId == self.hostId, !Task.isCancelled else { return }
-            if choice.harness == .gemini && defaultHarness == "lowest-usage" && picked == nil {
+            if choice.harness == .gemini && automatic {
                 let catalog = try? await conn.call(HostMethods.modelsList, params, timeout: .seconds(60))
                 guard hostId == self.hostId, !Task.isCancelled else { return }
                 geminiCatalog = catalog?.models ?? []

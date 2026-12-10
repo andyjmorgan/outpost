@@ -1,10 +1,11 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '../lib'
 import { usePreferences } from '../preferences'
 import type { Item, Request, Turn } from '../outpost/sessions'
 import { ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './controls'
 import { ToolStack, WorkPhrase } from './ToolStack'
+import { SenderMarks } from './senders'
 import { serverIconsOf } from './toolIcons'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
@@ -222,6 +223,7 @@ export function Conversation({
   const iconSig = [...found].map(([s, i]) => s + '=' + i).join(',')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const serverIcons = useMemo(() => found, [iconSig])
+  const senders = useContext(SenderMarks)
   const ctx = useMemo<Ctx>(
     () => ({
       children: (id) => kids.get(id) ?? [],
@@ -235,9 +237,10 @@ export function Conversation({
       queued: (item) => !!item.turnId && turns.get(item.turnId)?.status === 'queued',
       onQueued,
       serverIcons,
+      senders,
       onCommit,
     }),
-    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, onCommit],
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, senders, onCommit],
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)

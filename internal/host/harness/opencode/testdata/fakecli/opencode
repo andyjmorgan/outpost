@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Replay recorded OpenCode ACP frames, substituting this connection's IDs."""
+import json
+import os
+from pathlib import Path
+import sys
+
+fixtures = Path(__file__).resolve().parents[1]
+if sys.argv[1:] == ["--version"]:
+    print("1.19.6")
+    sys.exit(0)
+
+assert sys.argv[1:] == ["acp", "--hostname", "127.0.0.1", "--port", "0", "--mdns=false"]
+agent = next(iter(json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["agent"]))
+sid = "opencode-session"
+selected = {"mode": "build", "model": "opencode/big-pickle"}
+def options():
+    return {"configOptions": [{"id": k, "currentValue": v} for k, v in selected.items()]}
+
+def send(data):
+    print(json.dumps({"jsonrpc": "2.0", **data}), flush=True)
+
+for line in sys.stdin:
+    call = json.loads(line)
+    method = call.get("method")
+    params = call.get("params", {})
+    if method == "initialize":
+        result = json.loads((fixtures / "initialize-1.19.6.json").read_text())
+    elif method == "session/new":
+        result = {"sessionId": sid, **options()}
+    elif method == "session/resume":
+        sid = params["sessionId"]
+        result = options()
+    elif method == "session/fork":
+        sid = params["sessionId"] + "-fork"
+        result = {"sessionId": sid, **options()}
+    elif method == "session/set_config_option":
+        selected[params["configId"]] = params["value"]
+        result = options()
+    elif method == "session/prompt":
+        assert selected["mode"] == agent
+        if os.environ.get("FAKE_OPENCODE_UNKNOWN"):
+            send({"method": "session/update", "params": {"sessionId": sid, "update": {"sessionUpdate": "future_update"}}})
+        for line in (fixtures / "command-1.19.6.jsonl").read_text().splitlines():
+            frame = json.loads(line)
+            if "result" in frame:
+                result = frame["result"]
+                break
+            frame["params"]["sessionId"] = sid
+            send(frame)
+            if frame["method"] == "session/request_permission":
+                answer = json.loads(next(sys.stdin))
+                if answer.get("method") == "session/cancel":
+                    answer = json.loads(next(sys.stdin))
+                assert answer["id"] == frame["id"]
+                if answer["result"]["outcome"]["outcome"] == "cancelled":
+                    result = {"stopReason": "cancelled"}
+                    break
+                assert answer["result"]["outcome"]["optionId"] == "once"
+    else:
+        raise ValueError(method)
+    send({"id": call["id"], "result": result})
