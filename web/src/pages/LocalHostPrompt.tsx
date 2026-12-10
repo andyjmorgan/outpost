@@ -204,7 +204,7 @@ function Steps({ step }: { step: 1 | 2 | 3 }) {
       {(['Install', 'Sign in', 'Ready'] as const).map((label, i) => {
         const n = (i + 1) as 1 | 2 | 3
         return (
-          <li key={label} className={cn(step === n && 'text-foreground', step > n && 'text-accent')}>
+          <li key={label} className={cn(step === n && 'text-foreground', step > n && 'text-muted-foreground')}>
             {n} · {label}
           </li>
         )

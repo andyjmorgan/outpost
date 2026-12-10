@@ -143,7 +143,7 @@ export function MachinesPage() {
             const added = relativeTime(row.enrolledAt)
             return (
               <PageRow key={row.hostId} onOpen={() => open(row)} label={`Open ${row.label}`} dim={row.online ? undefined : 'row'}
-                mark={<MachineMark online={row.online} />} title={row.label} sub={sub} narrow={`${system(row)} · ${added}`}
+                mark={<MachineMark />} title={row.label} sub={sub} narrow={`${system(row)} · ${added}`}
                 status={row.online ? { tone: 'success', label: 'Online' } : { tone: 'muted', label: 'Offline' }}
                 columns={<>
                   <RowColumn>{system(row)}</RowColumn>
@@ -173,10 +173,10 @@ export function MachinesPage() {
   )
 }
 
-/** A machine's mark: a server glyph, no tile behind it, accent while it is online. */
-function MachineMark({ online }: { online: boolean }) {
+/** A machine's mark: a server glyph, no tile behind it. The status beside it says whether it is online. */
+function MachineMark() {
   return (
-    <span aria-hidden="true" className={cn('grid size-10 shrink-0 place-items-center', online ? 'text-accent' : 'text-muted-foreground')}>
+    <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center text-muted-foreground">
       <Server className="size-5" />
     </span>
   )
@@ -193,7 +193,7 @@ function RenameRow({ row, onSave, onCancel }: { row: Row; onSave: (name: string)
         onSave(name)
       }}
     >
-      <MachineMark online={row.online} />
+      <MachineMark />
       <Input
         autoFocus
         value={name}

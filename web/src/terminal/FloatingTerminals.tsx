@@ -58,7 +58,7 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
-          <SquareTerminal className="size-3.5 shrink-0 text-accent" />
+          <SquareTerminal className="size-3.5 shrink-0 text-term-chrome-muted" />
           <span className="mr-1 shrink-0 truncate text-xs font-semibold">{win.machine}</span>
           <div role="tablist" aria-label={`Shells on ${win.machine}`} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             {tabs.map(({ key, title, shell }) => (

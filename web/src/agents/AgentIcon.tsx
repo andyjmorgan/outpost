@@ -27,7 +27,7 @@ export function AgentIcon({ name, iconUrl, iconColor, px = 18 }: { name: string;
     </>
   }
   return (
-    <span aria-hidden="true" style={{ ...size, fontSize: px, color }} className="grid shrink-0 place-items-center leading-none font-semibold text-accent">
+    <span aria-hidden="true" style={{ ...size, fontSize: px, color }} className="grid shrink-0 place-items-center leading-none font-semibold text-muted-foreground">
       {graphemes.segment(name.trim()).containing(0)?.segment}
     </span>
   )

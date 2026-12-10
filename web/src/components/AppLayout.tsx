@@ -164,7 +164,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
                 }
               }
             }}>
-            <SquareTerminal className={cn('size-4 shrink-0', win && 'text-accent')} />
+            <SquareTerminal className={cn('size-4 shrink-0', win && 'text-foreground')} />
             {!collapsed && <span className="truncate">{machine}</span>}
           </button>
         )

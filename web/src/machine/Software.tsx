@@ -67,7 +67,7 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
         ))}
         {info.host.agentVersion && (
           <li className="flex items-center gap-2.5 px-4 py-2">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent/10">
+            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-elevated">
               <img src="/brand/outpost-dark.svg" alt="" className="hidden size-4 dark:block" />
               <img src="/brand/outpost-light.svg" alt="" className="size-4 dark:hidden" />
             </span>
