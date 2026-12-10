@@ -91,7 +91,7 @@ export function LoginPage() {
           <div className="flex flex-col items-center space-y-4">
             <Logo compact imageClassName="size-24" />
             <div className="space-y-2">
-              <h1 className="text-3xl font-semibold">Welcome back</h1>
+              <h1 className="text-3xl font-semibold">Welcome</h1>
               <p className="text-muted-foreground">Sign in to connect to your agents</p>
             </div>
           </div>

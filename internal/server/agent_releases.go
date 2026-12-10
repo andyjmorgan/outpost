@@ -136,7 +136,7 @@ func (a *AgentReleases) client() *http.Client {
 	return update.Client()
 }
 
-// Handler serves /install.sh, /download/{name} and /api/v1/agent/latest.
+// Handler serves /install.sh, /install.ps1, /download/{name} and /api/v1/agent/latest.
 func (a *AgentReleases) Handler() http.Handler {
 	a.init()
 	mux := http.NewServeMux()
@@ -151,17 +151,14 @@ func (a *AgentReleases) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		_ = json.NewEncoder(w).Encode(s.rel)
 	})
+	// The address goes into a script people pipe to a shell. A Host header may carry $( ) ;
+	// and quotes, so anything but a plain host name or address is refused, not quoted. And
+	// no cache keeps a copy: one made for another Host would send people to that server.
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
-		// The address goes into a script people pipe to a shell. A Host header may carry $( ) ;
-		// and quotes, so anything but a plain host name or address is refused, not quoted. And
-		// no cache keeps a copy: one made for another Host would send people to that server.
-		if !plainHost.MatchString(r.Host) {
-			http.Error(w, "unexpected Host header", http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Write([]byte(strings.ReplaceAll(installScript, "__SERVER__", publicOrigin(r))))
+		serveInstall(w, r, installScript, "text/x-shellscript; charset=utf-8")
+	})
+	mux.HandleFunc("GET /install.ps1", func(w http.ResponseWriter, r *http.Request) {
+		serveInstall(w, r, installPowerShell, "text/plain; charset=utf-8")
 	})
 	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")

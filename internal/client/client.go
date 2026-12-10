@@ -11,7 +11,6 @@ package client
 import (
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,14 +64,9 @@ type Options struct {
 
 // The client socket (docs/contract.md section 14).
 const (
-	// TicketPath buys a ticket, and ConnectPath opens the socket with it.
-	TicketPath  = "/api/v2/ws-ticket"
-	ConnectPath = "/api/v2/clients/connect"
-	// MethodRelayHello is the relay's first message on a socket.
-	MethodRelayHello = "relay.hello"
 	// CloseGoingAway closes a socket whose process stopped before the client moved: connect
 	// again at once. A Conn reports it as relay_moved.
-	CloseGoingAway websocket.StatusCode = 4411
+	CloseGoingAway websocket.StatusCode = sc.CloseGoingAway
 	// channel is the number of a Conn's one channel on its socket.
 	channel uint32 = 1
 	// tries is how many sockets Dial opens for one connection. A process that is stopping
@@ -84,7 +78,7 @@ const (
 // Ticket exchanges a bearer token for the short-lived, single-use ticket that opens a socket,
 // so the token itself never appears in a URL.
 func Ticket(ctx context.Context, server, token string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+TicketPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server+sc.TicketPath, nil)
 	if err != nil {
 		return "", err
 	}
@@ -152,10 +146,7 @@ type Stream struct {
 }
 
 func (c *Conn) frame(ctx context.Context, kind byte, p []byte) error {
-	b := make([]byte, 5, 5+len(p))
-	binary.BigEndian.PutUint32(b, channel)
-	b[4] = kind
-	return c.ws.Write(ctx, websocket.MessageBinary, append(b, p...))
+	return c.ws.Write(ctx, websocket.MessageBinary, sc.Frame(channel, kind, p))
 }
 
 // readFrame is the next frame on the channel. What the relay says for itself (text messages)
@@ -174,17 +165,18 @@ func (c *Conn) readFrame(ctx context.Context) (byte, []byte, error) {
 		if typ != websocket.MessageBinary {
 			continue
 		}
-		if len(data) < 5 {
+		ch, kind, payload, ok := sc.SplitFrame(data)
+		if !ok {
 			return 0, nil, errors.New("short frame")
 		}
-		if binary.BigEndian.Uint32(data) != channel {
+		if ch != channel {
 			// The socket has no other channel: ignore it, as a frame late for an ended one.
 			continue
 		}
-		if data[4] == sc.KindClose {
-			return 0, nil, &CloseError{string(data[5:])}
+		if kind == sc.KindClose {
+			return 0, nil, &CloseError{string(payload)}
 		}
-		return data[4], data[5:], nil
+		return kind, payload, nil
 	}
 }
 
@@ -198,7 +190,7 @@ func socket(ctx context.Context, o Options) (*websocket.Conn, error) {
 	if o.Tamper != "" {
 		q.Set("tamper", o.Tamper)
 	}
-	u := "ws" + strings.TrimPrefix(o.Server, "http") + ConnectPath + "?" + q.Encode()
+	u := "ws" + strings.TrimPrefix(o.Server, "http") + sc.ConnectPath + "?" + q.Encode()
 	var ws *websocket.Conn
 	for try := 1; ; try++ {
 		var resp *http.Response
@@ -231,7 +223,7 @@ func socket(ctx context.Context, o Options) (*websocket.Conn, error) {
 		return nil, err
 	}
 	var hello wire.Message
-	if typ != websocket.MessageText || json.Unmarshal(data, &hello) != nil || hello.Method != MethodRelayHello {
+	if typ != websocket.MessageText || json.Unmarshal(data, &hello) != nil || hello.Method != sc.MethodRelayHello {
 		ws.CloseNow()
 		return nil, errors.New("the relay did not say relay.hello first")
 	}

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type shell interface {
 	Withdraw(id string)
 	// Attention marks the tray icon while waiting sessions need the person, and clears it at 0.
 	Attention(waiting int)
+	// SaveFile asks where to save a file, suggesting name, and returns the path chosen, or ""
+	// when the person cancelled.
+	SaveFile(name string) (string, error)
 }
 
 const (
@@ -97,6 +101,8 @@ type server struct {
 	// devServer says the app was built to work with another Outpost server than the real one
 	// (main.go, controlPlane). Only then may that server ask for no sign-in at all.
 	devServer bool
+	// setup installs the host agent on this computer when the page asks (hostinstall.go).
+	setup *hostInstall
 
 	mu sync.Mutex
 	// signIns is the state of each sign-in the app sent the system browser to, and when.
@@ -129,6 +135,7 @@ func newServer(origin string, upstream, issuer *url.URL, key string, web fs.FS, 
 	}
 	s := &server{origin: origin, upstream: upstream, issuer: issuer, key: key, client: webapp.HandlerFS(web, markIndex), shell: sh, self: self,
 		http: &http.Client{Timeout: 10 * time.Second}, hub: newHub(), signIns: map[string]time.Time{}}
+	s.setup = newHostInstall(upstream.Scheme+"://"+upstream.Host, s.fetchHostBinary, runHostCommand, sh.OpenExternal)
 	s.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
@@ -218,6 +225,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.notify(w, r)
 		case "/desktop/attention":
 			s.attention(w, r)
+		case "/desktop/save":
+			s.save(w, r)
+		case "/desktop/local-host":
+			s.localHost(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -261,6 +272,41 @@ func (s *server) hasKey(r *http.Request) bool {
 }
 
 // attention takes the page's count of sessions waiting on the person, for the tray icon.
+// localHost is the window's view of installing the host on this computer. The page chooses an
+// action. The binary, the enrol command and the verification address all come from the app.
+func (s *server) localHost(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, s.setup.status())
+	case http.MethodPost:
+		var body struct {
+			Action string `json:"action"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		switch body.Action {
+		case "install":
+			writeJSON(w, s.setup.start("install"))
+		case "start":
+			writeJSON(w, s.setup.start("start"))
+		case "cancel":
+			writeJSON(w, s.setup.cancel())
+		case "open":
+			if err := s.setup.openBrowser(); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Error(w, "bad request", http.StatusBadRequest)
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *server) attention(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -276,6 +322,58 @@ func (s *server) attention(w http.ResponseWriter, r *http.Request) {
 	}
 	s.shell.Attention(*body.Waiting)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxSave is the largest file the page may save through the app: the apps move files of at
+// most 64 MiB (web/src/outpost/fileTransfer.ts).
+const maxSave = 64 << 20
+
+// save writes a file the page downloaded from a machine to where the person chooses
+// (POST ?name=, the bytes as the body). The web view saves no downloads of its own on macOS.
+// The answer is {"saved": false} when they cancelled.
+func (s *server) save(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := saveName(r.URL.Query().Get("name"))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSave))
+	if err != nil {
+		http.Error(w, "the file is too large or did not arrive", http.StatusRequestEntityTooLarge)
+		return
+	}
+	path, err := s.shell.SaveFile(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if path == "" {
+		writeJSON(w, map[string]bool{"saved": false})
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]bool{"saved": true})
+}
+
+// saveName is the name to suggest: the last part of what the page sent, never a path.
+func saveName(name string) string {
+	name = strings.TrimSpace(name[strings.LastIndexAny(name, `/\`)+1:])
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"|?*`, r) {
+			return '-'
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." {
+		return "download"
+	}
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	return name
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -426,18 +524,11 @@ func (s *server) atIssuer(raw string) (*url.URL, bool) {
 // address opened here can bring a sign-in back to the window. The identity provider is the one
 // built into the app, whatever the Outpost server says. Other pages go through openLink.
 func (s *server) open(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	raw, ok := addressToOpen(w, r)
+	if !ok {
 		return
 	}
-	var body struct {
-		URL string `json:"url"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	u, ok := s.atIssuer(body.URL)
+	u, ok := s.atIssuer(raw)
 	if !ok {
 		http.Error(w, "only the identity provider may be opened", http.StatusForbidden)
 		return
@@ -450,8 +541,7 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 	// The address goes to the operating system's opener (on Windows, a command line), so it
 	// is written out afresh from its parts: nothing in it arrives as the page spelled it.
 	clean := url.URL{Scheme: "https", Host: s.issuer.Host, Path: u.Path, RawQuery: query.Encode()}
-	if err := s.shell.OpenExternal(clean.String()); err != nil {
-		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+	if !s.openExternal(w, clean.String()) {
 		return
 	}
 	if state := query.Get("state"); state != "" {
@@ -464,18 +554,11 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 // server's sign-in, a pull request. The web view drops links that open a new window, so the
 // client sends them here. Like open, the address is written out afresh from its parts.
 func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	raw, ok := addressToOpen(w, r)
+	if !ok {
 		return
 	}
-	var body struct {
-		URL string `json:"url"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	u, err := url.Parse(body.URL)
+	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.Opaque != "" {
 		http.Error(w, "only a web page may be opened", http.StatusForbidden)
 		return
@@ -489,11 +572,37 @@ func (s *server) openLink(w http.ResponseWriter, r *http.Request) {
 	if u.Fragment != "" {
 		clean += "#" + escapeRest(u.EscapedFragment())
 	}
-	if err := s.shell.OpenExternal(clean); err != nil {
-		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+	if !s.openExternal(w, clean) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// addressToOpen is the address a request to open or openLink names, as the page sent it. It has
+// answered, and says false, for a request that is not a POST of {"url": "..."}.
+func addressToOpen(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return "", false
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return "", false
+	}
+	return body.URL, true
+}
+
+// openExternal sends the system browser to an address that open or openLink wrote out. It has
+// answered, and says false, when the browser did not open.
+func (s *server) openExternal(w http.ResponseWriter, address string) bool {
+	if err := s.shell.OpenExternal(address); err != nil {
+		http.Error(w, "the browser could not be opened: "+err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	return true
 }
 
 // escapeRest percent-encodes what is left unescaped in part of an address that a command line

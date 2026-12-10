@@ -127,7 +127,7 @@ export function SubagentCard({
       data-shape="subagent"
       data-status={live.status}
       className={cn(
-        'group relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-lg border border-border-strong bg-card px-3 py-2.5 hover:border-accent/65',
+        'group relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-lg border border-border-strong bg-card px-3 py-2.5 hover:bg-elevated',
         nav.selected === item.id && 'border-accent',
       )}
     >
@@ -140,7 +140,7 @@ export function SubagentCard({
           const back = onOpen?.()
           nav.open({ item: live, steps, task, back })
         }}
-        className="absolute inset-0 z-[1] cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-accent"
+        className="absolute inset-0 z-[1] cursor-pointer rounded-lg focus-visible:outline-2"
       />
       <span id={description} className="sr-only">
         {[agentState(live), nav.harness, item.body?.model, item.body?.role || task?.agentType, toolsLabel, turnsLabel]

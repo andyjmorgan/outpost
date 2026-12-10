@@ -56,6 +56,10 @@ struct CanvasItemView: View {
             NoticeView(item: item)
         case "compaction":
             CompactionView(item: item)
+        case "goal":
+            GoalStepView(item: item, open: $open)
+        case "goal_end":
+            GoalEndView(item: item)
         case "conversation_reset":
             ResetView(item: item)
         case "link": LoginLinkCard(item: item, model: model)
@@ -249,6 +253,81 @@ struct UserMessageView: View {
     }
 
     var body: some View {
+        if let agent = AgentMessage.parse(item.text("text") ?? "") {
+            agentRow(agent)
+        } else {
+            personRow
+        }
+    }
+
+    /// A session_send block on the incoming side, named so it is not the person.
+    @ViewBuilder private func agentRow(_ agent: AgentMessage) -> some View {
+        let queued = model.view.state.turns[item.turnId]?.status == "queued"
+        let address = [agent.session, agent.machine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let spoken = "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)"
+        VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    (agent.mcp ? OPIcon.mcp : OPIcon.bot).view(size: 16).foregroundStyle(c.mutedForeground)
+                    Text(agent.title).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+                    if agent.mcp, let from = agent.from, !from.isEmpty {
+                        Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    }
+                    if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
+                }
+                if !address.isEmpty {
+                    Text(verbatim: address)
+                        .opFont(.monoCode)
+                        .foregroundStyle(c.mutedForeground)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 24)
+                }
+                if !agent.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(verbatim: agent.body)
+                        .opFont(.prose)
+                        .foregroundStyle(c.foreground)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
+            .opBorder(c.border, radius: OPRadius.md)
+            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
+            HStack(spacing: 8) {
+                if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
+                if canManageQueued {
+                    Menu { queuedActions } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 11)).foregroundStyle(c.faintForeground)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .menuActionDismissBehavior(.automatic)
+                    .accessibilityLabel("Queued message actions")
+                }
+                MessageMeta(item: item, model: model, copyText: agent.body)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .contextMenu {
+            if canManageQueued { queuedActions }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = agent.body }
+            ShareLink(item: agent.body)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(queued ? "Queued \(spoken)" : spoken)
+        .accessibilityActions {
+            if canManageQueued {
+                Button("Send now") { Task { await model.sendNow(item.id) } }
+                Button("Remove") { Task { await model.removeQueued(item.id) } }
+            }
+        }
+    }
+
+    @ViewBuilder private var personRow: some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         VStack(alignment: .trailing, spacing: 4) {
             if case .array(let images)? = item.body["images"], !images.isEmpty {
@@ -464,12 +543,14 @@ struct StepRow<Detail: View>: View {
     var showsLabel = true
     var hasDetail = true
     var copies: [(String, String)] = []
+    /// A state of the step's own, for one the item's status does not say (a goal's): a dot and a word.
+    var state: (tone: StatusTone, label: String)?
     @ViewBuilder var detail: Detail
     @Environment(\.op) private var c
 
     var body: some View {
         // A refused call reads like a failed one; the word at the end says which it was.
-        let failed = item.status == "failed" || item.status == "blocked"
+        let failed = state == nil && (item.status == "failed" || item.status == "blocked")
         let expanded = hasDetail && open.contains(item.id) != startsOpen
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -486,7 +567,11 @@ struct StepRow<Detail: View>: View {
                     }
                     Text(verbatim: summary).opFont(mono ? .monoCode : .footnote).foregroundStyle(c.mutedForeground)
                         .lineLimit(1).truncationMode(.tail)
-                    StateWord(status: item.status.rawValue)
+                    if let state {
+                        OPStatusPill(tone: OutpostTone(state.tone), label: state.label, medium: state.tone == .muted)
+                    } else {
+                        StateWord(status: item.status.rawValue)
+                    }
                     if hasDetail {
                         OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -501,7 +586,7 @@ struct StepRow<Detail: View>: View {
             .buttonStyle(.plain)
             .padding(.horizontal, -6)
             .modifier(CopyMenu(copies: copies))
-            .accessibilityLabel([label, summary, StateWord.word(item.status.rawValue)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel([label, summary, state?.label ?? StateWord.word(item.status.rawValue)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityValue(hasDetail ? (expanded ? "expanded" : "collapsed") : "")
             .accessibilityRemoveTraits(hasDetail ? [] : .isButton)
             if expanded {
@@ -712,6 +797,60 @@ struct NoticeView: View {
         .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((tone == .danger ? "Error: " : level == "warning" ? "Warning: " : level == "info" ? "Information: " : "") + text)
+    }
+}
+
+/// An objective the agent works toward across turns (Grok's /goal): one row, kept up to date where the goal was set.
+/// It is never folded into a run of steps, so it draws the rule down its own left.
+struct GoalStepView: View {
+    let item: SessionItem
+    @Binding var open: Set<String>
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let rows = GoalStep.rows(item.body)
+        StepRow(item: item, icon: .icon(.target), label: "Goal", summary: item.text("objective") ?? "", mono: false, open: $open,
+                copies: [("Copy objective", item.text("objective") ?? "")], state: GoalStep.state(item.body)) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 6) {
+                ForEach(rows, id: \.label) { row in
+                    GridRow {
+                        Text(row.label).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                        Text(verbatim: row.value).opFont(row.mono ? .mono : .footnote).foregroundStyle(c.foreground)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+        .padding(.leading, 5)
+    }
+}
+
+/// Where a goal stopped, in the agent's word for how: a divider like compaction's.
+struct GoalEndView: View {
+    let item: SessionItem
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let end = GoalStep.end(item.body)
+        let rest = [end.time, end.turns].compactMap { $0 }
+        HStack(spacing: 12) {
+            Rectangle().fill(c.border).frame(height: 1)
+            OPIcon.target.view(size: 14)
+            HStack(spacing: 8) {
+                Text(end.title)
+                if let time = end.time { Text("· " + time).opFont(.mono) }
+                if let turns = end.turns { Text("· " + turns) }
+            }
+            .lineLimit(1)
+            .fixedSize()
+            Rectangle().fill(c.border).frame(height: 1)
+        }
+        .opFont(.footnote)
+        .foregroundStyle(c.faintForeground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([end.title] + rest).joined(separator: ", "))
     }
 }
 
@@ -1838,6 +1977,8 @@ struct MessageMeta: View {
     let item: SessionItem
     let model: SessionScreenModel
     var onFork: (() -> Void)?
+    /// When set, Copy uses this text. An agent-message row copies the body, not the tags.
+    var copyText: String? = nil
     @State private var copied = false
     @Environment(\.op) private var c
 
@@ -1847,7 +1988,7 @@ struct MessageMeta: View {
         HStack(spacing: 8) {
             glyph(copied ? .check : .symbol("doc.on.doc"), tint: copied ? c.success : c.faintForeground,
                   label: copied ? "Copied" : "Copy the message") {
-                UIPasteboard.general.string = item.text("text") ?? ""
+                UIPasteboard.general.string = copyText ?? item.text("text") ?? ""
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 UIAccessibility.post(notification: .announcement, argument: "Copied")
                 copied = true

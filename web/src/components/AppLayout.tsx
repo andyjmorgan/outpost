@@ -8,17 +8,20 @@ import { cn, DESKTOP, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { isBusyAgent, sidebarAgentGroups, useActivity, type ActivityRow } from '../session/activity'
+import { rowKey } from '../session/rowKey'
 import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
+import { CountBadge } from './CountBadge'
 import { SidebarUsage } from './SidebarUsage'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
+import { SignInWait } from './SignInWait'
 
 
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
@@ -32,7 +35,7 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
   return (
     <h2 className="min-w-0 flex-1">
       <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
-        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground focus-visible:outline-accent aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
+        className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
         {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
       </NavLink>
     </h2>
@@ -44,7 +47,7 @@ function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: Act
   return (
     <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
       {rows.map((r) => (
-        <SessionLink key={r.hostId + '/' + r.session.id} row={r} collapsed={collapsed} onOpen={onOpen} />
+        <SessionLink key={rowKey(r)} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -94,7 +97,7 @@ function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
       <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
         {favorites.length > 0 && (
           <div role="group" aria-label="Favorite agents" className={cn('flex shrink-0 justify-center gap-1 py-2', rail && 'flex-col border-b border-border')}>
-            {favorites.map((row) => <SessionLink key={row.hostId + '/' + row.session.id} row={row}
+            {favorites.map((row) => <SessionLink key={rowKey(row)} row={row}
               collapsed={rail} tile={!rail} onOpen={onOpen} />)}
           </div>
         )}
@@ -142,7 +145,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
         const current = win?.mode === 'docked' && pathname === terminalPath(hostId)
         return (
           <button key={hostId} type="button" aria-label={machine} aria-current={current ? 'page' : undefined}
-            className={cn(SUB, 'min-h-8 w-full', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
+            className={cn(SUB, 'min-h-8 w-full max-md:min-h-11', collapsed && 'justify-center px-0 py-2', current ? 'bg-elevated text-foreground' : ROW_REST)}
             onPointerEnter={(e) => { if (collapsed && e.pointerType !== 'touch') setHint(e.currentTarget) }}
             onPointerLeave={() => setHint(null)}
             onFocus={(e) => { if (collapsed) setHint(e.currentTarget) }}
@@ -161,7 +164,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
                 }
               }
             }}>
-            <SquareTerminal className={cn('size-4 shrink-0', win && 'text-accent')} />
+            <SquareTerminal className={cn('size-4 shrink-0', win && 'text-foreground')} />
             {!collapsed && <span className="truncate">{machine}</span>}
           </button>
         )
@@ -202,33 +205,39 @@ function useKeyboardViewport() {
   }, [])
 }
 
+/** A link in the sidebar's footer: an icon and its name. In the rail only the icon shows, and the name is its tooltip. */
+function FooterLink({ to, name, icon, collapsed, onOpen, end, title, label = name, className }: {
+  to: string; name: string; icon: ReactNode; collapsed: boolean; onOpen: () => void; end?: boolean; title?: string; label?: string; className?: string
+}) {
+  return (
+    <NavLink
+      to={to} end={end}
+      onClick={onOpen}
+      title={title ?? (collapsed ? name : undefined)} aria-label={label}
+      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3 max-md:min-h-11', collapsed && 'md:justify-center md:px-0', className, isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+    >
+      {icon}
+      <span className={cn('truncate', collapsed && 'md:hidden')}>{name}</span>
+    </NavLink>
+  )
+}
+
 /** Machines footer link, with a red badge on the icon once reconnect retries have given up. */
 function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: boolean; onOpen: () => void }) {
   const unreachable = useUnreachableHosts()
   const count = unreachable.length
-  const title = count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : collapsed ? 'Machines' : undefined
-  const label = count > 0 ? `Machines (${count} offline)` : 'Machines'
   return (
-    <NavLink
-      to="/machines" end={fill}
-      onClick={onOpen}
-      title={title} aria-label={label}
-      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-    >
-      <span className="relative shrink-0">
-        <Server className="size-4" />
-        {count > 0 && (
-          <span
-            data-testid="machines-offline-badge"
-            aria-hidden
-            className="absolute -right-1.5 -top-1.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-danger px-[3px] font-mono text-[9px] font-semibold leading-none text-on-accent ring-2 ring-sidebar"
-          >
-            {count}
-          </span>
-        )}
-      </span>
-      <span className={cn('truncate', collapsed && 'md:hidden')}>Machines</span>
-    </NavLink>
+    <FooterLink to="/machines" end={fill} name="Machines" collapsed={collapsed} onOpen={onOpen}
+      title={count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : undefined}
+      label={count > 0 ? `Machines (${count} offline)` : 'Machines'}
+      icon={
+        <span className="relative shrink-0">
+          <Server className="size-4" />
+          {count > 0 && (
+            <CountBadge tone="danger" ground="sidebar" data-testid="machines-offline-badge" aria-hidden className="-right-1.5 -top-1.5">{count}</CountBadge>
+          )}
+        </span>
+      } />
   )
 }
 
@@ -266,7 +275,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   return (
     <div className={cn('flex h-[var(--app-height,100dvh)] overflow-hidden bg-background text-foreground', IOS && 'fixed inset-x-0 top-[var(--app-top,0px)]')}>
       {open && (
-        <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setOpen(false)} />
+        <button aria-label="Close navigation" className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setOpen(false)} />
       )}
       <aside
         id="app-navigation"
@@ -283,28 +292,11 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
         <Terminals collapsed={rail} tmux={tmux} />
         {!rail && <SidebarUsage />}
         <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-          <NavLink
-            to="/triggers"
-            onClick={() => setOpen(false)}
-            title={collapsed ? 'Triggers' : undefined}
-            aria-label="Triggers"
-            className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-          >
-            <Timer className="size-4 shrink-0" />
-            <span className={cn('truncate', collapsed && 'md:hidden')}>Triggers</span>
-          </NavLink>
+          <FooterLink to="/triggers" name="Triggers" icon={<Timer className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)} />
           <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
           <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
-            <NavLink
-              to="/preferences"
-              onClick={() => setOpen(false)}
-              title={collapsed ? 'Preferences' : undefined}
-              aria-label="Preferences"
-              className={({ isActive }) => cn(SUB, 'min-h-8 w-full min-w-0 flex-1 gap-3 px-3', collapsed && 'md:justify-center md:px-0 md:py-2', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-            >
-              <SlidersHorizontal className="size-4 shrink-0" />
-              <span className={cn('truncate', collapsed && 'md:hidden')}>Preferences</span>
-            </NavLink>
+            <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)}
+              className={cn('min-w-0 flex-1', collapsed && 'md:py-2')} />
             <Button
               variant="outline"
               size="iconSm"
@@ -327,6 +319,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       }>
         <div inert={!desktop && open} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <NeedsYou />
+          <SignInWait />
           {fill ? (
             // A session fills the screen: the conversation scrolls, the composer stays put.
             <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>

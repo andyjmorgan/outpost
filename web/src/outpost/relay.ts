@@ -295,9 +295,3 @@ export async function relayWire(hostId: string): Promise<Wire> {
     },
   }
 }
-
-/** Forgets the socket. For tests. */
-export function resetRelay() {
-  void current?.then((s) => retire(s, 'socket_closed'), () => {})
-  current = undefined
-}

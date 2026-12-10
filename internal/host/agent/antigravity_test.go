@@ -12,13 +12,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/agent"
-	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/testdir"
@@ -56,23 +56,14 @@ func checkGeminiHost(t *testing.T, live bool) {
 			t.Fatalf("inventory modes: got %+v, want %+v", hello.PermissionModes, wantModes)
 		}
 	}
-	call := func(method string, args any, scopes ...string) (any, error) {
-		raw, err := json.Marshal(args)
-		must(t, err)
-		handler, _, ok := a.Router.Lookup(method)
-		if !ok {
-			t.Fatalf("missing method %s", method)
-		}
-		return handler(&rpc.Call{Ctx: ctx, Method: method, Params: raw, Caller: rpc.Caller{Scopes: scopes}})
-	}
 	p := wire.HarnessParams{Harness: wire.HarnessAntigravity}
-	v, err := call(wire.MethodModelsList, p)
+	v, err := hostCall(t, ctx, a, wire.MethodModelsList, p)
 	must(t, err)
 	models := v.(wire.ModelsListResult).Models
 	if len(models) == 0 {
 		t.Fatal("empty model list")
 	}
-	v, err = call(wire.MethodUsageRead, p)
+	v, err = hostCall(t, ctx, a, wire.MethodUsageRead, p)
 	must(t, err)
 	limits := v.(wire.UsageReadResult).Limits
 	groups := map[string]bool{}
@@ -84,18 +75,11 @@ func checkGeminiHost(t *testing.T, live bool) {
 	}
 	id := "ses_google_test"
 	cmd := func(op string, args map[string]any, allowed bool) error {
-		raw, err := json.Marshal(args)
-		must(t, err)
-		c := wire.Command{ID: wire.NewUUID(), Args: raw, Op: op}
-		if op != "session.start" {
-			c.SessionID = &id
-		}
 		var scopes []string
 		if allowed {
 			scopes = []string{"terminal", "steer"}
 		}
-		_, err = call(wire.MethodCommand, c, scopes...)
-		return err
+		return sessionCommand(t, ctx, a, id, op, args, scopes...)
 	}
 	args := map[string]any{"harness": "antigravity", "sessionId": id, "cwd": home}
 	args["mode"] = "yolo"
@@ -120,10 +104,7 @@ func checkGeminiHost(t *testing.T, live bool) {
 			{"ses_google_plan", "ask", true},
 		} {
 			restricted := map[string]any{"harness": "antigravity", "sessionId": tc.id, "cwd": home, "mode": tc.mode, "plan": tc.plan}
-			raw, err := json.Marshal(restricted)
-			must(t, err)
-			_, err = call(wire.MethodCommand, wire.Command{ID: wire.NewUUID(), Args: raw, Op: "session.start"}, "steer")
-			must(t, err)
+			must(t, sessionCommand(t, ctx, a, tc.id, "session.start", restricted, "steer"))
 		}
 	}
 	word := "OUTPOST-GREEN-482"
@@ -140,58 +121,38 @@ func checkGeminiHost(t *testing.T, live bool) {
 		t.Fatal("accepted an unknown reconfiguration")
 	}
 	// Read the same subscription snapshot a returning client receives.
-	for {
-		sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-		must(t, err)
-		sub.Close()
+	snap := watchSession(t, ctx, a, id, "turn", func(snap *session.Snapshot) bool {
 		if snap.Session.Mode != session.ModeFullAccess {
 			t.Fatalf("saved mode %s", snap.Session.Mode)
 		}
 		if snap.Session.Status == session.StatusFailed {
 			t.Fatalf("session failed: %+v", snap.Session.LastError)
 		}
-		if len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted {
-			if snap.Session.NativeID == nil {
-				t.Fatal("missing ACP conversation identity")
-			}
-			for _, item := range snap.Items {
-				if item.Type == "assistant_message" && strings.Contains(string(item.Body), word) {
-					t.Logf("agy %s: %d models, %d quota windows, one completed turn with the requested text", hello.Version, len(models), len(limits))
-					parentID := *snap.Session.NativeID
-					must(t, cmd("session.reload", nil, true))
-					forkID := "ses_google_fork"
-					must(t, cmd("session.fork", map[string]any{"sessionId": forkID}, true))
-					for {
-						sub, fork, _, err := a.Sessions2.Subscribe(ctx, forkID, 0)
-						must(t, err)
-						sub.Close()
-						if fork.Session.LastError != nil {
-							t.Fatalf("fork: %+v", fork.Session.LastError)
-						}
-						if fork.Session.NativeID != nil {
-							if *fork.Session.NativeID == parentID {
-								t.Fatal("fork reused its parent identity")
-							}
-							break
-						}
-						select {
-						case <-ctx.Done():
-							t.Fatal("fork did not obtain a native ID")
-						case <-time.After(100 * time.Millisecond):
-						}
-					}
-					t.Log("reloaded the parent by native ID and forked its latest turn to a distinct native ID")
-					return
-				}
-			}
-			t.Fatal("missing assistant reply")
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatalf("waiting for turn: %v", ctx.Err())
-		case <-time.After(100 * time.Millisecond):
-		}
+		return len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted
+	})
+	if snap.Session.NativeID == nil {
+		t.Fatal("missing ACP conversation identity")
 	}
+	if !slices.ContainsFunc(snap.Items, func(item *session.Item) bool {
+		return item.Type == "assistant_message" && strings.Contains(string(item.Body), word)
+	}) {
+		t.Fatal("missing assistant reply")
+	}
+	t.Logf("agy %s: %d models, %d quota windows, one completed turn with the requested text", hello.Version, len(models), len(limits))
+	parentID := *snap.Session.NativeID
+	must(t, cmd("session.reload", nil, true))
+	forkID := "ses_google_fork"
+	must(t, cmd("session.fork", map[string]any{"sessionId": forkID}, true))
+	fork := watchSession(t, ctx, a, forkID, "the fork's native ID", func(fork *session.Snapshot) bool {
+		if fork.Session.LastError != nil {
+			t.Fatalf("fork: %+v", fork.Session.LastError)
+		}
+		return fork.Session.NativeID != nil
+	})
+	if *fork.Session.NativeID == parentID {
+		t.Fatal("fork reused its parent identity")
+	}
+	t.Log("reloaded the parent by native ID and forked its latest turn to a distinct native ID")
 }
 
 // Hold a real MCP call until Outpost's ACP wire journal records the second
@@ -232,11 +193,7 @@ func TestLiveAntigravitySteer(t *testing.T) {
 	_, err := a.Sessions2.SaveAgent(ctx, id, home, session.AgentSettings{Harness: "antigravity", Name: "Checkpoint", Job: "Report checkpoint receipts", Mode: "full-access"}, "Use the checkpoint MCP tool when asked.")
 	must(t, err)
 	send := func(text, delivery string) {
-		args, _ := json.Marshal(map[string]string{"text": text, "delivery": delivery})
-		p, _ := json.Marshal(wire.Command{ID: wire.NewUUID(), SessionID: &id, Op: "turn.send", Args: args})
-		handler, _, _ := a.Router.Lookup(wire.MethodCommand)
-		_, err := handler(&rpc.Call{Ctx: ctx, Params: p, Caller: rpc.Caller{Scopes: []string{"terminal", "steer"}}})
-		must(t, err)
+		must(t, sessionCommand(t, ctx, a, id, "turn.send", map[string]string{"text": text, "delivery": delivery}, "terminal", "steer"))
 	}
 	send("Call the outpost checkpoint MCP tool exactly once. Wait for its result and reply with the receipt. Use no other tools.", "auto")
 	select {
@@ -269,30 +226,20 @@ func TestLiveAntigravitySteer(t *testing.T) {
 		}
 	}
 	close(release)
-	for {
-		sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-		must(t, err)
-		sub.Close()
+	snap := watchSession(t, ctx, a, id, "the steered turn", func(snap *session.Snapshot) bool {
 		if len(snap.Turns) > 1 || snap.Session.LastError != nil {
 			t.Fatalf("steer split or failed: %d turns, error %+v", len(snap.Turns), snap.Session.LastError)
 		}
-		if len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted {
-			var reply string
-			for _, i := range snap.Items {
-				if i.Type == "assistant_message" {
-					reply += string(i.Body)
-				}
-			}
-			if !strings.Contains(reply, receipt) || !strings.Contains(reply, suffix) || calls.Load() != 1 {
-				t.Fatal("turn did not retain both inputs and exactly one tool call")
-			}
-			t.Log("steer dispatched during held MCP call; one call, one completed turn, both words in the answer")
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(100 * time.Millisecond):
+		return len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted
+	})
+	var reply string
+	for _, i := range snap.Items {
+		if i.Type == "assistant_message" {
+			reply += string(i.Body)
 		}
 	}
+	if !strings.Contains(reply, receipt) || !strings.Contains(reply, suffix) || calls.Load() != 1 {
+		t.Fatal("turn did not retain both inputs and exactly one tool call")
+	}
+	t.Log("steer dispatched during held MCP call; one call, one completed turn, both words in the answer")
 }

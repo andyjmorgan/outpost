@@ -31,11 +31,14 @@ var quietMethods = map[string]bool{
 // the answer to session/set_config_option is what is believed; interaction_resolved and
 // plan_executing follow an answer this client gave; hook_annotation says why a hook refused a
 // call, which the call's own item says too; background_tasks lists what a loaded session left.
+// memory_dream_queued and memory_dream_started say Grok is about to fold what it noted into its
+// memory: only how that came out is shown (dreamed).
 var quietKinds = map[string]bool{
 	"response_started": true, "response_completed": true,
 	"session_summary_generated": true, "last_turn_summary": true, "model_changed": true,
 	"interaction_resolved": true, "hook_run_started": true, "hook_execution": true, "hooks_changed": true,
 	"hook_annotation": true, "plan_executing": true, "background_tasks": true, "monitor_event": true,
+	"memory_dream_queued": true, "memory_dream_started": true,
 }
 
 func (f *flavour) Notification(s *acp.State, method string, params json.RawMessage) bool {
@@ -85,6 +88,9 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 	case method == "_x.ai/session/interjection":
 		f.interjected(params)
 		return true
+	case method == "_x.ai/agent_host/goal":
+		f.goalState(s, params)
+		return true
 	case method != "_x.ai/session_notification":
 		return false
 	}
@@ -100,6 +106,10 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 		f.compaction(s, u.SessionUpdate, p.Update)
 	case u.SessionUpdate == "retry_state":
 		f.retry(s, p.Update)
+	case u.SessionUpdate == "memory_dream_completed":
+		f.dreamed(s, p.Update)
+	case u.SessionUpdate == "goal_updated":
+		f.goalProgress(s, p.Update)
 	case !quietKinds[u.SessionUpdate]:
 		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
 	}
@@ -150,8 +160,19 @@ func (f *flavour) compacted(s *acp.State, status string, before, after int64) {
 		body["before"], body["after"] = before, after
 	}
 	s.FinishText()
-	raw, _ := json.Marshal(body)
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: f.compacting, Type: "compaction", Status: status, Body: raw}})
+	s.Item(f.compacting, "", "compaction", status, body)
+}
+
+// dreamed shows that Grok folded what it noted in earlier turns into its memory (Dream), which it
+// does by itself between turns and for /dream. Grok says how that came out in one word, with no
+// counts: "completed" when memory changed, "no work" when there was nothing to fold in. Only a
+// change is worth a line, and one that did nothing or did not finish is not the person's to mend.
+func (f *flavour) dreamed(s *acp.State, raw json.RawMessage) {
+	var p struct{ Result string }
+	_ = json.Unmarshal(raw, &p)
+	if p.Result == "completed" {
+		f.notice(s, "Memory updated", "")
+	}
 }
 
 // retry shows Grok trying a model call again after an error: it does so for minutes before it
@@ -186,8 +207,7 @@ func (f *flavour) retry(s *acp.State, raw json.RawMessage) {
 
 func (f *flavour) retried(s *acp.State, status, text, level string) {
 	s.FinishText()
-	body, _ := json.Marshal(object{"text": text, "level": level})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: f.retrying, Type: "notice", Status: status, Body: body}})
+	s.Item(f.retrying, "", "notice", status, object{"text": text, "level": level})
 }
 
 // proceeded is called when the turn goes on: a model call that was being tried again worked.
@@ -211,6 +231,7 @@ func (f *flavour) gaveUp(s *acp.State, status string) {
 // as remote-turn-<id> when it says what it is running. It is the same kind of turn as one made
 // of a steered message (steer.go), and is kept under that name. wakeTurn is that name, or "" for
 // any other prompt id. What woke it may itself hold a "#", so the id is what follows the last.
+// A turn that goes on with a goal is named the same way (goalTurn).
 func wakeTurn(promptID string) string {
 	i := strings.LastIndex(promptID, "#")
 	if i < 0 || !(strings.HasPrefix(promptID, "task-completed-") || strings.HasPrefix(promptID, "subagent-completed-")) {
@@ -224,7 +245,7 @@ func ownTurn(promptID string) string {
 	if strings.HasPrefix(promptID, remoteTurn) {
 		return promptID
 	}
-	return wakeTurn(promptID)
+	return cmp.Or(wakeTurn(promptID), goalTurn(promptID))
 }
 
 func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
@@ -245,12 +266,15 @@ func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
 	}
 	if id := ownTurn(m.PromptID); id != "" {
 		if wakeTurn(m.PromptID) != "" {
-			f.woke[id] = true
+			f.woke[id] = "work"
+		} else if goalTurn(m.PromptID) != "" {
+			f.woke[id] = "goal"
 		}
 		if !f.begin(s, id) {
 			return true // said after the turn was over: it is not the next turn's
 		}
 	}
+	f.showGoal(s) // what was said of the goal between turns
 	switch u.SessionUpdate {
 	case "user_message_chunk":
 		return true // the person's own message, echoed
@@ -365,11 +389,11 @@ func failure(e *acp.RPCError) *session.Failure {
 	switch {
 	case e.Code == -32003:
 		// A limit reached, or a model the plan does not include. Grok gives no reset time.
-		return &session.Failure{Class: "usage_limit", Message: said(e)}
+		return &session.Failure{Class: "usage_limit", Message: message(e)}
 	case e.Code == -32000:
 		return signedOut()
 	case data.ErrorKind == "http" || data.ErrorKind == "network":
-		return &session.Failure{Class: "transport", Message: said(e)}
+		return &session.Failure{Class: "transport", Message: message(e)}
 	}
-	return &session.Failure{Class: "provider", Message: said(e)}
+	return &session.Failure{Class: "provider", Message: message(e)}
 }

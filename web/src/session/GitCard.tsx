@@ -21,8 +21,8 @@ const ICON: Record<GitActivity['op'], IconComponent> = {
 }
 
 const Ref = ({ children }: { children: ReactNode }) => <span className="min-w-0 truncate font-mono text-[11.5px] text-foreground">{children}</span>
-const Sha = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded bg-elevated px-1 font-mono text-[11px] text-muted-foreground">{children}</span>
-const Pill = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded bg-info/15 px-1 text-[10px] font-semibold text-info">{children}</span>
+const Sha = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded-md bg-elevated px-1 font-mono text-[11px] text-muted-foreground">{children}</span>
+const Pill = ({ children }: { children: ReactNode }) => <span className="shrink-0 rounded-md bg-info/10 px-1 text-[10px] font-semibold text-info">{children}</span>
 const Dot = () => <span aria-hidden>·</span>
 
 function Stat({ files, additions = 0, deletions = 0 }: { files: number; additions?: number; deletions?: number }) {
@@ -104,7 +104,7 @@ function Card({ activity: a, status, command, output, truncated, cwd, onCommit }
   )
   const box = cn(
     '-mx-1.5 my-0.5 flex w-[calc(100%+0.75rem)] items-start rounded-lg border text-left',
-    a.tone === 'danger' ? 'border-danger/30 bg-danger/5' : a.tone === 'warn' ? 'border-warning/30 bg-warning/5' : 'border-border bg-elevated/40',
+    a.tone === 'danger' ? 'border-danger/20 bg-danger/5' : a.tone === 'warn' ? 'border-warning/20 bg-warning/5' : 'border-border bg-elevated/40',
   )
   const press = 'flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-elevated/70'
   return (
@@ -115,7 +115,7 @@ function Card({ activity: a, status, command, output, truncated, cwd, onCommit }
           <button type="button" className={press} onClick={() => onCommit(a.sha!, a.subject, cwd)} aria-label={`${a.label} ${a.sha!.slice(0, 7)}: ${a.subject ?? ''}`.trim()}>
             {Body}
           </button>
-          <button type="button" aria-label="Command and output" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="grid w-9 shrink-0 cursor-pointer place-items-center self-stretch rounded-r-lg border-l border-border/60 text-faint-foreground hover:bg-elevated/70">
+          <button type="button" aria-label="Command and output" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="grid w-9 shrink-0 cursor-pointer place-items-center self-stretch rounded-r-lg border-l border-border/60 text-muted-foreground hover:bg-elevated/70">
             <ChevronRight className={cn('size-3 transition-transform', open && 'rotate-90')} />
           </button>
         </div>

@@ -35,6 +35,8 @@ public enum HostMethods {
     public static let filesMkdir = HostMethod<FilesMkdirParams, FilesMkdirResult>("files.mkdir", scope: "files")
     /// Remove a file, or a directory (recursive: true for a non-empty one). The home directory itself is refused.
     public static let filesRemove = HostMethod<FilesRemoveParams, FilesRemoveResult>("files.remove", scope: "files")
+    /// Give a file or folder a new name in the same folder. An existing name is refused (409), never replaced. The home directory itself is refused.
+    public static let filesRename = HostMethod<FilesRenameParams, FilesRenameResult>("files.rename", scope: "files")
     /// The canonical path (symlinks resolved).
     public static let filesRealpath = HostMethod<FilesPathParams, FilesRealpathResult>("files.realpath", scope: "view")
     /// Stream a file to the client on a new channel; the result carries its size and sha256 (computed before streaming).
@@ -95,6 +97,10 @@ public enum HostMethods {
     public static let grantsList = HostMethod<NoParams, GrantsListResult>("grants.list", scope: "admin")
     /// Turn the owner's Outpost MCP key on, off or read-only on this machine. The machine fetches the key itself from its configured MCP service. A setting older than the last one taken is ignored (the answer is the state as it stands). Channels opened by the old key close. Only an owner's browser with admin.
     public static let mcpSet = HostMethod<McpSetting, McpState>("mcp.set", scope: "admin")
+    /// How this machine tidies up completed sessions: after how many days it deletes them (0 is never), the account setting revision it last took, and its last run. Each day the machine deletes completed sessions older than that through session.delete, which also removes the session's own worktree when git agrees (never forced). Named agents are never deleted.
+    public static let tidyGet = HostMethod<NoParams, TidyState>("tidy.get", scope: "view")
+    /// Apply the account's setting for deleting completed sessions to this machine. A setting older than the last one taken is ignored (the answer is the state as it stands). Nothing is deleted sooner than a day after the setting changes. Only an owner's browser or app with admin.
+    public static let tidySet = HostMethod<TidySetting, TidyState>("tidy.set", scope: "admin")
     /// Tell this machine which of the owner's other machines it may talk to: each one's key and what its agents may do here. It replaces the whole list. The control plane's directory says which machines are connected and may lower or remove one, but a machine missing from this list, or listed under another key, is refused whatever the directory says, and no level is raised past the one given here. Channels of machines whose entry changed close. Only an owner's browser with admin.
     public static let machinesSet = HostMethod<TrustedMachines, TrustedMachines>("machines.set", scope: "admin")
     /// Every session on the machine, then sessions.events on this connection for each change (session.updated / session.removed / session.tags.changed) until subscription.cancel or the channel ends. Reachable by the Outpost MCP key.
@@ -232,6 +238,7 @@ extension HostMethods {
         "files.write": MethodCodec(HostMethods.filesWrite),
         "files.mkdir": MethodCodec(HostMethods.filesMkdir),
         "files.remove": MethodCodec(HostMethods.filesRemove),
+        "files.rename": MethodCodec(HostMethods.filesRename),
         "files.realpath": MethodCodec(HostMethods.filesRealpath),
         "files.pull": MethodCodec(HostMethods.filesPull),
         "files.push": MethodCodec(HostMethods.filesPush),
@@ -262,6 +269,8 @@ extension HostMethods {
         "host.info": MethodCodec(HostMethods.hostInfo),
         "grants.list": MethodCodec(HostMethods.grantsList),
         "mcp.set": MethodCodec(HostMethods.mcpSet),
+        "tidy.get": MethodCodec(HostMethods.tidyGet),
+        "tidy.set": MethodCodec(HostMethods.tidySet),
         "machines.set": MethodCodec(HostMethods.machinesSet),
         "sessions.watch": MethodCodec(HostMethods.sessionsWatch),
         "sessions.folders": MethodCodec(HostMethods.sessionsFolders),

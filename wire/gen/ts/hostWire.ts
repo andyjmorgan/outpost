@@ -459,6 +459,20 @@ export interface FilesRemoveResult {
     path:    string;
 }
 
+export interface FilesRenameParams {
+    allowOutsideHome?: boolean;
+    /**
+     * The new name: one name, without a folder.
+     */
+    name: string;
+    path: string;
+}
+
+export interface FilesRenameResult {
+    path: string;
+    to:   string;
+}
+
 export interface FilesRealpathResult {
     exists: boolean;
     path:   string;
@@ -1312,6 +1326,46 @@ export interface McpSetting {
     steer: boolean;
 }
 
+/**
+ * The account's preference sessionRetentionDays, as a browser applies it.
+ */
+export interface TidySetting {
+    /**
+     * Delete completed sessions this many days after they were marked complete: 0 (never), 7,
+     * 14, 30 or 90.
+     */
+    days: number;
+    /**
+     * The account's sessionRetentionRevision, assigned by the server on each change; a machine
+     * ignores one older than the last it took.
+     */
+    revision: number;
+}
+
+export interface TidyState {
+    /**
+     * When the setting last changed here. Nothing is deleted before a day after it.
+     */
+    changedAt?: string;
+    /**
+     * 0 is never.
+     */
+    days:     number;
+    lastRun?: TidyRun;
+    /**
+     * The last setting revision the machine took.
+     */
+    revision: number;
+}
+
+export interface TidyRun {
+    at: string;
+    /**
+     * Completed sessions deleted.
+     */
+    deleted: number;
+}
+
 export interface GrantsListResult {
     grants: ClientKey[];
     /**
@@ -1427,6 +1481,7 @@ export interface Session {
     mode:           SessionMode;
     model:          null | string;
     nativeId:       null | string;
+    ownedWorktree?: SessionOwnedWorktree;
     pendingRequest: null | PendingRequest;
     plan:           boolean;
     preparation?:   SessionPreparation;
@@ -1561,6 +1616,15 @@ export interface SessionFailure {
     class:    string;
     message:  string;
     resetAt?: string;
+}
+
+export interface SessionOwnedWorktree {
+    branch: string;
+    path:   string;
+    /**
+     * The repository's main folder.
+     */
+    repo: string;
 }
 
 export interface PendingRequest {
@@ -1736,9 +1800,10 @@ export interface SessionItem {
     /**
      * user_message, assistant_message, reasoning, command, file_change, web_search, tool,
      * image_generation (an image the agent generated, by its path on the machine), plan,
-     * subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-     * session's CLI opened) or unknown (a native message no adapter maps); a client draws a
-     * type it does not know as best it can.
+     * subagent, request, notice, compaction, goal (an objective the agent works toward across
+     * turns, updated in place), goal_end (where a goal stopped), conversation_reset, link (a
+     * sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a
+     * client draws a type it does not know as best it can.
      */
     type: string;
 }
@@ -2585,6 +2650,7 @@ export interface HostMethods {
     "files.write": { params: FilesWriteParams; result: FilesWriteResult };
     "files.mkdir": { params: FilesMkdirParams; result: FilesMkdirResult };
     "files.remove": { params: FilesRemoveParams; result: FilesRemoveResult };
+    "files.rename": { params: FilesRenameParams; result: FilesRenameResult };
     "files.realpath": { params: FilesPathParams; result: FilesRealpathResult };
     "files.pull": { params: FilesPullParams; result: FilesPullResult };
     "files.push": { params: FilesPushParams; result: FilesPushResult };
@@ -2631,6 +2697,8 @@ export interface HostMethods {
     "host.info": { params: undefined; result: HostInfoResult };
     "grants.list": { params: undefined; result: GrantsListResult };
     "mcp.set": { params: McpSetting; result: McpState };
+    "tidy.get": { params: undefined; result: TidyState };
+    "tidy.set": { params: TidySetting; result: TidyState };
     "machines.set": { params: TrustedMachines; result: TrustedMachines };
     "sessions.watch": { params: undefined; result: SessionsWatchResult };
     "sessions.folders": { params: SessionsFoldersParams | undefined; result: SessionsFoldersResult };

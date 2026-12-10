@@ -14,6 +14,8 @@ import (
 	collector "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	metrics "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
+
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
@@ -47,7 +49,7 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 	checkHost("two")
 	// client opens a socket of its own and dials the machine on it.
 	client := func(id, ticketType, upgradeType string) *oneChannel {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+"/api/v2/ws-ticket", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.srv.URL+sc.TicketPath, nil)
 		req.Header.Set("Authorization", "Bearer web:alice")
 		req.Header.Set("X-Outpost-Client", ticketType)
 		res, err := http.DefaultClient.Do(req)

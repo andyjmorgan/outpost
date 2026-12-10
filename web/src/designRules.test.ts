@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+
+// The design system's rules that a search can check (docs/design-system/README.md). A new value
+// here is a design decision: change the rule there first, then this list.
+const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+// The guide itself, to check it against the code it describes.
+const guide = import.meta.glob('../../docs/design-system/{README.md,tokens.json,components/*.md}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const css = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./index.css']
+const sourceFiles = Object.keys(import.meta.glob('./**/*.{ts,tsx,css}'))
+const uses = (pattern: RegExp) => Object.entries(sources).flatMap(([file, text]) =>
+  [...text.matchAll(pattern)].map(match => `${file}: ${match[0]}`))
+
+describe('design rules', () => {
+  it('reads the source', () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(50)
+  })
+
+  it('keeps a field at 13px on phones: no field has a larger size below md', () => {
+    const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
+      .filter(line => /\btext-base\b/.test(line) && /outline-none|<Input|<input|<textarea/.test(line))
+      .map(() => file))
+    expect(lines).toEqual([])
+  })
+
+  it('dims the page at 30% or 60%, and 85% only for the image viewer', () => {
+    const odd = uses(/bg-black\/\d+/g).filter(use => !/bg-black\/(30|60)$/.test(use))
+    expect(odd).toEqual(['./session/controls.tsx: bg-black/85'])
+  })
+
+  it('keeps shadows to three steps: sm, lg and 2xl', () => {
+    expect(uses(/(?<![\w-])shadow-(md|xl|inner)(?![\w-])/g)).toEqual([])
+  })
+
+  it('sets small type at 11.5px, 11px, 10px or 9px', () => {
+    const sizes = uses(/text-\[\d+(\.\d+)?px\]/g).map(use => Number(use.match(/\[([\d.]+)px/)![1]))
+    expect([...new Set(sizes.filter(size => size < 12))].sort((a, b) => a - b)).toEqual([9, 10, 11, 11.5])
+  })
+
+  it('has no corner smaller than 4px', () => {
+    expect(uses(/(?<![\w-])rounded(-[trblse]{1,2})?-(sm|xs)(?![\w-])/g)).toEqual([])
+    // A corner size set by hand: only the logo's, which is a share of its size.
+    expect(uses(/(?<![\w-])rounded(-[trblse]{1,2})?-\[[^\]]+\]/g)).toEqual(['./components/Logo.tsx: rounded-[21%]'])
+  })
+
+  it('keeps uppercase for column heads', () => {
+    const files = [...new Set(uses(/(?<![\w-])uppercase(?![\w-])/g).map(use => use.split(':')[0]))]
+    expect(files).toEqual(['./components/ListCard.tsx', './machine/Performance.tsx'])
+  })
+
+  it('writes 12px as text-xs', () => {
+    expect(uses(/text-\[12px\]/g)).toEqual([])
+  })
+
+  it('leaves the focus ring to the base rule: no accent ring or outline on focus-visible', () => {
+    expect(uses(/focus-visible:(ring|outline)-accent[\w/-]*/g)).toEqual([])
+  })
+
+  it('never turns a border sage on hover', () => {
+    expect(uses(/hover:border-accent[\w/-]*/g)).toEqual([])
+  })
+
+  it('builds a strip of choices with Segmented, not a radiogroup of its own', () => {
+    const files = [...new Set(uses(/role="radiogroup"/g).map(use => use.split(':')[0]))]
+    expect(files).toEqual([])
+  })
+
+  it('never draws a control in the faint grey', () => {
+    const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
+      .filter(line => line.includes('text-faint-foreground') && /cursor-pointer|<button|<Button/.test(line))
+      .map(() => file))
+    expect(lines).toEqual([])
+  })
+
+  // Sage means a primary action, a link, input focus, the on switch, the chosen thing, what is working
+  // now, or the first colour in a meter or chart. A new file here is a new use: check it against that.
+  it('uses sage only in the files that have one of its meanings', () => {
+    const files = [...new Set(uses(/(?<![\w-])(text|bg|border|decoration|ring|outline)-accent(?![\w])/g).map(use => use.split(':')[0]))]
+      .filter(file => !file.includes('Gallery')).sort()
+    expect(files).toEqual([
+      './agents/AgentProfileDialog.tsx', './agents/ScheduleFields.tsx', './components/HarnessIcon.tsx', './components/JsonTree.tsx',
+      './components/SettingsList.tsx', './components/SidebarUsage.tsx', './components/StatusPill.tsx', './fabric/DirectoryTree.tsx',
+      './machine/AreaChart.tsx', './machine/Performance.tsx', './pages/ActivityFilters.tsx', './pages/GitHubSource.tsx',
+      './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',
+      './session/Agents.tsx', './session/SessionRow.tsx', './session/SessionSheet.tsx', './session/SubagentCard.tsx',
+      './session/WorktreePreparation.tsx', './session/controls.tsx', './ui/components/dropdown-menu.tsx',
+      './ui/components/input.tsx',
+    ].sort())
+  })
+
+  it('tints with a status colour at 5%, 10% or 30%, 15% only under the pointer, and borders a tint at 20%', () => {
+    const tone = '(success|warning|danger|info|plum)'
+    expect(uses(new RegExp(`(?<![\\w:-])bg-${tone}/\\d+`, 'g')).filter(use => !/\/(5|10|30)$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`hover:bg-${tone}/\\d+`, 'g')).filter(use => !/\/15$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`border-${tone}/\\d+`, 'g')).filter(use => !/\/20$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`text-${tone}/\\d+`, 'g'))).toEqual([])
+  })
+
+  it('draws counts on icons with CountBadge only', () => {
+    const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
+    expect(badges).toEqual(['./components/CountBadge.tsx'])
+  })
+
+  // The guide in docs/design-system must not drift from the code it describes.
+  describe('the guide', () => {
+    const text = (name: string) => guide[`../../docs/design-system/${name}`]
+
+    it('is read', () => {
+      expect(Object.keys(guide).length).toBeGreaterThan(10)
+    })
+
+    it('names only source files that exist', () => {
+      const named = Object.entries(guide).flatMap(([file, body]) =>
+        [...body.matchAll(/web\/src\/([\w./-]+\.(?:tsx|ts|css))/g)].map(match => ({ file, path: `./${match[1]}` })))
+      expect(named.length).toBeGreaterThan(10)
+      // A glob leaves out the file it is written in.
+      expect(named.filter(({ path }) => path !== './designRules.test.ts' && !sourceFiles.includes(path))).toEqual([])
+    })
+
+    it('has a note for every component in tokens.json, and no other', () => {
+      const listed = Object.keys(JSON.parse(text('tokens.json')).meta.components).sort()
+      const notes = Object.keys(guide).flatMap(file => file.match(/components\/(\w+)\.md$/)?.[1] ?? []).sort()
+      expect(notes).toEqual(listed)
+      expect(notes.filter(name => !text('README.md').includes(`(components/${name}.md)`))).toEqual([])
+    })
+
+    it('gives every colour the value the stylesheet has, in both themes', () => {
+      const block = (start: string) => {
+        const from = css.indexOf(start)
+        return Object.fromEntries([...css.slice(from, css.indexOf('}', from)).matchAll(/--([a-z-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]))
+      }
+      const themes = { 'boring-light': block(':root {'), 'boring-dark': block('.dark {') }
+      const tokens = JSON.parse(text('tokens.json')).color.tokens as { name: string; value: Record<string, string> }[]
+      const wrong = tokens.flatMap(token => Object.entries(themes)
+        .filter(([theme, values]) => values[token.name] !== token.value[theme])
+        .map(([theme]) => `${token.name} in ${theme}`))
+      expect(wrong).toEqual([])
+      expect(Object.keys(themes['boring-light']).filter(name => !tokens.some(token => token.name === name))).toEqual([])
+    })
+  })
+})

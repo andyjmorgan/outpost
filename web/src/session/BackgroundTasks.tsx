@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { siGooglegemini } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
-import { cn, DESKTOP, useMedia } from '../lib'
+import { cn, DESKTOP, useCopy, useMedia } from '../lib'
 import { elapsed, outputLines, outputPollDelay, type TaskOutput, type TaskStatus, type TaskView } from './backgroundTaskModel'
 
 // Background commands beside the conversation: a list of what runs and what ended, and one
@@ -172,7 +172,7 @@ export function TaskDetails({
   const out = useTaskOutput(task, load, shown)
   const lines = outputLines(out.text)
   const [following, setFollowing] = useState(true)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy(2000, () => toast.error('Could not copy the output. Try downloading it.'))
   const { stopping, stop } = useStop(task, onStop)
   const log = useRef<HTMLDivElement>(null)
   // Kept output is bounded, so new lines can arrive as old ones drop off and the count stays
@@ -180,20 +180,7 @@ export function TaskDetails({
   useEffect(() => {
     if (following && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [following, out.text])
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
   const plain = lines.join('\n')
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(plain)
-      setCopied(true)
-    } catch {
-      toast.error('Could not copy the output. Try downloading it.')
-    }
-  }
   const download = () => {
     const url = URL.createObjectURL(new Blob([plain + '\n'], { type: 'text/plain' }))
     const a = document.createElement('a')
@@ -211,8 +198,8 @@ export function TaskDetails({
     <section aria-label={`${task.title} details`} className={cn('flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)} data-testid="task-detail" data-fetches={out.fetches}>
       <header className="shrink-0 border-b border-border px-4 py-4 @3xl:px-5">
         {onBack && (
-          <button type="button" onClick={onBack} className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @3xl:hidden">
-            <ArrowLeft className="size-3.5" /> All tasks
+          <button type="button" aria-label="All tasks" onClick={onBack} className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @3xl:hidden">
+            <ArrowLeft className="size-3.5" /> Tasks
           </button>
         )}
         <div className="flex items-start gap-3">
@@ -326,9 +313,9 @@ export function TaskDetails({
         </div>
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
           {running ? (
-            <Button variant="ghost" size="sm" aria-pressed={following} onClick={() => setFollowing(!following)} className={following ? 'text-info' : 'text-muted-foreground'}>
+            <Button variant="ghost" size="sm" aria-pressed={following} aria-label={following ? 'Following output' : 'Follow output'} onClick={() => setFollowing(!following)} className={following ? 'text-info' : 'text-muted-foreground'}>
               <ArrowDown className="size-3.5" />
-              {following ? 'Following output' : 'Follow output'}
+              Follow
             </Button>
           ) : (
             <span className="px-1 text-[11px] text-muted-foreground">{ended ? `Ended at ${ended.toLocaleTimeString()}` : 'Final result unavailable'}</span>
@@ -339,7 +326,7 @@ export function TaskDetails({
                 <MessageSquare />
               </Button>
             )}
-            <Button variant="ghost" size="iconSm" aria-label="Copy output" title={copied ? 'Copied' : 'Copy output'} disabled={!lines.length} onClick={() => void copy()}>
+            <Button variant="ghost" size="iconSm" aria-label="Copy output" title={copied ? 'Copied' : 'Copy output'} disabled={!lines.length} onClick={() => void copy(plain)}>
               {copied ? <Check className="text-success" /> : <Copy />}
             </Button>
             <Button variant="ghost" size="iconSm" aria-label="Download output" title="Download output" disabled={!lines.length} onClick={download}>
@@ -497,7 +484,7 @@ export function BackgroundTasksView({
       </div>
       <DialogPrimitive.Root open={!desktop && task !== null} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
             onCloseAutoFocus={(e) => {

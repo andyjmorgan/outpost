@@ -34,7 +34,7 @@ export function PinnedRequest({ request, count, onAnswer, className }: { request
             canSteer
             keys={!leaving}
             onAnswer={(a) => onAnswer(shown.id, a)}
-            aside={count > 1 && <span className="shrink-0 rounded-full bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-warning">1 of {count}</span>}
+            aside={count > 1 && <span className="shrink-0 text-[11px] font-semibold tabular-nums text-warning">1 of {count}</span>}
           />
         </div>
       </div>

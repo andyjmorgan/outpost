@@ -400,7 +400,7 @@ struct OPAgentIcon: View {
     var iconColor: String?
     @Environment(\.colorScheme) private var scheme
 
-    private var ink: Color { Color(agentHex: iconColor) ?? (scheme == .dark ? OutpostColors.outpostDark : OutpostColors.outpostLight).accent }
+    private var ink: Color { Color(agentHex: iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).accent }
 
     var body: some View {
         ZStack {

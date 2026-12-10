@@ -4,14 +4,15 @@ import { Maximize2, Minimize2 } from 'lucide-react'
 import { HarnessLabel, harnessName, type Harness } from '../components/HarnessIcon'
 import { Pick, Row, plain } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
 import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
-import { getPreferences, startMode } from '../preferences'
+import { getPreferences } from '../preferences'
 import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
-import { modesForHarness, resolveMode } from '../session/modes'
+import { agentStartMode, modesForHarness, resolveMode } from '../session/modes'
 import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn, webUrl } from '../lib'
@@ -44,9 +45,12 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   const [removedWakes, setRemovedWakes] = useState<string[]>([])
   const tabsId = useId()
   const [draft, setDraft] = useState<AgentProfile>(profile ?? {
-    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: startMode(), plan: false, model: '', iconUrl: '', prompt: '',
+    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: 'full-access', plan: false, model: '', iconUrl: '', prompt: '',
   })
   const change = (patch: Partial<AgentProfile>) => setDraft((current) => ({ ...current, ...patch }))
+  // A new agent starts in the most permissive mode on offer (full access where there is one) until
+  // someone picks; a pick, or an agent that exists, keeps its own.
+  const [modeChosen, setModeChosen] = useState(false)
   const [catalog, setCatalog] = useState<{ key: string; models: Model[] }>()
   const catalogKey = JSON.stringify([draft.machine, draft.harness])
   const models = catalog?.key === catalogKey ? catalog.models : undefined
@@ -80,7 +84,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     if (stranded) chooseHarness(harnesses[0])
   })
   const allowedModes = modesForHarness(draft.harness, hostModes(draft.harness))
-  const permission = resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode)
+  const permission = profile || modeChosen ? resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode) : agentStartMode(allowedModes)
   const modes = profile && permission && !allowedModes.some((m) => m.id === permission.id) ? [permission, ...allowedModes] : allowedModes
   const efforts = modelOf(models, draft.model)?.efforts ?? []
   const [saving, setSaving] = useState(false)
@@ -147,7 +151,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
         }}>
           <DialogBody id={tabsId + 'panel'} role={profile && schedule ? 'tabpanel' : undefined} aria-labelledby={profile && schedule && !expanded ? tabsId + tab : undefined} inert={saving} className={expanded ? 'flex flex-col space-y-0' : undefined}>
             {!scheduleOnly && <div hidden={tab !== 'Profile'} className={cn('space-y-4', expanded && 'flex min-h-0 flex-1 flex-col space-y-0')}>
-              <div hidden={expanded} className="divide-y divide-border rounded-lg border border-border [&>div:focus-within]:bg-elevated">
+              <div hidden={expanded} className="divide-y divide-border rounded-xl border border-border [&>div:focus-within]:bg-elevated">
                 <Row label="Name"><input aria-label="Name" className={plain} autoFocus={!editing} required value={draft.name} placeholder="Navi" onChange={(e) => change({ name: e.target.value })} /></Row>
                 <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
                 <Row label="Home machine">
@@ -159,16 +163,13 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 <Row label="Harness">
                   {profile ? <HarnessLabel harness={draft.harness} /> : <>
                     <span className={harnesses.length > 3 ? undefined : 'sm:hidden'}><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessName(h)])} onChange={(h) => chooseHarness(h as Harness)} /></span>
-                    <div role="radiogroup" aria-label="Harness" className={`hidden items-center rounded-lg border border-border bg-background p-0.5 ${harnesses.length > 3 ? '' : 'sm:inline-flex'}`}>
+                    <Segmented aria-label="Harness" className={cn('hidden', harnesses.length <= 3 && 'sm:inline-flex')}>
                       {harnesses.map((harness) => (
-                        <label key={harness} className="relative cursor-pointer">
-                          <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => chooseHarness(harness)} />
-                          <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
-                            <HarnessLabel harness={harness} />
-                          </span>
-                        </label>
+                        <Segment key={harness} selected={draft.harness === harness} onClick={() => chooseHarness(harness)}>
+                          <HarnessLabel harness={harness} />
+                        </Segment>
                       ))}
-                    </div>
+                    </Segmented>
                   </>}
               </Row>
               <Row label="Model">
@@ -187,7 +188,9 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 ]}
                   onChange={(id) => {
                     const selected = modes.find((m) => m.id === id)
-                    if (selected) change({ mode: selected.mode, plan: !!selected.plan })
+                    if (!selected) return
+                    setModeChosen(true)
+                    change({ mode: selected.mode, plan: !!selected.plan })
                   }} />
               </Row>
               <Row label="Icon URL">
@@ -209,7 +212,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 </Button>
               </div>
               <textarea id={promptId} ref={promptRef} required value={draft.prompt} onChange={(e) => change({ prompt: e.target.value })} rows={4}
-                className={cn(inputClassName, 'h-auto py-2 leading-5', expanded ? 'min-h-0 flex-1 resize-none' : 'resize-y')}
+                className={cn(inputClassName, 'h-auto py-2 leading-5 md:h-auto', expanded ? 'min-h-0 flex-1 resize-none' : 'resize-y')}
                 placeholder="What should this agent do each time it wakes?" />
             </div>
             </div>}
@@ -221,7 +224,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           <DialogFooter>
             {onDelete && <Button variant="danger" className="mr-auto" disabled={saving} onClick={onDelete}>Delete agent</Button>}
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : 'Add'}</Button>
+            <Button type="submit" variant="primary" disabled={!valid || saving} aria-label={saving ? undefined : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : undefined}>{saving ? 'Saving…' : scheduleOnly || editing ? 'Save' : 'Add'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

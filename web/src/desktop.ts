@@ -35,6 +35,20 @@ export async function openExternal(url: string): Promise<void> {
   if (!res.ok) throw new Error(`the app answered ${res.status}`)
 }
 
+/**
+ * Saves a file through the app's own save dialog: the web view saves no downloads of its own
+ * on macOS. Resolves false when the person cancelled.
+ */
+export async function saveFile(name: string, bytes: Uint8Array): Promise<boolean> {
+  const res = await fetch(`/desktop/save?name=${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/octet-stream' },
+    body: bytes as BodyInit,
+  })
+  if (!res.ok) throw new Error((await res.text()).trim() || `the app answered ${res.status}`)
+  return ((await res.json()) as { saved: boolean }).saved
+}
+
 /** Opens a web page a link points at in the system browser. */
 export async function openLink(url: string): Promise<void> {
   const res = await fetch('/desktop/open-link', {
@@ -140,9 +154,81 @@ export async function controlPlane(): Promise<string | undefined> {
   }
 }
 
+/** Asks the app about itself now. The cached copy is for the server address, which does not change. */
+async function fetchSelf(): Promise<DesktopSelf | null> {
+  if (!isDesktop) return null
+  try {
+    const res = await fetch('/desktop/self', { headers: HEADER, cache: 'no-store' })
+    return res.ok ? ((await res.json()) as DesktopSelf) : null
+  } catch {
+    return null
+  }
+}
+
+/** The host agent on this computer, if it is enrolled. Asked afresh: it is installed and started while the app is open. */
+export async function localMachine(): Promise<{ deviceId: string; running: boolean } | null> {
+  const host = (await fetchSelf())?.host
+  if (!host?.deviceId) return null
+  return { deviceId: host.deviceId, running: host.running }
+}
+
 /** The machine this app runs on, by its device id, or undefined. */
 export async function thisMachine(): Promise<string | undefined> {
-  return (await desktopSelf())?.host?.deviceId
+  return (await localMachine())?.deviceId
+}
+
+/** Where an install of the host on this computer has got to (desktop/hostinstall.go). */
+export interface LocalHostJob {
+  phase: 'idle' | 'downloading' | 'approval' | 'installing' | 'ready' | 'error'
+  /** The device code to confirm, while the host is waiting for approval. */
+  userCode?: string
+  error?: string
+}
+
+/** The install in progress, or null outside the desktop app or when it cannot answer. */
+export async function localHostJob(): Promise<LocalHostJob | null> {
+  if (!isDesktop) return null
+  try {
+    const res = await fetch('/desktop/local-host', { headers: HEADER, cache: 'no-store' })
+    return res.ok ? ((await res.json()) as LocalHostJob) : null
+  } catch {
+    return null
+  }
+}
+
+/** Starts, resumes or cancels the install. The app chooses the binary and the command. */
+export async function localHostAct(action: 'install' | 'start' | 'cancel'): Promise<LocalHostJob> {
+  const res = await fetch('/desktop/local-host', {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  })
+  if (!res.ok) throw new Error(`the app answered ${res.status}`)
+  return (await res.json()) as LocalHostJob
+}
+
+/** Opens the device-approval page the app read from the host, in the system browser. */
+export async function openLocalHostSignIn(): Promise<void> {
+  const res = await fetch('/desktop/local-host', {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'open' }),
+  })
+  if (!res.ok) throw new Error(`the app answered ${res.status}`)
+}
+
+// Machines → Add a machine asks for the same wizard, including after Not now.
+const askLocal = new Set<() => void>()
+
+/** Opens the offer to install or start the host on this computer. */
+export function askLocalHost(): void {
+  for (const fn of askLocal) fn()
+}
+
+/** Calls fn when something asks for that offer; returns how to stop. */
+export function onAskLocalHost(fn: () => void): () => void {
+  askLocal.add(fn)
+  return () => askLocal.delete(fn)
 }
 
 /** What the app says of its window and of the person at the computer (desktop/window.go). */

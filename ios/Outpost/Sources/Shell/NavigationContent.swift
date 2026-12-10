@@ -29,6 +29,29 @@ struct NavigationContent: View {
     @AppStorage("outpost.sidebar.agentsCollapsed") private var agentsCollapsed = false
     @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
 
+    private var canStartSession: Bool { (app.activity.machines?.online ?? 0) > 0 }
+    private var noMachines: Bool { app.activity.machines?.total == 0 }
+    private static let addMachineHint = "Add a machine to start a session"
+
+    /// The Activity plus: usable with a machine online, and still there, with a reason, when there are none.
+    @ViewBuilder
+    private func activityPlus<V: View>(_ button: V) -> some View {
+        if canStartSession || noMachines {
+            button
+                .disabled(!canStartSession)
+                .accessibilityLabel("New session")
+                .accessibilityHint(noMachines ? Self.addMachineHint : "")
+                .help(noMachines ? "" : "Activity")
+                .overlay {
+                    if noMachines {
+                        Color.clear.contentShape(Rectangle())
+                            .help(Self.addMachineHint)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+
     private var sessions: [ActivityRow] {
         let open = app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent == nil }
         return inDrawer ? Array(open.prefix(10)) : open
@@ -308,16 +331,14 @@ struct NavigationContent: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(collapsed.wrappedValue ? "Show \(title)" : "Hide \(title)")
             }
-            if title == Destination.activity.title, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
-                Button { navigation.newSession = NewSessionModel(app: app) } label: {
+            if title == Destination.activity.title, !inDrawer {
+                activityPlus(Button { navigation.newSession = NewSessionModel(app: app) } label: {
                     OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
                         .frame(width: 20, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
                         .contentShape(Rectangle().inset(by: -8))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("New session")
-                .help("New session")
+                .buttonStyle(.plain))
             }
         }
         .padding(.horizontal, 8)
@@ -356,13 +377,11 @@ struct NavigationContent: View {
         .accessibilityLabel(destination.title)
         .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
         .overlay(alignment: .trailing) {
-            if !rail, destination == .activity, !inDrawer, (app.activity.machines?.online ?? 0) > 0 {
-                Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
+            if !rail, destination == .activity, !inDrawer {
+                activityPlus(Button { navigation.newSession = NewSessionModel(app: app) } label: { OPIcon.plus.view(size: 12) }
                     .opStyle(.outline, size: .iconSmall)
                     .foregroundStyle(c.mutedForeground)
-                    .padding(.trailing, 8)
-                    .accessibilityLabel("New session")
-                    .help("New session")
+                    .padding(.trailing, 8))
             }
         }
         .accessibilityAddTraits(active ? .isSelected : [])

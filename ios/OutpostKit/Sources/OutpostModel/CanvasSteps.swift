@@ -383,6 +383,76 @@ public struct PlanStep: Hashable, Sendable {
     }
 }
 
+/// An objective the agent works toward across turns (Grok's /goal): the goal item and its goal_end divider, as
+/// web/src/session/controls.tsx reads them.
+public enum GoalStep {
+    /// The goal's own state as a dot and a word. The word is the agent's: its status, or while the goal is active
+    /// the phase of the work. Every kind of pause reads "Paused". The item's status is its turn's, not the goal's.
+    public static func state(_ body: JSONValue) -> (tone: StatusTone, label: String) {
+        let status = body["status"]?.stringValue ?? ""
+        let phase = body["phase"]?.stringValue ?? ""
+        switch status {
+        case "active":
+            if body["verifying"] == .bool(true) || phase.hasPrefix("verif") { return (.accent, "Verifying") }
+            return (.accent, phase.isEmpty || phase == "idle" ? "Active" : worded(phase))
+        case "complete": return (.success, "Complete")
+        case "blocked": return (.danger, "Blocked")
+        case "budget_limited": return (.warning, "Budget limited")
+        default:
+            if status.hasSuffix("paused") { return (.muted, "Paused") }
+            let word = worded(status)
+            return (.muted, word.isEmpty ? "Unknown" : word)
+        }
+    }
+
+    /// One of the agent's own words as a label: budget_limited is "Budget limited".
+    public static func worded(_ word: String) -> String {
+        let w = word.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return w.prefix(1).uppercased() + w.dropFirst()
+    }
+
+    public struct Row: Hashable, Sendable {
+        public var label: String
+        public var value: String
+        public var mono: Bool
+    }
+
+    /// What the opened step lists: the objective in full, then only what the agent has counted.
+    public static func rows(_ body: JSONValue) -> [Row] {
+        func n(_ v: JSONValue?) -> Double { if case .number(let d)? = v, d > 0 { d } else { 0 } }
+        var rows = [Row(label: "Objective", value: body["objective"]?.stringValue ?? "", mono: false)]
+        let total = n(body["deliverables"]?["total"])
+        if total > 0 { rows.append(Row(label: "Deliverables", value: "\(Int(n(body["deliverables"]?["done"]))) of \(Int(total)) done", mono: false)) }
+        let worked = n(body["rounds"]?["worked"]), verified = n(body["rounds"]?["verified"])
+        if worked > 0 || verified > 0 { rows.append(Row(label: "Rounds", value: "\(Int(worked)) worked, \(Int(verified)) verified", mono: false)) }
+        if n(body["continuations"]) > 0 { rows.append(Row(label: "Continuations", value: String(Int(n(body["continuations"]))), mono: true)) }
+        if n(body["elapsedMs"]) > 0 { rows.append(Row(label: "Time", value: took(n(body["elapsedMs"])), mono: true)) }
+        let used = n(body["tokensUsed"]), budget = n(body["tokenBudget"])
+        if used > 0 || budget > 0 {
+            rows.append(Row(label: "Tokens", value: StepText.tokens(used) + (budget > 0 ? " of " + StepText.tokens(budget) : ""), mono: true))
+        }
+        return rows
+    }
+
+    /// How long the goal took: 48s, 8m 32s, 1h 05m.
+    public static func took(_ ms: Double) -> String {
+        let s = max(0, Int((ms / 1000).rounded()))
+        if s < 60 { return "\(s)s" }
+        let m = s / 60
+        func pad(_ n: Int) -> String { n < 10 ? "0\(n)" : String(n) }
+        return m < 60 ? "\(m)m \(pad(s % 60))s" : "\(m / 60)h \(pad(m % 60))m"
+    }
+
+    /// The divider's parts: "Goal complete", then the time and the turns the agent added, when there were any.
+    public static func end(_ body: JSONValue) -> (title: String, time: String?, turns: String?) {
+        let word = worded(body["end"]?.stringValue ?? "").lowercased()
+        var time: String?, turns: String?
+        if case .number(let ms)? = body["elapsedMs"], ms > 0 { time = took(ms) }
+        if let n = body["continuations"]?.intValue, n > 0 { turns = n == 1 ? "1 continuation" : "\(n) continuations" }
+        return ("Goal " + (word.isEmpty ? "ended" : word), time, turns)
+    }
+}
+
 /// An edit to one or more files, as its row reads it.
 public struct FileChangeStep: Hashable, Sendable {
     public struct Change: Hashable, Sendable {

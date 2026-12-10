@@ -1,90 +1,42 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, EllipsisVertical, LoaderCircle, Pencil, Power, Timer, X } from 'lucide-react'
-import { addDays, differenceInMinutes, format, isSameDay } from 'date-fns'
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { Pencil, Power, Timer, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { cancelWake, readSchedule, saveSchedule } from '../agents/profiles'
 import type { ScheduleState } from '../agents/schedule'
-import { triggerLists, type ScheduleTrigger, type WakeTrigger } from '../agents/triggers'
+import { triggerLists, when, type ScheduleTrigger, type WakeTrigger } from '../agents/triggers'
 import { useAgentEditor } from '../agents/useAgentEditor'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SessionIcon } from '../components/HarnessIcon'
-import { ListCard, ListEmpty, ListRows } from '../components/ListCard'
+import { ListCard, ListEmpty, PageRow, RowColumn, RowGroup, RowMenu } from '../components/ListCard'
 import { PageHeader } from '../components/PageHeader'
 import { Switch } from '../components/SettingsList'
 import { cn } from '../lib'
 import { listRelayHosts, listTimers, machineLabel, type TimerSummary } from '../outpost/hosts'
 import { refusal } from '../outpost/sessions'
 import { useActivity, type Activity, type ActivityRow } from '../session/activity'
-import { Button } from '../ui/components/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { rowKey } from '../session/rowKey'
+import { DropdownMenuItem } from '../ui/components/dropdown-menu'
 
 type Host = Activity['hosts'][number]
 type Source = { row: ActivityRow; host: Host }
-const keyOf = (row: ActivityRow) => row.hostId + '/' + row.session.id
 
-/** A time as a row shows it: "in 25 minutes", "today 14:00", "tomorrow 09:00", "Fri 10:00". */
-export function when(at: Date, now = new Date()): string {
-  const minutes = differenceInMinutes(at, now)
-  if (minutes < 1) return 'due now'
-  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? '' : 's'}`
-  const clock = format(at, 'HH:mm')
-  if (isSameDay(at, now)) return `today ${clock}`
-  if (isSameDay(at, addDays(now, 1))) return `tomorrow ${clock}`
-  if (minutes < 6 * 24 * 60) return `${format(at, 'EEE')} ${clock}`
-  return format(at, 'd MMM HH:mm')
-}
-
-function Group({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+/** A group that starts open. Which are folded matters to nothing else, so each keeps it. */
+function Group(props: { label: string; count: number; children: ReactNode }) {
   const [open, setOpen] = useState(true)
-  return (
-    <section aria-label={label}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
-        {label}
-        <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
-      </button>
-      {open && <ListRows className="@container/triggers -mx-2 divide-border/60 md:-mx-3">{children}</ListRows>}
-    </section>
-  )
+  return <RowGroup {...props} open={open} onToggle={() => setOpen(!open)} />
 }
 
-/** A list row after the Agents page: on the page, not in a card; hairline dividers; actions in a kebab menu; dimmed when off. */
-function Row({ mark, title, sub, machine, time, control, menu, onOpen, dim }: {
-  mark: ReactNode; title: string; sub?: ReactNode; machine?: string; time: string; control?: ReactNode; menu?: ReactNode; onOpen?: () => void; dim?: boolean
+/** A trigger's row: whose it is, where and when, with a cell each for the switch and the menu. Dimmed when off. */
+function Row({ title, machine, time, dim, ...slots }: Pick<ComponentProps<typeof PageRow>, 'mark' | 'sub' | 'control' | 'menu' | 'onOpen'> & {
+  title: string; machine?: string; time: string; dim?: boolean
 }) {
-  const body = <>
-    {mark}
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-sm font-semibold">{title}</span>
-      {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
-      <span className="block truncate text-xs text-faint-foreground @min-[700px]/triggers:hidden">{machine ? `${machine} · ${time}` : time}</span>
-    </span>
-    <span className="hidden min-w-0 flex-1 truncate text-sm text-muted-foreground @min-[700px]/triggers:block">{machine}</span>
-    <span className="hidden w-36 shrink-0 font-mono text-xs text-muted-foreground @min-[700px]/triggers:block">{time}</span>
-  </>
-  const cls = cn('flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left @min-[700px]/triggers:min-h-[67px]', dim && 'opacity-60')
   return (
-    <div className="flex items-center pr-1 hover:bg-elevated focus-within:bg-elevated">
-      {onOpen
-        ? <button type="button" onClick={onOpen} aria-label={`Edit ${title}'s schedule`} className={cn(cls, 'cursor-pointer focus-visible:-outline-offset-2')}>{body}</button>
-        : <div className={cls}>{body}</div>}
-      <span className="flex w-10 shrink-0 justify-end">{control}</span>
-      <span className="grid w-11 shrink-0 place-items-center">{menu}</span>
-    </div>
-  )
-}
-
-function Menu({ title, busy, children }: { title: string; busy?: boolean; children: ReactNode }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${title}`} disabled={busy}>
-          {busy ? <LoaderCircle className="animate-spin" /> : <EllipsisVertical />}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11">{children}</DropdownMenuContent>
-    </DropdownMenu>
+    <PageRow cells {...slots} title={title} label={`Edit ${title}'s schedule`} dim={dim ? 'main' : undefined}
+      narrow={machine ? `${machine} · ${time}` : time}
+      columns={<>
+        <RowColumn>{machine}</RowColumn>
+        <RowColumn fixed className="w-36 font-mono">{time}</RowColumn>
+      </>} />
   )
 }
 
@@ -97,7 +49,7 @@ export function TriggersPage() {
     const host = hosts.find((h) => h.hostId === row.hostId)
     return row.session.agent && host?.manageSchedules && !row.stale ? [{ row, host }] : []
   }), [rows, hosts])
-  const sourceKeys = sources.map((s) => keyOf(s.row)).sort().join(',')
+  const sourceKeys = sources.map((s) => rowKey(s.row)).sort().join(',')
   const [states, setStates] = useState<Record<string, ScheduleState>>({})
   const [read, setRead] = useState(false)
   const [busy, setBusy] = useState<string>()
@@ -106,7 +58,7 @@ export function TriggersPage() {
 
   const readOne = useCallback(async ({ row }: Source) => {
     const state = await readSchedule(row.hostId, row.session.id)
-    setStates((current) => ({ ...current, [keyOf(row)]: state }))
+    setStates((current) => ({ ...current, [rowKey(row)]: state }))
   }, [])
 
   // Each agent's machine is asked for its schedule and wakes; nothing of them is kept here or sent
@@ -114,7 +66,7 @@ export function TriggersPage() {
   useEffect(() => {
     let live = true
     const load = async () => {
-      const read = await Promise.allSettled(sources.map(async (s) => [keyOf(s.row), await readSchedule(s.row.hostId, s.row.session.id)] as const))
+      const read = await Promise.allSettled(sources.map(async (s) => [rowKey(s.row), await readSchedule(s.row.hostId, s.row.session.id)] as const))
       if (!live) return
       setStates(Object.fromEntries(read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))))
       setRead(true)
@@ -140,8 +92,8 @@ export function TriggersPage() {
   }, [readable])
 
   const { schedules, wakes } = useMemo(() => triggerLists(sources.flatMap((s) => {
-    const state = states[keyOf(s.row)]
-    return state ? [{ row: s, key: keyOf(s.row), agent: s.row.title, state }] : []
+    const state = states[rowKey(s.row)]
+    return state ? [{ row: s, key: rowKey(s.row), agent: s.row.title, state }] : []
   })), [sources, states])
 
   const editor = useAgentEditor(undefined, () => void Promise.allSettled(sources.map(readOne)))
@@ -197,10 +149,10 @@ export function TriggersPage() {
                   <Switch label={`${row.title}'s schedule ${s.paused ? 'paused' : 'active'}`} on={!s.paused}
                     disabled={!host.pauseSchedules || busy === s.key} onChange={(on) => void setPaused(s, !on)} />
                 </span>}
-                menu={<Menu title={row.title} busy={busy === s.key || editor.opening === keyOf(row)}>
+                menu={<RowMenu title={row.title} busy={busy === s.key || editor.opening === rowKey(row)}>
                   <DropdownMenuItem onSelect={() => void editor.edit(row, host, 'Schedule')}><Pencil /> Edit</DropdownMenuItem>
-                  <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => setConfirm({ kind: 'off', item: s })}><Power /> Turn off</DropdownMenuItem>
-                </Menu>} />
+                  <DropdownMenuItem danger onSelect={() => setConfirm({ kind: 'off', item: s })}><Power /> Turn off</DropdownMenuItem>
+                </RowMenu>} />
             )
           })}
         </Group>
@@ -212,9 +164,9 @@ export function TriggersPage() {
             return (
               <Row key={w.key} mark={mark(row)} title={row.title} machine={row.machine} time={when(w.at)}
                 sub={w.message || <span className="italic">Fixed reminder</span>}
-                menu={<Menu title={row.title} busy={busy === w.key}>
-                  <DropdownMenuItem className="text-danger [&_svg]:text-danger" onSelect={() => setConfirm({ kind: 'wake', item: w })}><X /> Cancel wake</DropdownMenuItem>
-                </Menu>} />
+                menu={<RowMenu title={row.title} busy={busy === w.key}>
+                  <DropdownMenuItem danger onSelect={() => setConfirm({ kind: 'wake', item: w })}><X /> Cancel wake</DropdownMenuItem>
+                </RowMenu>} />
             )
           })}
         </Group>

@@ -34,6 +34,8 @@ Open the three-dot menu on an Activity row. **Pin to top** keeps the session abo
 
 When available, **Fork…** starts another conversation from the session’s current history. **Mark complete** and **Reopen** are in the same menu. See [forks](/docs/session-canvas/) and [finishing a session](/docs/tasks-and-subagents/#finish-a-session).
 
+To clear old completed conversations, choose a retention period under **Preferences → Completed sessions**. The default keeps them. See [automatic deletion and worktree cleanup](/docs/tasks-and-subagents/#delete-completed-sessions-automatically) before changing it.
+
 ## Set a reminder for yourself
 
 In the Activity row menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.

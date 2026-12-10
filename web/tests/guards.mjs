@@ -61,7 +61,7 @@ export const checkRelay = () => {}
  * the server's switches; desktop is the machine the desktop app says it runs on, when the page
  * is to be the desktop app's.
  */
-async function world(context, { prefs, machines, features = {}, desktop, controlPlane }) {
+async function world(context, { prefs, machines, features = {}, desktop, controlPlane, desktopApp, hostRunning }) {
   const sent = []
   let revision = prefs.mcpRevision ?? 1
   await context.exposeFunction('__machine', (hostId, method, params) => {
@@ -89,12 +89,13 @@ async function world(context, { prefs, machines, features = {}, desktop, control
     const res = await route.fetch()
     await route.fulfill({ response: res, body: (await res.text()) + `\nimport * as __hosts from '/src/outpost/hosts.ts'\nimport * as __shapes from '/src/outpost/shapes.ts'\nwindow.__hosts = __hosts\nwindow.__shapes = __shapes\n` })
   })
-  if (desktop) {
+  if (desktop || desktopApp) {
     await context.route(/\/(machines|preferences)$/, async (route) => {
       const res = await route.fetch()
       await route.fulfill({ response: res, body: (await res.text()).replace('<head>', '<head><meta name="outpost-desktop" content="1">') })
     })
-    await context.route('**/desktop/self', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 't', os: 'linux', arch: 'x64', ...(controlPlane && { controlPlane }), host: { deviceId: desktop, running: true, hostKey: 'ab'.repeat(32) } }) }))
+    const host = desktop ? { deviceId: desktop, running: hostRunning !== false, hostKey: 'ab'.repeat(32) } : undefined
+    await context.route('**/desktop/self', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 't', os: 'linux', arch: 'amd64', ...(controlPlane && { controlPlane }), ...(host && { host }) }) }))
   }
   await context.route('**/api/v1/**', async (route) => {
     const req = route.request()
@@ -836,9 +837,70 @@ for (engine of engines) {
       await dialog.waitFor()
       await settle(page)
       const said = await dialog.innerText()
-      if (controlPlane) ok('desktop: the install command names the server', said.includes('curl -fsSL https://outpost.example/install.sh | sh') && !said.includes('127.0.0.1'), said)
-      else ok('desktop: with no server named, no command is given', !said.includes('curl') && !said.includes('127.0.0.1'), said)
+      if (controlPlane) {
+        ok('desktop: the install command names the server', said.includes('curl -fsSL https://outpost.example/install.sh | sh') && !said.includes('127.0.0.1'), said)
+        await dialog.getByRole('button', { name: 'Windows' }).click()
+        const windows = await dialog.innerText()
+        ok('desktop: the Windows command names the server', windows.includes('irm https://outpost.example/install.ps1 | iex') && !windows.includes('127.0.0.1') && windows.includes('Run this in PowerShell'), windows)
+      } else ok('desktop: with no server named, no command is given', !said.includes('curl') && !said.includes('irm') && !said.includes('127.0.0.1'), said)
       if (shots && engine === engines[0]) await page.screenshot({ path: join(shots, `8-desktop-add-machine-${controlPlane ? 'server' : 'none'}-dark.png`) })
+      await context.close()
+    }
+
+    // ---- this computer has no host: offer to install it, then its own device approval ----
+    {
+      const context = await browser.newContext()
+      await world(context, { prefs: {}, machines: {}, desktopApp: true, controlPlane: 'https://outpost.example' })
+      let phase = 'idle'
+      await context.route('**/desktop/local-host', async (route) => {
+        if (route.request().method() === 'POST') {
+          const action = JSON.parse(route.request().postData() || '{}').action
+          if (action === 'install') phase = 'approval'
+          else if (action === 'open') phase = 'installing'
+          else if (action === 'cancel') phase = 'idle'
+        } else if (phase === 'installing') phase = 'ready'
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ phase, ...(phase === 'approval' && { userCode: 'ABCD-1234' }) }) })
+      })
+      const page = await context.newPage()
+      await page.goto(base + '/machines')
+      const offer = page.getByRole('dialog', { name: 'Install on this computer' })
+      await offer.waitFor()
+      ok('desktop: a computer with no host is offered an install', (await offer.innerText()).includes('No administrator rights'))
+      if (shots && engine === engines[0]) await page.screenshot({ path: join(shots, '9-local-host-install-dark.png') })
+      await offer.getByRole('button', { name: 'Not now' }).click()
+      await offer.waitFor({ state: 'hidden' })
+      await page.reload()
+      await page.getByRole('button', { name: 'Add a machine' }).waitFor()
+      await settle(page)
+      ok('desktop: Not now is remembered', (await page.getByRole('dialog').count()) === 0)
+      await page.getByRole('button', { name: 'Add a machine' }).click()
+      const add = page.getByRole('dialog', { name: 'Add a machine' })
+      await add.getByRole('button', { name: 'Install on this computer' }).click()
+      await offer.waitFor()
+      await offer.getByRole('button', { name: 'Install', exact: true }).click()
+      const signingIn = page.getByRole('dialog', { name: 'Sign in this computer' })
+      await signingIn.getByText('ABCD-1234').waitFor()
+      const signing = await signingIn.innerText()
+      ok('desktop: this computer approves itself with the device code', signing.includes('new device') && signing.includes('ABCD-1234'))
+      if (shots && engine === engines[0]) await page.screenshot({ path: join(shots, '9-local-host-signin-dark.png') })
+      await signingIn.getByRole('button', { name: 'Open the sign-in page' }).click()
+      const ready = page.getByRole('dialog', { name: 'This computer is ready' })
+      await ready.waitFor()
+      ok('desktop: the ready step names the pairing sign-in', (await ready.innerText()).includes('encryption key'))
+      if (shots && engine === engines[0]) await page.screenshot({ path: join(shots, '9-local-host-ready-dark.png') })
+      await ready.getByRole('button', { name: 'Done' }).click()
+      await context.close()
+    }
+
+    {
+      const context = await browser.newContext()
+      await world(context, { prefs: {}, machines: { studio: { name: 'studio', mcp: state('off') } }, desktop: 'studio', hostRunning: false })
+      const page = await context.newPage()
+      await page.goto(base + '/machines')
+      const start = page.getByRole('dialog', { name: 'Start the host on this computer' })
+      await start.waitFor()
+      ok('desktop: an installed host that is not running is offered a start', await start.getByRole('button', { name: 'Start', exact: true }).isVisible())
+      await start.getByRole('button', { name: 'Not now' }).click()
       await context.close()
     }
   }

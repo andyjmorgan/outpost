@@ -25,80 +25,13 @@
   }
 }
 
-/* andrewmorgan.ai brand tokens (Obsidian: Projects/Andrewmorgan.ai/Brand & Style Guide), shared
-   with the sandbox and chalk. Sage is the identity colour; status hues are desaturated so they
-   never compete with it. The light theme is warm off-white, the dark theme graphite. */
-/* The accent is the family's Sage, in the values mesh uses. */
+/* Boring: plain black and white. Zinc neutrals on white in light, neutrals on true black in
+   dark; the .dark class on <html> switches between them. Sage is the one brand hue kept, for the
+   primary action, the input focus, links and the on switch. Status hues are saturated against
+   the neutral ground, and always come with a dot, a word or an icon. Every text colour reaches
+   4.5:1 on background, card, elevated and the sidebar; faint-foreground is still the quietest. */
 :root {
   /* The terminal: its own colours, as on iOS (TerminalPalette.swift). */
-  --term: #f6f7f4;
-  --term-foreground: #1e2622;
-  --term-selection: #cfdcd3;
-  --term-caret: #4e7358;
-  --term-chrome: #eef1ec;
-  --term-chrome-foreground: #1e2622;
-  --term-chrome-muted: #5b6b63;
-  --term-hairline: #dce2dd;
-  --term-note: #7d8a83;
-  --background: #f5f7f4;
-  --foreground: #172033;
-  --card: #ffffff;
-  --elevated: #eef2ee;
-  --sidebar: #eef2ee;
-  --code: #edf0ed;
-  --code-foreground: #26352d;
-  --border: #dce2dd;
-  --border-strong: #c3ccc5;
-  --muted-foreground: #56635d;
-  --faint-foreground: #7b867f;
-  --accent: #4f735d;
-  --accent-strong: #42634f;
-  --accent-subtle: #e5ece7;
-  --on-accent: #ffffff;
-  --success: #39755c;
-  --warning: #9a6b2f;
-  --danger: #a94e52;
-  --info: #496f8f;
-  --plum: #7a5c85;
-  color-scheme: light;
-}
-.dark {
-  --term: #0b0f13;
-  --term-foreground: #d7ddd8;
-  --term-selection: #39453f;
-  --term-caret: #8fb59a;
-  --term-chrome: #111821;
-  --term-chrome-foreground: #f1f5f9;
-  --term-chrome-muted: #90a1b9;
-  --term-hairline: #28322e;
-  --term-note: #62748e;
-  --background: #0b0f13;
-  --foreground: #f2f5f1;
-  --card: #111821;
-  --elevated: #182029;
-  --sidebar: #111821;
-  --code: #151c22;
-  --code-foreground: #cfd8d1;
-  --border: #28322e;
-  --border-strong: #39453f;
-  --muted-foreground: #aab4ae;
-  --faint-foreground: #7e8983;
-  --accent: #76947d;
-  --accent-strong: #86a18d;
-  --accent-subtle: #1e3026;
-  --on-accent: #111821;
-  --success: #69a487;
-  --warning: #c99a5a;
-  --danger: #d6787c;
-  --info: #78a0be;
-  --plum: #a88bb3;
-  color-scheme: dark;
-}
-
-/* Boring: a plain black-and-white palette (zinc on white, neutral on true black,
-   Outpost's sage for actions). Chosen in Preferences; set as data-palette on <html>.
-   Light and dark still follow the .dark class. */
-[data-palette='boring'] {
   --term: #ffffff;
   --term-foreground: #111111;
   --term-selection: #d9d9d9;
@@ -107,7 +40,7 @@
   --term-chrome-foreground: #111111;
   --term-chrome-muted: #666666;
   --term-hairline: #e5e5e5;
-  --term-note: #999999;
+  --term-note: #707070;
   --background: #fcfcfc;
   --foreground: #18181b;
   --card: #ffffff;
@@ -117,19 +50,20 @@
   --code-foreground: #18181b;
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
-  --muted-foreground: #71717a;
-  --faint-foreground: #a1a1aa;
+  --muted-foreground: #696971;
+  --faint-foreground: #6e6e76;
   --accent: #4f735d;
   --accent-strong: #42634f;
   --accent-subtle: #e5ece7;
   --on-accent: #ffffff;
-  --success: #059669;
-  --warning: #d97706;
-  --danger: #dc2626;
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #c81e1e;
   --info: #2563eb;
-  --plum: #c026d3;
+  --plum: #a21caf;
+  color-scheme: light;
 }
-[data-palette='boring'].dark {
+.dark {
   --term: #000000;
   --term-foreground: #e5e5e5;
   --term-selection: #3a3a3a;
@@ -138,7 +72,7 @@
   --term-chrome-foreground: #ffffff;
   --term-chrome-muted: #8a8a8a;
   --term-hairline: #262626;
-  --term-note: #6b6b6b;
+  --term-note: #7a7a7a;
   --background: #000000;
   --foreground: #f5f5f5;
   --card: #111111;
@@ -149,7 +83,7 @@
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.16);
   --muted-foreground: #a3a3a3;
-  --faint-foreground: #737373;
+  --faint-foreground: #858585;
   --accent: #76947d;
   --accent-strong: #86a18d;
   --accent-subtle: #1a2a20;
@@ -159,6 +93,7 @@
   --danger: #f87171;
   --info: #60a5fa;
   --plum: #e879f9;
+  color-scheme: dark;
 }
 
 /* Utilities on the tokens (bg-accent, text-danger/80, border-border, …). "-strong" is the

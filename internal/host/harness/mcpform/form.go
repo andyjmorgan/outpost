@@ -19,6 +19,12 @@ type Form struct {
 	fields    map[string]field
 }
 
+// Options are what a form can be answered with: sent, refused, or put aside. How each is said
+// to the agent is the harness's own.
+func Options() []session.Option {
+	return []session.Option{{Decision: "accept", Label: "Submit"}, {Decision: "decline", Label: "Decline"}, {Decision: "cancel", Label: "Cancel"}}
+}
+
 // option is one choice of an enum given as {const, title}.
 type option struct {
 	Const string `json:"const"`

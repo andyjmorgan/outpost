@@ -28,6 +28,16 @@ export const OPEN_TIMEOUT_MS = 15000
 // The most bytes in flight on a stream past the machine's last stream.ack (wire.StreamWindow).
 const STREAM_WINDOW = 1024 * 1024
 
+/** What is still to go out on one of the host's inbound streams. */
+interface Outbound {
+  acked: number
+  sent: number
+  end: number
+  waiting: Uint8Array[]
+  /** Send stream.eof once waiting is empty. */
+  eof: boolean
+}
+
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
@@ -183,7 +193,8 @@ export class HostConnection {
   private closeListeners = new Set<(reason: string) => void>()
   // Streams this side writes: what the machine has acknowledged, what has been sent, and what
   // waits for the window to open.
-  private outbound = new Map<number, { acked: number; sent: number; end: number; waiting: Uint8Array[] }>()
+  private outbound = new Map<number, Outbound>()
+  private ackWatchers = new Map<number, (acked: number) => void>()
 
   private constructor(
     private wire: Wire,
@@ -329,6 +340,7 @@ export class HostConnection {
         const o = this.outbound.get(m.params.channel)
         if (o && m.params.offset > o.acked) {
           o.acked = m.params.offset
+          this.ackWatchers.get(m.params.channel)?.(o.acked)
           this.flushStream(m.params.channel, o)
         }
         return
@@ -426,18 +438,41 @@ export class HostConnection {
    */
   writeStream(channel: number, offset: number, bytes: Uint8Array): number {
     let o = this.outbound.get(channel)
-    if (!o || o.end !== offset) this.outbound.set(channel, (o = { acked: offset, sent: offset, end: offset, waiting: [] }))
+    if (!o || o.end !== offset) this.outbound.set(channel, (o = { acked: offset, sent: offset, end: offset, waiting: [], eof: false }))
     for (let off = 0; off < bytes.length; off += STREAM_CHUNK) o.waiting.push(bytes.slice(off, off + STREAM_CHUNK))
     o.end += bytes.length
     this.flushStream(channel, o)
     return o.end
   }
 
-  private flushStream(channel: number, o: { acked: number; sent: number; waiting: Uint8Array[] }) {
+  /**
+   * Ends one of the host's inbound streams once everything written to it has gone out: the
+   * stream.eof waits behind the data still held back by the window.
+   */
+  endStream(channel: number, offset: number) {
+    let o = this.outbound.get(channel)
+    if (!o || o.end !== offset) this.outbound.set(channel, (o = { acked: offset, sent: offset, end: offset, waiting: [], eof: false }))
+    o.eof = true
+    this.flushStream(channel, o)
+  }
+
+  /** Calls fn with the offset the machine has acknowledged on an outbound stream, as it grows. */
+  onStreamAck(channel: number, fn: (acked: number) => void): () => void {
+    this.ackWatchers.set(channel, fn)
+    return () => {
+      if (this.ackWatchers.get(channel) === fn) this.ackWatchers.delete(channel)
+    }
+  }
+
+  private flushStream(channel: number, o: Outbound) {
     while (o.waiting.length > 0 && o.sent + o.waiting[0].length - o.acked <= STREAM_WINDOW) {
       const part = o.waiting.shift()!
       this.notify('stream.data', { channel, offset: o.sent, data: toBase64(part) })
       o.sent += part.length
+    }
+    if (o.eof && o.waiting.length === 0) {
+      o.eof = false
+      this.notify('stream.eof', { channel, offset: o.sent })
     }
   }
 

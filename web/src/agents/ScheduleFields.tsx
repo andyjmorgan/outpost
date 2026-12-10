@@ -37,7 +37,7 @@ function Wakes({ state, removed, onRemove }: { state: ScheduleState; removed: st
   if (!wakes.length) return null
   return <div className="space-y-1.5">
     <h3 className="text-[13px] font-medium">Wakes</h3>
-    <ul aria-label="Wakes" className="divide-y divide-border rounded-lg border border-border">
+    <ul aria-label="Wakes" className="divide-y divide-border rounded-xl border border-border">
       {wakes.map(w => <li key={w.id || w.at} className="flex items-start gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <time dateTime={w.at} className="block text-xs text-muted-foreground">{localTime(w.at)}</time>
@@ -64,26 +64,26 @@ export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRe
   const hours = Number(draft.hours)
   const step = (amount: number) => change({ hours: String(Math.max(1, (Number.isSafeInteger(hours) ? hours : 0) + amount)) })
   return <>
-    <div className="divide-y divide-border rounded-lg border border-border">
+    <div className="divide-y divide-border rounded-xl border border-border">
       <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
       {draft.kind === 'interval' && <Row label="Interval">
         <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-lg border border-border-strong">
-            <Button variant="ghost" size="icon" className="h-10 w-9" aria-label="Fewer hours" disabled={hours <= 1} onClick={() => step(-1)}><Minus /></Button>
+          <div className="flex items-center rounded-lg border border-border bg-elevated transition-[border-color,box-shadow] duration-150 has-[input:focus]:border-accent has-[input:focus]:ring-[3px] has-[input:focus]:ring-accent/15">
+            <Button variant="ghost" size="icon" className="size-[42px] md:size-[30px]" aria-label="Fewer hours" disabled={hours <= 1} onClick={() => step(-1)}><Minus /></Button>
             <input aria-label="Interval in hours" required inputMode="numeric" pattern="[0-9]+" value={draft.hours}
-              className="h-10 w-12 border-x border-border bg-background px-1 text-center text-base tabular-nums" onChange={e => change({ hours: e.target.value })} />
-            <Button variant="ghost" size="icon" className="h-10 w-9" aria-label="More hours" onClick={() => step(1)}><Plus /></Button>
+              className="h-[42px] w-12 border-x border-border bg-transparent px-1 text-center text-[13px] tabular-nums outline-none md:h-[30px]" onChange={e => change({ hours: e.target.value })} />
+            <Button variant="ghost" size="icon" className="size-[42px] md:size-[30px]" aria-label="More hours" onClick={() => step(1)}><Plus /></Button>
           </div>
           <span>{hours === 1 ? 'hour' : 'hours'}</span>
         </div>
       </Row>}
       {draft.kind === 'interval' && <ScheduleDate date={draft.date} onChange={date => change({ date })} />}
       {draft.kind !== 'off' && <Row label="Time" hint={daily ? undefined : localZone}>
-        <label className="flex h-10 items-center gap-2 rounded-lg border border-border-strong px-2.5 focus-within:outline-2 focus-within:outline-accent">
+        <label className="flex h-11 items-center gap-2 rounded-lg border border-border bg-elevated transition-[border-color,box-shadow] duration-150 px-2.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15 md:h-8">
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
           <input aria-label="Time" required autoComplete="off" spellCheck={false} value={time} onChange={e => changeTime(e.target.value)}
             onBlur={() => { const normalized = clockTime(time); if (normalized) changeTime(normalized) }}
-            className="w-[7ch] bg-transparent text-base tabular-nums outline-none" />
+            className="w-[7ch] bg-transparent text-[13px] tabular-nums outline-none" />
         </label>
       </Row>}
       {daily && <Row label="Time zone"><Pick label="Time zone" value={draft.zone} options={[...new Set([draft.zone, localZone, 'UTC', ...zones])].map(s => [s, s])} onChange={zone => change({ zone })} /></Row>}

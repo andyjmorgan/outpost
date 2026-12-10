@@ -117,14 +117,15 @@ export function Agents({
       {!panel && <div role="tablist" aria-label="What is running beside the conversation" className="flex shrink-0 gap-1 border-b border-border px-3">
         {(
           [
-            ['agents', 'Sub-agents', totalAgents],
-            ['jobs', 'Background tasks', tasks.length],
+            ['agents', 'Sub-agents', 'Sub-agents', totalAgents],
+            ['jobs', 'Tasks', 'Background tasks', tasks.length],
           ] as const
-        ).map(([id, name, count]) => (
+        ).map(([id, name, full, count]) => (
           <button
             key={id}
             type="button"
             role="tab"
+            aria-label={`${full} ${count}`}
             aria-selected={shown === id}
             onClick={() => setOpen(id)}
             className={cn(
@@ -161,7 +162,7 @@ export function Agents({
           </li>
         ))}
         {recentAgents.length > 0 && (
-          <li className="px-4 pb-1 pt-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-faint-foreground">Just finished</li>
+          <li className="px-4 pb-1 pt-2.5 text-[11px] font-medium text-faint-foreground">Just finished</li>
         )}
         {recentAgents.map(({ task: t, at }) => (
           <li key={t.id} data-testid="task-ended" className="p-2">
@@ -179,7 +180,7 @@ export function Agents({
           there were) and background tasks. Each half opens the panel on its own tab. */}
       <div
         data-testid="agents-pill"
-        className={cn('absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border bg-card text-[11px] font-medium shadow-lg', failure ? 'border-danger' : 'border-border')}
+        className={cn('absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-lg border bg-card text-[11px] font-medium shadow-lg', failure ? 'border-danger' : 'border-border')}
       >
         {totalAgents > 0 && (
           <button

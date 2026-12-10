@@ -8,25 +8,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
+	"github.com/andyjmorgan/outpost/internal/host/harness/harnesstest"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/testdir"
 )
 
 func fixture(t *testing.T, extra ...string) *Adapter {
 	t.Helper()
-	bin, err := filepath.Abs("testdata/fakecli")
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := append([]string{"PATH=" + bin + ":/bin:/usr/bin", "HOME=" + testdir.New(t)}, extra...)
-	return &Adapter{Env: func() []string { return env }, OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape: %s", where) }}
+	return &Adapter{Env: harnesstest.Env(t, "testdata/fakecli", extra...), OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape: %s", where) }}
 }
 
 // connect opens s and reads the session's identity.
@@ -35,107 +32,17 @@ func connect(t *testing.T, a *Adapter, s session.Session) session.Runtime {
 	if s.Cwd == "" {
 		s.Cwd = testdir.New(t)
 	}
-	rt, err := a.Open(t.Context(), s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		rt.Close()
-		<-rt.Done()
-		for range rt.Events() {
-		}
-	})
-	if e := next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID == "" {
+	rt := harnesstest.Open(t, a, s)
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil || *e.NativeSessionID == "" {
 		t.Fatalf("missing identity: %+v", e)
 	}
 	return rt
 }
 
-func next(t *testing.T, rt session.Runtime) session.AdapterEvent {
-	t.Helper()
-	select {
-	case e, ok := <-rt.Events():
-		if !ok {
-			t.Fatal("early exit")
-		}
-		return e
-	case <-time.After(5 * time.Second):
-		t.Fatal("missing event")
-		return session.AdapterEvent{}
-	}
-}
-
-// turn sends text and returns the turn's events, up to and including its end.
-func turn(t *testing.T, rt session.Runtime, text string) []session.AdapterEvent {
-	t.Helper()
-	if err := rt.StartTurn(session.TurnInput{Text: text}); err != nil {
-		t.Fatal(err)
-	}
-	return rest(t, rt, true)
-}
-
-// rest reads to the end of the turn. start says the turn's start has not been read yet.
-func rest(t *testing.T, rt session.Runtime, start bool) []session.AdapterEvent {
-	t.Helper()
-	var events []session.AdapterEvent
-	for {
-		e := next(t, rt)
-		switch {
-		case start:
-			if e.Kind != session.EventTurnStarted {
-				t.Fatalf("turn did not start: %+v", e)
-			}
-			start = false
-			continue
-		case e.Kind == session.EventTurnStarted, e.Kind == session.EventExit:
-			t.Fatalf("turn did not end: %+v", e)
-		}
-		events = append(events, e)
-		if e.Kind == session.EventTurnEnded {
-			return events
-		}
-	}
-}
-
-// until reads events up to the first one want accepts.
-func until(t *testing.T, rt session.Runtime, want func(session.AdapterEvent) bool) session.AdapterEvent {
-	t.Helper()
-	for {
-		if e := next(t, rt); want(e) {
-			return e
-		} else if e.Kind == session.EventTurnEnded || e.Kind == session.EventExit {
-			t.Fatalf("the turn ended first: %+v", e)
-		}
-	}
-}
-
-// saidIn is the assistant text completed in events.
-func saidIn(events []session.AdapterEvent) string {
-	var b strings.Builder
-	for _, e := range events {
-		if e.Item != nil && e.Item.Type == "assistant_message" && e.Item.Status == session.ItemCompleted {
-			var body struct{ Text string }
-			_ = json.Unmarshal(e.Item.Body, &body)
-			b.WriteString(body.Text)
-		}
-	}
-	return b.String()
-}
-
 // items is the last state of each item in events as "type status body", in the order the
 // items first appeared, with text and reasoning left out.
 func items(events []session.AdapterEvent) (order []string, last map[string]string) {
-	last = map[string]string{}
-	for _, e := range events {
-		if e.Item == nil || e.Item.Type == "assistant_message" || e.Item.Type == "reasoning" {
-			continue
-		}
-		if _, seen := last[e.Item.Key]; !seen {
-			order = append(order, e.Item.Key)
-		}
-		last[e.Item.Key] = e.Item.Type + " " + e.Item.Status + " " + string(e.Item.Body)
-	}
-	return order, last
+	return harnesstest.Items(events, "assistant_message", "reasoning")
 }
 
 func end(t *testing.T, events []session.AdapterEvent) session.AdapterEvent {
@@ -150,11 +57,11 @@ func end(t *testing.T, events []session.AdapterEvent) session.AdapterEvent {
 // report asks the stand-in what state its session is in.
 func report(t *testing.T, rt session.Runtime) string {
 	t.Helper()
-	events := turn(t, rt, "report")
+	events := harnesstest.Turn(t, rt, "report")
 	if e := end(t, events); e.Status != session.TurnCompleted {
 		t.Fatalf("report: %+v", e)
 	}
-	return saidIn(events)
+	return harnesstest.Said(events)
 }
 
 func TestOpenResumeAndSignedOut(t *testing.T) {
@@ -170,10 +77,10 @@ func TestOpenResumeAndSignedOut(t *testing.T) {
 		t.Fatalf("inspect: %+v %v", details, err)
 	}
 	// The session's instructions are Grok's rules; without any, what every harness is told.
-	if got := saidIn(turn(t, rt, "rules")); got != "Be brief." {
+	if got := harnesstest.Said(harnesstest.Turn(t, rt, "rules")); got != "Be brief." {
 		t.Fatalf("rules: %q", got)
 	}
-	if got := saidIn(turn(t, connect(t, a, session.Session{Mode: session.ModeAsk}), "rules")); got != session.ClientNotes {
+	if got := harnesstest.Said(harnesstest.Turn(t, connect(t, a, session.Session{Mode: session.ModeAsk}), "rules")); got != session.ClientNotes {
 		t.Fatalf("default rules: %q", got)
 	}
 	// /context does nothing over ACP and /always-approve belongs to the mode picker.
@@ -193,7 +100,7 @@ func TestOpenResumeAndSignedOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id := next(t, resumed).NativeSessionID; id == nil || *id != sid {
+	if id := harnesstest.Next(t, resumed).NativeSessionID; id == nil || *id != sid {
 		t.Fatal("resume lost identity")
 	}
 	resumed.Close()
@@ -325,8 +232,8 @@ func TestModelAndEffort(t *testing.T) {
 
 func TestTurn(t *testing.T) {
 	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-	events := turn(t, rt, "work")
-	if got := saidIn(events); got != "I'll fix it. Done: add returns 5." {
+	events := harnesstest.Turn(t, rt, "work")
+	if got := harnesstest.Said(events); got != "I'll fix it. Done: add returns 5." {
 		t.Fatalf("said %q", got)
 	}
 	var title string
@@ -411,7 +318,7 @@ func TestApproval(t *testing.T) {
 		if err := rt.StartTurn(session.TurnInput{Text: "ask-edit"}); err != nil {
 			t.Fatal(err)
 		}
-		return until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		return harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
 	}
 	req := ask()
 	var detail struct{ Paths []string }
@@ -426,9 +333,9 @@ func TestApproval(t *testing.T) {
 	if err := rt.Answer(req.Key, session.Answer{Decision: "accept_session"}); err != nil {
 		t.Fatal(err)
 	}
-	events := rest(t, rt, false)
-	if _, got := items(events); saidIn(events) != "perm:allow-edits-session" || !strings.HasPrefix(got[itemKey("call-14aff42a-3b8b-4cd4-9389-124884014e4d-1\nfc_0e972f39-3624-9415-8185-d44455b07521_0")], "file_change completed ") {
-		t.Fatalf("allowed: %q %v", saidIn(events), got)
+	events := harnesstest.Rest(t, rt, false)
+	if _, got := items(events); harnesstest.Said(events) != "perm:allow-edits-session" || !strings.HasPrefix(got[itemKey("call-14aff42a-3b8b-4cd4-9389-124884014e4d-1\nfc_0e972f39-3624-9415-8185-d44455b07521_0")], "file_change completed ") {
+		t.Fatalf("allowed: %q %v", harnesstest.Said(events), got)
 	}
 
 	// Saying no ends Grok's turn as cancelled. The call is declined; the turn was not
@@ -437,7 +344,7 @@ func TestApproval(t *testing.T) {
 	if err := rt.Answer(req.Key, session.Answer{Decision: "decline"}); err != nil {
 		t.Fatal(err)
 	}
-	events = rest(t, rt, false)
+	events = harnesstest.Rest(t, rt, false)
 	order, got := items(events)
 	if len(order) != 1 || !strings.HasPrefix(got[order[0]], `file_change declined {"changes":[{"diff":"@@ -2,1 +2,1 @@`) || strings.Contains(got[order[0]], "error") {
 		t.Fatalf("declined call: %v", got)
@@ -451,7 +358,7 @@ func TestApproval(t *testing.T) {
 	if err := rt.Answer(req.Key, session.Answer{Decision: "cancel"}); err != nil {
 		t.Fatal(err)
 	}
-	if e := end(t, rest(t, rt, false)); e.Status != session.TurnInterrupted {
+	if e := end(t, harnesstest.Rest(t, rt, false)); e.Status != session.TurnInterrupted {
 		t.Fatalf("stopped turn: %+v", e)
 	}
 	if got := report(t, rt); !strings.Contains(got, "mode=default") {
@@ -464,13 +371,13 @@ func TestInterruptClosesTheRunningCall(t *testing.T) {
 	if err := rt.StartTurn(session.TurnInput{Text: "hold"}); err != nil {
 		t.Fatal(err)
 	}
-	until(t, rt, func(e session.AdapterEvent) bool {
+	harnesstest.Until(t, rt, func(e session.AdapterEvent) bool {
 		return e.Item != nil && e.Item.Type == "command" && strings.Contains(string(e.Item.Body), `"description":"Sleep 30 seconds in foreground"`)
 	})
 	if err := rt.Interrupt(); err != nil {
 		t.Fatal(err)
 	}
-	events := rest(t, rt, false)
+	events := harnesstest.Rest(t, rt, false)
 	// Grok sends no last update for the call it cut off. What it was is not lost with it.
 	order, got := items(events)
 	if len(order) != 1 || got[order[0]] != `command interrupted {"background":false,"command":"sleep 30","description":"Sleep 30 seconds in foreground","exitCode":null,"output":"","outputTruncated":false}` {
@@ -485,7 +392,7 @@ func TestInterruptClosesTheRunningCall(t *testing.T) {
 // means nothing, so none is given.
 func TestDanglingCommandHasNoExitCode(t *testing.T) {
 	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess})
-	order, got := items(turn(t, rt, "dangle"))
+	order, got := items(harnesstest.Turn(t, rt, "dangle"))
 	if len(order) != 1 || !strings.HasPrefix(got[order[0]], "command ") || !strings.Contains(got[order[0]], `"exitCode":null`) || !strings.Contains(got[order[0]], `"output":"go"`) {
 		t.Fatalf("dangling command: %v", got)
 	}
@@ -520,7 +427,7 @@ func TestFailureClasses(t *testing.T) {
 		"fail-net":    {Class: "transport", Message: "Connection failed repeatedly"},
 		"fail-filter": {Class: "provider", Message: "The provider refused this content."},
 	} {
-		e := end(t, turn(t, rt, word))
+		e := end(t, harnesstest.Turn(t, rt, word))
 		if e.Status != session.TurnFailed || e.Failure == nil || *e.Failure != want {
 			t.Errorf("%s: %+v %+v", word, e, e.Failure)
 		}
@@ -532,7 +439,7 @@ func TestUnknownShapesReported(t *testing.T) {
 	var seen []string // written on the reader's goroutine before the turn's end is sent
 	a.OnUnknown = func(where string, _ json.RawMessage) { seen = append(seen, where) }
 	rt := connect(t, a, session.Session{Mode: session.ModeAsk})
-	if e := end(t, turn(t, rt, "odd")); e.Status != session.TurnCompleted {
+	if e := end(t, harnesstest.Turn(t, rt, "odd")); e.Status != session.TurnCompleted {
 		t.Fatal(e)
 	}
 	want := []string{
@@ -567,11 +474,150 @@ func TestCatalog(t *testing.T) {
 	if l := u.Limits[0]; l.ID != "weekly" || l.Label != "Weekly" || l.UsedPercent != 4.51 || l.ResetsAt != "2026-12-15T16:15:05Z" || l.WindowSeconds != 604800 {
 		t.Fatalf("limit: %+v", l)
 	}
+	// No sign-in file: the plan is still shown, and stays per machine.
+	if u.AccountKey != "" {
+		t.Fatalf("account key without a sign-in: %q", u.AccountKey)
+	}
 	if u, err := usage([]byte(`{"kind":"apiKey"}`)); err != nil || u.Reason != "unsupported" || len(u.Limits) != 0 {
 		t.Fatalf("no plan: %+v %v", u, err)
 	}
 	var failure *session.Failure
 	if _, err := fixture(t, "FAKE_GROK_SIGNED_OUT=1").Usage(t.Context()); !errors.As(err, &failure) {
 		t.Fatalf("signed out: %v", err)
+	}
+}
+
+func TestUsageSeat(t *testing.T) {
+	home := testdir.New(t)
+	auth := filepath.Join(home, "auth.json")
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(auth, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		u, err := fixture(t, "GROK_AUTH_PATH="+auth).Usage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.AccountKey
+	}
+	write(`{"cursor::api_key":{"user_id":"key-user"},"cursor::session":{"user_id":"person"}}`)
+	want := catalog.AccountKey(session.HarnessGrok, "person", "person")
+	if read() != want {
+		t.Fatalf("session seat: %q", read())
+	}
+	// The same file read again is the same seat. A second person is not.
+	if read() != want {
+		t.Fatal("seat changed")
+	}
+	write(`{"cursor::session":{"user_id":"other"}}`)
+	if read() == want || read() == "" {
+		t.Fatal("a different sign-in stayed on the first seat")
+	}
+	// No session entry, and the API key is not a plan: nothing to group on.
+	write(`{"cursor::api_key":{"user_id":"key-user"}}`)
+	if read() != "" {
+		t.Fatalf("api key counted as a seat: %q", read())
+	}
+	write(`{"xai::login":{"user_id":"person"}}`)
+	if read() != want {
+		t.Fatal("a lone non-key login was not the seat")
+	}
+	write(`{"a":{"user_id":"one"},"b":{"user_id":"two"}}`)
+	if read() != "" {
+		t.Fatal("two logins were merged")
+	}
+}
+
+// A goal is one item from the turn that sets it to the turn that completes it, kept up to date
+// by both of Grok's notifications, and each end of it is a divider where it stopped. The frames
+// are a recorded session's: set, a turn Grok added, paused, resumed, complete.
+func TestGoal(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess}) // any unknown shape fails the test
+	const objective = `"objective":"Check every 20 seconds whether ready.txt exists. The goal is met only when it exists."`
+	goal := func(status, rest string) string { return "goal " + status + ` {"continuations":` + rest + `}` }
+	var all []session.AdapterEvent
+	var states []string // every state the goal's item was reported in
+	turn := func(events []session.AdapterEvent, said string) {
+		t.Helper()
+		if e := end(t, events); e.Status != session.TurnCompleted {
+			t.Fatalf("turn end: %+v", e)
+		}
+		if got := harnesstest.Said(events); got != said {
+			t.Errorf("said %q, want %q", got, said)
+		}
+		all = append(all, events...)
+	}
+
+	// The turn that sets it, and then one Grok starts by itself to go on.
+	turn(harnesstest.Turn(t, rt, "/goal"), "I'll check for the file. Not there yet.")
+	turn(harnesstest.Rest(t, rt, true), "Still waiting.")
+	// Paused and resumed by the person, and the turn that completes it.
+	turn(harnesstest.Turn(t, rt, "/goal pause"), "")
+	turn(harnesstest.Turn(t, rt, "/goal resume"), "")
+	turn(harnesstest.Rest(t, rt, true), "ready.txt exists.")
+
+	order, last := items(all)
+	var goals, ends []string
+	for _, k := range order {
+		switch {
+		case strings.HasPrefix(last[k], "goal_end "):
+			ends = append(ends, last[k])
+		case strings.HasPrefix(last[k], "goal "):
+			goals = append(goals, k)
+		case strings.HasPrefix(last[k], "command "):
+		default:
+			// CreateGoal and UpdateGoal are not steps of their own.
+			t.Errorf("item %q: %s", k, last[k])
+		}
+	}
+	if len(goals) != 1 || !strings.HasPrefix(goals[0], "goal:") {
+		t.Fatalf("goal items: %q in %q", goals, order)
+	}
+	for _, e := range all {
+		if e.Item != nil && e.Item.Key == goals[0] {
+			states = append(states, e.Item.Type+" "+e.Item.Status+" "+strings.Replace(string(e.Item.Body), objective+",", "", 1))
+		}
+	}
+	wantStates := []string{
+		goal("running", `0,"elapsedMs":0,"status":"active","tokensUsed":0`),
+		goal("running", `0,"elapsedMs":174,"phase":"executing","status":"active","tokensUsed":0`),
+		goal("running", `0,"elapsedMs":174,"phase":"executing","status":"active","tokensUsed":1706`), // once: the repeat says nothing new
+		goal("running", `1,"elapsedMs":19483,"phase":"executing","status":"active","tokensUsed":2002`),
+		goal("running", `1,"elapsedMs":19483,"phase":"executing","status":"active","tokensUsed":3211`),
+		// goal_updated says which pause it is, and the notification after it does not take that away.
+		goal("interrupted", `1,"elapsedMs":60986,"phase":"idle","status":"user_paused","tokensUsed":5732`),
+		goal("interrupted", `2,"elapsedMs":60986,"phase":"idle","status":"user_paused","tokensUsed":5732`),
+		goal("running", `2,"elapsedMs":60990,"phase":"executing","status":"active","tokensUsed":5732`),
+		goal("running", `3,"elapsedMs":61011,"phase":"executing","status":"active","tokensUsed":5732`),
+		goal("completed", `3,"elapsedMs":90737,"phase":"idle","status":"complete","tokensUsed":8050`),
+	}
+	if !slices.Equal(states, wantStates) {
+		t.Errorf("the goal's states:\n got %s\nwant %s", strings.Join(states, "\n     "), strings.Join(wantStates, "\n     "))
+	}
+	wantEnds := []string{
+		`goal_end completed {"continuations":2,"elapsedMs":60986,"end":"paused",` + objective + `}`,
+		`goal_end completed {"continuations":3,"elapsedMs":90737,"end":"complete",` + objective + `}`,
+	}
+	if !slices.Equal(ends, wantEnds) {
+		t.Errorf("the goal's ends:\n got %q\nwant %q", ends, wantEnds)
+	}
+	// The session goes on after it.
+	if got := report(t, rt); !strings.Contains(got, "mode=default") {
+		t.Fatalf("the session did not go on: %s", got)
+	}
+}
+
+func TestGoalTurn(t *testing.T) {
+	for id, want := range map[string]string{
+		"notifications-goal-35056c7a-71d2-47a5-961b-159f9d7c10a2": "remote-turn-35056c7a-71d2-47a5-961b-159f9d7c10a2",
+		"notifications-goal-": "", "387a7f96-8aa8-46c8-aa43-ba4358e592f9": "", "": "",
+	} {
+		if got := ownTurn(id); got != want {
+			t.Errorf("ownTurn(%q) = %q, want %q", id, got, want)
+		}
 	}
 }

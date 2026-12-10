@@ -161,3 +161,14 @@ func TestRecentSaysHowACompactionWent(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentGoal(t *testing.T) {
+	e, ok := recentEntry(&Item{Type: "goal", Status: ItemCompleted, Body: []byte(`{"objective":"Ship it","status":"user_paused"}`)}, false)
+	if !ok || e.Kind != "step" || e.Text != "Goal (user paused): Ship it" {
+		t.Errorf("goal: %+v", e)
+	}
+	e, ok = recentEntry(&Item{Type: "goal_end", Status: ItemCompleted, Body: []byte(`{"end":"complete","objective":"Ship it"}`)}, false)
+	if !ok || e.Kind != "notice" || e.Text != "Goal complete." {
+		t.Errorf("goal_end: %+v", e)
+	}
+}

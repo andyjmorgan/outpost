@@ -58,7 +58,7 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
-          <SquareTerminal className="size-3.5 shrink-0 text-accent" />
+          <SquareTerminal className="size-3.5 shrink-0 text-term-chrome-muted" />
           <span className="mr-1 shrink-0 truncate text-xs font-semibold">{win.machine}</span>
           <div role="tablist" aria-label={`Shells on ${win.machine}`} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
             {tabs.map(({ key, title, shell }) => (
@@ -69,7 +69,7 @@ function Window({ win, index, here, sessions }: { win: MachineTerminals; index: 
                   {title}
                 </button>
                 {shell && (
-                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded hover:bg-term-hairline">
+                  <button type="button" aria-label={`Close ${title}`} onClick={() => closeShell(win.hostId, shell.id)} className="mr-0.5 grid size-4 cursor-pointer place-items-center rounded-md hover:bg-term-hairline">
                     <X className="size-2.5" />
                   </button>
                 )}

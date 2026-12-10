@@ -23,6 +23,7 @@ import {
   ImageIcon,
   Info,
   KeyRound,
+  Bot,
   Brain,
   ListChecks,
   LoaderCircle,
@@ -32,6 +33,7 @@ import {
   Scissors,
   ShieldQuestion,
   SquareTerminal,
+  Target,
   TriangleAlert,
   Wrench,
 } from 'lucide-react'
@@ -42,11 +44,14 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, contentLink, linkTarget, useArmed, webUrl } from '../lib'
+import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
+import { StatusPill, type Tone } from '../components/StatusPill'
+import { parseAgentMessage } from './agentMessage'
+import { McpMark } from './McpMark'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 const REQUEST_KINDS: readonly string[] = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
@@ -168,8 +173,8 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
         <img src={url} alt="A drawing in the reply" decoding="sync" className="mx-auto max-h-96 max-w-full" />
       </button>
       {showSource && <CodeBlock language="svg" source={source} />}
-      <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
-        {showSource ? 'Hide source' : 'Source'}
+      <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} aria-label={showSource ? 'Hide source' : 'Show source'} onClick={() => setShowSource((v) => !v)}>
+        Source
       </button>
       {big && (
         <button type="button" onClick={() => setBig(false)} aria-label="Close the drawing" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-background/95 p-4">
@@ -288,8 +293,9 @@ function QueuedMenu({ className, sendNow, remove }: { className: string; sendNow
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="iconSm"
           aria-label="Queued message actions"
           title="More"
           className={className}
@@ -301,8 +307,8 @@ function QueuedMenu({ className, sendNow, remove }: { className: string; sendNow
             if (touch.current) setOpen((o) => !o)
           }}
         >
-          <MoreHorizontal className="size-3" />
-        </button>
+          <MoreHorizontal />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-0 text-xs">
         <DropdownMenuItem className="py-1 text-xs" onSelect={sendNow}>
@@ -333,33 +339,27 @@ function MessageMeta({
   /** A message still waiting: what can be done with it before it goes. */
   queued?: { sendNow: () => void; remove: () => void }
 }) {
-  const [copied, setCopied] = useState(false)
+  // A copy the browser refuses says nothing.
+  const { copied, copy } = useCopy(1500)
   const when = at ? clockOf(at) : null
-  const copy = () =>
-    void navigator.clipboard?.writeText(text).then(
-      () => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
-      },
-      () => {},
-    )
-  const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
+  // The time beside them is a hint and fainter; these are controls.
+  const action = '-m-1 [&_svg]:size-3'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
-      {queued && <QueuedMenu className={cn(button, 'mr-2')} sendNow={queued.sendNow} remove={queued.remove} />}
+      {queued && <QueuedMenu className={cn(action, 'mr-2')} sendNow={queued.sendNow} remove={queued.remove} />}
       {when && (
         <time dateTime={at!} title={when.full} className="font-mono">
           {when.short}
         </time>
       )}
-      <button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={button}>
-        {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
-      </button>
+      <Button variant="ghost" size="iconSm" onClick={() => void copy(text)} aria-label={copied ? 'Copied' : 'Copy the message'} title="Copy" className={action}>
+        {copied ? <Check className="text-success" /> : <Copy />}
+      </Button>
       {onFork && (
-        <button type="button" onClick={onFork} aria-label="Fork from here" title="Fork" className={button}>
-          <GitFork className="size-3" />
-        </button>
+        <Button variant="ghost" size="iconSm" onClick={onFork} aria-label="Fork from here" title="Fork" className={action}>
+          <GitFork />
+        </Button>
       )}
     </div>
   )
@@ -429,6 +429,41 @@ function State({ status }: { status: ItemStatus }) {
   }
 }
 
+/** A token count as it is written beside a step: 812, 27.4k, 167k. */
+const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
+
+/** How long something took: 48s, 8m 32s, 1h 05m. */
+function took(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+/** One of the agent's own words for a state, as a label: budget_limited is "Budget limited". */
+const worded = (word: string) => {
+  const w = word.replace(/_/g, ' ').trim()
+  return w.charAt(0).toUpperCase() + w.slice(1)
+}
+
+/**
+ * A goal's state as a dot and a word. The word is the agent's own: its status, or while the goal
+ * is active the phase of the work. Every kind of pause reads "Paused".
+ */
+export function goalState(b: { status?: unknown; phase?: unknown; verifying?: unknown }): { tone: Tone; label: string } {
+  const status = str(b.status)
+  const phase = str(b.phase)
+  if (status === 'active') {
+    if (b.verifying === true || phase.startsWith('verif')) return { tone: 'accent', label: 'Verifying' }
+    return { tone: 'accent', label: phase && phase !== 'idle' ? worded(phase) : 'Active' }
+  }
+  if (status === 'complete') return { tone: 'success', label: 'Complete' }
+  if (status.endsWith('paused')) return { tone: 'muted', label: 'Paused' }
+  if (status === 'blocked') return { tone: 'danger', label: 'Blocked' }
+  if (status === 'budget_limited') return { tone: 'warning', label: 'Budget limited' }
+  return { tone: 'muted', label: worded(status) || 'Unknown' }
+}
+
 /** One step of a turn: an icon, what it is, a one-line summary, and the detail on demand. */
 function Step({
   shape,
@@ -438,6 +473,7 @@ function Step({
   summary,
   mono = true,
   open: startOpen = false,
+  state,
   children,
 }: {
   shape: string
@@ -447,12 +483,14 @@ function Step({
   summary?: string
   mono?: boolean
   open?: boolean
+  /** A state of the step's own, for one the item's status does not say (a goal's). */
+  state?: ReactNode
   children?: ReactNode
 }) {
   const [open, setOpen] = useState(startOpen)
   const has = Children.toArray(children).length > 0
   // A refused call reads like a failed one; the word at the end says which it was.
-  const red = status === 'failed' || status === 'blocked'
+  const red = state === undefined && (status === 'failed' || status === 'blocked')
   // A step is a row, not a card: the turn it belongs to draws the rule down its left, and the
   // detail hangs off that rule when the row is opened.
   return (
@@ -467,7 +505,7 @@ function Step({
         <Icon className={cn('size-3.5 shrink-0', red ? 'text-danger' : 'text-faint-foreground')} />
         <span className={cn('shrink-0 text-xs font-medium', red ? 'text-danger' : 'text-foreground')}>{label}</span>
         <span className={cn('min-w-0 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
-        <State status={status} />
+        {state ?? <State status={status} />}
         {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
       {has && open && <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">{children}</div>}
@@ -510,7 +548,7 @@ export function Diff({ text, whole, className }: { text: string; whole?: 'added'
               {r.text}
             </div>
           )
-        const strong = r.kind === 'added' ? 'rounded-[2px] bg-success/30' : 'rounded-[2px] bg-danger/30'
+        const strong = r.kind === 'added' ? 'rounded-md bg-success/30' : 'rounded-md bg-danger/30'
         return (
           <div key={i} className={cn('flex border-l-2 pr-2.5', ROW_TONE[r.kind], !gutter && 'pl-2')}>
             {gutter && (
@@ -581,7 +619,39 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
-    case 'user_message':
+    case 'user_message': {
+      const agent = parseAgentMessage(str(b.text))
+      if (agent) {
+        const mcp = agent.source === 'mcp'
+        const title = agent.from || (mcp ? 'MCP' : 'Agent')
+        return (
+          <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
+            <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
+              <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
+                {mcp ? <McpMark className="size-4 shrink-0" /> : <Bot className="size-4 shrink-0" />}
+                <span className="font-medium text-foreground">{title}</span>
+                {mcp && agent.from ? <span>MCP</span> : null}
+                {agent.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
+              </div>
+              {(agent.session || agent.machine) && (
+                <div className="truncate pl-6 font-mono text-[11.5px] leading-4 text-muted-foreground">{[agent.session, agent.machine].filter(Boolean).join(' · ')}</div>
+              )}
+              {agent.body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{agent.body}</LinkedText></div> : null}
+            </div>
+            <MessageMeta
+              text={agent.body}
+              at={item.startedAt}
+              note={b.intent === 'queued' ? 'Queued' : b.intent === 'mail' ? 'Queued for agent' : undefined}
+              queued={
+                ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
+                  ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }
+                  : undefined
+              }
+              end
+            />
+          </div>
+        )
+      }
       return (
         <div data-shape="user_message" data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
           <UserBubble>{str(b.text)}</UserBubble>
@@ -605,11 +675,12 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           />
         </div>
       )
+    }
     case 'assistant_message':
       return (
         <div data-shape="assistant_message" data-status={item.status}>
           <Prose text={str(b.text)} streaming={item.status === 'running'} />
-          {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
+          {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-md bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
           {item.status !== 'running' && str(b.text).trim() && <MessageMeta text={str(b.text)} at={item.endedAt ?? item.startedAt} onFork={ctx.fork?.(item)} />}
         </div>
@@ -720,6 +791,54 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         </Step>
       )
     }
+    case 'goal': {
+      // An objective the agent works toward across turns. Its state is the goal's own, not the
+      // item's: the row stays where the goal was set while later turns work on it.
+      const g = goalState(b)
+      const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0)
+      const rows: [string, string, boolean][] = [['Objective', str(b.objective), false]]
+      if (num(b.deliverables?.total)) rows.push(['Deliverables', `${num(b.deliverables.done)} of ${b.deliverables.total} done`, false])
+      if (num(b.rounds?.worked) || num(b.rounds?.verified)) rows.push(['Rounds', `${num(b.rounds.worked)} worked, ${num(b.rounds.verified)} verified`, false])
+      if (num(b.continuations)) rows.push(['Continuations', String(b.continuations), true])
+      if (num(b.elapsedMs)) rows.push(['Time', took(b.elapsedMs), true])
+      if (num(b.tokensUsed) || num(b.tokenBudget)) rows.push(['Tokens', tokens(num(b.tokensUsed)) + (num(b.tokenBudget) ? ` of ${tokens(b.tokenBudget)}` : ''), true])
+      return (
+        // A row down a rule of its own: it is never folded into a run of steps.
+        <div className="ml-[5px] border-l border-border pl-3">
+          <Step
+            shape="goal"
+            status={item.status}
+            icon={Target}
+            label="Goal"
+            summary={str(b.objective)}
+            mono={false}
+            state={<StatusPill tone={g.tone} className={cn('shrink-0', g.tone === 'muted' && 'font-medium')}>{g.label}</StatusPill>}
+          >
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-xs">
+              {rows.map(([label, value, mono]) => (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className={cn('[overflow-wrap:anywhere]', mono && 'font-mono')}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Step>
+        </div>
+      )
+    }
+    case 'goal_end': {
+      // Where a goal stopped, in the agent's word for how: complete, paused, cleared.
+      const turns = typeof b.continuations === 'number' ? b.continuations : 0
+      return (
+        <Divider shape="goal_end" status={item.status} icon={Target}>
+          <span className="flex flex-wrap justify-center gap-x-2">
+            <span className="whitespace-nowrap">Goal {worded(str(b.end)).toLowerCase() || 'ended'}</span>
+            {b.elapsedMs > 0 && <span className="whitespace-nowrap font-mono">· {took(b.elapsedMs)}</span>}
+            {turns > 0 && <span className="whitespace-nowrap">· {turns} {turns === 1 ? 'continuation' : 'continuations'}</span>}
+          </span>
+        </Divider>
+      )
+    }
     case 'subagent':
       return <SubagentCard item={item} steps={ctx.children(item.id)} />
     case 'request': {
@@ -746,7 +865,6 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       // Something the agent said that Outpost has no control for yet: shown as it arrived.
       return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
     case 'compaction': {
-      const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
       // Running while the agent summarises; completed once the earlier conversation was replaced;
       // failed or interrupted when it was not.
       const running = item.status === 'running'
@@ -826,8 +944,8 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
             <a href={link.href} target="_blank" rel="noreferrer">Open</a>
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
-          Copy link
+        <Button size="iconSm" variant="outline" aria-label="Copy link" title="Copy link" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
+          <Copy />
         </Button>
       </div>
       {port !== null && ctx.loopback && (
@@ -865,7 +983,7 @@ function WaitingMarker({ request: r }: { request: Request }) {
 /** A key's hint on a button, from its data-key, for a keyboard and a pointer that can aim. Drawn
  *  as a pseudo-element, so it is no part of the button's name or text. */
 const KEY_HINT =
-  'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
+  'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded-md after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
 
 /** What a question's state holds for an id: never something every object inherits (a form field
  *  may be called toString). */
@@ -1014,7 +1132,7 @@ export function RequestControl({
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || visibleText(str(d.command || d.paths?.[0] || '')) || r.title}</span>
-        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
+        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" aria-label="Reopen link" className="shrink-0 text-accent underline">Reopen</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>
     )
@@ -1136,7 +1254,7 @@ export function RequestControl({
                   readOnly
                   value={webLink?.href ?? visibleText(d.url)}
                   title={webLink?.href ?? visibleText(d.url)}
-                  className="h-9 truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
+                  className="truncate pr-16 font-mono text-xs focus:text-clip read-only:cursor-text"
                 />
                 <div className="absolute inset-y-0 right-1 flex items-center">
                   <Button
@@ -1235,7 +1353,7 @@ export function RequestControl({
                       numbered === q && n < 9 && cn(KEY_HINT, 'after:mt-0.5'),
                     )}
                   >
-                    <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
+                    <span aria-hidden className={cn('mt-0.5 grid size-4 shrink-0 place-items-center border', q.multi ? 'rounded-md' : 'rounded-full', on ? 'border-current' : 'border-border-strong')}>
                       {on && <Check className="size-3" strokeWidth={3} />}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -1256,7 +1374,7 @@ export function RequestControl({
                     else click('accept')
                   }}
                 >
-                  <input
+                  <Input
                     aria-label={isForm ? q.text : `Your own answer: ${q.text}`}
                     aria-invalid={misfit(q) || undefined}
                     inputMode={q.input === 'integer' ? 'numeric' : q.input === 'number' ? 'decimal' : undefined}
@@ -1268,10 +1386,10 @@ export function RequestControl({
                       setTyped({ ...typed, [q.id]: e.target.value })
                       if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                     }}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-base outline-none placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15 md:text-sm"
+                    className="min-w-0 flex-1"
                   />
                   {tabbed && (
-                    <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={!canSteer || sent || !valueOf(q).length}>
+                    <Button type="submit" variant="secondary" className="max-md:h-11" disabled={!canSteer || sent || !valueOf(q).length}>
                       Next
                     </Button>
                   )}
@@ -1326,10 +1444,11 @@ export function RequestControl({
                 className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
                 data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
+                aria-label={positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : undefined}
                 disabled={!canSteer || sent || (positive && !canAccept) || (!negative && (!armed || !read))}
                 onClick={() => click(o.decision)}
               >
-                {positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : o.label}
+                {positive && isURLRequest ? 'Continue' : positive && tabbed ? 'Submit' : o.label}
               </Button>
             )
           })}
@@ -1381,7 +1500,7 @@ export function TurnNote({ turn }: { turn: Turn }) {
 }
 
 /** The item types an agent's own conversation is made of: not requests, and not shapes with no control. */
-export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
+export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'goal', 'goal_end', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
 
 /** A raw sample as readable JSON where it is JSON. */
 function pretty(sample: unknown): unknown {

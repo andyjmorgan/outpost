@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -34,38 +33,37 @@ type Runtime struct {
 	flavour Flavour
 	onWire  func(direction string, line []byte)
 
-	cmd                     *exec.Cmd
-	input                   io.WriteCloser
-	done                    chan struct{}
-	out                     *feed.Feed
-	killOnce                sync.Once
-	writeMu                 sync.Mutex
-	seq                     atomic.Int64
-	control                 sync.Mutex // dispatch, cancel and configuration changes
-	mu                      sync.Mutex // reader and caller share correlation and turn state
-	sid                     string
-	calls                   map[int64]chan frame
-	prompts                 map[int64]bool
-	driven                  bool // a turn the flavour opened or holds open, with no prompt of its own
-	gone                    bool // the agent has exited
-	result                  json.RawMessage
-	rpcError                *RPCError
-	requests                map[string]pending
-	ended                   int
-	turnStatus              string
-	interrupted             bool // the person stopped this turn
-	failure                 *session.Failure
-	textKind, textKey, text string
-	planKey                 string // this turn's plan item, once the agent has sent a plan
-	tools                   map[string]*Tool
-	toolOrder               []string // this turn's tool calls, in the order they were first seen
-	usage                   *session.Usage
-	config                  session.Config
-	current                 map[string]string
-	defaults                map[string]string
-	configuredServers       []session.MCPServer
-	commands                []session.ComposerCommand
-	pendingCommands         map[string][]session.ComposerCommand
+	cmd               *exec.Cmd
+	input             io.WriteCloser
+	done              chan struct{}
+	out               *feed.Feed
+	killOnce          sync.Once
+	writeMu           sync.Mutex
+	seq               atomic.Int64
+	control           sync.Mutex // dispatch, cancel and configuration changes
+	mu                sync.Mutex // reader and caller share correlation and turn state
+	sid               string
+	calls             map[int64]chan frame
+	prompts           map[int64]bool
+	driven            bool // a turn the flavour opened or holds open, with no prompt of its own
+	gone              bool // the agent has exited
+	result            json.RawMessage
+	rpcError          *RPCError
+	requests          map[string]pending
+	ended             int
+	turnStatus        string
+	interrupted       bool // the person stopped this turn
+	failure           *session.Failure
+	text              Text   // the message or reasoning being streamed
+	planKey           string // this turn's plan item, once the agent has sent a plan
+	tools             Tools  // this turn's tool calls
+	usage             *session.Usage
+	config            session.Config
+	current           map[string]string
+	defaults          map[string]string
+	configuredServers []session.MCPServer
+	commands          []session.ComposerCommand
+	pendingCommands   map[string][]session.ComposerCommand
 }
 
 // Open starts the flavour's process for s and opens its native session.
@@ -77,13 +75,8 @@ func Open(ctx context.Context, cfg Config, f Flavour, s session.Session) (*Runti
 	}
 	cmd.Dir = s.Cwd
 	procgroup.Own(cmd)
-	input, err := cmd.StdinPipe()
+	input, output, err := pipes(cmd)
 	if err != nil {
-		return nil, err
-	}
-	output, err := cmd.StdoutPipe()
-	if err != nil {
-		input.Close()
 		return nil, err
 	}
 	started := func(int) {}
@@ -148,7 +141,7 @@ func (rt *Runtime) open(ctx context.Context, s session.Session) error {
 // Initialize sends the initialize request every flavour starts with, as an ACP v1 client that
 // can show form elicitations, and decodes the agent's answer into result.
 func (rt *Runtime) Initialize(ctx context.Context, result any) error {
-	return rt.Call(ctx, "initialize", Object{"protocolVersion": 1, "clientInfo": Object{"name": "outpost", "version": "1"}, "clientCapabilities": Object{"elicitation": Object{"form": Object{}}}}, result)
+	return rt.Call(ctx, "initialize", initialize(Object{"elicitation": Object{"form": Object{}}}), result)
 }
 
 // MCPServers is Outpost's own MCP servers for s, as session/new takes them and as Inspect
@@ -245,8 +238,7 @@ func (rt *Runtime) Call(ctx context.Context, method string, params Object, resul
 	}
 }
 func (rt *Runtime) read(output io.Reader, gone func()) {
-	scan := bufio.NewScanner(output)
-	scan.Buffer(make([]byte, 64*1024), 32<<20)
+	scan := scanner(output)
 	for scan.Scan() {
 		if rt.onWire != nil {
 			rt.onWire("in", scan.Bytes())

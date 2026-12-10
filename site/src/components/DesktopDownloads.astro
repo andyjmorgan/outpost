@@ -3,8 +3,6 @@ import Laptop from '@lucide/astro/icons/laptop';
 import Monitor from '@lucide/astro/icons/monitor';
 import Terminal from '@lucide/astro/icons/terminal';
 import Download from '@lucide/astro/icons/download';
-import BadgeCheck from '@lucide/astro/icons/badge-check';
-import Info from '@lucide/astro/icons/info';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import ArrowRight from '@lucide/astro/icons/arrow-right';
@@ -14,15 +12,15 @@ import { desktopCatalogURL, desktopReleasesURL } from '../config';
 // built with every download pointing at the GitHub release list; the script below reads the
 // catalog and points each at its file. The first package is the one chosen to start with.
 const platforms = [
-  { name: 'macOS', Icon: Laptop, note: 'Signed and notarized', signed: true, packages: [
+  { name: 'macOS', Icon: Laptop, packages: [
     ['macos/universal/dmg', 'DMG · Intel + Apple silicon'],
     ['macos/universal/zip', 'ZIP · Intel + Apple silicon'],
   ] },
-  { name: 'Windows', Icon: Monitor, note: 'Unsigned installer', signed: false, packages: [
+  { name: 'Windows', Icon: Monitor, packages: [
     ['windows/amd64/installer', 'Intel / AMD (x64)'],
     ['windows/arm64/installer', 'Windows on Arm (Arm64)'],
   ] },
-  { name: 'Linux', Icon: Terminal, note: 'Unsigned packages', signed: false, packages: [
+  { name: 'Linux', Icon: Terminal, packages: [
     ['linux/amd64/deb', 'DEB · Intel / AMD (amd64)'],
     ['linux/arm64/deb', 'DEB · Arm64'],
     ['linux/amd64/rpm', 'RPM · Intel / AMD (amd64)'],
@@ -42,7 +40,7 @@ const platforms = [
     </a>
   </div>
   <div class="desktop-platforms">
-    {platforms.map(({ name, Icon, note, signed, packages }) => {
+    {platforms.map(({ name, Icon, packages }) => {
       const [, firstLabel] = packages[0];
       return <article class="platform-card" data-desktop-platform={name} aria-label={`${name} downloads`}>
         <div class="platform-heading">
@@ -61,9 +59,6 @@ const platforms = [
             <Download size={18} aria-hidden="true" />Download
           </a>
         </div>
-        <p class:list={['platform-signing', { verified: signed }]}>
-          {signed ? <BadgeCheck size={16} aria-hidden="true" /> : <Info size={16} aria-hidden="true" />}{note}
-        </p>
         {name === 'Linux' && <p class="platform-note">On Ubuntu, choose DEB. <a href="/docs/desktop/#linux">Check AppImage support.</a></p>}
       </article>;
     })}

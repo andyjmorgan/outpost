@@ -14,7 +14,10 @@ import { chatPath, watchSessions, type Session } from '../outpost/sessions'
 import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
 import { FolderPanel } from './FolderPanel'
+import { fileActions } from './FileActions'
+import { useFeature } from '../features'
 import { useHost } from './useHost'
+import { useAwaitingSignIn } from '../auth'
 import { tilde } from '../lib'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
@@ -31,6 +34,7 @@ function BackLink({ to, children }: { to: string; children: string }) {
 export function MachinePage() {
   const hostId = useParams().hostId!
   const host = useHost(hostId)
+  const signingIn = useAwaitingSignIn()
   const navigate = useNavigate()
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [relay, setRelay] = useState<RelayHost | undefined>()
@@ -54,6 +58,7 @@ export function MachinePage() {
   const info = host.status === 'ready' ? host.info : null
   const canSteer = info?.scopes.includes('steer') ?? false
   const canTerminal = info?.scopes.includes('terminal') ?? false
+  const actions = fileActions(useFeature('file_actions'), info?.scopes, info?.host?.capabilities)
   const h = info?.host
   const title = relay || h?.hostname ? machineLabel(relay, h?.hostname) : 'Machine'
   // Renamed: the machine's own name stays in view underneath.
@@ -114,7 +119,9 @@ export function MachinePage() {
               ? `${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}`
               : host.status === 'error' && !host.retrying
                 ? 'Not connected'
-                : 'Connecting…'}
+                : signingIn
+                  ? 'Waiting for sign-in…'
+                  : 'Connecting…'}
           </span>
         </ListBar>
         <ListHead cols={COLS}>
@@ -132,7 +139,7 @@ export function MachinePage() {
       </ListCard>
       {conn && info && <Software key={hostId} conn={conn} info={info} />}
       <MachineDetails metrics={metrics} />
-      {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h ? title : 'this machine'}`} onClose={() => setBrowsing(false)} />}
+      {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h ? title : 'this machine'}`} actions={actions} sessionFolders={sessions?.map((x) => x.cwd)} onClose={() => setBrowsing(false)} />}
     </>
   )
 }

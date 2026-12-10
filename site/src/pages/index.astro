@@ -25,24 +25,24 @@ import NativeAppPreview from '../components/NativeAppPreview.astro';
 import '../styles/home.css';
 
 const features = [
-  { icon: Gauge, title: 'Choose a subscription with room', body: 'See Claude Code, Codex and Gemini usage and reset times. Most headroom selects the subscription with the most capacity on your chosen machine, using native model quota for Gemini.', href: '/docs/usage/' },
+  { icon: Gauge, title: 'Choose a subscription with room', body: 'Compare usage and reset times for Claude Code, Codex, Gemini and Grok. Most headroom chooses from the subscriptions available on your machine, using native model quota for Gemini.', href: '/docs/usage/' },
   { icon: CalendarClock, title: 'Agents with a standing job', body: 'Give an agent a name, a standing job and a schedule. Read each scheduled result in its permanent conversation.', href: '/docs/agents/' },
   { icon: GitBranch, title: 'Start from GitHub', body: 'Pick a repository and branch. Agent Outpost pulls the code onto your machine so the agent can build and test in its own worktree.', href: '/docs/github/' },
   { icon: Bell, title: 'Know when an agent needs you', body: 'Get push notifications in the native iOS app when an agent needs your attention. Open the alert to read its update or answer a request.', href: '/docs/ios/#use-native-app-notifications' },
   { icon: SquareTerminal, title: 'A shell when you need one', body: 'Open a terminal in the project directory. On Mac and Linux hosts, return to a running tmux session from the sidebar.', href: '/docs/terminal/' },
   { icon: Smartphone, title: 'Take a session between devices', body: 'Start work on your computer, then open the same session on your phone. The agent keeps working while you switch devices.', href: '/docs/web-console/' },
   { icon: Activity, title: 'See which machine has room', body: 'Check a host’s processor, memory and network activity before starting another build. Open a chart to see its recent readings.', href: '/docs/machine-performance/' },
-  { icon: Download, title: 'Update the coding tools remotely', body: 'When Claude Code, Codex or Gemini has a newer version, start its updater from that machine’s page. Your next session uses the updated CLI.', href: '/docs/updates/#update-claude-code-codex-or-gemini' },
-  { icon: RefreshCw, title: 'Hosts that update themselves', body: 'Host agents install signed, verified updates automatically and wait for pending approvals before restarting. Desktop app updates are currently manual.', href: '/docs/updates/' },
+  { icon: Download, title: 'Update the coding tools remotely', body: 'When a coding tool has a newer version, start its updater from that machine’s page. Your next session uses the updated CLI.', href: '/docs/updates/#update-your-coding-tools' },
+  { icon: RefreshCw, title: 'Hosts that update themselves', body: 'Host agents install signed, verified updates automatically and wait for pending approvals before restarting. Desktop apps notify you and wait for you to start the update.', href: '/docs/updates/' },
 ];
 ---
-<Site title="Agent Outpost — Your agents, working together" description="Plan with a dedicated expert and coordinate Claude Code, Codex and Gemini across your machines. Steer your team from Outpost, ChatGPT or Claude.">
+<Site title="Agent Outpost — Your agents, working together" description="Plan with a dedicated expert and coordinate Claude Code, Codex, Gemini and Grok across your machines. Steer your team from Outpost, ChatGPT or Claude.">
   <main id="main">
     <section class="fleet-hero" aria-labelledby="hero-title">
       <div class="wrap">
         <div class="hero-copy">
           <h1 id="hero-title">Your agents, working together.</h1>
-          <p class="lede">Give your expert a problem. It can start Claude Code, Codex and Gemini on your machines, gather independent proposals and challenge the differences. You decide what happens next.</p>
+          <p class="lede">Give your expert a problem. It can start Claude Code, Codex, Gemini and Grok on your machines, gather independent proposals and challenge the differences. You decide what happens next.</p>
           <div class="hero-actions">
             <a class="button primary" href={consoleURL}>Open web console <ArrowUpRight size={17} aria-hidden="true" /></a>
             <a class="button secondary" href="#download-desktop"><Download size={16} aria-hidden="true" /> Download desktop app</a>
@@ -71,7 +71,7 @@ const features = [
           <a class="text-link" href="#download-desktop">Get the desktop app <ArrowRight size={17} aria-hidden="true" /></a>
         </article>
       </div>
-      <p class="host-app-note">The desktop app does not install a host. Start with one host and use whichever interface suits you.</p>
+      <p class="host-app-note">After you sign in, the desktop app can install a host on this computer. You can also start with a host on another machine.</p>
     </section>
     <section class="team-story" aria-labelledby="team-story-title">
       <div class="wrap team-story-grid">

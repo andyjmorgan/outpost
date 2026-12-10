@@ -5,6 +5,7 @@ import { cn } from '../lib'
 // The harness marks ship with the web client.
 
 import type { Harness } from '@wire/hostWire'
+import { CountBadge } from './CountBadge'
 export type { Harness }
 
 const NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Gemini', grok: 'Grok' }
@@ -76,9 +77,7 @@ export function SessionIcon({ session, size = 'md', dim = false, working = false
     <span role="img" aria-label={label} title={label} className={cn('relative grid shrink-0 place-items-center', working && 'pb-1', FRAME[size], dim && '[&>img]:opacity-60', dim && harness === 'codex' && size === 'inline' && 'dark:[&>img]:opacity-75', className)}>
       {agent ? <AgentIcon name={label} iconUrl={agent.iconUrl} iconColor={agent.iconColor} px={PX[size]} /> : <HarnessGlyph harness={harness} px={PX[size]} />}
       {count > 0 && (
-        <span data-testid="background-count" title={`${count} in background`} className="absolute -right-1 -top-1 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-info px-[3px] font-mono text-[9px] font-semibold leading-none text-white ring-2 ring-background">
-          {count}
-        </span>
+        <CountBadge data-testid="background-count" title={`${count} in background`}>{count}</CountBadge>
       )}
       {working && (
         <span className="pointer-events-none absolute inset-x-0 bottom-[2px] flex justify-center">
@@ -86,7 +85,7 @@ export function SessionIcon({ session, size = 'md', dim = false, working = false
         </span>
       )}
       {attention && <span aria-hidden="true" data-attention={attention}
-        className={cn('absolute -bottom-0.5 -right-0.5 grid size-[13px] place-items-center rounded-full text-[10px] font-bold leading-none text-black ring-2 ring-background',
+        className={cn('absolute -bottom-0.5 -right-0.5 grid size-[13px] place-items-center rounded-full text-[10px] font-semibold leading-none text-black ring-2 ring-background',
           attention === 'danger' ? 'bg-danger' : 'bg-warning')}>!</span>}
     </span>
   )

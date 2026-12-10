@@ -203,6 +203,40 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
     }
 }
 
+@Suite struct GoalStepTests {
+    @Test func readsTheGoalsOwnStateInTheAgentsWords() {
+        func label(_ body: JSONValue) -> String { GoalStep.state(body).label }
+        #expect(label(["status": "active", "phase": "executing"]) == "Executing")
+        #expect(label(["status": "active", "phase": "executing", "verifying": true]) == "Verifying")
+        #expect(label(["status": "active", "phase": "idle"]) == "Active")
+        #expect(label(["status": "user_paused", "phase": "idle"]) == "Paused")
+        #expect(label(["status": "paused"]) == "Paused")
+        #expect(label(["status": "budget_limited"]) == "Budget limited")
+        #expect(label(["status": "a_new_word"]) == "A new word")
+        #expect(label(["status": "complete"]) == "Complete")
+        #expect(GoalStep.state(["status": "complete"]).tone == .success)
+        #expect(GoalStep.state(["status": "active"]).tone == .accent)
+        #expect(GoalStep.state(["status": "user_paused"]).tone == .muted)
+    }
+
+    @Test func listsOnlyWhatWasCounted() {
+        let full = GoalStep.rows(["objective": "Ship it", "status": "active", "continuations": 2, "elapsedMs": 512000, "tokensUsed": 184220,
+                                  "tokenBudget": 400000, "deliverables": ["done": 2, "total": 4], "rounds": ["worked": 3, "verified": 1]])
+        #expect(full.map(\.label) == ["Objective", "Deliverables", "Rounds", "Continuations", "Time", "Tokens"])
+        #expect(full.map(\.value) == ["Ship it", "2 of 4 done", "3 worked, 1 verified", "2", "8m 32s", "184k of 400k"])
+        #expect(GoalStep.rows(["objective": "Ship it", "status": "active", "continuations": 0, "elapsedMs": 0, "tokensUsed": 0]).map(\.label) == ["Objective"])
+    }
+
+    @Test func writesTheEnd() {
+        let done = GoalStep.end(["end": "complete", "elapsedMs": 2460000, "continuations": 3])
+        #expect(done.title == "Goal complete" && done.time == "41m 00s" && done.turns == "3 continuations")
+        let cleared = GoalStep.end(["end": "cleared", "elapsedMs": 0, "continuations": 0])
+        #expect(cleared.title == "Goal cleared" && cleared.time == nil && cleared.turns == nil)
+        #expect(GoalStep.end(["end": "paused", "elapsedMs": 60986, "continuations": 1]).turns == "1 continuation")
+        #expect(GoalStep.took(3_900_000) == "1h 05m")
+    }
+}
+
 @Suite struct FileChangeStepTests {
     @Test func namesOneChangeByItsKindAndCountsLines() {
         let step = FileChangeStep(["changes": [["path": "rpc.go", "kind": "update",

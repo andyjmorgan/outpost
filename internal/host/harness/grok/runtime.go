@@ -18,14 +18,10 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 	// /context prints nothing over ACP. /always-approve is how full access is switched: only the
 	// mode picker sends it, so that the session's mode and Grok's cannot disagree, and so that
 	// a message cannot take full access without the right to set it.
-	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", OnWire: a.OnWire, Spawn: a.Spawn,
+	cfg := acp.Config{Name: "Grok", CLI: "Grok CLI", Report: "grok", OnWire: a.OnWire, OnUnknown: a.OnUnknown, Spawn: a.Spawn,
 		SkipCommands: []string{"context", "always-approve"}, RefuseCommands: map[string]string{
 			"always-approve": "Full access is set with the permission mode, not with /always-approve",
 		}}
-	if a.OnUnknown != nil {
-		// Named for the harness, as the other adapters' reports are.
-		cfg.OnUnknown = func(where string, raw json.RawMessage) { a.OnUnknown("grok "+where, raw) }
-	}
 	rt, err := acp.Open(ctx, cfg, newFlavour(a), s)
 	if err != nil {
 		return nil, err
@@ -53,14 +49,14 @@ type flavour struct {
 
 	// What is kept with the runtime locked: by the reader's goroutine, and by Steer inside
 	// Runtime.Do.
-	calls   map[string]*call // this turn's tool calls, by Grok's id
-	steers  []*steer         // steered messages Grok has not been seen to deal with, oldest first
-	queue   []string         // the turns of its own in Grok's queue, as it last listed them
-	running string           // the turn of its own Grok last said it was running
-	remote  string           // the turn of Grok's own that is open here, when one is
-	inside  map[string]bool  // turns of Grok's own running inside a turn that was open already
-	over    []string         // the turns of its own Grok last said were over
-	woke    map[string]bool  // those of them a background task or a sub-agent woke
+	calls   map[string]*call  // this turn's tool calls, by Grok's id
+	steers  []*steer          // steered messages Grok has not been seen to deal with, oldest first
+	queue   []string          // the turns of its own in Grok's queue, as it last listed them
+	running string            // the turn of its own Grok last said it was running
+	remote  string            // the turn of Grok's own that is open here, when one is
+	inside  map[string]bool   // turns of Grok's own running inside a turn that was open already
+	over    []string          // the turns of its own Grok last said were over
+	woke    map[string]string // those of them no message started: "work" a background task or a sub-agent woke, "goal" its goal
 
 	// What runs beside the conversation (background.go), and the notices open in the turn.
 	tasks      map[string]*command // background commands, by Grok's task id
@@ -73,10 +69,15 @@ type flavour struct {
 	retrying   string // the notice of the model call being tried again
 	attempts   int
 	extra      *session.Usage // what those used, to count with the turn they ran in
+
+	// The session's goal (goal.go).
+	goal     *goal
+	goals    map[string]int // how many goals each objective has been
+	goalEnds []object       // the ends of it not yet reported
 }
 
 func newFlavour(a *Adapter) *flavour {
-	return &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}, woke: map[string]bool{},
+	return &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}, woke: map[string]string{}, goals: map[string]int{},
 		tasks: map[string]*command{}, agents: map[string]*agent{}, children: map[string]*agent{}, spawns: map[string]spawned{}}
 }
 
@@ -253,14 +254,14 @@ func explain(err error) error {
 	if call.Code == -32000 {
 		return signedOut()
 	}
-	if msg := said(&call.RPCError); msg != call.Message {
+	if msg := message(&call.RPCError); msg != call.Message {
 		return fmt.Errorf("%s: %s", call.Method, msg)
 	}
 	return err
 }
 
-// said is the message in a JSON-RPC error from Grok: its data's, when that has one.
-func said(e *acp.RPCError) string {
+// message is what a JSON-RPC error from Grok says: its data's message, when that has one.
+func message(e *acp.RPCError) string {
 	var text string
 	var data struct{ Message string }
 	switch {

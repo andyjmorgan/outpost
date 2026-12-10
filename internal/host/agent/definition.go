@@ -128,7 +128,19 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	return nil
 }
 
-func registerDefinitions(router *rpc.Router, root, home string, svc *session.Service) {
+// agentStartMode is the mode a new named agent starts in when its creator names none: the most
+// permissive the machine offers for its harness and the caller may give, full access where it
+// can. An agent runs unattended, so one that asks stalls at its first prompt with nobody there.
+func agentStartMode(offered []wire.SessionMode, fullAccess bool) string {
+	for _, m := range offered {
+		if m != wire.SessionModeFullAccess || fullAccess {
+			return string(m)
+		}
+	}
+	return session.ModeAsk
+}
+
+func registerDefinitions(router *rpc.Router, root, home string, svc *session.Service, modes func(harness string) []wire.SessionMode) {
 	// Serialize file publication with the corresponding database commit. Edits carry the
 	// revision the user actually opened.
 	var mu sync.Mutex
@@ -221,7 +233,11 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
 			}
 			// The caller may pick the starting mode, as a session start does. Full access runs
-			// commands without asking, so it needs the terminal scope; an empty mode is Ask.
+			// commands without asking, so it needs the terminal scope.
+			if p.Mode == "" && modes != nil {
+				// Only a new agent takes it: a retry finds the agent as it is now.
+				p.StartMode = agentStartMode(modes(p.Harness), c.Caller.Has(session.ScopeTerminal))
+			}
 			if p.Mode == session.ModeFullAccess && !c.Caller.Has(session.ScopeTerminal) {
 				return nil, wire.Errorf(403, "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
 			}

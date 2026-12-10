@@ -205,11 +205,4 @@ struct HostChannelTests {
         await #expect(throws: ChannelClosed(.known(.localClose))) { try await channel.call("host.info") }
         _ = host
     }
-
-    @Test func connectURLEncodesBothQueryValues() throws {
-        let url = try HostChannel.connectURL(server: URL(string: "http://127.0.0.1:8080")!, hostId: "dev-1", ticket: "a+b/c")
-        #expect(url.absoluteString == "ws://127.0.0.1:8080/api/v1/clients/connect?host=dev-1&ticket=a%2Bb%2Fc")
-        let secure = try HostChannel.connectURL(server: URL(string: "https://outpost.example")!, hostId: "h", ticket: "t")
-        #expect(secure.scheme == "wss")
-    }
 }

@@ -1,5 +1,6 @@
 import { AlarmClock, BellOff, BellRing, CalendarClock, CircleCheck, Clock, Ellipsis, Flag, FlagOff, GitFork, Pin, PinOff, RotateCcw, Sunrise } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { Button } from '../ui/components/button'
 import type { Session } from '../outpost/sessions'
 import { inAnHour, reminderLabel, tomorrowMorning } from './reminders'
 import type { SessionMark } from './sessionMarks'
@@ -27,13 +28,14 @@ export function SessionRowMenu({ title, mark, complete, reminder, onMark, onRemi
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon"
           aria-label={`More for ${title}`}
-          className="list-row-action grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-faint-foreground hover:text-foreground data-[state=open]:!opacity-100 data-[state=open]:text-foreground"
+          className="list-row-action size-11 shrink-0 md:size-7 data-[state=open]:!opacity-100 data-[state=open]:text-foreground [&_svg]:size-4"
         >
-          <Ellipsis className="size-4" />
-        </button>
+          <Ellipsis />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuItem onSelect={() => onMark({ pinned: !mark.pinned })}>
@@ -87,7 +89,7 @@ export function FlagMark() {
 export function ReminderMark({ reminder }: { reminder: NonNullable<Session['reminder']> }) {
   const at = new Date(reminder.at)
   if (reminder.firedAt) {
-    return <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-accent"><BellRing className="size-3" />Reminder</span>
+    return <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-foreground"><BellRing className="size-3" />Reminder</span>
   }
   return (
     <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-[11px] text-faint-foreground" title={`Reminder ${at.toLocaleString()}`}>

@@ -150,6 +150,6 @@ struct KeyBarContent: View {
         TerminalKeyBar(ctrl: session?.ctrl.state ?? .off, alt: session?.alt.state ?? .off,
                        press: { session?.press($0) }, toggle: { session?.toggle($0) },
                        paste: { session?.paste() }, hide: { session?.hideKeyboard() })
-            .environment(\.op, .outpostDark)
+            .environment(\.op, .dark)
     }
 }

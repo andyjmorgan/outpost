@@ -42,7 +42,8 @@ func TestRecoveryOfEachRequestKind(t *testing.T) {
 			if s.ActiveTurnID != nil || len(turns) != 1 || turns[0].Status != TurnInterrupted {
 				t.Fatalf("after a restart the session has turn %v, turns %+v", s.ActiveTurnID, turns[0])
 			}
-			_, needYou, _ := r.svc.Busy(r.ctx)
+			busy, _ := r.svc.Busy(r.ctx)
+			needYou := busy.NeedYou
 			if kind == "question" {
 				if s.Status != StatusWaiting || s.PendingRequest == nil || s.PendingRequest.ID != reqID {
 					t.Fatalf("the question's session is %s, pending %+v", s.Status, s.PendingRequest)

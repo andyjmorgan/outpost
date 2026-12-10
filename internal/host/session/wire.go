@@ -16,6 +16,7 @@ func (s *Session) Wire() wire.Session {
 		BackgroundTasks: wire.Each(s.BackgroundTasks, BackgroundTask.wire), RecentTasks: wire.Each(s.RecentTasks, BackgroundTask.wire), LastError: s.LastError.wire(),
 		ContextUsage: s.ContextUsage.wire(), External: s.External, CreatedAt: wire.Time(s.CreatedAt),
 		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ReloadedAt: wire.TimePtr(s.ReloadedAt), ForkedFrom: s.ForkedFrom.wire(),
+		Reminder: s.Reminder.wire(), OwnedWorktree: s.OwnedWorktree,
 	}
 }
 
@@ -90,6 +91,13 @@ func (f *ForkedFrom) wire() *wire.SessionForkedFrom {
 		SessionID: f.SessionID, Title: f.Title, ItemID: wire.Opt(f.ItemID), TurnID: f.TurnID, NativeID: f.NativeID,
 		NativeTurnID: wire.Opt(f.NativeTurnID), Inexact: wire.Opt(f.Inexact),
 	}
+}
+
+func (r *Reminder) wire() *wire.SessionReminder {
+	if r == nil {
+		return nil
+	}
+	return &wire.SessionReminder{At: wire.Time(r.At), FiredAt: wire.TimePtr(r.FiredAt)}
 }
 
 func (t *Turn) wire() wire.SessionTurn {

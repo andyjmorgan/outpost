@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // the next outcome from `outcomes`.
 const h = vi.hoisted(() => ({ outcomes: [] as (() => unknown)[], removed: 0, store: null as unknown }))
 
+vi.mock('./outpost/keystore', () => ({
+  loadIdentity: async () => ({ pub: new Uint8Array(32).fill(1) }),
+}))
+
 vi.mock('oidc-client-ts', () => {
   class ErrorResponse extends Error {
     constructor(public error: string) {
@@ -28,7 +32,12 @@ vi.mock('oidc-client-ts', () => {
       h.store = o.store
     }
   }
-  return { ErrorResponse, UserManager, WebStorageStateStore, User: class {} }
+  class OidcClient {
+    async createSigninRequest() {
+      return { url: 'https://idp.test/auth?state=s' }
+    }
+  }
+  return { ErrorResponse, UserManager, WebStorageStateStore, OidcClient, User: class {} }
 })
 
 const fresh = { expired: false, expires_in: 300, access_token: 'at' }
@@ -87,6 +96,40 @@ describe('signing in again on load', () => {
     h.outcomes = [down, down, down, down]
     await expect(auth.initAuth()).rejects.toThrow('Failed to fetch')
     expect(h.removed).toBe(0)
+  })
+})
+
+describe('a desktop sign-in while a machine is connecting', () => {
+  function memoryStorage() {
+    const mem = new Map<string, string>()
+    return {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => mem.set(k, v),
+    }
+  }
+
+  it('says this window is waiting once the browser has been opened', async () => {
+    vi.stubGlobal('document', { querySelector: (sel: string) => (sel === 'meta[name="outpost-desktop"]' ? {} : null) })
+    vi.stubGlobal('sessionStorage', memoryStorage())
+    const auth = await start()
+    h.outcomes = [() => fresh]
+    await auth.initAuth()
+    void auth.identityToken()
+    await vi.waitFor(() => expect(auth.awaitingSignInNow()).toBe(true))
+  })
+
+  it('stops waiting when the browser cannot be opened', async () => {
+    vi.stubGlobal('document', { querySelector: (sel: string) => (sel === 'meta[name="outpost-desktop"]' ? {} : null) })
+    vi.stubGlobal('sessionStorage', memoryStorage())
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).includes('/desktop/open')) return { ok: false, status: 500 }
+      return { ok: true, json: async () => ({ dev: false, issuer: 'https://idp.test', clientId: 'outpost' }) }
+    })
+    const auth = await start()
+    h.outcomes = [() => fresh]
+    await auth.initAuth()
+    await expect(auth.identityToken()).rejects.toThrow('the app answered 500')
+    expect(auth.awaitingSignInNow()).toBe(false)
   })
 })
 

@@ -24,6 +24,23 @@ CI runs only the checks for what a change touched: Go code and the wire contract
 and browser tests; the server and web images are built and run when what goes into them
 changes. A change to `ci.yml` runs everything.
 
+## Design system
+
+The interface has one look, in Boring light and Boring dark.
+[docs/design-system/](docs/design-system/README.md) is the standard: the rules, the tokens and a
+note per component. It is a text copy of the design system the owner keeps as a Claude artifact,
+exported on 2026-12-09 and kept current by hand since.
+
+- New and changed interface follows it, on the web and on iOS. Where it is ahead of the code, it
+  is the target.
+- A design decision is the owner's. Show it as a picture in both themes before asking.
+- Write a decision into `docs/design-system/` in the change that makes it, list it under "Ahead
+  of the design system" in the README there, and add a check to `web/src/designRules.test.ts`
+  where a search can check it. Make no other edits to the copy; a new export replaces it, and must
+  carry everything on that list.
+- On the web, style through the existing Tailwind utilities and tokens. Don't add hex values or
+  new CSS variables.
+
 ## Feature switches
 
 Clients read switches from `GET /api/v1/features` (`{"name": true}`, absent is off) and hide what
@@ -56,7 +73,10 @@ reported true and `OUTPOST_FEATURE_CLIENT_MUX` is ignored.
 
 Every push to `main` that changes the server or the agent publishes a signed release
 `v0.1.<commits on main>` (`git rev-list --count HEAD`) to GitHub Releases and to the R2 bucket
-`outpost-releases`, under `v0.1.N/`. Nobody tags anything. A web-only change makes no release.
+`outpost-releases`, under `v0.1.N/`. Nobody tags anything. A web-only change makes no release, unless
+an earlier server or agent change on `main` is still unreleased (its run was cancelled or failed):
+on `main` the changes job compares with the last release, not the previous push, so the next
+passing push releases it.
 Versions only grow; a run that finishes after a newer release publishes nothing. To start
 `v0.2.x`, change `VERSION_BASE` in `ci.yml`.
 
@@ -149,8 +169,9 @@ upload is skipped with a notice. To copy an older release in, `gh release downlo
   `OUTPOST_UPDATE_REPO`, plus a token for a private repo). Either way the signature decides.
 - It refuses a release unless the signature is from a built-in key for exactly the version
   offered, and checks the binary against the signed `SHA256SUMS` and that it reports that version.
-- A session waiting on the person holds the restart back indefinitely; a running turn holds it
-  for up to 12 hours. After a restart only a question can still be answered (as a message).
+- A session waiting on the person holds the restart back indefinitely; a running turn or a
+  background task (shell or sub-agent) holds it for up to 12 hours. After a restart only a
+  question can still be answered (as a message).
 - It keeps the old binary as `outpost-host.prev` (`.prev.exe` on Windows, where the new binary is
   started under the same scheduled task and waits for the old process to go).
 - **Probation.** A new version that starts more than three times, or runs five minutes, without
@@ -166,7 +187,7 @@ The web client ships in its own image, `outpost/web` (`Dockerfile.web`, served b
 socket; rolling the server drains each pod and moves its machines.
 
 - **Routing** on `dash.agentoutpost.app` is split by path at the Cloudflare tunnel: `/api/…`,
-  `/install.sh` and `/download/…` go to the server, everything else to the web pods. The browser
+  `/install.sh`, `/install.ps1` and `/download/…` go to the server, everything else to the web pods. The browser
   sees one origin. The same split is in `web/vite.config.ts` and `web/tests/front.mjs`. A new
   server path outside `/api/` must be added to all three and the tunnel, so keep server routes
   under `/api/`.
@@ -262,7 +283,7 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
 `desktop/` is the web client in a native window (Wails v3.1.0, Go). Its rules:
 
 - A loopback server at the fixed address `127.0.0.1:47615` serves the built-in web client and
-  proxies `/api/`, `/install.sh` and `/download/` to `dash.agentoutpost.app`. The port is fixed
+  proxies `/api/`, `/install.sh`, `/install.ps1` and `/download/` to `dash.agentoutpost.app`. The port is fixed
   because the web view's storage (browser key, sign-in) is keyed by origin.
 - It refuses a Host other than `127.0.0.1:47615`, a foreign Origin, and `/desktop/…` requests
   without the `X-Outpost-Desktop` header. Every `/desktop/…` path except `enter` and `callback`
@@ -275,6 +296,12 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
   `/desktop/open-link`.
 - Wails' own runtime is unused: its asset server answers 404 to everything and the window denies
   every permission. The page reaches the app only through `/desktop/…`.
+- After sign-in, if this computer has no enrolled host, the page offers to install one
+  (`/desktop/local-host`, `desktop/hostinstall.go`). The app downloads the host from the server
+  it already trusts, runs `enrol` (the device code stays in the window; the page asks the app to
+  open the link), then `install`, so the host is a per-user service and not a child of the app.
+  Not now is remembered in the page. An enrolled host that is not running is offered a start,
+  which runs `install` again and does not sign in again.
 - It talks to the host agent on the same computer directly over `/desktop/host`, piped to the
   agent's user socket (`internal/host/usersock`, `desktop/hostbridge.go`): the same Noise channel
   as through the relay, one channel per WebSocket. `web/src/outpost/hosts.ts` uses it for this
@@ -346,7 +373,7 @@ with Swift Testing (`swift test`).
   by `ios/scripts/sync-fixtures.py`; rerun it when the golden files change.
 - Live transport tests run only with `OUTPOST_DEV_RELAY` set. A dev host using the stand-in CLIs
   needs `FAKE_CLAUDE_LOG` and `FAKE_CODEX_LOG`.
-- Colours are in code (`OutpostColors`, palette × scheme, through `\.op`), not an asset catalog.
+- Colours are in code (`OutpostColors`, light and dark, through `\.op`), not an asset catalog.
 - Layout switches on measured window width (768 pt and up is regular), never the size class. The
   phone uses a drawer over one `NavigationStack`; the regular layout is a custom sidebar that
   collapses to the web's icon rail. iPhone is portrait only.

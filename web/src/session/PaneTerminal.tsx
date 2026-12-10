@@ -1,3 +1,4 @@
+import { RotateCcw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '../ui/components/button'
 import { TerminalView } from '../terminal/TerminalView'
@@ -14,7 +15,7 @@ export function PaneTerminal({ hostId, cwd, shown }: { hostId: string; cwd: stri
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-muted-foreground">
         The shell has ended.
-        <Button
+        <Button aria-label="Start another"
           variant="outline"
           size="sm"
           onClick={() => {
@@ -22,7 +23,7 @@ export function PaneTerminal({ hostId, cwd, shown }: { hostId: string; cwd: stri
             setEnded(false)
           }}
         >
-          Start another
+          <RotateCcw />Restart
         </Button>
       </div>
     )

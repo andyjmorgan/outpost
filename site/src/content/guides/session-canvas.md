@@ -30,4 +30,4 @@ Suppose an agent has diagnosed a failing test and you want to explore two fixes.
 
 The new session inherits the conversation through that turn, the agent, its settings and its working directory. Both sessions can edit the same files. For separate checkouts, [start sessions in separate Git worktrees](/docs/github/).
 
-Codex can fork from eligible completed turns. Claude Code offers its latest completed turn while the session is idle. The fork control requires steering access.
+Codex can fork from eligible completed turns. Claude Code and Grok offer their latest completed reply while the session is idle. Grok copies the whole conversation and cannot fork an earlier reply. The fork control requires steering access.

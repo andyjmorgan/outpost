@@ -1,13 +1,13 @@
 import { Trigger as DialogTrigger } from '@radix-ui/react-dialog'
 import { useRef, useState } from 'react'
 import { addDays, addMonths, eachDayOfInterval, endOfMonth, format, parseISO, startOfDay, startOfMonth } from 'date-fns'
-import { CalendarDays, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../ui/components/dialog'
 
 const key = (day: Date) => format(day, 'yyyy-MM-dd')
 const dateLabel = (day: Date, options: Intl.DateTimeFormatOptions) => day.toLocaleDateString(undefined, options)
-const choice = 'min-w-0 h-10 gap-1 px-1'
 
 export function ScheduleDate({ date, onChange }: { date: string; onChange: (day: string) => void }) {
   const today = startOfDay(new Date())
@@ -23,16 +23,16 @@ export function ScheduleDate({ date, onChange }: { date: string; onChange: (day:
       <span className="font-medium">First run</span>
       <time dateTime={date} className="text-muted-foreground">{dateLabel(selected, { weekday: 'short', day: 'numeric', month: 'short', ...(selected.getFullYear() !== today.getFullYear() && { year: 'numeric' }) })}</time>
     </div>
-    <div role="group" aria-label="First run date" className="grid grid-cols-3 gap-1.5">
+    <Segmented wide aria-label="First run date">
       {([[today, 'Today'], [tomorrow, 'Tomorrow']] as const).map(([value, name]) => {
         const day = key(value)
-        return <Button key={day} variant={day === date ? 'primary' : 'outline'} aria-pressed={day === date} className={choice} onClick={() => onChange(day)}>{day === date && <Check />}{name}</Button>
+        return <Segment key={day} selected={day === date} onClick={() => onChange(day)}>{name}</Segment>
       })}
       <Dialog open={open} onOpenChange={value => {
         if (value) setMonth(startOfMonth(selected < today ? today : selected))
         setOpen(value)
       }}>
-        <DialogTrigger asChild><Button variant={custom ? 'primary' : 'outline'} aria-pressed={custom} className={choice}><CalendarDays />Date…</Button></DialogTrigger>
+        <DialogTrigger asChild><Segment selected={custom}><CalendarDays />Date…</Segment></DialogTrigger>
         <DialogContent className="max-w-[22rem]" aria-describedby={undefined} onOpenAutoFocus={e => {
           if (initialDay.current) { e.preventDefault(); initialDay.current.focus() }
         }}>
@@ -52,13 +52,13 @@ export function ScheduleDate({ date, onChange }: { date: string; onChange: (day:
                 return <Button key={value} variant={date === value ? 'primary' : 'ghost'} ref={value === (selected < today ? key(today) : date) ? initialDay : undefined}
                   style={i === 0 ? { gridColumnStart: (day.getDay() + 6) % 7 + 1 } : undefined}
                   aria-label={dateLabel(day, { dateStyle: 'full' })} aria-pressed={date === value} aria-current={value === key(today) ? 'date' : undefined}
-                  disabled={day < today} className="h-10 px-0 tabular-nums aria-[current=date]:underline aria-[current=date]:underline-offset-4"
+                  disabled={day < today} className="h-11 px-0 tabular-nums md:h-7 aria-[current=date]:underline aria-[current=date]:underline-offset-4"
                   onClick={() => { onChange(value); setOpen(false) }}>{day.getDate()}</Button>
               })}
             </div>
           </DialogBody>
         </DialogContent>
       </Dialog>
-    </div>
+    </Segmented>
   </div>
 }

@@ -14,6 +14,7 @@ import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { onOperatorNotice, useActivity, type ActivityRow } from './activity'
+import { rowKey } from './rowKey'
 import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
 import { notifyNearby } from './desktopNotice'
 import { alertSeen, alertSeenOnArrival } from '../outpost/alerts'
@@ -24,8 +25,6 @@ import { showAttention } from './attentionBadge'
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
 const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
 const toastId = (key: string) => 'needs-you\n' + key
-// One system notification per session: a second request replaces the first.
-const noticeId = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
 /** The session on screen, as hostId + '\n' + sessionId. */
 function useOpenSession() {
@@ -105,7 +104,8 @@ export function NeedsYou() {
       // left out here: nothing is shown while the app is in use.
       if (isDesktop && !toldNearby.current.has(state + key)) {
         toldNearby.current.add(state + key)
-        const id = noticeId(r)
+        // One system notification per session: a second request replaces the first.
+        const id = rowKey(r)
         void notifyNearby({ id, title: r.title, body: `Needs you · ${r.machine}`, path: pathOf(r) }).then((up) => {
           if (!up) return
           // Answered while the app was being asked: take it straight back.
@@ -201,7 +201,7 @@ export function NeedsYou() {
       <span className="min-w-0 truncate font-semibold">{first.title}</span>
       <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{first.machine}</span>
       <span className="ml-auto flex shrink-0 items-center gap-1 text-warning">
-        {waiting.length > 1 && <span className="rounded-full bg-warning/15 px-1.5 py-px text-[10.5px] font-semibold tabular-nums">+{waiting.length - 1}</span>}
+        {waiting.length > 1 && <span className="text-[11px] font-semibold tabular-nums text-warning">+{waiting.length - 1}</span>}
         <span className="font-medium">Needs you</span>
         <ChevronRight className="size-3.5" />
       </span>

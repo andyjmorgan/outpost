@@ -63,8 +63,11 @@ selects the harness default. Omitted settings keep their current values on edit.
 The optional `iconColor` field accepts a six-digit hex color such as `#538ecd` for the
 agent’s initial or SVG artwork. Omitting it preserves the saved color on edit. Sending
 an empty string restores the theme accent.
-The browser generates the ID once at creation and offers the account's default permissions.
-The host starts the chat in the user's home directory, using Ask when no mode was supplied.
+The browser generates the ID once at creation. A new agent starts in full access, or the most
+permissive mode the machine offers for its harness, until the person picks one. The account's
+Default permissions apply to sessions, not agents.
+The host starts the chat in the user's home directory. With no mode supplied, `saveProfile` keeps
+the agent's current mode; a new agent gets Ask.
 It returns the session, including
 `agent: { job, iconUrl, iconColor?, favoritedAt?, favoriteCleared?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
@@ -98,8 +101,12 @@ permanent chat, profile document and pending wakes commit away in one SQLite tra
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
 `agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt: it reads named agents only, an edit must carry the revision it read, and any name, job, icon, harness, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
-a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
-key with steer access. The host derives the permanent ID from the authenticated caller and the
+a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` and `mode` from a
+key with steer access. `full-access` needs the terminal scope (403 without it). With no `mode`, a
+new agent starts in full access when the caller holds the terminal scope, otherwise in the most
+permissive mode the machine offers for the harness (the order of `permissionModes` in
+`host.hello`; every mode for Claude Code and Codex). Hosts before this choice start it in Ask. A
+repeat finds the agent as it is and never changes its mode. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses
 existing IDs and revisions. The agent starts idle and has no delegated credentials of its own.
 
@@ -154,6 +161,7 @@ Session {
   forkedFrom?: { sessionId, title, itemId?, turnId, nativeId, nativeTurnId?, inexact? }   // "Forking", section 5
   preparation?: { key, attempt, branch, from, startedAt, reportedAt, phase, error?, fetchFailed?, ... }
                              // a worktree still being set up ("Commands", section 5)
+  ownedWorktree?: { repo, path, branch }   // a worktree the machine made for it ("Tidy-up", section 5)
 }
 ```
 
@@ -207,6 +215,9 @@ type / body:
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
+    | 'goal'           { objective, status, phase?, verifying?, deliverables?: { done, total }, rounds?: { worked, verified },
+                         continuations, elapsedMs, tokensUsed, tokenBudget? }     // an objective the agent works toward across turns (Grok's /goal)
+    | 'goal_end'       { end, objective, elapsedMs, continuations }             // where a goal stopped
     | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
     | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
@@ -229,6 +240,14 @@ best it can and never fails on it.
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
   moves to it, so resume and fork continue the conversation after the reset.
+- `goal`: one item for a goal, where it was set, kept up to date in place through every turn the
+  goal takes. `status`, `phase` and a `goal_end`'s `end` are the harness's own words, and a client
+  shows a word it does not know as it is. Read the goal's state from `status`, not from the item's:
+  the item is `running` while the goal is active, `completed` once it is complete and `interrupted`
+  otherwise, and a turn's end closes it like any other item of the turn. `verifying` says the
+  agent is checking its own claim that the goal is complete. `continuations` counts the turns the
+  agent added by itself. `goal_end` is a divider like `compaction`, in the turn where the goal
+  stopped. A goal that was paused and resumed is the same item, with a `goal_end` for each stop.
 - `image_generation`: running while the image is made, with no `path`. Completed, `path` is the
   file a client reads with `files.read` and shows, like a `user_message` image; it is where Codex
   saved the image, or, when Codex sent only the image's data, a file the host wrote under
@@ -237,6 +256,12 @@ best it can and never fails on it.
   replaced by the image itself. Failed, `failure` says why.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
+- A `session_send` from an attributed local session, or from the public MCP service, is delivered
+  as one `agent-message` block and nothing else. The tag carries `from` (a name), and for a local
+  session `session` and `machine` (the reply address). `reply="yes"` is set only when that session
+  asked for one outcome back. Public MCP sets `source="mcp"`, may set `from`, and never sets
+  `reply`. The text is inside the tag. A client that recognises the block draws it as a message
+  from that caller. Any other `user_message` is the person.
 
 Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
 
@@ -435,7 +460,7 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'session.configure' { mode?, plan?, model?, effort? }
   | 'session.reload' {}
   | 'session.archive' { archived? }       // archived: false un-archives
-  | 'session.delete'
+  | 'session.delete'  { ifCompletedBy? }   // refused (conflict) unless completed at or before this time
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
@@ -450,6 +475,30 @@ archive. Active and queued turns become interrupted, pending requests are cancel
 background work stops. History and files remain. Reopening only clears `archivedAt`; the next
 message resumes the saved conversation in a fresh process. Sending a message also reopens the
 session. Inspecting a completed session returns stored details without starting a process.
+
+### Tidy-up
+
+A host advertising `tidy.set` tidies up after sessions. `ownedWorktree` is set only where the
+machine made the worktree itself (`session.start` with `worktree`, a background setup, a GitHub
+start), never from a client's `git`, and a fork copies it. Sessions from before it was recorded
+are given theirs once, when `git worktree list` shows the folder as a worktree of the repository
+on the session's branch, under `<repo>/.claude/worktrees/`.
+
+- Deleting a session always succeeds. After it commits and the session's process has exited, the
+  machine runs `git worktree remove` (never `--force`) on its `ownedWorktree`, unless the session
+  was working or another session works in that folder. A folder git refuses (changes, untracked
+  files) is left where it is. Branches are never deleted. The CLI's own transcript stays on disk.
+- At start the machine runs `git worktree prune` on the repositories it made worktrees in and on
+  its GitHub clones.
+- `tidy.set { days, revision }` (admin) sets how many days after completion sessions are deleted:
+  0 (never), 7, 14, 30 or 90. A browser applies the account's `sessionRetentionDays` and
+  `sessionRetentionRevision` (section 10a) on every connection and when it changes; the machine
+  ignores an older revision. `tidy.get` (view) answers `{ days, revision, changedAt?, lastRun? }`.
+- Ten minutes after start, then every 24 hours (±1 hour), the machine deletes up to 100 completed
+  sessions, oldest first, whose `archivedAt` is more than `days` ago, through `session.delete`
+  with `ifCompletedBy`, so one reopened meanwhile stays. Nothing is deleted within a day of the
+  setting changing, a run is skipped when the clock is earlier than the last one, and named
+  agents and sessions still setting up are never deleted.
 
 A host advertising `session.worktreeDraft` accepts `worktree.background: true` by saving the
 session and its first prompt before starting Git. Follow the session's optional `preparation`
@@ -604,6 +653,35 @@ false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.
 
+### Files
+
+The `files.*` methods act on paths on the machine. A path is absolute, or relative to the home
+directory (`~` expands). Without `allowOutsideHome: true` a path, and where its symlinks lead,
+must be inside the home directory (`invalid`, `data.reason: outsideHome`). Even with it, the
+agent's own state directory is refused to everyone (`forbidden`, `data.reason: protected`).
+Scopes: `files.list`, `files.stat`, `files.read`, `files.realpath` and `files.pull` need `view`;
+`files.write`, `files.mkdir`, `files.remove`, `files.rename` and `files.push` need `files`.
+Delegated keys reach none of them; steer-level sibling machines reach all of them.
+
+- `files.read` and `files.write` move a small file inline (base64, at most 8 MiB). Only an
+  ordinary file is read or pulled; a pipe or device is `invalid`.
+- `files.pull { path }` answers `{ channel, size, sha256 }` and then streams the file on that
+  agent-opened channel, ending with `stream.eof`. The client checks size and hash.
+- `files.push { path, size, sha256, mkdirs? }` answers `{ channel }`. The client streams the bytes
+  (at most 1 MiB ahead of `stream.ack`) and sends `stream.eof`; the agent checks size and hash,
+  renames a temp file into place and sends `files.push.done { channel, ok, error? }`. It replaces
+  an existing file, so a client that must not overwrite checks with `files.stat` first. A
+  channel that fails or a socket that closes leaves nothing behind; there is no resume.
+- `files.remove { path, recursive? }` deletes for good: there is no trash. A non-empty folder
+  needs `recursive` (`conflict` otherwise). The home directory, `/` and any folder holding the
+  agent's state directory are refused. A symlink is removed, not what it points to.
+- `files.rename { path, name }` gives a file or folder a new name in the same folder. `name` is
+  one name (no `/`, `\`, `.` or `..`); an existing name is `conflict`, never replaced. The same
+  paths as `files.remove` are refused.
+- Nothing knows whether a session is using a file. A client warns before removing a session's
+  folder; the agent does not stop it.
+- A client shows an action only when `host.info` lists its method in `host.capabilities`.
+
 ### Raw wire messages
 
 With **Show wire debug view** enabled in Preferences, an admin browser captures the CLI’s stdin and
@@ -695,7 +773,8 @@ claude -p --input-format stream-json --output-format stream-json --verbose
   terminal session would, so a gateway (`ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`), telemetry,
   hooks and plugins set up there apply. Desktop and Fabric passed `--setting-sources project`.
 - `--replay-user-messages` echoes each prompt back with its id (`isReplay: true`), so the logged item
-  and the transcript line carry the same id.
+  and the transcript line carry the same id. A slash command the CLI runs by itself is not echoed
+  (seen with 2.1.340): its `command_lifecycle` is the only word that it was taken up.
 - The machine's own `claude login` is the identity. API keys are stripped from the environment. No
   token is forwarded from a client (Desktop forwards the user's OAuth token; Outpost does not).
 - Frames Desktop's capture shows that Fabric did not use: `system/session_state_changed`
@@ -807,9 +886,25 @@ session on it.
   session with `_meta["x.ai/requestingSessionId"]`, is shown under its card, and stays open across
   the parent's turns until it is answered or the sub-agent ends. A sub-agent cannot be messaged, and
   Grok reports no token count for one.
+- A goal (`/goal`) is a `goal` item and its ends are `goal_end` items. `_x.ai/agent_host/goal`
+  gives the objective, `status` (`active`, `paused`, `complete`), `continuations`, `workedMs`,
+  `tokensUsed` and, when the goal stops, `ended.end` (`complete`, `paused`, `cleared`).
+  `goal_updated` gives a finer `status` (`active`, `complete`, `user_paused`, `back_off_paused`,
+  `no_progress_paused`, `infra_paused`, `blocked`, `budget_limited`), `phase` (`executing`, `idle`),
+  `verifying_completion`, and counts of deliverables, worker and verify rounds, time and tokens. Both
+  are sent on each change, and the finer status is kept. The item's key is made from the objective,
+  so a restarted agent goes on with the item it had. A turn Grok starts to go on with its goal is
+  named `remote-turn-<id>` in `_x.ai/queue/changed` and sends its updates under
+  `notifications-goal-<id>`; `turn_completed` ends it. The `CreateGoal` and `UpdateGoal` tool calls
+  carry nothing and are not shown.
 - `auto_compact_started` and `auto_compact_completed` are a `compaction` item with the context size
   before and after. `retry_state` is one `notice` item that stays `running` while Grok tries its
   model again, and closes when the turn goes on, fails or is stopped.
+- `memory_dream_queued`, `memory_dream_started` and `memory_dream_completed` are Grok folding what
+  it noted into its memory (Dream), between turns or for `/dream`. Only the last is shown, and only
+  when its `result` is `completed`: a muted `notice`, "Memory updated", in the last turn. `result` is
+  one word with no counts (`no work` when there was nothing to fold in), and `observation_count` has
+  been 0 even when a note was folded in.
 - A fork is `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}`, then `session/resume` of the
   session it names. It copies the whole conversation, so only the latest turn can be forked.
 - Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
@@ -1148,7 +1243,7 @@ UsageResult { limits: { id, label, group?, usedPercent /* 0-100 */, resetsAt?, w
 Gemini uses the host's default sign-in. Its `agy usage --json` buckets carry a provider group,
 such as Gemini models or Claude and GPT models. Each group has separate five-hour and weekly
 windows. A missing reset time is omitted. Session context size travels in `Session.contextUsage`.
-Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name.
+Grok's `_x.ai/account/usage` gives one weekly limit with the plan's name. Its `accountKey` is the interactive sign-in's user id (`cursor::session` in `~/.grok/auth.json`, or `GROK_AUTH_PATH`), so the same plan on two machines is one row. An API key beside that login is not the seat.
 
 `reason` says why `limits` is empty: `unsupported` (the account has none, an API key say), `failed`
 (the CLI could not be asked), and from Codex `unavailable` (signed in with an API key, or not signed
@@ -1179,17 +1274,18 @@ Preferences {
   shapeTelemetry: boolean                                        // default: false; section 13
   defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
   defaultModel?: { claude?: string, codex?: string, antigravity?: string }
-  palette?: 'outpost' | 'boring'                                 // default: 'outpost'; light/dark stays per browser
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
   mcp: boolean                                                   // default: false; the Outpost MCP setting (AGENTS.md, "MCP service")
   mcpSteer: boolean                                              // default: false
   mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
+  sessionRetentionDays: 0 | 7 | 14 | 30 | 90                     // default: 0 (never); "Tidy-up", section 5
+  sessionRetentionRevision?: number                              // set by the server on each change to sessionRetentionDays
 }
 ```
 
 The server fills in the defaults above and refuses a value of the wrong kind for a key it knows
-(422). A `PUT` is a patch: keys left out are kept and `null` removes one. `defaultHarness`, `defaultModel` and `palette` have no server default; a client that finds
+(422). A `PUT` is a patch: keys left out are kept and `null` removes one. `defaultHarness` and `defaultModel` have no server default; a client that finds
 them missing uses its own.
 
 `followUp` is how the web composer sends a message while a turn runs: `delivery: 'steer'` or
@@ -1262,6 +1358,7 @@ worktree_drafts(session_id PK, payload)
 agent_documents(session_id PK, document)
 agent_pending_wakes(id PK, session_id, token UNIQUE, due_at, caller, message)
 agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision)
+host_settings(key PK, value)     // JSON: the tidy-up setting, its last run, one-off markers
 ```
 
 The schema is in `internal/host/session/store.go`. Attachments are not in it: an image a client

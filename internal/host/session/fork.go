@@ -121,7 +121,10 @@ func (s *Service) planFork(ctx context.Context, src *Session, w *Write, args jso
 	}
 	fork := &Session{ID: id, Harness: src.Harness, Profile: src.Profile, Title: &title, TitleBy: "user", Cwd: src.Cwd, Git: src.Git, Model: src.Model, Effort: src.Effort,
 		Mode: src.Mode, Plan: src.Plan, Status: StatusIdle, BackgroundTasks: []BackgroundTask{}, External: caps.External, CreatedAt: now, UpdatedAt: now,
-		ForkedFrom: &ForkedFrom{SessionID: src.ID, Title: from, ItemID: a.FromItemID, TurnID: at.ID, NativeID: *src.NativeID, NativeTurnID: nativeTurn}}
+		ForkedFrom: &ForkedFrom{SessionID: src.ID, Title: from, ItemID: a.FromItemID, TurnID: at.ID, NativeID: *src.NativeID, NativeTurnID: nativeTurn},
+		// The fork works in its source's folder, so it shares the worktree: whichever of them
+		// is deleted last removes it (tidy.go).
+		OwnedWorktree: src.OwnedWorktree}
 	if latest && src.Repositories != nil {
 		fork.Repositories = slices.Clone(src.Repositories)
 	} else {

@@ -44,7 +44,8 @@ struct AgentsScreen: View {
                    onCreate: {
                        let prefs = app.preferences
                        let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity", "grok"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
-                       model.create(machines: homes, mode: prefs.defaultMode, defaultModels: defaults)
+                       // An agent runs unattended, so it starts in full access, not the sessions' Default permissions.
+                       model.create(machines: homes, mode: "full-access", defaultModels: defaults)
                    },
                    onMachines: { navigation.show(.machines) },
                    onCreated: { navigation.open(hostId: $0, session: $1, agent: true) })

@@ -5,6 +5,9 @@
 // this page and fail if any shape falls through to the "unknown" control.
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { Plus } from 'lucide-react'
+import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, BackgroundTask, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
@@ -88,9 +91,11 @@ sequenceDiagram
 const SHAPES: { title: string; note: string; items: Item[] }[] = [
   {
     title: 'Your messages',
-    note: 'user_message: sent, sent while a turn was running, queued behind one, and with images.',
+    note: 'user_message: sent, sent while a turn was running, queued behind one, with images, from another agent, and from MCP.',
     items: [
       item('user_message', 'completed', { text: 'Why does the handshake fail on Safari?', images: [], intent: 'turn' }),
+      item('user_message', 'completed', { text: '<agent-message from="DevOps" session="ses_0194a7c2e81b" machine="studio-mac" reply="yes">\n0.9.4 is green on attic. The console notes are the only thing left.\n</agent-message>', images: [], intent: 'turn' }),
+      item('user_message', 'completed', { text: '<agent-message from="Claude" source="mcp">\nHold the public site until the notes mention the wake block.\n</agent-message>', images: [], intent: 'turn' }),
       item('user_message', 'completed', { text: 'Also check the keystore while you are in there.', images: [], intent: 'steer' }),
       item('user_message', 'completed', { text: 'Then run the tests.', images: [], intent: 'queued' }),
       item('user_message', 'completed', { text: 'This is what I see.', images: ['a', 'b'], intent: 'turn' }),
@@ -217,10 +222,24 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Goals',
+    note: 'goal: an objective the agent works toward across turns (Grok\'s /goal), one row kept up to date in place: running, verifying its own claim, paused, and complete. goal_end: the divider where a goal stopped.',
+    items: [
+      item('goal', 'running', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'active', phase: 'executing', continuations: 2, elapsedMs: 512000, tokensUsed: 184220, tokenBudget: 400000, deliverables: { done: 2, total: 4 }, rounds: { worked: 3, verified: 1 } }),
+      item('goal', 'running', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'active', phase: 'executing', verifying: true, continuations: 3, elapsedMs: 2391000, tokensUsed: 371900, tokenBudget: 400000, deliverables: { done: 4, total: 4 }, rounds: { worked: 4, verified: 1 } }),
+      item('goal', 'interrupted', { objective: 'Check every 20 seconds whether ready.txt exists', status: 'user_paused', phase: 'idle', continuations: 2, elapsedMs: 60986, tokensUsed: 5732 }),
+      item('goal_end', 'completed', { end: 'paused', objective: 'Check every 20 seconds whether ready.txt exists', elapsedMs: 60986, continuations: 2 }),
+      item('goal', 'completed', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'complete', phase: 'idle', continuations: 3, elapsedMs: 2460000, tokensUsed: 379000, tokenBudget: 400000, deliverables: { done: 4, total: 4 }, rounds: { worked: 4, verified: 2 } }),
+      item('goal_end', 'completed', { end: 'complete', objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', elapsedMs: 2460000, continuations: 3 }),
+      item('goal_end', 'completed', { end: 'cleared', objective: 'Check every 20 seconds whether ready.txt exists', elapsedMs: 0, continuations: 0 }),
+    ],
+  },
+  {
     title: 'Notices, compaction and resets',
-    note: 'notice (plain and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
+    note: 'notice (plain, Grok having updated its memory, and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
     items: [
       item('notice', 'completed', { text: 'The model was changed to Opus.', tone: 'muted' }),
+      item('notice', 'completed', { text: 'Memory updated', tone: 'muted' }),
       item('notice', 'completed', { text: 'The agent process exited unexpectedly and was restarted.', tone: 'danger' }),
       item('compaction', 'running', {}),
       item('compaction', 'completed', { before: 27445, after: 1192 }),
@@ -473,11 +492,40 @@ export function GalleryPage() {
   const [last, setLast] = useState('')
   const [stops, setStops] = useState(0)
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
+  const [segment, setSegment] = useState('Today')
+  const [smallSegment, setSmallSegment] = useState('Changes')
   const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
     <AgentNavigation.Provider value={{open:setSelected,selected:selected?.item.id}}>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
       <div className="space-y-10 pb-16">
+        <Section title="Buttons" note="The five variants at rest, in each size: default (28px), small (24px), and the two icon sizes. Then the segmented control in its two sizes.">
+          <div className="grid gap-3" data-testid="gallery-buttons">
+            {(['default', 'sm'] as const).map((size) => (
+              <div key={size} className="flex flex-wrap items-center gap-2">
+                {(['primary', 'secondary', 'outline', 'ghost', 'danger'] as const).map((variant) => (
+                  <Button key={variant} variant={variant} size={size}>{variant[0].toUpperCase() + variant.slice(1)}</Button>
+                ))}
+                <Button variant="secondary" size={size} disabled>Disabled</Button>
+              </div>
+            ))}
+            {(['icon', 'iconSm'] as const).map((size) => (
+              <div key={size} className="flex flex-wrap items-center gap-2">
+                {(['primary', 'secondary', 'outline', 'ghost', 'danger'] as const).map((variant) => (
+                  <Button key={variant} variant={variant} size={size} aria-label={`${variant} icon button`}><Plus /></Button>
+                ))}
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-3" data-testid="gallery-segmented">
+              <Segmented aria-label="Example choice">
+                {['Today', 'Tomorrow', 'Next week'].map((day) => <Segment key={day} selected={day === segment} onClick={() => setSegment(day)}>{day}</Segment>)}
+              </Segmented>
+              <Segmented size="sm" aria-label="Example small choice">
+                {['Changes', 'File'].map((view) => <Segment key={view} selected={view === smallSegment} onClick={() => setSmallSegment(view)}>{view}</Segment>)}
+              </Segmented>
+            </div>
+          </div>
+        </Section>
         <Section title="Background task details" note="Command details for Claude Code and Codex, with a Gemini compatibility example. All data is simulated.">
           <Link to="/gallery/background-tasks" className="inline-block text-xs text-accent hover:underline">Open focused preview</Link>
           <BackgroundTasksGallery />

@@ -74,6 +74,14 @@ esac
 env.PATH = tmuxBin + ':' + env.PATH
 // The slow-checkout scenario uses real Git with a delay at the checkout boundary.
 const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
+// The new-session dialog's agent menu: the trigger shows the chosen agent; the menu lists those installed.
+const agentMenu = (page) => page.getByRole('button', { name: 'Agent', exact: true })
+const agentIs = (page, name) => agentMenu(page).filter({ hasText: name })
+const chooseAgent = async (page, name) => {
+  await agentMenu(page).click()
+  await page.getByRole('menuitemradio', { name }).click()
+  await agentIs(page, name).waitFor()
+}
 // The one socket a browser reaches all its machines on (API v2, docs/contract.md section 14).
 const clientSocket = /\/api\/v2\/clients\/connect/
 const checkoutSeconds = checkoutTest === 'long' ? 600 : 4
@@ -99,7 +107,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -208,7 +216,7 @@ for (const engine of engines) {
 
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude')
+      await chooseAgent(page, 'Claude Code')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
@@ -237,10 +245,10 @@ for (const engine of engines) {
         procs.push(startServer())
         await row.getByText(/Last report/).waitFor({ state: 'detached', timeout: 60000 })
         await row.click()
-        await page.getByRole('button', { name: 'Cancel setup…' }).click()
-        await page.getByRole('button', { name: 'Keep preparing' }).click()
-        await page.getByRole('button', { name: 'Cancel setup…' }).click()
         await page.getByRole('button', { name: 'Cancel setup', exact: true }).click()
+        await page.getByRole('button', { name: 'Keep', exact: true }).click()
+        await page.getByRole('button', { name: 'Cancel setup', exact: true }).click()
+        await page.getByRole('dialog').getByRole('button', { name: 'Cancel setup', exact: true }).click()
         await page.locator('[data-setup-phase="cancelled"]').waitFor()
         ok('cancel cleans up the private checkout', readdirSync(join(repo, '.claude/worktrees')).length === 0)
         ok('cancel keeps the editable first prompt', await page.getByLabel('First prompt').inputValue() === 'survive the disconnect')
@@ -329,16 +337,17 @@ for (const engine of engines) {
     ok('activity is the home screen', page.url().endsWith('/activity'))
     if (engine === engines[0]) {
       const pairs = page.getByTestId('usage-pair')
-      const checkCentered = async () => {
+      // Tap targets are 44px on phones; from 768px up the sidebar uses the compact scale.
+      const checkCentered = async (target) => {
         await pairs.nth(2).waitFor()
-        return pairs.evaluateAll(buttons => {
+        return pairs.evaluateAll((buttons, target) => {
           const box = buttons[0].closest('section').getBoundingClientRect()
           const rects = buttons.map(b => b.getBoundingClientRect())
           return rects.length === 3 && Math.abs(rects[0].left - box.left - (box.right - rects[2].right)) <= 1
             && rects[2].right - rects[0].left === 160
-            && rects.every((r, i) => r.width >= 44 && r.height >= 44 && r.y === rects[0].y
+            && rects.every((r, i) => r.width >= target && r.height >= target && r.y === rects[0].y
               && (!i || r.left - rects[i - 1].right === 8))
-        })
+        }, target)
       }
       const usageRegion = page.getByRole('region', { name: 'Usage' })
       const usageTitle = usageRegion.getByRole('heading', { name: 'Usage', level: 2 })
@@ -352,7 +361,7 @@ for (const engine of engines) {
       const activityHeading = page.getByRole('heading', { name: 'Activity', level: 2 })
       ok('expanded Activity is a text link and cannot be folded', await activityHeading.getByRole('link', { name: 'Activity' }).isVisible()
         && await activityHeading.locator('svg').count() === 0 && await activityHeading.locator('..').locator('[aria-expanded]').count() === 0)
-      ok('three subscriptions form a centered 160px group on desktop', await checkCentered())
+      ok('three subscriptions form a centered 160px group on desktop', await checkCentered(28))
       const footerColors = await page.locator('#app-navigation').evaluate(nav => ['Machines', 'Preferences']
         .map(name => getComputedStyle(nav.querySelector(`a[aria-label="${name}"]`)).color))
       const terminalColor = await page.getByRole('navigation', { name: 'Terminals' }).getByRole('button').last().evaluate(el => getComputedStyle(el).color)
@@ -394,7 +403,7 @@ for (const engine of engines) {
       await page.locator('#app-navigation').evaluate(async el => {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
-      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered())
+      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered(44))
       await fold('Hide Usage').click()
       ok('the phone drawer can fold Usage', await pairs.first().isHidden())
       await fold('Show Usage').click()
@@ -436,7 +445,7 @@ for (const engine of engines) {
       }
       await headroomPrefs('lowest-usage')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: 'Gemini', checked: true }).waitFor()
+      await agentIs(page, 'Gemini').waitFor()
       await page.locator('#new-session-agent-usage').getByText('70% remaining', { exact: true }).waitFor()
       ok('Most headroom selects a native Gemini model over the saved partner model',
         await page.getByLabel('Model', { exact: true }).inputValue() === 'gemini-fixture')
@@ -449,8 +458,12 @@ for (const engine of engines) {
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText('Online', { exact: true }).first().waitFor()
     await page.getByRole('button', { name: 'Add a machine' }).click()
+    await page.getByRole('button', { name: 'macOS / Linux' }).click()
     await page.getByText(`curl -fsSL ${base}/install.sh | sh`).waitFor()
-    ok('adding a machine is one command', true)
+    await page.getByRole('button', { name: 'Windows' }).click()
+    await page.getByText(`irm ${base}/install.ps1 | iex`).waitFor()
+    await page.getByText('Run this in PowerShell on the computer you want to reach.').waitFor()
+    ok('adding a machine offers macOS, Linux and Windows', true)
     await page.getByRole('button', { name: 'Done' }).click()
     const sidebarStart = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' })
     await sidebarStart.click()
@@ -461,15 +474,19 @@ for (const engine of engines) {
     // New session: the machine is already chosen, the agent is detected, and the folder is
     // picked by browsing the machine, not by typing a path.
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
-    ok('the dialog shows the machine and both agents installed on it', await page.getByRole('radio', { name: /Codex/ }).isEnabled())
+    await agentIs(page, 'Claude Code').waitFor()
+    await agentMenu(page).click()
+    await page.getByRole('menuitemradio', { name: 'Codex' }).waitFor()
+    await page.waitForTimeout(300)
+    await shot('2b-agent-menu')
+    ok('the dialog shows the machine and both agents installed on it', await page.getByRole('menuitemradio', { name: 'Codex' }).isVisible() && await page.getByRole('menuitemradio', { name: 'Claude Code', checked: true }).isVisible())
+    await page.keyboard.press('Escape')
     const agentQuota = page.locator('#new-session-agent-usage')
     await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
     await agentQuota.getByText('Fable 93% remaining', { exact: true }).waitFor()
-    ok('the subscription quotas describe the agent picker', (await page.getByRole('radiogroup', { name: 'Agent' }).getAttribute('aria-describedby')) === 'new-session-agent-usage')
+    ok('the subscription quotas describe the agent picker', (await agentMenu(page).getAttribute('aria-describedby')) === 'new-session-agent-usage')
     await page.setViewportSize({ width: 390, height: 844 })
-    const mobileAgent = page.getByRole('combobox', { name: 'Agent', exact: true })
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Gemini')
     const permission = page.getByLabel('Permissions', { exact: true })
     const createSession = page.getByRole('button', { name: 'Create', exact: true })
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Gemini Fixture' }).waitFor({ state: 'attached' })
@@ -479,11 +496,11 @@ for (const engine of engines) {
     ok('Gemini offers every permission mode', JSON.stringify(geminiOptions) === JSON.stringify(['full-access', 'auto', 'accept-edits', 'ask', 'plan']))
     await permission.selectOption('ask')
     ok('Gemini accepts restricted permission modes', await permission.inputValue() === 'ask' && await createSession.isEnabled())
-    await mobileAgent.selectOption('codex')
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Codex')
+    await chooseAgent(page, 'Gemini')
     ok('switching back to Gemini preserves the chosen permission mode', await permission.inputValue() === 'ask' && await createSession.isEnabled())
     await permission.selectOption('full-access')
-    await mobileAgent.selectOption('claude')
+    await chooseAgent(page, 'Claude Code')
     await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
@@ -1126,7 +1143,7 @@ for (const engine of engines) {
     ok('the session is listed with its folder and machine', (await page.locator('main').innerText()).includes('work'))
     await shot('5b-sessions')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Claude Code/, disabled: false }).waitFor()
+    await agentIs(page, 'Claude Code').waitFor()
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)
@@ -1295,15 +1312,15 @@ for (const engine of engines) {
     await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
-    await page.getByRole('radio', { name: /Claude Code/ }).click()
+    await agentIs(page, 'Codex').waitFor()
+    await chooseAgent(page, 'Claude Code')
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'Model One' }).waitFor({ state: 'attached' })
     await agentQuota.filter({ hasText: '58% remaining' }).waitFor()
-    ok('the lowest-usage choice can be overridden for this session', await page.getByRole('radio', { name: /Claude Code/ }).isChecked())
+    ok('the lowest-usage choice can be overridden for this session', (await agentMenu(page).innerText()).includes('Claude Code'))
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await agentQuota.getByText('76% remaining', { exact: true }).waitFor()
     ok('Most headroom selects the Work subscription', await page.getByLabel('Subscription', { exact: true }).inputValue() === 'Work')
     ok('Codex shows only its overall quota', (await agentQuota.textContent()) === '76% remaining')
@@ -1383,7 +1400,7 @@ for (const engine of engines) {
     await quiet(true)
     await page.goto(base + '/activity')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, checked: true }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await pick('work')
     await page.getByLabel('First prompt').fill('Review the agent cards')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -1543,7 +1560,7 @@ for (const engine of engines) {
       }
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Codex/, disabled: false }).click()
+      await chooseAgent(page, 'Codex')
       await pick('work')
       await page.getByLabel('First prompt').fill('Native agent cards')
       await page.getByRole('button', { name: 'Create' }).click()
@@ -1605,7 +1622,7 @@ for (const engine of engines) {
       // Claude takes no message for its agents from a client: the parent passes it on.
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('radio', { name: /Claude Code/, disabled: false }).click()
+      await chooseAgent(page, 'Claude Code')
       await pick('work')
       await page.getByLabel('First prompt').fill('delegate')
       await page.getByRole('button', { name: 'Create' }).click()
@@ -1863,20 +1880,16 @@ for (const engine of engines) {
     ok('and can be brought back', true)
     await page.locator('main').getByText('Tidy the worktree ' + engine).locator('visible=true').first().click()
     await menu('Delete')
-    const cleanupChoice = page.getByRole('checkbox', { name: /Remove this session's worktree folder/ })
-    ok('worktree cleanup is offered and starts unchecked', await cleanupChoice.isVisible() && !await cleanupChoice.isChecked())
-    writeFileSync(join(tree, 'cleanup-untracked.txt'), 'keep this until explicitly resolved\n')
-    await cleanupChoice.check()
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
-    await page.getByRole('dialog').getByText(/modified or untracked files/).waitFor()
-    ok('dirty worktree refusal keeps the session and its files', existsSync(join(tree, 'cleanup-untracked.txt')) && page.url() === worktreeSession)
-    unlinkSync(join(tree, 'cleanup-untracked.txt'))
+    // The machine made this worktree, so it removes it after the session, if clean: nothing to ask.
+    ok('deleting asks nothing about the worktree', (await page.getByRole('checkbox', { name: /worktree folder/ }).count()) === 0)
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     await page.waitForTimeout(300)
     ok('a deleted session is gone', (await page.locator('main').getByText('Tidy the worktree ' + engine).count()) === 0)
-    ok('cleanup removes only the checkout and keeps its repository and branch', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
+    // Removed once the session's process has exited.
+    for (let i = 0; i < 100 && existsSync(tree); i++) await page.waitForTimeout(100)
+    ok('its own clean worktree goes with it, and the repository and branch stay', !existsSync(tree) && existsSync(join(repo, '.git')) && git('show-ref', '--verify', 'refs/heads/outpost/e2e-' + engine).length > 0)
 
     // A session can be marked complete from its row's menu, and reopened from the Complete group.
     await page.goto(base + '/activity')
@@ -1921,11 +1934,11 @@ for (const engine of engines) {
     await prefs('ask', 'codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await page.getByRole('radio', { name: /Codex/, disabled: false }).waitFor()
+    await agentIs(page, 'Codex').waitFor()
     await page.getByLabel('Model', { exact: true }).locator('option', { hasText: 'GPT Fake' }).waitFor({ state: 'attached' })
     await page.waitForFunction(() => document.querySelector('[aria-label="Model"]')?.value === 'gpt-fake')
     ok('the model last used with an agent is remembered', true)
-    ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true')
+    ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await agentMenu(page).innerText()).includes('Codex'))
     await page.getByRole('button', { name: 'Cancel' }).click()
     await prefs('full-access', 'claude')
 
@@ -2029,11 +2042,11 @@ for (const engine of engines) {
     await shot('terminal-dark')
     await account()
     await page.getByLabel('Light or dark').selectOption('light')
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="floating-terminal"] .xterm-scrollable-element')).backgroundColor === 'rgb(246, 247, 244)')
-    ok('the terminal turns light with the app, its shell still there', await termBackground() === 'rgb(246, 247, 244)' && (await term.getByText('outpost-42').count()) > 0)
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="floating-terminal"] .xterm-scrollable-element')).backgroundColor === 'rgb(255, 255, 255)')
+    ok('the terminal turns light with the app, its shell still there', await termBackground() === 'rgb(255, 255, 255)' && (await term.getByText('outpost-42').count()) > 0)
     await shot('terminal-light')
     await page.getByLabel('Light or dark').selectOption('dark')
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="floating-terminal"] .xterm-scrollable-element')).backgroundColor === 'rgb(11, 15, 19)')
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="floating-terminal"] .xterm-scrollable-element')).backgroundColor === 'rgb(0, 0, 0)')
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await term.getByRole('button', { name: 'Hide' }).click()
@@ -2103,6 +2116,49 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'package.json', exact: true }).click()
     await page.locator('[data-testid="file-preview"][data-view="json"]').waitFor()
     ok('a JSON file is shown as a tree', /name:\s*"demo"/.test(await page.getByTestId('file-preview').innerText()) && (await page.getByTestId('file-preview').locator('details').count()) >= 2)
+
+    // Upload, download, rename and delete, in a folder of their own (file_actions is on).
+    const filesBox = join(home, 'files-e2e')
+    mkdirSync(join(filesBox, 'sub'), { recursive: true })
+    writeFileSync(join(filesBox, 'keep.txt'), 'old')
+    writeFileSync(join(filesBox, 'sub', 'inner.txt'), 'x')
+    const until = async (check, what) => {
+      for (let i = 0; i < 100 && !check(); i++) await page.waitForTimeout(100)
+      if (!check()) throw new Error(`timed out waiting for ${what}`)
+    }
+    await page.locator('button:has-text("package.json")').first().click()
+    await page.getByLabel('Folder path').fill(filesBox)
+    await page.getByRole('treeitem', { name: 'keep.txt', exact: true }).waitFor()
+    // Larger than the 1 MiB window, so it has to wait for the machine's acknowledgements.
+    const big = randomBytes(1536 * 1024 + 7)
+    await page.getByTestId('upload-input').setInputFiles({ name: 'up.bin', mimeType: 'application/octet-stream', buffer: big })
+    await until(() => existsSync(join(filesBox, 'up.bin')) && readFileSync(join(filesBox, 'up.bin')).equals(big), 'the upload')
+    await page.getByRole('treeitem', { name: 'up.bin', exact: true }).waitFor()
+    ok('a file uploaded to a folder arrives whole', readFileSync(join(filesBox, 'up.bin')).equals(big))
+    await page.getByTestId('upload-input').setInputFiles({ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('new') })
+    await page.getByRole('dialog', { name: 'Replace keep.txt?' }).getByRole('button', { name: 'Replace' }).click()
+    await until(() => readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new', 'the replacement')
+    ok('uploading onto a name asks, then replaces', readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new')
+    await page.getByRole('button', { name: 'More for up.bin' }).click()
+    const [fetched] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download' }).click()])
+    ok('a file downloads whole, under its own name', fetched.suggestedFilename() === 'up.bin' && readFileSync(await fetched.path()).equals(big))
+    await page.getByRole('button', { name: 'More for keep.txt' }).click()
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    await page.getByLabel('New name').fill('up.bin')
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('dialog').getByText('already exists').waitFor()
+    ok('renaming onto an existing name is refused and keeps both', readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new' && readFileSync(join(filesBox, 'up.bin')).equals(big))
+    await page.getByLabel('New name').fill('kept.txt')
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('treeitem', { name: 'kept.txt', exact: true }).waitFor()
+    ok('a file takes a new name', existsSync(join(filesBox, 'kept.txt')) && !existsSync(join(filesBox, 'keep.txt')))
+    await page.getByRole('button', { name: 'More for sub' }).click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const confirmDelete = page.getByRole('dialog', { name: 'Delete sub?' })
+    await confirmDelete.getByText('1 item at the top level').waitFor()
+    await confirmDelete.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('treeitem', { name: 'sub', exact: true }).waitFor({ state: 'detached' })
+    ok('a folder and what it holds are deleted after a confirmation', !existsSync(join(filesBox, 'sub')))
     await page.getByRole('button', { name: 'Close' }).first().click()
 
     // Five subscriptions share four slots. Every seat remains reachable via overflow.
@@ -2188,7 +2244,7 @@ for (const engine of engines) {
       await gallery.getByRole('button', { name: 'Add an agent', exact: true }).click()
       await dialog.getByLabel('Name', { exact: true }).fill('Scout')
       await dialog.getByLabel('Job', { exact: true }).fill('Build monitor')
-      await dialog.getByRole('radio', { name: 'Claude Code' }).check()
+      await dialog.getByRole('button', { name: 'Claude Code', exact: true }).click()
       const prompt = dialog.getByRole('textbox', { name: 'Standing prompt' })
       const longPrompt = '  Review failing builds.\n\n' + 'Keep the original indentation.\n'.repeat(500)
       await dialog.getByRole('button', { name: 'Expand' }).click()
@@ -2229,7 +2285,7 @@ for (const engine of engines) {
       unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
-    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
+    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'goal', 'goal_end', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)
@@ -2442,8 +2498,10 @@ for (const engine of engines) {
       await allow.scrollIntoViewIfNeeded()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('Outpost MCP starts off, with steering unavailable', (await allow.getAttribute('aria-checked')) === 'false' && (await steer.isDisabled()) && !mcpLine())
+      ok('the MCP URL stays hidden until MCP is allowed', (await page.getByTestId('mcp-url').count()) === 0)
       await allow.click()
       ok('allowing MCP trusts the account key on the machine, read-only', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      ok('allowing MCP shows the URL to add', (await page.getByTestId('mcp-url').innerText()).includes('https://mcp.agentoutpost.app/mcp'))
       // Steering lets MCP run commands (it includes starting sessions in full access), so
       // turning it on asks first; cancelling leaves it off; turning it off does not ask.
       const confirm = page.getByRole('dialog', { name: 'Allow steering?' })
@@ -2475,6 +2533,7 @@ for (const engine of engines) {
       await allow.click()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
+      ok('turning MCP off hides the URL', (await page.getByTestId('mcp-url').count()) === 0)
 
       // What the server says the setting is gives a machine nothing by itself: a browser where
       // nobody chose that level does not carry it over when it is newly trusted. It shows the
@@ -2517,7 +2576,7 @@ for (const engine of engines) {
       await page.setViewportSize({ width: 390, height: 844 })
       await shot('7-sessions-phone')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-      await page.getByRole('combobox', { name: 'Agent', exact: true }).waitFor()
+      await agentMenu(page).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
@@ -2824,7 +2883,7 @@ for (const engine of engines) {
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await mobileAgent.selectOption('antigravity')
+    await chooseAgent(page, 'Gemini')
     await permission.selectOption('full-access')
     await page.getByLabel('First prompt').fill('test the Gemini session')
     await createSession.click()

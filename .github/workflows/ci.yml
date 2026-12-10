@@ -6,7 +6,9 @@ name: ci
 
 on:
   pull_request:
-    paths-ignore: ['site/**', '.github/workflows/site.yml']
+    # Site changes still start this workflow. The app jobs skip, but branch protection
+    # requires those check names to be reported. Push to main stays ignored below.
+    paths-ignore: ['.github/workflows/site.yml']
   push:
     branches: [main]
     # The public site has its own build and deploy workflow.
@@ -17,7 +19,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A release in flight finishes; a superseded pull request run does not.
+  # A release in flight finishes; a superseded pull request run does not. A run on main still
+  # waiting to start is replaced by a newer push, which is why the changes job on main compares
+  # with the last release.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -55,11 +59,28 @@ jobs:
             echo "no base to compare with: running everything"
             files=.github/workflows/ci.yml
           else
+            # On main, compare with the last release rather than the previous push, so a server
+            # or agent change whose own run was cancelled (a newer push replaces a pending run in
+            # the concurrency group) or failed is released by the next push that passes, even a
+            # web-only one.
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              released=$(git tag --merged HEAD --list 'v*' --sort=-v:refname | head -n1)
+              if [ -n "$released" ] && git merge-base --is-ancestor "$released" "$BASE"; then
+                echo "comparing with the last release, $released"
+                BASE=$released
+              fi
+            fi
             files=$(git diff --name-only "$(git merge-base "$BASE" HEAD)" HEAD)
           fi
           echo "$files"
           has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
           all=$(has '^\.github/workflows/ci\.yml$')
+          # This file next to only site or docs work is the path filter, not an app change.
+          if [ "$all" = true ]; then
+            others=$(printf '%s\n' "$files" | grep -vE '^(site/|docs/|\.github/workflows/ci\.yml$)' | grep -vE '\.md$' || true)
+            siteish=$(printf '%s\n' "$files" | grep -E '^(site/|docs/)' || true)
+            if [ -n "$siteish" ] && [ -z "$others" ]; then all=false; fi
+          fi
           go=$(has '^(cmd/|internal/|go\.(mod|sum)$|wire/)')
           web=$(has '^(web/|wire/)')
           server=$(printf '%s\n' "$files" | grep -vE '^(cmd/outpost-web/|internal/webapp/)' | grep -qE '^(cmd/|internal/|go\.(mod|sum)$|wire/|Dockerfile$|\.dockerignore$)' && echo true || echo false)

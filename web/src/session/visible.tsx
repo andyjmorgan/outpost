@@ -45,7 +45,7 @@ const gap = (n: number) => `⋯ ${n} spaces ⋯`
 export const visibleText = (text: string): string =>
   parts(text).map((p) => (typeof p === 'string' ? p : 'hidden' in p ? `⟨${p.hidden}⟩` : 'blankLines' in p ? ` ${blank(p.blankLines)} ` : ` ${gap(p.spaces)} `)).join('')
 
-const MARK = 'select-none rounded-sm bg-warning/15 px-1 font-sans text-[10.5px] font-semibold text-warning'
+const MARK = 'select-none rounded-md bg-warning/10 px-1 font-sans text-[11px] font-semibold text-warning'
 
 /** The same, drawn. links: web addresses in what is left are links, as elsewhere. */
 export function Visible({ text, links = false }: { text: string; links?: boolean }): ReactNode {

@@ -9,7 +9,7 @@ export function RepositoryChip({ repo, full = false, compact = false }: { repo: 
   const Icon = repo.github ? GitHubIcon : FolderGit2
   return (
     <span title={identity} className={cn('inline-flex min-w-0 max-w-full items-center gap-1 text-xs leading-4 text-muted-foreground',
-      !compact && 'rounded border border-border px-1.5 py-px')}>
+      !compact && 'rounded-md border border-border px-1.5 py-px')}>
       <Icon className="size-3 shrink-0" />
       <span className="truncate" dir={full ? undefined : 'rtl'}><bdi>{label}</bdi></span>
     </span>
@@ -29,7 +29,7 @@ export function PullRequestChip({ pr, compact = false }: { pr: SessionPullReques
   const description = `${pr.repo}#${pr.number} · ${label}`
   return (
     <span role="img" aria-label={description} title={pr.title ? `${description} · ${pr.title}` : description}
-      className={cn('inline-flex shrink-0 items-center gap-1 rounded text-xs leading-4', color,
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-md text-xs leading-4', color,
         compact ? 'px-1' : 'border border-current/30 px-1.5 py-px')}>
       <Icon aria-hidden="true" className="size-3 shrink-0" />
       <span className="shrink-0">#{pr.number}</span>

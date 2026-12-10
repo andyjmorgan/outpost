@@ -18,6 +18,9 @@ type AgentSettings struct {
 	Mode      string  `json:"mode,omitempty"`
 	Plan      *bool   `json:"plan,omitempty"`
 	Model     *string `json:"model,omitempty"`
+	// StartMode is the mode a new agent gets when Mode is empty; an agent that exists keeps its
+	// own. Empty is Ask.
+	StartMode string `json:"-"`
 }
 
 type AgentDocument struct {
@@ -69,7 +72,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		if settings.Revision != "" {
 			return nil, errf("not_found", "this agent no longer exists")
 		}
-		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
+		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: cmp.Or(settings.StartMode, ModeAsk), Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
 		s.seedRepositories(ctx, sess, "")
 		w.Creates = []string{id}
 	} else if sess.Agent == nil || sess.Harness != settings.Harness {
@@ -89,9 +92,6 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		if plan && settings.Harness != HarnessClaude && settings.Harness != HarnessAntigravity && settings.Harness != HarnessGrok {
 			return nil, errf("invalid", "Plan is only available for Claude Code, Gemini and Grok")
 		}
-	}
-	if err := checkPolicy(adapter, mode, plan); err != nil {
-		return nil, err
 	}
 	model := currentModel
 	if settings.Model != nil {
@@ -205,8 +205,8 @@ func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublis
 	if sess.Preparation != nil && !sess.Preparation.stopped() {
 		return errf("conflict", "cancel worktree setup first")
 	}
-	// The cloud timers of its wakes and its schedule.
-	tokens, err := s.store.strings(ctx, "SELECT token FROM agent_pending_wakes WHERE session_id=? UNION ALL SELECT token FROM agent_schedules WHERE session_id=?", id, id)
+	// The cloud timers of its wakes, its schedule and a reminder set on its chat.
+	tokens, err := s.store.timerTokens(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -229,11 +229,6 @@ func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublis
 		l.effects.push(func() { _ = rt.Close() })
 	}
 	l.loaded, l.keys = false, map[string]string{}
-	for _, token := range tokens {
-		if s.ChangeWake != nil {
-			// Best effort: an orphaned timer that still fires finds no wake and does nothing.
-			_ = s.ChangeWake(ctx, token, nil)
-		}
-	}
+	s.withdraw(ctx, tokens...)
 	return nil
 }

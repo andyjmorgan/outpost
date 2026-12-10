@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { cn } from '../lib'
+import { Button } from '../ui/components/button'
 import { Prose } from './controls'
 
 // A file read from the machine, shown as what it is: Markdown as a page, JSON as a tree that
@@ -80,14 +81,15 @@ export function FileView({ path, text, className }: { path: string; text: string
   return (
     <div className={cn('relative flex min-h-0 flex-1 flex-col', className)}>
       {(kind === 'markdown' || parsed !== null) && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-pressed={source}
           onClick={() => setSource((s) => !s)}
-          className="absolute right-3 top-2 z-10 cursor-pointer rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+          // Opaque, because the file scrolls beneath it.
+          className="absolute right-3 top-2 z-10 bg-card"
         >
           {source ? 'Rendered' : 'Source'}
-        </button>
+        </Button>
       )}
       {rendered && kind === 'markdown' && (
         <div data-testid="file-preview" data-view="markdown" className="min-h-0 flex-1 overflow-auto p-4 sm:px-6">

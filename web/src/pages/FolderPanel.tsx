@@ -3,12 +3,13 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { SheetOverlay } from "../ui/components/dialog";
 import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
-import { Input } from "../ui/components/input";
+import { Input, inputClassName } from "../ui/components/input";
 import { DirectoryTree } from "../fabric/DirectoryTree";
 import { parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
 import { cn, tilde } from "../lib";
 import { FileView } from "../session/FileView";
+import { useFileActions, type FileActions } from "./FileActions";
 
 // Choosing a folder on a machine, or, with nothing to choose, browsing its files. It takes the
 // whole screen on a phone and slides in from the right on a desktop, because a folder tree needs
@@ -74,6 +75,8 @@ export function FolderPanel({
   title = "Choose a folder",
   inline,
   shown,
+  actions,
+  sessionFolders,
 }: {
   conn: HostConnection;
   home: string;
@@ -87,6 +90,10 @@ export function FolderPanel({
   inline?: boolean;
   /** In the side pane: whether its tab is in view. The open file is read again each time it is. */
   shown?: boolean;
+  /** Rename, delete, upload and download, where offered (fileActions). Only when browsing. */
+  actions?: FileActions;
+  /** Folders sessions on this machine work in: removing or renaming one warns first. */
+  sessionFolders?: readonly string[];
 }) {
   const browsing = !onChoose;
   const [file, setFile] = useState<{
@@ -143,76 +150,90 @@ export function FolderPanel({
   const [showHidden, setShowHidden] = useState(true);
   const chosen = path.trim();
   const parent = parentPath(base);
+  const ops = useFileActions({
+    conn,
+    actions: browsing ? actions : undefined,
+    folder: chosen || base,
+    sessionFolders,
+    reload: (dir) => load(dir, true),
+    onGone: (gone, to) => {
+      const inside = (p: string) => p === gone || p.startsWith(gone + "/");
+      setFile((f) => (f && inside(f.path) ? null : f));
+      if (inside(chosen)) setPath(to ?? parentPath(gone));
+      if (inside(base)) setBase(to ?? parentPath(gone));
+    },
+  });
   const jump = (to: string) => {
     setPath(to);
     if (!(to === base || to.startsWith(base.replace(/\/+$/, "") + "/")))
       setBase(to);
   };
-  const tool =
-    "grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-40";
   const body = (
     <>
           <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4">
             <div className="flex items-center gap-1">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Up one folder"
                 title={parent === base ? "At the top" : `Up to ${parent}`}
                 disabled={parent === base}
                 onClick={() => (setBase(parent), setPath(parent))}
-                className={tool}
+                // Still hoverable when disabled, so "At the top" can be read.
+                className="disabled:pointer-events-auto disabled:cursor-default"
               >
-                <CornerLeftUp className="size-4" />
-              </button>
+                <CornerLeftUp />
+              </Button>
               <Input
                 aria-label="Folder path"
-                className="h-8 min-w-0 flex-1 font-mono text-xs"
+                className="min-w-0 flex-1 font-mono text-xs"
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
                 value={path}
                 onChange={(e) => jump(e.target.value)}
               />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Home folder"
                 title="Home folder"
                 onClick={() => (setBase(home || "/"), setPath(home || "/"))}
-                className={tool}
               >
-                <Home className="size-4" />
-              </button>
-              <button
-                type="button"
+                <Home />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 role="switch"
                 aria-checked={showHidden}
                 aria-label="Show hidden entries"
                 title="Show hidden entries"
                 onClick={() => setShowHidden((v) => !v)}
-                className={tool}
               >
                 {showHidden ? (
-                  <Eye className="size-4" />
+                  <Eye />
                 ) : (
-                  <EyeOff className="size-4" />
+                  <EyeOff />
                 )}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="Refresh"
                 title="Read the folder again"
                 onClick={() => reread.current()}
-                className={tool}
               >
-                <RefreshCw className="size-4" />
-              </button>
+                <RefreshCw />
+              </Button>
+              {ops.uploadButton}
             </div>
             {recent.length > 0 && (
               <select
                 aria-label="Recent folders"
                 value={recent.includes(chosen) ? chosen : ""}
                 onChange={(e) => e.target.value && jump(e.target.value)}
-                className="h-8 w-full min-w-0 cursor-pointer truncate rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground outline-none hover:text-foreground"
+                className={cn(inputClassName, "min-w-0 cursor-pointer truncate px-1.5 font-mono text-xs text-muted-foreground hover:text-foreground")}
               >
                 <option value="" disabled>
                   Recent folders…
@@ -225,6 +246,7 @@ export function FolderPanel({
               </select>
             )}
           </div>
+          {ops.statusLine}
           {file && (
             <div className="flex min-h-0 flex-1 flex-col">
               <button
@@ -258,16 +280,18 @@ export function FolderPanel({
             selected={chosen}
             onSelectDir={setPath}
             onSelectFile={browsing ? openFile : undefined}
+            menu={ops.menu}
             className={cn(
               "min-h-0 flex-1 overflow-y-auto p-2 sm:px-4",
               file && "hidden",
             )}
           />
+          {ops.dialogs}
     </>
   );
   if (inline)
     return (
-      <div data-testid="files-pane" className="flex min-h-0 flex-1 flex-col">
+      <div data-testid="files-pane" className="flex min-h-0 flex-1 flex-col" {...ops.dropTarget}>
         {body}
       </div>
     );
@@ -278,6 +302,7 @@ export function FolderPanel({
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          {...ops.dropTarget}
           className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
@@ -304,12 +329,12 @@ export function FolderPanel({
                 <Button variant="outline" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button
+                <Button aria-label="Use this folder"
                   variant="primary"
                   disabled={!chosen.startsWith("/")}
                   onClick={() => onChoose(chosen)}
                 >
-                  Use this folder
+                  Choose
                 </Button>
               </>
             )}

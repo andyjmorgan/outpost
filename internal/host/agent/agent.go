@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -176,10 +177,9 @@ func New(opts Options) *Agent {
 	}}).Register(a.Router)
 	if opts.DetectTools {
 		env := opts.Env()
-		a.tools["codex"] = hostenv.Version(env, "codex")
-		a.tools["claude"] = hostenv.Version(env, "claude")
-		a.tools["agy"] = hostenv.Version(env, "agy")
-		a.tools["grok"] = hostenv.Version(env, "grok")
+		for _, c := range tools.CLIs {
+			a.tools[c.Bin] = hostenv.Version(env, c.Bin)
+		}
 		a.tools["python"] = hostenv.Version(env, "python3")
 	}
 	return a
@@ -269,7 +269,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.Attachment = session.AttachmentCheck(&f)
 	legacy := a.Sessions
 	svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
-	registerDefinitions(a.Router, dir, opts.Home, svc)
+	registerDefinitions(a.Router, dir, opts.Home, svc, a.harnessModes)
 	svc.Repository = a.git.Repository
 	svc.Worktree = a.git.NewWorktree
 	svc.Prepare = a.git.PrepareWorktree
@@ -277,6 +277,10 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.PrepareGitHub = a.git.PrepareGitHub
 	svc.GitHubFolder = a.git.GitHubFolder
 	svc.DiscardGitHub = a.git.DiscardGitHub
+	svc.RemoveWorktree = a.git.RemoveWorktree
+	svc.PruneWorktrees = a.git.PruneWorktrees
+	svc.IsOwnWorktree = a.git.IsOwnWorktree
+	svc.Clones = a.git.GitHubClones
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
@@ -363,7 +367,7 @@ func (a *Agent) probeMissing() {
 		return
 	}
 	a.toolsMu.Lock()
-	missing := a.tools["agy"] == "" || a.tools["codex"] == "" || a.tools["claude"] == "" || a.tools["grok"] == ""
+	missing := slices.ContainsFunc(tools.CLIs, func(c tools.CLI) bool { return a.tools[c.Bin] == "" })
 	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
 	if due {
 		a.probing, a.probedAt = true, time.Now()
@@ -379,7 +383,8 @@ func (a *Agent) probeMissing() {
 			a.toolsMu.Unlock()
 		}()
 		env := a.opts.Env()
-		for _, tool := range []string{"codex", "claude", "agy", "grok"} {
+		for _, c := range tools.CLIs {
+			tool := c.Bin
 			a.toolsMu.Lock()
 			have := a.tools[tool] != ""
 			a.toolsMu.Unlock()
@@ -395,6 +400,27 @@ func (a *Agent) probeMissing() {
 			}
 		}
 	}()
+}
+
+// allModes is the permission modes of a CLI that has them all, in the order clients list them.
+// Each hello gets its own copy.
+var allModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+
+// harnessModes is the permission modes this machine offers for a harness, most permissive first,
+// as host.hello lists them. A harness without a list of its own offers them all, as clients take it.
+func (a *Agent) harnessModes(harness string) []wire.SessionMode {
+	h := a.Hello()
+	var t *wire.ToolVersion
+	switch harness {
+	case "antigravity":
+		t = h.Antigravity
+	case "grok":
+		t = h.Grok
+	}
+	if t != nil && len(t.PermissionModes) > 0 {
+		return t.PermissionModes
+	}
+	return slices.Clone(allModes)
 }
 
 // Hello builds host.hello.
@@ -418,7 +444,7 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		if antigravity.SupportsACP(v) {
 			modes := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
 			if antigravity.SupportsAuto(v) {
-				modes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+				modes = slices.Clone(allModes)
 			}
 			h.Antigravity.PermissionModes = modes
 		}
@@ -428,7 +454,7 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		// can be started on it.
 		h.Grok = &wire.ToolVersion{Version: v}
 		if grok.SupportsACP(v) {
-			h.Grok.PermissionModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+			h.Grok.PermissionModes = slices.Clone(allModes)
 		}
 	}
 	if v := a.tools["python"]; v != "" {

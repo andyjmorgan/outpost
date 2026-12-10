@@ -605,10 +605,13 @@ type Hold struct {
 	// NeedYou counts sessions waiting on the person: an approval, a question, a plan to
 	// review or a form to fill in.
 	NeedYou int
+	// Background counts tasks sessions left running beside the conversation: background
+	// shells and sub-agents. A restart stops them.
+	Background int
 }
 
 // Quiet says nothing would be cut short.
-func (h Hold) Quiet() bool { return h.Turns == 0 && h.NeedYou == 0 }
+func (h Hold) Quiet() bool { return h.Turns == 0 && h.NeedYou == 0 && h.Background == 0 }
 
 func plural(n int, one, many string) string {
 	if n == 1 {
@@ -626,6 +629,9 @@ func (h Hold) String() string {
 	if h.Turns > 0 {
 		parts = append(parts, plural(h.Turns, "turn running", "turns running"))
 	}
+	if h.Background > 0 {
+		parts = append(parts, plural(h.Background, "background task running", "background tasks running"))
+	}
 	return strings.Join(parts, " and ")
 }
 
@@ -635,7 +641,8 @@ type Loop struct {
 	First, Every time.Duration
 	// Busy says what a restart would cut short. An update waits while a session needs the
 	// person, however long that takes: the decision is theirs to make, and a restart takes it
-	// away from the agent that asked. It waits for running turns too, but only up to MaxWait.
+	// away from the agent that asked. It waits for running turns and background tasks (shells,
+	// sub-agents) too, but only up to MaxWait, so one that never ends cannot hold updates off.
 	Busy    func() Hold
 	MaxWait time.Duration
 	// Poll is how often Busy is asked while waiting.
@@ -732,7 +739,7 @@ func (u *Updater) setWaiting(what, version string) {
 
 // waitQuiet waits until nothing would be cut short by a restart, recording what it waits for
 // in update.json for `outpost-host status`. Sessions that need the person hold it back for as
-// long as they do; running turns only until deadline. It returns false when ctx ends first.
+// long as they do; running turns and background tasks only until deadline. It returns false when ctx ends first.
 func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadline time.Time) bool {
 	if l.Busy == nil {
 		return true
@@ -745,7 +752,7 @@ func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadlin
 	}()
 	for {
 		h := l.Busy()
-		if h.NeedYou == 0 && h.Turns > 0 && !time.Now().Before(deadline) {
+		if h.NeedYou == 0 && !h.Quiet() && !time.Now().Before(deadline) {
 			u.logf("update: installing %s although %s: waited %s", version, h, l.MaxWait)
 			return true
 		}

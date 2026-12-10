@@ -18,7 +18,6 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/agent"
 	"github.com/andyjmorgan/outpost/internal/host/localmcp"
-	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -47,13 +46,7 @@ func localMCPRig(t *testing.T, home string, env func() []string) (context.Contex
 	}
 	call := func(method string, args any) {
 		t.Helper()
-		handler, _, ok := a.Router.Lookup(method)
-		if !ok {
-			t.Fatalf("missing method %s", method)
-		}
-		raw, err := json.Marshal(args)
-		must(t, err)
-		_, err = handler(&rpc.Call{Ctx: ctx, Method: method, Params: raw, Caller: rpc.Caller{Scopes: []string{"admin", "steer", "terminal"}}})
+		_, err := hostCall(t, ctx, a, method, args, "admin", "steer", "terminal")
 		must(t, err)
 	}
 	return ctx, a, local, call
@@ -87,32 +80,25 @@ func TestLiveGeminiLocalMCP(t *testing.T) {
 
 func checkLocalMCPReply(t *testing.T, ctx context.Context, a *agent.Agent, id, subject string) {
 	t.Helper()
-	for {
-		sub, snap, _, err := a.Sessions2.Subscribe(ctx, id, 0)
-		must(t, err)
-		sub.Close()
+	snap := watchSession(t, ctx, a, id, "the reply", func(snap *session.Snapshot) bool {
 		if len(snap.Turns) == 1 && snap.Turns[0].Status == session.TurnCompleted {
-			var tool, reply bool
-			for _, i := range snap.Items {
-				if !strings.Contains(string(i.Body), subject) {
-					continue
-				}
-				tool = tool || i.Type == "tool" && i.Status == session.ItemCompleted
-				reply = reply || i.Type == "assistant_message"
-			}
-			if !tool || !reply {
-				t.Fatalf("%s: missing whoami subject in completed tool result (%v) or Gemini reply (%v)", id, tool, reply)
-			}
-			return
+			return true
 		}
 		if snap.Session.LastError != nil {
 			t.Fatalf("session failed: %+v", snap.Session.LastError)
 		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(100 * time.Millisecond):
+		return false
+	})
+	var tool, reply bool
+	for _, i := range snap.Items {
+		if !strings.Contains(string(i.Body), subject) {
+			continue
 		}
+		tool = tool || i.Type == "tool" && i.Status == session.ItemCompleted
+		reply = reply || i.Type == "assistant_message"
+	}
+	if !tool || !reply {
+		t.Fatalf("%s: missing whoami subject in completed tool result (%v) or Gemini reply (%v)", id, tool, reply)
 	}
 }
 

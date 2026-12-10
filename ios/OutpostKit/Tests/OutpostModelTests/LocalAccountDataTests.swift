@@ -6,7 +6,7 @@ struct LocalAccountDataTests {
     @Test func signOutRemovesDraftsNamesFoldersLinksAndDiagrams() throws {
         let defaults = try #require(UserDefaults(suiteName: "outpost.tests.\(UUID().uuidString)"))
         for key in LocalAccountData.keys { defaults.set(["x": "y"], forKey: key) }
-        defaults.set("keep", forKey: "outpost.palette")
+        defaults.set("keep", forKey: "outpost.appearance")
         let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let diagrams = caches.appending(path: "Diagrams")
         try FileManager.default.createDirectory(at: diagrams, withIntermediateDirectories: true)
@@ -16,7 +16,7 @@ struct LocalAccountDataTests {
         LocalAccountData.forget(defaults: defaults, caches: caches)
 
         for key in LocalAccountData.keys { #expect(defaults.object(forKey: key) == nil) }
-        #expect(defaults.string(forKey: "outpost.palette") == "keep")
+        #expect(defaults.string(forKey: "outpost.appearance") == "keep")
         #expect(try FileManager.default.contentsOfDirectory(atPath: diagrams.path).isEmpty)
     }
 }

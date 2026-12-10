@@ -344,6 +344,74 @@ def wake_turn(woke, n, said):
                rawOutput={"type": "ReadFile", "FileContent": {"content": "late"}}, _meta=xtool("read_file", "read", "Read", True))
         note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE, elapsed_ms=9519)
     queue_changed()
+# A goal (/goal), as Grok 2.0.15 reports one: the turn that sets it, a turn Grok starts by itself
+# to go on with it, a pause and a resume from the person, and the turn that completes it.
+OBJECTIVE = "Check every 20 seconds whether ready.txt exists. The goal is met only when it exists."
+GOAL_ID = "7e2f81b6-9b27-5cc0-8385-a9ced2e4353d"
+GOAL_TURNS = ["35056c7a-71d2-47a5-961b-159f9d7c10a2", "70236f28-6048-4e4b-857d-c6df2ed5ee55"]
+def goal_state(status, continuations, worked, tokens=None, accrued=None, end=None):
+    goal = {"objective": OBJECTIVE, "status": status, "continuations": continuations, "workedMs": worked, "accruedAtMs": accrued}
+    if tokens is not None:
+        goal["tokensUsed"] = tokens
+    ended = end and {"objective": OBJECTIVE, "end": end, "workedMs": worked, "continuations": continuations}
+    send(method="_x.ai/agent_host/goal", params={"sessionId": sid, "goal": goal, "ended": ended})
+def goal_updated(status, phase, tokens, elapsed):
+    note("goal_updated", goal_id=GOAL_ID, objective=OBJECTIVE, status=status, phase=phase, tokens_used=tokens, elapsed_ms=elapsed,
+         total_deliverables=0, completed_deliverables=0, total_worker_rounds=0, total_verify_rounds=0, token_baseline=0, finished_subagent_tokens=0)
+def goal_tool(n, name, label):
+    """CreateGoal and UpdateGoal: a bare name, then a title, with no input and no output."""
+    update("tool_call", toolCallId=tool_id(n), title=name)
+    update("tool_call_update", toolCallId=tool_id(n), kind="other", title=label, locations=[])
+    update("tool_call_update", toolCallId=tool_id(n), kind="other", status="completed", title=label)
+def goal_turn(n, said):
+    """A turn Grok starts to go on with its goal: named as running like a steered message's, its
+    updates under notifications-goal-<id>, ended by turn_completed alone."""
+    pid = "notifications-goal-" + GOAL_TURNS[n]
+    queue_changed("remote-turn-" + GOAL_TURNS[n])
+    return pid, {"promptId": pid, "turnStartMs": 1796880238074}
+def goal_set(id):
+    # Said first as the prompt is taken, before the goal has an id or has used anything.
+    goal_state("active", 0, None)
+    text("I'll check for the file.")
+    goal_tool(0, "CreateGoal", "Create Goal")
+    goal_updated("active", "executing", 0, 174)
+    goal_state("active", 0, 0, 0, 1796880218591)
+    run(1, "sleep 20; ls ready.txt", "Check for ready.txt", "ls: cannot access 'ready.txt'\n", 2)
+    goal_state("active", 0, 0, 1706, 1796880218591)
+    goal_state("active", 0, 0, 1706, 1796880218591)  # said again with nothing new
+    text(" Not there yet.")
+    finish(id)
+    # Grok goes on by itself.
+    pid, meta = goal_turn(0, "again")
+    goal_state("active", 1, 19483, 2002, 1796880238074)
+    text("Still waiting.", meta=meta)
+    goal_state("active", 1, 19483, 3211, 1796880238074)
+    note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE, elapsed_ms=7608)
+    queue_changed()
+def goal_pause(id):
+    # /goal pause is handled by the CLI itself: both notifications, then an answer with no usage.
+    goal_updated("user_paused", "idle", 5732, 60986)
+    goal_state("paused", 2, 60986, 5732, end="paused")
+    note("turn_completed", prompt_id=prompt_id, stop_reason="end_turn", elapsed_ms=19)
+    send(method="_x.ai/session/prompt_complete", params={"sessionId": sid, "promptId": prompt_id, "stopReason": "end_turn", "agentResult": None})
+    send(id=id, result={"stopReason": "end_turn", "_meta": {"sessionId": sid, "requestId": prompt_id, "promptId": prompt_id, "totalTokens": 0, "modelId": state["model"]}})
+def goal_resume(id):
+    goal_updated("active", "executing", 5732, 60990)
+    goal_state("active", 2, 60986, 5732, 1796880310079)
+    note("turn_completed", prompt_id=prompt_id, stop_reason="end_turn", elapsed_ms=5)
+    send(method="_x.ai/session/prompt_complete", params={"sessionId": sid, "promptId": prompt_id, "stopReason": "end_turn", "agentResult": None})
+    send(id=id, result={"stopReason": "end_turn", "_meta": {"sessionId": sid, "requestId": prompt_id, "promptId": prompt_id, "totalTokens": 0, "modelId": state["model"]}})
+    # The turn that finds the file and says the goal is complete.
+    pid, meta = goal_turn(1, "done")
+    goal_state("active", 3, 61011, 5732, 1796880310104)
+    update("tool_call", toolCallId=tool_id(2), title="UpdateGoal", meta=meta)
+    update("tool_call_update", toolCallId=tool_id(2), kind="other", status="completed", title="Update Goal", meta=meta)
+    goal_updated("complete", "idle", 8050, 90737)
+    goal_state("complete", 3, 90737, 8050, end="complete")
+    text("ready.txt exists.", meta=meta)
+    note("turn_completed", prompt_id=pid, stop_reason="end_turn", usage=USAGE, elapsed_ms=29726)
+    queue_changed()
+
 SPAWN = {"prompt": "count the lines of a", "description": "counter"}
 def child_update(session_update, **fields):
     update(session_update, session=child, meta=False, **fields)
@@ -602,6 +670,12 @@ for line in sys.stdin:
             finish(id)
         elif word == "work":
             work(id)
+        elif word == "/goal":
+            goal_set(id)
+        elif word == "/goal pause":
+            goal_pause(id)
+        elif word == "/goal resume":
+            goal_resume(id)
         elif word == "ask-edit":
             held = id
             propose_edit(1)
@@ -683,6 +757,15 @@ for line in sys.stdin:
             note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window", no_estimate=True)
             note("auto_compact_completed", tokens_before=30531, tokens_after=9000, elapsed_ms=8648, summary_preview=None)
             finish(id)
+        elif word in ("dream", "dream-idle"):
+            # Dream runs once the turn is over. As recorded from Grok 2.0.15: the count is 0 even
+            # when a note was folded in, and a run with nothing to do never says it started.
+            text("ok")
+            finish(id)
+            note("memory_dream_queued")
+            if word == "dream":
+                note("memory_dream_started", observation_count=0)
+            note("memory_dream_completed", result="completed" if word == "dream" else "no work")
         elif word == "compact-cut":
             held = id
             note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window")

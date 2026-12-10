@@ -106,8 +106,8 @@ func (h *harness) client(ticket, device string) string {
 	defer cli.ws.CloseNow()
 	select {
 	case b := <-cli.frames:
-		if b[4] == sc.KindClose {
-			return string(b[5:])
+		if _, kind, reason, _ := sc.SplitFrame(b); kind == sc.KindClose {
+			return string(reason)
 		}
 		return "open"
 	case <-time.After(300 * time.Millisecond):
@@ -116,7 +116,7 @@ func (h *harness) client(ticket, device string) string {
 }
 
 func (h *harness) ticket(token string) string {
-	code, body := h.do("POST", "/api/v2/ws-ticket", token, "")
+	code, body := h.do("POST", sc.TicketPath, token, "")
 	if code != 200 {
 		h.t.Fatalf("ticket: %d", code)
 	}
@@ -484,6 +484,47 @@ func TestPreferencesPreserveUnknownNumbers(t *testing.T) {
 	}
 }
 
+// How long machines keep completed sessions is one of the choices the apps offer, and each
+// change moves a revision the server alone assigns, so machines can refuse an older one.
+func TestSessionRetentionPreference(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/preferences"
+	var p struct {
+		SessionRetentionDays     *int64
+		SessionRetentionRevision int64
+	}
+	_, body := h.do("GET", path, "web:alice", "")
+	json.Unmarshal([]byte(body), &p)
+	if p.SessionRetentionDays == nil || *p.SessionRetentionDays != 0 || p.SessionRetentionRevision != 0 {
+		t.Fatalf("by default: %s", body)
+	}
+	for _, bad := range []string{`3`, `"30"`, `30.5`, `-7`, `true`} {
+		if code, _ := h.do("PUT", path, "web:alice", `{"sessionRetentionDays":`+bad+`}`); code != 422 {
+			t.Fatalf("%s days: %d", bad, code)
+		}
+	}
+	if code, _ := h.do("PUT", path, "web:alice", `{"sessionRetentionRevision":99999999999999}`); code != 422 {
+		t.Fatalf("a client set the revision: %d", code)
+	}
+	code, body := h.do("PUT", path, "web:alice", `{"sessionRetentionDays":30}`)
+	json.Unmarshal([]byte(body), &p)
+	first := p.SessionRetentionRevision
+	if code != 200 || *p.SessionRetentionDays != 30 || first == 0 {
+		t.Fatalf("30 days: %d %s", code, body)
+	}
+	_, body = h.do("PUT", path, "web:alice", `{"quiet":false}`)
+	json.Unmarshal([]byte(body), &p)
+	if p.SessionRetentionRevision != first {
+		t.Fatalf("another setting moved the revision: %s", body)
+	}
+	_, body = h.do("PUT", path, "web:alice", `{"sessionRetentionDays":null}`)
+	p.SessionRetentionDays = nil
+	json.Unmarshal([]byte(body), &p)
+	if *p.SessionRetentionDays != 0 || p.SessionRetentionRevision <= first {
+		t.Fatalf("back to the default: %s", body)
+	}
+}
+
 func TestPreferencesBelongToTheAccount(t *testing.T) {
 	h := newHarness(t)
 	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {
@@ -570,11 +611,10 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"everything"}`); code != 422 {
 		t.Fatalf("a bad mode: %d", code)
 	}
-	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `{"palette":"neon"}`); code != 422 {
-		t.Fatalf("a bad palette: %d", code)
-	}
-	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"palette":"boring"}`); code != 200 || !strings.Contains(body, `"palette":"boring"`) {
-		t.Fatalf("palette: %d %s", code, body)
+	// palette is no longer a setting: an app from when it was may still send it, and it is kept
+	// like any key this server does not know.
+	if code, body := h.do("PUT", "/api/v1/preferences", "web:alice", `{"palette":"outpost"}`); code != 200 || !strings.Contains(body, `"palette":"outpost"`) {
+		t.Fatalf("an old app's palette: %d %s", code, body)
 	}
 	if code, _ := h.do("PUT", "/api/v1/preferences", "web:alice", `[1]`); code != 400 {
 		t.Fatalf("not an object: %d", code)

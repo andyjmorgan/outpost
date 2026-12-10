@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Lock } from "lucide-react";
 import { FilterPick, Row } from "../components/SettingsList";
 import { GitHubIcon } from "../components/GitHubIcon";
+import { Input } from "../ui/components/input";
 import { GitHubConnectionError, githubBranches, githubRepos, type GitHubRepo } from "../outpost/github";
 
 // A GitHub repository and branch to start a session from, for the New session dialog. The
@@ -97,10 +98,10 @@ export function GitHubSource({
       </Row>
       {picking && (
         <div className="space-y-1.5 px-4 py-2">
-          <input
+          <Input
             aria-label="Search repositories"
             placeholder="Search"
-            className="w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs outline-none placeholder:text-faint-foreground"
+            className="min-w-0 font-mono text-xs"
             spellCheck={false}
             autoCapitalize="off"
             autoFocus

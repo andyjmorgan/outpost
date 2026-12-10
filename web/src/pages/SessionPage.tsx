@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -11,12 +11,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon, harnessName } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
-import { chatPath, command, forkName, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
+import { chatPath, command, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
 import { setAgentFavorite } from '../agents/profiles'
 import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
+import { useAwaitingSignIn } from '../auth'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
@@ -34,6 +35,8 @@ import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
+import { fileActions } from './FileActions'
+import { useFeature } from '../features'
 import { CommandField } from '../session/CommandField'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
@@ -107,10 +110,12 @@ function SessionPage() {
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
+  const signingIn = useAwaitingSignIn()
   // The view outlives a connection: when the machine comes back it asks only for what it missed.
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
   const conn = host.status === 'ready' ? host.conn : undefined
   const machine = host.status === 'ready' ? host.info.host : undefined
+  const fileOps = fileActions(useFeature('file_actions'), host.status === 'ready' ? host.info.scopes : undefined, machine?.capabilities)
   const home = machine?.home ?? ''
   useEffect(() => {
     if (conn) view.attach(conn)
@@ -236,7 +241,9 @@ function SessionPage() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const cleanup = sessionWorktree(session)
-  const canCleanup = !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
+  // A machine with tidy-up removes a session's own clean worktree when it is deleted: nothing to ask.
+  const tidies = !!machine?.capabilities?.includes('tidy.set')
+  const canCleanup = !tidies && !!cleanup && host.status === 'ready' && host.info.scopes.includes('files') && machine?.capabilities?.includes('git.worktreeRemove')
   // Opening a session whose reminder has gone off is seeing it: the reminder is done.
   const reminderFired = snap.session?.reminder?.firedAt
   const canRemind = canSteer && !!machine?.capabilities?.includes('session.remind')
@@ -335,7 +342,7 @@ function SessionPage() {
     if (remaining < 80) pinned.current = true
     else if (el.scrollTop < lastScrollTop.current) pinned.current = false
     lastScrollTop.current = el.scrollTop
-    // scrollTop can be fractional even though scrollHeight and clientHeight are rounded.
+    // scrollTop can be fractional even though scrollHeight and clientHeight are whole numbers.
     setAway(remaining > 1)
   }, [])
   const toLatest = () => {
@@ -533,7 +540,7 @@ function SessionPage() {
                 <span className="min-w-0 truncate">{(session.agent ? [session.agent.job, machine?.hostname] : [machine?.hostname, tilde(session.cwd, home)]).filter(Boolean).join(' · ')}</span>
                 {/* Where the work is, and how much of it is uncommitted. */}
                 {workspace.branch && (
-                  <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
+                  <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[11px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
                     {git?.worktree ? <FolderGit2 className="size-3 shrink-0" /> : <GitBranch className="size-3 shrink-0" />}
                     <span className="truncate">{workspace.branch}</span>
                   </span>
@@ -543,7 +550,7 @@ function SessionPage() {
                     type="button"
                     data-testid="changes-chip"
                     onClick={() => (desktop ? side.show('changes') : setChanges(true))}
-                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px] hover:bg-elevated"
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[11px] hover:bg-elevated"
                     aria-label={`${git.files.length} changed ${git.files.length === 1 ? 'file' : 'files'}`}
                   >
                     <FilePen className="size-3 shrink-0" />
@@ -559,7 +566,7 @@ function SessionPage() {
               </p>
             )}
           </div>
-          {!online && <StatusPill tone="muted">{host.status === 'connecting' ? 'Connecting' : 'Offline'}</StatusPill>}
+          {!online && <StatusPill tone="muted">{host.status === 'connecting' ? (signingIn ? 'Signing in' : 'Connecting') : 'Offline'}</StatusPill>}
           {session && !preparing && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -645,9 +652,9 @@ function SessionPage() {
           <div ref={top} />
           {snap.hasMore && (
             <div className="flex justify-center">
-              <Button variant="ghost" size="sm" disabled={snap.loadingOlder} onClick={() => void view.older()}>
-                {snap.loadingOlder ? <LoaderCircle className="animate-spin" /> : null}
-                {snap.loadingOlder ? 'Loading earlier messages' : 'Show earlier messages'}
+              <Button variant="ghost" size="sm" disabled={snap.loadingOlder} aria-label={snap.loadingOlder ? 'Loading earlier messages' : 'Show earlier messages'} onClick={() => void view.older()}>
+                {snap.loadingOlder ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+                Earlier
               </Button>
             </div>
           )}
@@ -687,7 +694,7 @@ function SessionPage() {
             aria-label="Jump to the latest message"
             title="Jump to the latest message"
             onClick={toLatest}
-            className="absolute bottom-2 right-3 grid size-7 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
+            className="absolute bottom-2 right-3 grid size-7 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
           >
             <ArrowDown className="size-3.5" />
           </button>
@@ -715,13 +722,13 @@ function SessionPage() {
             <ul className="mb-1.5 flex flex-wrap gap-1.5 px-0.5" aria-label="Attached images">
               {attachments.map((a) => (
                 <li key={a.id} className="group relative">
-                  <img src={a.url} alt={a.name} className={cn('size-11 rounded-md border border-border object-cover shadow-sm', !a.path && !a.error && 'opacity-50', a.error && 'border-danger opacity-40')} title={a.error ?? a.name} />
+                  <img src={a.url} alt={a.name} className={cn('size-11 rounded-md border border-border object-cover', !a.path && !a.error && 'opacity-50', a.error && 'border-danger opacity-40')} title={a.error ?? a.name} />
                   {!a.path && !a.error && <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin" />}
                   <button
                     type="button"
                     aria-label={`Remove ${a.name}`}
                     onClick={() => unattach(new Set([a.id]))}
-                    className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                    className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-2.5" />
                   </button>
@@ -737,10 +744,10 @@ function SessionPage() {
               <span className="min-w-0 truncate">
                 {[modelName, effortLabel(session.effort)].filter(Boolean).join(' · ')}
                 {(modelName || session.effort) && ' · '}
-                <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
+                <span className={cn(modeOf(session).yolo && 'text-danger')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
-                <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
+                <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-md font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>
                   <svg viewBox="0 0 16 16" className={cn('size-3 -rotate-90', context >= 85 ? 'text-danger' : context >= 65 ? 'text-warning' : 'text-muted-foreground')} aria-hidden>
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
                     <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${(context / 100) * 37.7} 37.7`} />
@@ -810,7 +817,7 @@ function SessionPage() {
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
-            : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
+            : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
             : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
@@ -826,7 +833,7 @@ function SessionPage() {
       {!desktop && changes === true && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
-      {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
+      {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => setFiles(false)} />}
       {!desktop && sheet && session && <SessionSheet key={session.reloadedAt} conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
@@ -874,7 +881,7 @@ function SessionPage() {
       <ConfirmDialog
         open={deleting}
         title="Delete this session?"
-        description={removeWorktree ? 'Its conversation and clean worktree folder are removed from the machine. Commits remain on its branch.' : 'Its conversation is removed from the machine for good. Files it changed stay as they are.'}
+        description={tidies ? 'Its conversation is removed from the machine for good. A worktree the machine made for it goes too, if clean; commits stay on its branch.' : removeWorktree ? 'Its conversation and clean worktree folder are removed from the machine. Commits remain on its branch.' : 'Its conversation is removed from the machine for good. Files it changed stay as they are.'}
         busy={deleteBusy}
         error={deleteError}
         onCancel={() => setDeleting(false)}
@@ -883,7 +890,7 @@ function SessionPage() {
           setDeleteBusy(true)
           setDeleteError('')
           try {
-            if (removeWorktree) await removeSessionWorktree(conn, sessionId)
+            if (removeWorktree && canCleanup) await removeSessionWorktree(conn, sessionId)
             await command(hostId, 'session.delete', sessionId, {})
             setDeleting(false)
             navigate('/activity')

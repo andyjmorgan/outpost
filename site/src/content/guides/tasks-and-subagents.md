@@ -12,7 +12,7 @@ For example, your main agent might ask a reviewer to inspect a change while a te
 
 ## Inspect a background command
 
-For Claude Code and Codex sessions, open the background task list and select a command under **Running** or **Recent**. Its details show the command, status, elapsed time and retained output. The working folder and exit code appear when the coding tool reports them.
+For Claude Code, Codex and supported [Grok sessions](/docs/grok/), open the background task list and select a command under **Running** or **Recent**. Its details show the command, status, elapsed time and retained output. The working folder and exit code appear when the coding tool reports them.
 
 A wide pane shows the list beside the details. On a phone, details fill the screen; **All tasks** returns to the list. Current iOS builds also offer task details from the session’s task controls.
 
@@ -46,8 +46,28 @@ If the parent has an unanswered question, **Send via parent** is blocked and you
 
 These are children inside a coding session. A [named agent](/docs/agents/) has its own permanent conversation and standing job. Use named agents for an ongoing [team across machines](/docs/teamwork/).
 
+Grok children support inspection, stopping and tool approvals, but cannot receive messages. Their questions and MCP forms are cancelled automatically; their plans are abandoned. See [Grok’s background-work limits](/docs/grok/#follow-background-work).
+
 ## Finish a session
 
 Choose **Mark complete** from the session menu when its work is finished. On host v0.1.386 or later, this archives the session and stops its coding process. Pending requests, queued instructions and active work are interrupted. Conversation history and project files remain.
 
 Choose **Reopen** to use the session again. Reopening leaves it idle; your next message resumes the saved conversation in a fresh coding process. Check any external effects of interrupted work before asking it to repeat an action.
+
+## Delete completed sessions automatically
+
+In the web console or desktop app, open **Preferences → Completed sessions → Delete**. Choose **Never**, the default, or keep completed sessions for seven, 14, 30 or 90 days. The age starts when you mark a session complete.
+
+The setting applies to supporting hosts when a trusted app or browser connects with admin access. Offline machines receive it on a later connection. Hosts before v0.1.460 do not support cleanup; update them before relying on the setting.
+
+Each host checks about once a day while running, deleting at most 100 eligible sessions per check. It waits at least 24 hours after the setting changes. Reopened sessions, named agents and sessions still being set up are excluded.
+
+Deletion removes the conversation from Outpost. It leaves the coding CLI’s own transcript, Git branches and commits. Choose Never to retain completed conversations, or reopen a session before it becomes due if you still need it.
+
+## What happens to a deleted session’s worktree
+
+On supporting hosts, deleting a session also tries to remove the worktree Outpost created for it. This applies to manual deletion and automatic cleanup. A folder you selected yourself is left alone.
+
+Removal is never forced. A worktree with uncommitted changes, a lock or another session using it stays on disk. A session deleted while busy also leaves its worktree. The conversation is still deleted if the folder cannot be removed, so check the machine for leftover folders when reclaiming space.
+
+Git branches and commits remain even when a clean worktree is removed. Keep important results in your repository before deleting a conversation.

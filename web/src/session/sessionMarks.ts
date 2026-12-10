@@ -1,5 +1,5 @@
 // Pins and flags on sessions. They are kept on this device only, in local storage, keyed by
-// machine and session, and shared between this browser's tabs.
+// machine and session (rowKey), and shared between this browser's tabs.
 
 import { useSyncExternalStore } from 'react'
 
@@ -13,8 +13,6 @@ const KEY = 'outpost.sessionMarks'
 const EMPTY: SessionMarks = {}
 const listeners = new Set<() => void>()
 let cache: SessionMarks | null = null
-
-export const markKey = (hostId: string, sessionId: string) => `${hostId}/${sessionId}`
 
 function read(): SessionMarks {
   if (cache) return cache

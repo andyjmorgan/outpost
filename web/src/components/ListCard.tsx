@@ -1,6 +1,10 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronRight, EllipsisVertical, LoaderCircle, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib'
+import { Button } from '../ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { StatusPill, type Tone } from './StatusPill'
 
 // The list "table" (after the sandbox): a bordered card whose rows are CSS grids sharing one
 // column template. Below the breakpoint each row stacks into a card and cells show their own
@@ -116,5 +120,115 @@ export function Primary({ title, subtitle, mono = false }: { title: ReactNode; s
       <div className="truncate text-sm font-medium">{title}</div>
       {subtitle && <div className={cn('mt-0.5 truncate text-xs text-muted-foreground', mono && 'font-mono')}>{subtitle}</div>}
     </div>
+  )
+}
+
+// Rows on the page, not in a card (Agents, Machines, Triggers): hairline dividers, the actions in
+// a kebab menu, and columns that show once the list is 700px wide. Narrower, a row is its mark,
+// its title and the lines under it.
+
+// Activity's rows lay themselves out (.session-summary in index.css) under a name of their own.
+const containers = { rows: '@container/rows', activity: '@container/activity' }
+type Container = keyof typeof containers
+
+export function PageRows({ container = 'rows', children }: { container?: Container; children: ReactNode }) {
+  return <ListRows className={cn(containers[container], '-mx-2 divide-border/60 md:-mx-3')}>{children}</ListRows>
+}
+
+/** Rows under a heading that folds. Whether it is open is the page's to keep. */
+export function RowGroup({ id, label, count, open, onToggle, container, children }: {
+  id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container; children: ReactNode
+}) {
+  return (
+    <section aria-label={label} data-group={id}>
+      <button type="button" aria-expanded={open} onClick={onToggle}
+        className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left md:min-h-8 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+        {label}
+        <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
+      </button>
+      {open && <PageRows container={container}>{children}</PageRows>}
+    </section>
+  )
+}
+
+/**
+ * One row. Its main area is a link (`to`), a button (`onOpen`) or neither, and `label` says what
+ * following it does. A wide list shows `columns` and `status` beside the title; a narrow one
+ * shows the `narrow` line under it instead.
+ */
+export function PageRow({ to, onOpen, label, description, mark, title, badge, sub, narrow, columns, status, control, menu, cells, dim }: {
+  to?: string
+  onOpen?: () => void
+  label?: string
+  description?: string
+  mark: ReactNode
+  title: ReactNode
+  /** A small mark after the title. A list that marks only some rows gives null for the rest, so its titles are all laid out alike. */
+  badge?: ReactNode
+  sub?: ReactNode
+  narrow: ReactNode
+  /** RowColumn elements. */
+  columns?: ReactNode
+  status?: { tone: Tone; label: string }
+  /** With `cells`: what sits before the menu, such as a switch. */
+  control?: ReactNode
+  menu?: ReactNode
+  /** Fixed cells for the control and the menu, kept when empty so the rows line up. Without it the menu is the second column of a grid. */
+  cells?: boolean
+  /** Dimmed: the whole row, or its main area only, leaving the control and the menu as they are. */
+  dim?: 'row' | 'main'
+}) {
+  const body = <>
+    {mark}
+    <span className="min-w-0 flex-1">
+      {badge === undefined
+        ? <span className="block truncate text-sm font-semibold">{title}</span>
+        : <span className="flex items-center gap-1 text-sm font-semibold"><span className="truncate">{title}</span>{badge}</span>}
+      {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+      <span className="block truncate text-xs text-faint-foreground @min-[700px]/rows:hidden">{narrow}</span>
+    </span>
+    {columns}
+    {status && (
+      <span className="text-right @min-[700px]/rows:w-[72px] @min-[700px]/rows:text-left">
+        <StatusPill tone={status.tone} className={status.tone === 'muted' ? 'font-medium' : undefined}>{status.label}</StatusPill>
+      </span>
+    )}
+  </>
+  const main = cn('flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 @min-[700px]/rows:min-h-[67px]', dim === 'main' && 'opacity-60')
+  const focus = 'focus-visible:-outline-offset-2'
+  return (
+    <div className={cn(cells ? 'flex' : 'grid grid-cols-[minmax(0,1fr)_2.75rem]', 'items-center pr-1 hover:bg-elevated focus-within:bg-elevated', dim === 'row' && 'opacity-60')}>
+      {to ? <Link to={to} aria-label={label} aria-description={description} className={cn(main, focus)}>{body}</Link>
+        : onOpen ? <button type="button" onClick={onOpen} aria-label={label} className={cn(main, focus, 'cursor-pointer text-left')}>{body}</button>
+          : <div className={cn(main, 'text-left')}>{body}</div>}
+      {cells ? <>
+        <span className="flex w-10 shrink-0 justify-end">{control}</span>
+        <span className="grid w-11 shrink-0 place-items-center">{menu}</span>
+      </> : menu}
+    </div>
+  )
+}
+
+/** A column of a wide list: the one that takes the room left over, or with `fixed` a narrow one after it. */
+export function RowColumn({ fixed = false, className, title, children }: { fixed?: boolean; className?: string; title?: string; children: ReactNode }) {
+  return (
+    <span className={cn('hidden text-muted-foreground @min-[700px]/rows:block', fixed ? 'w-28 shrink-0 text-xs' : 'min-w-0 flex-1 truncate text-sm', className)} title={title}>
+      {children}
+    </span>
+  )
+}
+
+/** A row's actions behind a kebab: DropdownMenuItem children. While `busy` it spins and cannot be opened. */
+export function RowMenu({ title, busy, disabled, children }: { title: string; busy?: boolean; disabled?: boolean; children: ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-11 text-muted-foreground md:size-7" aria-label={`Actions for ${title}`} disabled={busy || disabled}>
+          {busy ? <LoaderCircle className="animate-spin" /> : <EllipsisVertical />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+    </DropdownMenu>
   )
 }

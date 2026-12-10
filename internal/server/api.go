@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 // Handler is the server's routes.
@@ -54,8 +56,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/connect", s.hostSocket)
 	// A client's one socket, with a channel per machine (clientmux.go, docs/contract.md section 14). The
 	// socket per machine of API v1 (POST /api/v1/ws-ticket, GET /api/v1/clients/connect) is gone.
-	mux.HandleFunc("POST /api/v2/ws-ticket", s.newTicket)
-	mux.HandleFunc("GET /api/v2/clients/connect", s.muxSocket)
+	mux.HandleFunc("POST "+sc.TicketPath, s.newTicket)
+	mux.HandleFunc("GET "+sc.ConnectPath, s.muxSocket)
 	if s.Features.On(FeatureGitHub) {
 		s.registerGitHub(mux)
 	}

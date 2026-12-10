@@ -125,7 +125,7 @@ function WireFeed({ conn, sessionId, shown }: { conn: HostConnection; sessionId:
             return (
               <li key={f.seq}>
                 <button type="button" aria-expanded={open} onClick={() => select(open ? undefined : f.seq)} className="flex w-full cursor-pointer items-start gap-2 px-3 py-2 text-left hover:bg-elevated">
-                  <Direction aria-hidden className={cn('mt-0.5 size-4 shrink-0', incoming ? 'text-accent' : 'text-muted-foreground')} />
+                  <Direction aria-hidden className={cn('mt-0.5 size-4 shrink-0', incoming ? 'text-foreground' : 'text-muted-foreground')} />
                   <span className="min-w-0 flex-1">
                     <span className="block break-all font-mono text-xs">{f.label}</span>
                     <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-muted-foreground">

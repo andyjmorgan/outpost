@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { ArrowLeft, CornerDownLeft, ListCollapse, Plus, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, CornerDownLeft, ListCollapse, Plus, X } from 'lucide-react'
 import type { ClaudeHistoryMessage } from '@wire/hostWire'
 import type { HostConnection } from '../outpost/connection'
 import { refusal, type Item, type Request } from '../outpost/sessions'
@@ -257,8 +257,8 @@ export function SubagentCanvas({
         className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4"
       >
         {(readTranscript ? hasOlder : !!older) && (
-          <Button variant="ghost" size="sm" disabled={!!before} onClick={loadEarlier}>
-            Load earlier activity
+          <Button variant="ghost" size="sm" disabled={!!before} aria-label="Load earlier activity" onClick={loadEarlier}>
+            <ArrowUp />Earlier
           </Button>
         )}
         {historyError && (
@@ -301,12 +301,12 @@ export function SubagentCanvas({
           <ul className="mb-1.5 flex flex-wrap gap-2">
             {attachments.map((a) => (
               <li key={a.id} className="relative">
-                <img src={a.url} alt={a.name} title={a.error ?? a.name} className="size-10 rounded border border-border object-cover" />
+                <img src={a.url} alt={a.name} title={a.error ?? a.name} className="size-10 rounded-md border border-border object-cover" />
                 <button
                   type="button"
                   onClick={() => unattach(new Set([a.id]))}
                   aria-label={'Remove ' + a.name}
-                  className="absolute -right-1 -top-1 rounded-full bg-card"
+                  className="absolute -right-1 -top-1 rounded-md bg-card"
                 >
                   <X className="size-3" />
                 </button>

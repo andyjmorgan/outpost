@@ -435,6 +435,9 @@ func TestAgentReleasesWhenTheBucketIsDown(t *testing.T) {
 	if code, _ := ep.get("/install.sh", nil); code != http.StatusOK {
 		t.Fatalf("install.sh: %d", code)
 	}
+	if code, _ := ep.get("/install.ps1", nil); code != http.StatusOK {
+		t.Fatalf("install.ps1: %d", code)
+	}
 }
 
 func TestAgentReleasesOfferTheServersOwnVersion(t *testing.T) {
@@ -459,6 +462,10 @@ func TestInstallAndDownloadSmoke(t *testing.T) {
 	code, script := p.get("/install.sh", nil)
 	if code != http.StatusOK || !strings.Contains(string(script), `SERVER="`+p.srv.URL+`"`) || !strings.Contains(string(script), "/download/outpost-host-$os-$arch") {
 		t.Fatalf("install.sh: %d\n%s", code, script)
+	}
+	code, ps1 := p.get("/install.ps1", nil)
+	if code != http.StatusOK || !strings.Contains(string(ps1), "$Server = '"+p.srv.URL+"'") || !strings.Contains(string(ps1), "/download/outpost-host-windows-") {
+		t.Fatalf("install.ps1: %d\n%s", code, ps1)
 	}
 	for _, name := range agentAssets {
 		if code, got := p.get("/download/"+name, nil); code != http.StatusOK || string(got) != string(agentBody("v0.1.2", name)) {

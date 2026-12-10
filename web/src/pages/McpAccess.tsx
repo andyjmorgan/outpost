@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Server } from 'lucide-react'
+import { Check, Copy, Server } from 'lucide-react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { Row, Switch } from '../components/SettingsList'
@@ -12,7 +12,7 @@ import { refusal } from '../outpost/sessions'
 import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
-import { cn } from '../lib'
+import { cn, useCopy } from '../lib'
 import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
@@ -25,6 +25,22 @@ import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
 // given more than that waits, with Apply beside it.
 
 type Status = { kind: 'state'; state: McpState } | { kind: 'offline' } | { kind: 'old' } | { kind: 'applying' } | { kind: 'error'; message: string }
+
+// The hosted endpoint from the MCP guide. Shown only while Allow MCP is on, so the address
+// is there when a client can use it.
+const MCP_URL = 'https://mcp.agentoutpost.app/mcp'
+
+function McpUrl() {
+  const { copied, copy } = useCopy(1500, () => toast.error('Could not copy the URL. Select it to copy it.'))
+  return (
+    <span data-testid="mcp-url" className="flex min-w-0 items-center gap-1">
+      <span className="min-w-0 truncate font-mono text-xs">{MCP_URL}</span>
+      <Button variant="ghost" size="iconSm" className="shrink-0" aria-label={copied ? 'Copied' : 'Copy'} title="Copy" onClick={() => void copy(MCP_URL)}>
+        {copied ? <Check className="text-success" /> : <Copy />}
+      </Button>
+    </span>
+  )
+}
 
 function describe(s: Status | undefined, want: McpSetting): { text: string; tone?: 'ok' | 'bad' } {
   if (!s) return { text: 'Checking…' }
@@ -159,6 +175,11 @@ export function McpAccess() {
               onChange={(on) => (on ? setAsking({ want: { enabled: true, steer: true }, save: true }) : void change({ enabled: true, steer: false }))}
             />
           </Row>
+          {setting.enabled && (
+            <Row label="URL" hint="Add this in ChatGPT, Claude or another client, then sign in with this account.">
+              <McpUrl />
+            </Row>
+          )}
         </div>
         {outside ? (
           <>

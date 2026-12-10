@@ -1,5 +1,6 @@
 // Copied from Fabric (src/frontend/src/features/workspaces/workspaceRoom/DirectoryTree.tsx, 5db4ed95).
-// Changes: the import paths, and slightly taller rows below the md breakpoint for a thumb.
+// Changes: the import paths, slightly taller rows below the md breakpoint for a thumb, and an
+// optional menu at the end of each row.
 import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle, ChevronRight, File, Folder, FolderOpen, Loader2 } from 'lucide-react'
 import { cn } from '../lib'
@@ -21,6 +22,8 @@ export interface DirectoryTreeProps {
   initialOpen?: string[]
   /** A badge after an entry's name. */
   badge?: (path: string) => ReactNode
+  /** A menu after a row (the file browser's actions), beside the row's button, not in it. */
+  menu?: (path: string, isDir: boolean) => ReactNode
   className?: string
 }
 
@@ -41,6 +44,7 @@ export function DirectoryTree({
   onSelectFile,
   initialOpen,
   badge,
+  menu,
   className,
 }: DirectoryTreeProps) {
   const [open, setOpen] = useState<Set<string>>(() => new Set([root, ...(initialOpen ?? [])]))
@@ -112,6 +116,7 @@ export function DirectoryTree({
       const isSelected = selected === full
       return (
         <div key={full} role="none">
+          <div role="none" className="group flex min-w-0 items-center">
           <button
             type="button"
             role="treeitem"
@@ -127,9 +132,9 @@ export function DirectoryTree({
               } else onSelectFile?.(full)
             }}
             className={cn(
-              'flex w-full cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-[12px] transition max-md:gap-1.5 max-md:py-1.5 max-md:text-[13px]',
+              'flex w-full min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-xs transition max-md:gap-1.5 max-md:py-1.5 max-md:text-[13px]',
               isSelected
-                ? 'bg-accent/15 text-[var(--foreground)]'
+                ? 'bg-accent-subtle text-[var(--foreground)]'
                 : 'text-[var(--muted-foreground)] hover:bg-[var(--elevated)] hover:text-[var(--foreground)]',
             )}
             title={full}
@@ -146,9 +151,9 @@ export function DirectoryTree({
             )}
             {entry.isDirectory ? (
               isOpen ? (
-                <FolderOpen className="size-3.5 shrink-0 text-accent" />
+                <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
               ) : (
-                <Folder className="size-3.5 shrink-0 text-accent" />
+                <Folder className="size-3.5 shrink-0 text-muted-foreground" />
               )
             ) : (
               <File className="size-3.5 shrink-0 text-[var(--faint-foreground)]" />
@@ -156,6 +161,8 @@ export function DirectoryTree({
             <span className="min-w-0 truncate">{entry.fileName}</span>
             {badge?.(full)}
           </button>
+          {menu?.(full, entry.isDirectory)}
+          </div>
           {isOpen && (
             <div role="group" aria-label={entry.fileName}>
               {branch(full, depth + 1)}

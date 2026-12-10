@@ -65,6 +65,14 @@ export function modesForHarness(harness: Harness, permissionModes?: readonly Ses
 }
 
 /**
+ * What a new named agent starts in until someone picks: the most permissive mode its machine offers
+ * for the harness. Agents run unattended, so one that asks would stall at its first prompt.
+ */
+export function agentStartMode(modes: readonly Mode[]): Mode | undefined {
+  return modes.find((m) => !m.plan);
+}
+
+/**
  * Pick the active permission mode from a requested mode id (user selection or account default).
  * Falls back safely without ever escalating a restricted choice into full-access.
  */

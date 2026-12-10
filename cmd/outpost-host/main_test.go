@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,10 @@ func TestRestartCheck(t *testing.T) {
 		t.Fatalf("running turns only warn: %v, %q", err, warn.String())
 	}
 	warn.Reset()
+	if err := restartCheck(update.Hold{Background: 1}, false, &warn); err != nil || !strings.Contains(warn.String(), "background tasks are stopped") {
+		t.Fatalf("background tasks only warn: %v, %q", err, warn.String())
+	}
+	warn.Reset()
 	err := restartCheck(update.Hold{NeedYou: 1}, false, &warn)
 	if err == nil || !strings.Contains(err.Error(), "1 session needs you") || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a session waiting on you needs --force: %v", err)
@@ -103,6 +108,45 @@ func TestTheControlPlaneCannotMoveAnEnrolledMachinesIssuer(t *testing.T) {
 		if got := tc.was.issuer(tc.explicit, tc.named, tc.plane); got != tc.want {
 			t.Errorf("%s: issuer = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestUnenrolRemovesTheSignIn(t *testing.T) {
+	dir := t.TempDir()
+	dev := &config.Device{
+		DeviceID: "box", Issuer: "https://id.example", ControlPlane: "https://cp.example",
+		ClientID: "outpost-host", CredentialStore: "file",
+	}
+	if err := config.SaveDevice(dir, dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "noise.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := config.OpenStore(dir, "file", dev.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Set("refresh-token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := forgetLocalSignIn(dir, dev); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.LoadDevice(dir); !errors.Is(err, config.ErrNotEnrolled) {
+		t.Fatalf("device.json: %v", err)
+	}
+	if _, err := st.Get(); !errors.Is(err, config.ErrNoToken) {
+		t.Fatalf("refresh token: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "status.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("status.json: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "noise.json")); err != nil {
+		t.Fatalf("noise.json: %v", err)
 	}
 }
 

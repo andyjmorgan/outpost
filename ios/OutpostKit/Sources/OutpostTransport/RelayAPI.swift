@@ -70,7 +70,6 @@ extension CharacterSet {
     static let urlQueryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#/"))
 }
 
-/// The account's GitHub sign-in, which the server keeps.
 /// A per-user feature switch, as Preferences → Labs offers it (/api/v1/features/options).
 public struct FeatureOption: Codable, Equatable, Sendable, Identifiable {
     public let name: String
@@ -81,9 +80,9 @@ public struct FeatureOption: Codable, Equatable, Sendable, Identifiable {
     /// The apps read it when they start: a change shows after a relaunch.
     public let reload: Bool?
     /// Whether it is on for this account.
-    public let on: Bool
+    public var on: Bool
     /// What the account chose; nil while it is left at the default.
-    public let choice: Bool?
+    public var choice: Bool?
 
     public var id: String { name }
 
@@ -100,6 +99,7 @@ public struct FeatureOption: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// The account's GitHub sign-in, which the server keeps.
 public struct GitHubStatus: Codable, Equatable, Sendable {
     /// The server has an OAuth app set up.
     public let available: Bool
@@ -196,14 +196,8 @@ public actor RelayAPI {
         return try JSONDecoder().decode(Body.self, from: data).hosts
     }
 
+    /// A single-use ticket for the client socket (docs/contract.md section 14).
     public func ticket() async throws -> String {
-        struct Body: Decodable { let ticket: String }
-        return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v1/ws-ticket",
-                                                                                  headers: ["X-Outpost-Client": "ios"])).ticket
-    }
-
-    /// A ticket for the API v2 socket (docs/contract.md section 14). The relay answers 404 while v2 is off.
-    public func ticketV2() async throws -> String {
         struct Body: Decodable { let ticket: String }
         return try JSONDecoder().decode(Body.self, from: try await request("POST", "api/v2/ws-ticket",
                                                                                   headers: ["X-Outpost-Client": "ios"])).ticket
@@ -218,6 +212,11 @@ public actor RelayAPI {
     public func timers() async throws -> [TimerSummary] {
         struct Body: Decodable { let machines: [TimerSummary] }
         return try JSONDecoder().decode(Body.self, from: try await request("GET", "api/v1/timers", timeout: 6)).machines
+    }
+
+    /// Whether one switch is on for this account. Off when the server cannot be asked.
+    public func feature(_ name: String) async -> Bool {
+        (try? await features())?[name] == true
     }
 
     /// The per-user switches this account may opt in to or out of.

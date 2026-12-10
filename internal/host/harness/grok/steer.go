@@ -331,8 +331,11 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 // said puts how a turn of Grok's own ended into the turn it ran in, which goes on.
 func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure) {
 	done, broke := "Grok answered a message sent earlier first. This turn's message is next.", "Grok's answer to a message sent earlier failed: "
-	if f.woke[id] {
+	switch f.woke[id] {
+	case "work":
 		done, broke = "Grok first followed up on background work that finished. This turn's message is next.", "Grok's follow-up on background work that finished failed: "
+	case "goal":
+		done, broke = "Grok first went on with its goal. This turn's message is next.", "Grok's work on its goal failed: "
 	}
 	switch status {
 	case session.TurnCompleted:
@@ -342,10 +345,14 @@ func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure)
 	}
 }
 
+// notice adds a line to the conversation. One with no level is plain: muted, with no icon.
 func (f *flavour) notice(s *acp.State, text, level string) {
+	body := object{"text": text, "tone": "muted"}
+	if level != "" {
+		body = object{"text": text, "level": level}
+	}
 	s.FinishText()
-	body, _ := json.Marshal(object{"text": text, "level": level})
-	s.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + wire.NewUUID(), Type: "notice", Status: session.ItemCompleted, Body: body}})
+	s.Item("notice:"+wire.NewUUID(), "", "notice", session.ItemCompleted, body)
 }
 
 // sum is two turns' usage as one. Either may be nil.

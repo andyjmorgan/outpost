@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { RepositoryChip, PullRequestChip } from './RepositoryChip'
-import { CircleCheck, RotateCcw } from 'lucide-react'
 import { Cell, ListRow, Primary } from '../components/ListCard'
 import { SessionIcon } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
@@ -63,7 +62,6 @@ export function SessionRow({
   folder,
   stale,
   onOpen,
-  onArchive,
   lead,
   marks,
   action,
@@ -75,8 +73,6 @@ export function SessionRow({
   folder: string
   stale?: boolean
   onOpen: () => void
-  /** Marks the session complete, or reopens a completed one. Left out, the row has no such button. */
-  onArchive?: () => void
   /** A small icon before the title, such as a flag. */
   lead?: ReactNode
   /** Small icons after the title, such as pinned or a reminder. */
@@ -104,17 +100,6 @@ export function SessionRow({
   const ago = relativeTime(reportedAt)
   const quiet = s.status === 'idle'
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
-  const archive = !s.agent && onArchive && !stale && !(s.preparation && s.status === 'starting') && (
-    <button
-      type="button"
-      aria-label={s.archivedAt ? 'Reopen' : 'Mark complete'}
-      title={s.archivedAt ? 'Reopen' : 'Mark complete'}
-      onClick={onArchive}
-      className="list-row-action grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-faint-foreground hover:text-foreground"
-    >
-      {s.archivedAt ? <RotateCcw className="size-3.5" /> : <CircleCheck className="size-3.5" />}
-    </button>
-  )
   return (
     <>
       <div className={cn('group flex items-center hover:bg-elevated focus-within:bg-elevated', cols && 'md:hidden')}>
@@ -148,7 +133,7 @@ export function SessionRow({
             <span className="hidden @min-[700px]/activity:inline">{ago}</span>
           </span>
         </button>
-        {action || archive || (!cols && <span aria-hidden="true" className="w-11 shrink-0" />)}
+        {action || (!cols && <span aria-hidden="true" className="w-11 shrink-0" />)}
       </div>
       {cols && <div className="hidden md:block">
         <ListRow cols={cols} onClick={onOpen}>

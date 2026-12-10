@@ -19,17 +19,6 @@ type Adapter interface {
 	Open(ctx context.Context, s Session) (Runtime, error)
 }
 
-// A harness may support only a subset of the host's permission modes. Check the
-// requested policy before persisting a session or handing any work to the CLI.
-func checkPolicy(a Adapter, mode string, plan bool) error {
-	if v, ok := a.(interface{ ValidatePolicy(string, bool) error }); ok {
-		if err := v.ValidatePolicy(mode, plan); err != nil {
-			return errf("invalid", "%s", err)
-		}
-	}
-	return nil
-}
-
 // Capabilities are what a harness can do that the service has to decide around.
 type Capabilities struct {
 	Steer bool // a message can be delivered into a running turn
@@ -288,4 +277,6 @@ When showing code, prefer a fenced Markdown code block with the appropriate lang
 
 Outpost shows images inline. Whenever you create, capture or find an image file the user would want to see (a screenshot, chart, diagram, rendered page, photo), show it by writing a Markdown image with its path on this machine, for example ![what it shows](/absolute/path/to/file.png). A path relative to the working directory or starting with ~/ also works. A path written as plain text or in backticks is not shown, so do not just say where the file is. Only files on this machine are shown; an image on the web appears as a link.
 
-Outpost also draws diagrams written straight into your reply: a fenced code block marked mermaid is drawn as that Mermaid diagram, and a fenced block marked svg holding a complete <svg> element is drawn as a picture. Use these when a diagram explains something better than prose; there is no need to save a file for them.`
+Outpost also draws diagrams written straight into your reply: a fenced code block marked mermaid is drawn as that Mermaid diagram, and a fenced block marked svg holding a complete <svg> element is drawn as a picture. Use these when a diagram explains something better than prose; there is no need to save a file for them.
+
+When the user asks to be pinged, notified or told when something is done, and the Outpost notify_operator tool is available, use it rather than any other notification service: kind info for a finished job or a status report, kind steer when you are blocked until the user decides or acts.`

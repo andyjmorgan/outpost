@@ -16,9 +16,6 @@ type Access struct {
 	// Steer lets MCP start, message, answer and stop sessions, full access included: it is as
 	// much as a shell on the machine.
 	Steer bool `json:"steer"`
-	// DefaultMode is the Default permissions the person saved in Preferences, or empty when
-	// they saved none. It is a preference, not a grant: Steer decides what is allowed.
-	DefaultMode string `json:"defaultMode,omitempty"`
 	// Grok says the Grok harness is switched on (the server's OUTPOST_FEATURE_GROK). Off, the
 	// tools neither list Grok on a machine nor start anything on it: a machine advertises Grok
 	// whenever its CLI is installed, and knows nothing of the server's switches.
@@ -40,16 +37,6 @@ func (a Access) harness(name string) error {
 		return ErrGrokOff
 	}
 	return errors.New("the agent is claude, codex, antigravity or grok")
-}
-
-// AgentMode is the permission mode agent_create gives a new named agent: the saved default when
-// it is a known mode, otherwise Ask.
-func (a Access) AgentMode() string {
-	switch a.DefaultMode {
-	case "accept-edits", "auto", "full-access":
-		return a.DefaultMode
-	}
-	return "ask"
 }
 
 // The plain answers a tool gives when the account's setting does not allow it.

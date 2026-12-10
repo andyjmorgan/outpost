@@ -29,10 +29,13 @@ const maxPreferences = 16 << 10
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
 //
+// sessionRetentionDays is how long machines keep completed sessions (0 is for ever). Like the
+// MCP setting, a trusted browser applies it to each machine, under sessionRetentionRevision.
+//
 // mcp and mcpSteer are the Outpost MCP setting: off until the person turns it on. Machines do
 // not read them from here; a trusted browser applies them to each machine (AGENTS.md "MCP service").
 var defaultPreferences = map[string]any{"defaultMode": "full-access", "quiet": true, "wireDebug": false, "shapeTelemetry": false, "followUp": "steer", "workPhrases": true,
-	"mcp": false, "mcpSteer": false}
+	"mcp": false, "mcpSteer": false, "sessionRetentionDays": 0}
 
 // shownPreferences is what a client is sent: the defaults under what the account saved.
 // mcpFullAccess is for an app from when full access was an MCP setting of its own. Steering is
@@ -55,15 +58,16 @@ func validPreference(key string, v any) bool {
 	case "defaultHarness":
 		s, _ := v.(string)
 		return s == "claude" || s == "codex" || s == "lowest-usage"
-	case "palette":
-		s, _ := v.(string)
-		return s == "outpost" || s == "boring"
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
 	case "quiet", "wireDebug", "shapeTelemetry", "workPhrases", "mcp", "mcpSteer", "mcpFullAccess":
 		_, ok := v.(bool)
 		return ok
+	case "sessionRetentionDays":
+		n, ok := v.(json.Number)
+		d, err := n.Int64()
+		return ok && err == nil && (d == 0 || d == 7 || d == 14 || d == 30 || d == 90)
 	case "defaultModel":
 		m, ok := v.(map[string]any)
 		for _, x := range m {
@@ -117,12 +121,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	store, ok := s.Devices.(PreferenceStore)
+	store, ok := s.preferenceStore(w, r)
 	if !ok {
-		http.Error(w, "preferences are not stored on this server", http.StatusNotImplemented)
-		return
-	}
-	if !jsonRequest(w, r) {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPreferences))
@@ -131,24 +131,19 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "preferences must be a JSON object", http.StatusBadRequest)
 		return
 	}
-	// One read, change and write: two changes at once, at any two server processes, cannot
-	// take the same Outpost MCP revision or lose each other's keys.
-	var saved map[string]any
-	refuse := func(status int, text string) error { return &prefRefusal{status, text} }
-	err = store.UpdatePreferences(r.Context(), owner, func(raw json.RawMessage) (json.RawMessage, error) {
-		saved = map[string]any{}
-		if len(raw) > 0 {
-			if err := decodePreferences(raw, saved); err != nil {
-				return nil, err
-			}
-		}
+	// One read, change and write, so two changes at once cannot take the same Outpost MCP
+	// revision.
+	refuse := func(text string) error { return &prefRefusal{http.StatusUnprocessableEntity, text} }
+	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
-		if _, ok := patch["mcpRevision"]; ok {
-			return nil, refuse(http.StatusUnprocessableEntity, "mcpRevision is set by the server")
+		for _, k := range []string{"mcpRevision", "sessionRetentionRevision"} {
+			if _, ok := patch[k]; ok {
+				return refuse(k + " is set by the server")
+			}
 		}
 		if _, ok := patch[featuresPreference]; ok {
-			return nil, refuse(http.StatusUnprocessableEntity, "features are set at /api/v1/features/options")
+			return refuse("features are set at /api/v1/features/options")
 		}
 		mcpChanged := false
 		for _, k := range []string{"mcp", "mcpSteer"} {
@@ -162,7 +157,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if !validPreference(k, v) {
-				return nil, refuse(http.StatusUnprocessableEntity, "that is not a value "+k+" can have")
+				return refuse("that is not a value " + k + " can have")
 			}
 			saved[k] = v
 		}
@@ -170,13 +165,49 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		// complaint and not kept: steering decides.
 		delete(saved, "mcpFullAccess")
 		if mcpChanged {
-			n, _ := saved["mcpRevision"].(json.Number)
-			prev, _ := n.Int64()
-			saved["mcpRevision"] = max(prev+1, time.Now().UnixMilli())
+			nextRevision(saved, "mcpRevision")
+		}
+		if _, ok := patch["sessionRetentionDays"]; ok {
+			nextRevision(saved, "sessionRetentionRevision")
+		}
+		return nil
+	})
+	if !ok {
+		return
+	}
+	writeJSON(w, shownPreferences(saved))
+}
+
+// preferenceStore is where a request that changes the account's preferences keeps them. It has
+// answered, and says false, on a server that keeps none and for a body not sent as JSON.
+func (s *Server) preferenceStore(w http.ResponseWriter, r *http.Request) (PreferenceStore, bool) {
+	store, ok := s.Devices.(PreferenceStore)
+	if !ok {
+		http.Error(w, "preferences are not stored on this server", http.StatusNotImplemented)
+		return nil, false
+	}
+	return store, jsonRequest(w, r)
+}
+
+// changePreferences is one read, change and write of what the account has saved: two changes at
+// once, at any two server processes, cannot lose each other's keys. change alters what it is
+// given. When it returns an error nothing is written, and a *prefRefusal is the answer sent.
+// The result is what was saved, or false when the request has been answered instead.
+func changePreferences(w http.ResponseWriter, r *http.Request, store PreferenceStore, owner string, change func(saved map[string]any) error) (map[string]any, bool) {
+	var saved map[string]any
+	err := store.UpdatePreferences(r.Context(), owner, func(raw json.RawMessage) (json.RawMessage, error) {
+		saved = map[string]any{}
+		if len(raw) > 0 {
+			if err := decodePreferences(raw, saved); err != nil {
+				return nil, err
+			}
+		}
+		if err := change(saved); err != nil {
+			return nil, err
 		}
 		doc, _ := json.Marshal(saved)
 		if len(doc) > maxPreferences {
-			return nil, refuse(http.StatusRequestEntityTooLarge, "too many preferences")
+			return nil, &prefRefusal{http.StatusRequestEntityTooLarge, "too many preferences"}
 		}
 		return doc, nil
 	})
@@ -184,12 +215,19 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &refused):
 		http.Error(w, refused.text, refused.status)
-		return
+		return nil, false
 	case err != nil:
 		http.Error(w, "storage error", http.StatusInternalServerError)
-		return
+		return nil, false
 	}
-	writeJSON(w, shownPreferences(saved))
+	return saved, true
+}
+
+// nextRevision moves a server-assigned revision on, past both the last one and the clock.
+func nextRevision(saved map[string]any, key string) {
+	n, _ := saved[key].(json.Number)
+	prev, _ := n.Int64()
+	saved[key] = max(prev+1, time.Now().UnixMilli())
 }
 
 // prefRefusal is a change to the preferences that is refused, with the answer to give.
@@ -241,9 +279,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	steer := enabled && saved["mcpSteer"] == true
 	// fullAccess is for an MCP service from before the two levels: it is steering now.
 	out := map[string]any{"enabled": enabled, "steer": steer, "fullAccess": steer}
-	// defaultMode is the person's saved Default permissions, for agent_create. Only a mode they
-	// saved is sent: unset, the tool starts agents in Ask. It grants nothing: full access still
-	// needs steering here and the terminal scope on the machine.
+	// defaultMode is the person's saved Default permissions, for an MCP service from when
+	// agent_create started agents in it. It grants nothing: full access still needs steering here
+	// and the terminal scope on the machine.
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
 	}

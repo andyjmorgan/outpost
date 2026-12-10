@@ -3,7 +3,7 @@
 <- {"clientId":"<clientId>","scopes":["view","steer","files","terminal","admin"]}
 == host.info (full)
 -> null
-<- {"clientId":"<clientId>","host":{"agentVersion":"test","arch":"<arch>","capabilities":["host.info","auth.token","grants.list","mcp.set","machines.set","stream.data","stream.eof","stream.error","stream.ack","host.metrics","session.inspect.ifRunning","session.subagent.control","host.lifecycle.cleared","agents.create","agents.delete","agents.getSchedule","agents.readDefinition","agents.saveDefinition","agents.saveProfile","agents.setFavorite","agents.setSchedule","agents.setWake","claude.sessions.agentHistory","claude.sessions.get","claude.sessions.history","claude.sessions.hostList","claude.sessions.import","claude.sessions.list","claude.sessions.remove","claude.sessions.update","claude.spawn","codex.attach","codex.detach","command","files.list","files.mkdir","files.pull","files.push","files.read","files.realpath","files.remove","files.stat","files.write","git.branches","git.diff","git.info","git.revs","git.status","git.worktreeCreate","git.worktreeRemove","host.metrics.history","host.metrics.snapshot","host.metrics.subscribe","host.metrics.unsubscribe","models.list","process.kill","process.list","process.reattach","process.resize","process.spawn","process.stdin","process.stdin.close","session.commands","session.debug","session.inspect","session.mcpReconnect","session.mcpSignIn","session.page","session.read","session.recent","session.subscribe","session.worktreeDraft","sessions.folders","sessions.watch","shapes.list","subscription.cancel","terminal.open","tmux.list","tools.check","tools.update","usage.read","session.reload"],"deviceId":"host-e2e","home":"<home>","hostname":"<hostname>","instanceId":"<uuid>","os":"<os>","protocol":1,"startedAt":"<time>Z","user":"<user>"},"hostId":"host-e2e","scopes":["view","steer","files","terminal","admin"]}
+<- {"clientId":"<clientId>","host":{"agentVersion":"test","arch":"<arch>","capabilities":["host.info","auth.token","grants.list","mcp.set","machines.set","stream.data","stream.eof","stream.error","stream.ack","host.metrics","session.inspect.ifRunning","session.subagent.control","session.subagent.route","host.lifecycle.cleared","agents.create","agents.delete","agents.getSchedule","agents.readDefinition","agents.saveDefinition","agents.saveProfile","agents.setFavorite","agents.setSchedule","agents.setWake","claude.sessions.agentHistory","claude.sessions.get","claude.sessions.history","claude.sessions.hostList","claude.sessions.import","claude.sessions.list","claude.sessions.remove","claude.sessions.update","claude.spawn","codex.attach","codex.detach","command","files.list","files.mkdir","files.pull","files.push","files.read","files.realpath","files.remove","files.rename","files.stat","files.write","git.branches","git.diff","git.info","git.revs","git.status","git.worktreeCreate","git.worktreeRemove","host.metrics.history","host.metrics.snapshot","host.metrics.subscribe","host.metrics.unsubscribe","models.list","process.kill","process.list","process.reattach","process.resize","process.spawn","process.stdin","process.stdin.close","session.commands","session.debug","session.inspect","session.mcpReconnect","session.mcpSignIn","session.page","session.read","session.recent","session.subscribe","session.taskOutput","session.worktreeDraft","sessions.folders","sessions.watch","shapes.list","subscription.cancel","terminal.open","tidy.get","tidy.set","tmux.list","tools.check","tools.update","usage.read","session.reload","session.remind","agents.pauseSchedule"],"deviceId":"host-e2e","home":"<home>","hostname":"<hostname>","instanceId":"<uuid>","os":"<os>","protocol":1,"startedAt":"<time>Z","user":"<user>"},"hostId":"host-e2e","scopes":["view","steer","files","terminal","admin"]}
 == claude.sessions.agentHistory (empty child transcript)
 -> {"agentId":"golden-child","sessionId":"golden-session"}
 <- {"messages":[],"sessionId":"golden-session","truncated":false}
@@ -43,6 +43,36 @@
 == shapes.list (none)
 -> null
 <- {"shapes":[]}
+== files.write (new file)
+-> {"data":"aGVsbG8=","mkdirs":true,"path":"golden/a.txt"}
+<- {"path":"<home>/golden/a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","written":5}
+== files.write ()
+-> {"data":"","path":"golden/b.txt"}
+<- {"path":"<home>/golden/b.txt","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","written":0}
+== files.list ()
+-> {"path":"golden"}
+<- {"entries":[{"isDir":false,"isSymlink":false,"mtime":"<time>Z","name":"a.txt","path":"<home>/golden/a.txt","size":5},{"isDir":false,"isSymlink":false,"mtime":"<time>Z","name":"b.txt","path":"<home>/golden/b.txt","size":0}],"path":"<home>/golden"}
+== files.rename (new name)
+-> {"name":"c.txt","path":"golden/a.txt"}
+<- {"path":"<home>/golden/a.txt","to":"<home>/golden/c.txt"}
+== files.rename (name taken)
+-> {"name":"b.txt","path":"golden/c.txt"}
+<- error {"code":409,"message":"already exists: <home>/golden/b.txt"}
+== files.rename (not one name)
+-> {"name":"../c.txt","path":"golden/c.txt"}
+<- error {"code":422,"message":"a new name is one name, without a folder: \"../c.txt\""}
+== files.remove (folder not empty)
+-> {"path":"golden"}
+<- error {"code":409,"message":"directory not empty (pass recursive): <home>/golden"}
+== files.remove (file)
+-> {"path":"golden/c.txt"}
+<- {"existed":true,"path":"<home>/golden/c.txt"}
+== files.remove (folder)
+-> {"path":"golden","recursive":true}
+<- {"existed":true,"path":"<home>/golden"}
+== files.remove (gone)
+-> {"path":"golden"}
+<- {"existed":false,"path":"<home>/golden"}
 == command (session.start)
 -> {"args":{"cwd":"<home>/work","harness":"claude","mode":"ask","prompt":"hello","sessionId":"ses_golden"},"id":"golden-start","op":"session.start"}
 <- {"seq":<n>}
@@ -144,16 +174,16 @@
 <- error {"code":422,"message":"invalid agent id"}
 == agents.create ()
 -> {"harness":"claude","iconUrl":"https://example.com/navi.png","job":"Release coordinator","name":"Navi","prompt":"Coordinate releases.","requestKey":"navi"}
-<- {"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
+<- {"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"full-access","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
 == agents.create (retried)
 -> {"harness":"claude","iconUrl":"https://example.com/navi.png","job":"Release coordinator","name":"Navi","prompt":"Coordinate releases.","requestKey":"navi"}
-<- {"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
+<- {"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"full-access","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
 == agents.create (run settings)
 -> {"harness":"claude","job":"x","name":"Navi","plan":true,"prompt":"x","requestKey":"other"}
 <- error {"code":422,"message":"agent run settings belong to the profile editor"}
 == agents.readDefinition (profile)
 -> {"id":"<agent>"}
-<- {"id":"<agent>","prompt":"Coordinate releases.","name":"Navi","job":"Release coordinator","iconUrl":"https://example.com/navi.png","harness":"claude","revision":<n>,"mode":"ask","plan":false}
+<- {"id":"<agent>","prompt":"Coordinate releases.","name":"Navi","job":"Release coordinator","iconUrl":"https://example.com/navi.png","harness":"claude","revision":<n>,"mode":"full-access","plan":false}
 == agents.saveProfile ()
 -> {"harness":"claude","id":"<agent>","job":"Releases","mode":"auto","model":"m-1","name":"Navi","plan":true,"prompt":"Coordinate releases.","revision":<n>}
 <- {"id":"<agent>","agent":{"job":"Releases","iconUrl":"","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":"m-1","effort":null,"mode":"auto","plan":true,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}
@@ -249,7 +279,7 @@ event {"seq":<n>,"at":"<time>Z","commandId":"golden-delete","type":"session.remo
 event {"seq":<n>,"at":"<time>Z","commandId":"golden-rename","type":"session.updated","sessionId":"ses_golden","entity":{"id":"ses_golden","harness":"claude","nativeId":"<uuid>","title":"Golden","titleBy":"user","cwd":"<home>/work","git":null,"repositories":[],"model":"m-1","effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":{"used":30000,"window":200000},"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
 event {"seq":<n>,"at":"<time>Z","commandId":"golden-start","type":"session.updated","sessionId":"ses_golden","entity":{"id":"ses_golden","harness":"claude","nativeId":null,"title":"hello","titleBy":"prompt","cwd":"<home>/work","git":null,"repositories":[],"model":null,"effort":null,"mode":"ask","plan":false,"status":"starting","activeTurnId":"<trn>","pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
 event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.removed","sessionId":"<agent>","entity":{"id":"<agent>"}}
-event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.updated","sessionId":"<agent>","entity":{"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
+event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.updated","sessionId":"<agent>","entity":{"id":"<agent>","agent":{"job":"Release coordinator","iconUrl":"https://example.com/navi.png","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":null,"effort":null,"mode":"full-access","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
 event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.updated","sessionId":"<agent>","entity":{"id":"<agent>","agent":{"job":"Releases","iconUrl":"","favoritedAt":"<time>Z","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":"m-1","effort":null,"mode":"auto","plan":true,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
 event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.updated","sessionId":"<agent>","entity":{"id":"<agent>","agent":{"job":"Releases","iconUrl":"","revision":<n>},"harness":"claude","nativeId":null,"title":"Navi","titleBy":"user","cwd":"<home>","git":null,"repositories":[],"model":"m-1","effort":null,"mode":"auto","plan":true,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}
 event {"seq":<n>,"at":"<time>Z","commandId":null,"type":"session.updated","sessionId":"ses_golden","entity":{"id":"ses_golden","harness":"claude","nativeId":"<uuid>","title":"Listing the files","titleBy":"harness","cwd":"<home>/work","git":null,"repositories":[],"model":"m-1","effort":null,"mode":"ask","plan":false,"status":"idle","activeTurnId":null,"pendingRequest":null,"backgroundTasks":[],"lastError":null,"contextUsage":null,"external":false,"createdAt":"<time>Z","updatedAt":"<time>Z","archivedAt":null}}

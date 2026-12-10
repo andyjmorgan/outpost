@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { format, formatDistanceToNowStrict, isValid } from 'date-fns'
+import { addDays, format, formatDistanceToNowStrict, isSameDay, isValid } from 'date-fns'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export function cn(...inputs: ClassValue[]) {
@@ -23,6 +23,11 @@ export function absoluteTime(value?: string | null): string {
   if (!value) return '—'
   const d = new Date(value)
   return isValid(d) ? format(d, 'yyyy-MM-dd HH:mm:ss') : '—'
+}
+
+/** Whether a time falls today or tomorrow by this computer's calendar, for a label that says so. Null for any other day. */
+export function nearDay(at: Date, now: Date): 'today' | 'tomorrow' | null {
+  return isSameDay(at, now) ? 'today' : isSameDay(at, addDays(now, 1)) ? 'tomorrow' : null
 }
 
 /** Initials for an avatar: two letters from the name, else the first letter of the email. */
@@ -133,6 +138,28 @@ export function useArmed(key: unknown = null, ms = ARM_MS): boolean {
   }, [key, ms])
   // Armed for this key only: a change of key is unarmed from its first render, not its effect.
   return armedFor !== null && Object.is(armedFor.key, key)
+}
+
+/**
+ * Copying text to the clipboard. `copied` is true from a copy that worked until `ms` later, or
+ * until `reset`. `onError` is told when the browser refuses; without it a refusal says nothing.
+ */
+export function useCopy(ms: number, onError?: () => void): { copied: boolean; copy: (text: string) => Promise<void>; reset: () => void } {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), ms)
+    return () => clearTimeout(timer)
+  }, [copied, ms])
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      onError?.()
+    }
+  }
+  return { copied, copy, reset: () => setCopied(false) }
 }
 
 /** Whether a media query matches, kept current. */

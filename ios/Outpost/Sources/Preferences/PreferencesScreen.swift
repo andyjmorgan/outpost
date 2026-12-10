@@ -56,10 +56,16 @@ struct PreferencesScreen: View {
             }
             #endif
         }
-        .task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) }
+        .task { await load() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { async let g: Void = github.load(); async let l: Void = labs.load(); _ = await (g, l) } }
+            if phase == .active { Task { await load() } }
         }
+    }
+
+    private func load() async {
+        async let g: Void = github.load()
+        async let l: Void = labs.load()
+        _ = await (g, l)
     }
 }
 
@@ -87,14 +93,6 @@ struct PreferencesContent<Developer: View>: View {
                 OPSettingsCard {
                     PickRow(label: "Mode", selection: $appearance,
                             options: [("system", "Match system"), ("dark", "Dark"), ("light", "Light")])
-                }
-                OPOptionCards(selection: binding(\.palette, key: "palette") { .string($0.rawValue) },
-                              options: OutpostPalette.allCases, accessibilityLabel: "Palette") { option in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option == .outpost ? "Outpost" : "Boring").opFont(.bodyMedium).foregroundStyle(c.foreground)
-                        Text(option == .outpost ? "Sage and graphite" : "Black and white")
-                            .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
-                    }
                 }
             }
             OPFormSection(title: "New sessions start with") {
@@ -138,7 +136,7 @@ struct PreferencesContent<Developer: View>: View {
 
     private func refuse() {
         refused += 1
-        toasts.show(OPToast(id: "preferences.refused", kind: .error, title: "That could not be saved."))
+        toasts.show(OPToast(id: "preferences.refused", kind: .error, title: "That could not be saved"))
     }
 
     private func binding<T>(_ value: KeyPath<AccountPreferences, T>, key: String,

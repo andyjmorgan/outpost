@@ -8,6 +8,7 @@ import { needsYou, watchSessions, type Session } from '../outpost/sessions'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
 import type { OperatorNotice } from './operatorNotice'
+import { rowKey } from './rowKey'
 
 export interface ActivityRow {
   hostId: string
@@ -41,7 +42,6 @@ export function onOperatorNotice(fn: (n: OperatorNotice) => void): () => void {
 const RANK: Record<string, number> = { failed: 0, idle: 1 }
 const ACTIVE = new Set(['waiting', 'running', 'starting'])
 const isActive = (s: Session) => ACTIVE.has(s.status) || needsYou(s)
-const keyOf = (r: ActivityRow) => r.hostId + '/' + r.session.id
 
 export const isBusyAgent = (s: Session) => isActive(s) || !!s.backgroundTasks?.length
 
@@ -57,10 +57,10 @@ export function sidebarAgentGroups(rows: ActivityRow[]) {
   const agents = sidebarAgents(rows)
   const favorites = agents.filter((row) => row.session.agent?.favoritedAt).sort((a, b) => {
     const byTime = Date.parse(b.session.agent!.favoritedAt!) - Date.parse(a.session.agent!.favoritedAt!)
-    return byTime || (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0)
+    return byTime || (rowKey(a) < rowKey(b) ? -1 : rowKey(a) > rowKey(b) ? 1 : 0)
   }).slice(0, 3)
-  const promoted = new Set(favorites.map(keyOf))
-  return { favorites, others: agents.filter((row) => !promoted.has(keyOf(row))) }
+  const promoted = new Set(favorites.map(rowKey))
+  return { favorites, others: agents.filter((row) => !promoted.has(rowKey(row))) }
 }
 
 /**
@@ -70,17 +70,17 @@ export function sidebarAgentGroups(rows: ActivityRow[]) {
  */
 export function orderRows(rows: ActivityRow[], pins: Map<string, number>): ActivityRow[] {
   const active = rows.filter((r) => isActive(r.session))
-  const activeKeys = new Set(active.map(keyOf))
+  const activeKeys = new Set(active.map(rowKey))
   for (const k of [...pins.keys()]) if (!activeKeys.has(k)) pins.delete(k)
   let top = Math.max(0, ...pins.values())
   active
-    .filter((r) => !pins.has(keyOf(r)))
+    .filter((r) => !pins.has(rowKey(r)))
     .sort((a, b) => a.session.updatedAt.localeCompare(b.session.updatedAt))
-    .forEach((r) => pins.set(keyOf(r), ++top))
+    .forEach((r) => pins.set(rowKey(r), ++top))
   const rest = rows
-    .filter((r) => !activeKeys.has(keyOf(r)))
+    .filter((r) => !activeKeys.has(rowKey(r)))
     .sort((a, b) => (RANK[a.session.status] ?? 9) - (RANK[b.session.status] ?? 9) || b.session.updatedAt.localeCompare(a.session.updatedAt))
-  return [...active.sort((a, b) => pins.get(keyOf(b))! - pins.get(keyOf(a))!), ...rest]
+  return [...active.sort((a, b) => pins.get(rowKey(b))! - pins.get(rowKey(a))!), ...rest]
 }
 
 const pins = new Map<string, number>()
@@ -257,7 +257,19 @@ function start(): () => void {
   }
 }
 
-const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => h.hostId === b[i].hostId && h.machine === b[i].machine && h.terminal === b[i].terminal && h.manageAgents === b[i].manageAgents && h.favoriteAgents === b[i].favoriteAgents && h.deleteAgents === b[i].deleteAgents && h.manageSchedules === b[i].manageSchedules && h.remind === b[i].remind)
+// Every field counts, so one added to a host is compared without a change here: a machine that
+// comes back with a newer agent or a newly installed CLI is published with what it can now do.
+export const sameHosts = (a: Activity['hosts'], b: Activity['hosts']) => a.length === b.length && a.every((h, i) => sameHost(h, b[i]))
+
+function sameHost(a: Activity['hosts'][number], b: Activity['hosts'][number]) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof typeof a>
+  for (const k of keys) {
+    const x = a[k], y = b[k]
+    // The mode lists are the only fields that are not plain values.
+    if (Array.isArray(x) || Array.isArray(y) ? String(x) !== String(y) : x !== y) return false
+  }
+  return true
+}
 
 function subscribe(fn: () => void) {
   listeners.add(fn)

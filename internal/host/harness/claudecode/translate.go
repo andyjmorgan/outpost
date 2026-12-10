@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,10 +61,12 @@ type Translator struct {
 	prompts   []string
 	abandoned map[string]bool
 	// steers are messages sent into the running turn (priority "next") that the CLI has not
-	// echoed yet. The CLI echoes one as it takes it into the turn. Any still waiting when the
-	// turn's result comes are answered together in one more turn, with a result of its own: it
-	// is the next prompt, ahead of anything sent since.
+	// taken up yet. The CLI echoes one as it takes it into the turn; one it runs by itself (a
+	// slash command) is never echoed, and only its command_lifecycle says it was started. Any
+	// still waiting when the turn's result comes are answered together in one more turn, with a
+	// result of its own: it is the next prompt, ahead of anything sent since.
 	steers   []steer
+	took     bool       // the turn made for missed steers has taken up at least one of them
 	stopNext bool       // the stopped turn's left-over steers are answered next: stop that turn too
 	ended    int        // turn ends reported (EventTurnEnded), for TurnInput.TurnsEnded
 	turnSeq  int        // names the turns the CLI starts by itself, which have no prompt
@@ -76,7 +79,10 @@ type Translator struct {
 	compacting string
 }
 
-type steer struct{ uuid, messageID string }
+type steer struct {
+	uuid, messageID string
+	missed          bool // a turn has ended without it: it was left for a turn of its own
+}
 
 type message struct {
 	blocks []*block
@@ -161,15 +167,18 @@ func (t *Translator) Steered(uuid, messageID string) {
 }
 
 // missedSteers: a turn has ended with steers the CLI has not taken in. It answers them in one
-// more turn, next, which becomes the oldest prompt. They stay noted until echoed (or the
-// process ends): any still unechoed when that turn ends were left for yet another. It returns
-// their message ids, for the service.
+// more turn, next, which becomes the oldest prompt. They stay noted until the CLI takes them up
+// (or the process ends): any still waiting when that turn ends were left for yet another,
+// unless it took up none of them (steersTurnEnded). It returns their message ids, for the
+// service.
 func (t *Translator) missedSteers(abandoned bool) []string {
 	if len(t.steers) == 0 {
 		return nil
 	}
+	t.took = false
 	ids := make([]string, 0, len(t.steers))
-	for _, st := range t.steers {
+	for i, st := range t.steers {
+		t.steers[i].missed = true
 		ids = append(ids, st.messageID)
 	}
 	next := "steers:" + t.steers[0].uuid
@@ -184,6 +193,39 @@ func (t *Translator) missedSteers(abandoned bool) []string {
 		t.stopNext = true
 	}
 	return ids
+}
+
+// takeSteer: the CLI has taken up the steer sent as uuid, so it is no longer waiting. It reports
+// whether that began a turn that must be stopped: the one a stopped turn's steers were left for.
+func (t *Translator) takeSteer(uuid string) (stop bool) {
+	for i, st := range t.steers {
+		if st.uuid != uuid {
+			continue
+		}
+		t.steers = append(t.steers[:i:i], t.steers[i+1:]...)
+		if st.missed {
+			t.took = true
+		}
+		if t.stopNext && t.draining() {
+			t.stopNext = false
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+// steersTurnEnded: the turn the CLI ran for missed steers has ended. Had it taken up none of
+// them, they would be reported as missed again at this end and at every one after it, each
+// time as a turn the CLI never runs. They are forgotten instead.
+func (t *Translator) steersTurnEnded() {
+	if t.took {
+		return
+	}
+	t.steers = slices.DeleteFunc(t.steers, func(st steer) bool { return st.missed })
+	if len(t.steers) == 0 {
+		t.stopNext = false
+	}
 }
 
 // Current names the turn in progress: the oldest prompt not yet ended and not abandoned, or a
@@ -301,7 +343,7 @@ var quietSystem = map[string]bool{
 	"hook_response": true, "local_command_output": true, "files_persisted": true,
 	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
-	"commands_changed": true,
+	"commands_changed": true, "dev_intent": true,
 }
 
 // Top-level types that carry nothing the contract shows (rate limits are read elsewhere).
@@ -744,16 +786,9 @@ func (t *Translator) Line(raw []byte) (res Result) {
 
 	case "user":
 		if l.IsReplay {
-			for i, st := range t.steers {
-				if st.uuid == l.UUID {
-					t.steers = append(t.steers[:i:i], t.steers[i+1:]...) // taken into the turn
-					if t.stopNext && t.draining() {
-						// The stopped turn's steers have started a turn of their own: stop it.
-						t.stopNext = false
-						res.Interrupt = true
-					}
-					break
-				}
+			if t.takeSteer(l.UUID) {
+				// The stopped turn's steers have started a turn of their own: stop it.
+				res.Interrupt = true
 			}
 			t.echoed(l.UUID) // our own prompt, echoed as the CLI takes it up
 			break
@@ -850,6 +885,9 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		if len(t.prompts) > 0 {
 			head := t.prompts[0]
 			t.prompts = t.prompts[1:]
+			if strings.HasPrefix(head, "steers:") {
+				t.steersTurnEnded()
+			}
 			if t.abandoned[head] {
 				// The result of a turn already ended here. It ends nothing now.
 				delete(t.abandoned, head)
@@ -912,6 +950,20 @@ func (t *Translator) Line(raw []byte) (res Result) {
 		}
 		t.ended++
 		emit(e)
+
+	case "command_lifecycle":
+		// The CLI's word on each message it was sent, by the uuid it was sent with: queued,
+		// started, then completed or cancelled. A slash command it runs by itself is never echoed
+		// as a user line, so this is the only sign that a steer is no longer waiting.
+		var c struct {
+			UUID  string `json:"command_uuid"`
+			State string `json:"state"`
+		}
+		if json.Unmarshal(raw, &c) == nil && c.UUID != "" && c.State != "" && c.State != "queued" {
+			if t.takeSteer(c.UUID) && c.State == "started" {
+				res.Interrupt = true
+			}
+		}
 
 	case "conversation_reset":
 		// /clear (trigger "clear") started a new conversation. Its new_conversation_id is this

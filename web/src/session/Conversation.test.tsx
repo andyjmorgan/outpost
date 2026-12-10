@@ -36,3 +36,59 @@ it('shows unknown and unsupported rows, including diagnostic rows saved by older
   expect(html).toContain('notification something/new, 2 times')
   expect(html).toContain('item type &quot;future_item&quot;')
 })
+
+it('draws an agent message and an MCP message as rows, and leaves the person as a bubble', () => {
+  const msg = (id: string, text: string): Item => ({
+    id, type: 'user_message', turnId: 'turn', parentItemId: null, status: 'completed',
+    body: { text, intent: 'turn' },
+  })
+  const html = renderToStaticMarkup(
+    <Conversation
+      items={[
+        msg('person', 'When the deploy is green, write the console notes.'),
+        msg('agent', '<agent-message from="DevOps" session="ses_0194a7c2e81b" machine="studio-mac" reply="yes">\n0.9.4 is green on attic.\n</agent-message>'),
+        msg('mcp', '<agent-message from="Claude" source="mcp">\nHold the public site.\n</agent-message>'),
+      ]}
+      turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}}
+    />,
+  )
+  expect(html.match(/data-agent-message[^>]*items-end/g)).toHaveLength(2)
+  expect(html.match(/data-agent-message[\s\S]*?bg-elevated/g)).toHaveLength(2)
+  expect(html).toContain('DevOps')
+  expect(html).toContain('Reply')
+  expect(html).toContain('ses_0194a7c2e81b · studio-mac')
+  expect(html).toContain('0.9.4 is green on attic.')
+  expect(html).toContain('Claude')
+  expect(html).toContain('>MCP<')
+  expect(html).toContain('When the deploy is green, write the console notes.')
+  expect(html).not.toContain('&lt;agent-message')
+  expect(html).not.toContain('<agent-message')
+})
+
+it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {
+  const goal = (status: Item['status'], body: object): Item => ({
+    id: 'goal', type: 'goal', turnId: 'turn', parentItemId: null, status,
+    body: { objective: 'Move session storage to SQLite', continuations: 0, elapsedMs: 0, tokensUsed: 0, ...body },
+  })
+  const render = (items: Item[]) => renderToStaticMarkup(
+    <Conversation items={items} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+  )
+  // The turn that set the goal is over, so the item is completed. The goal is not.
+  const active = render([goal('completed', { status: 'active', phase: 'executing' })])
+  expect(active).toContain('data-shape="goal"')
+  expect(active).toContain('Executing')
+  expect(active).not.toContain('data-shape="unknown"')
+  expect(render([goal('running', { status: 'active', phase: 'executing', verifying: true })])).toContain('Verifying')
+  expect(render([goal('interrupted', { status: 'user_paused', phase: 'idle' })])).toContain('Paused')
+  expect(render([goal('interrupted', { status: 'budget_limited' })])).toContain('Budget limited')
+  expect(render([goal('interrupted', { status: 'a_new_word' })])).toContain('A new word')
+  expect(render([goal('completed', { status: 'complete', phase: 'idle' })])).toContain('Complete')
+
+  const end: Item = { id: 'end', type: 'goal_end', turnId: 'turn', parentItemId: null, status: 'completed', body: { end: 'complete', objective: 'x', elapsedMs: 2460000, continuations: 3 } }
+  const ended = render([end])
+  expect(ended).toContain('data-shape="goal_end"')
+  expect(ended).toContain('Goal complete')
+  expect(ended).toContain('41m 00s')
+  expect(ended).toContain('3 continuations')
+  expect(render([{ ...end, body: { end: 'cleared', objective: 'x', elapsedMs: 0, continuations: 0 } }])).toMatch(/Goal cleared<\/span><\/span>/)
+})

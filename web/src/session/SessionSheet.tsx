@@ -2,8 +2,9 @@ import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { Scissors, X } from 'lucide-react'
+import { Copy, ExternalLink, RotateCcw, Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { harnessName } from '../components/HarnessIcon'
 import { cn, linkTarget } from '../lib'
 import { LoopbackSignIn, signInCallbackPort } from './LoopbackSignIn'
 import type { HostConnection } from '../outpost/connection'
@@ -28,7 +29,7 @@ const SERVER: Record<string, { label: string; tone: string }> = {
 }
 
 // The agents driven over ACP: they are given Outpost's tool servers and say nothing of their state.
-const ACP_NAME = new Map([['antigravity', 'Gemini'], ['grok', 'Grok']])
+const ACP = new Set(['antigravity', 'grok'])
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -212,7 +213,7 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                       <RepositoryChip repo={repo} full />
                       {session.pullRequests?.filter(pr => pr.repo.toLowerCase() === repo.github?.toLowerCase()).map(pr => (
                         <a key={pr.number} href={`https://github.com/${pr.repo}/pull/${pr.number}`} target="_blank" rel="noreferrer"
-                          className="mt-1 flex items-baseline gap-2 rounded py-0.5 pl-3 text-xs hover:bg-elevated focus-visible:outline-accent">
+                          className="mt-1 flex items-baseline gap-2 rounded-md py-0.5 pl-3 text-xs hover:bg-elevated">
                           <span className="shrink-0"><PullRequestChip pr={pr} /></span>
                           <span className="min-w-0 break-words">{pr.title}</span>
                         </a>
@@ -316,20 +317,20 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
               <Section title="Tool servers">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs text-faint-foreground">The session is not running, so its tool servers are not known yet.</p>
-                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                  <Button aria-label="Start and inspect" variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
                     forced.current = true
                     setWake((n) => n + 1)
                   }}>
-                    Start and inspect
+                    Inspect
                   </Button>
                 </div>
               </Section>
             )}
 
             {details && !details.dormant && (
-              <Section title="Tool servers" aside={!ACP_NAME.get(session.harness) && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
+              <Section title="Tool servers" aside={!ACP.has(session.harness) && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
                 {details.mcpServers.length === 0 ? (
-                  <p className="text-xs text-faint-foreground">{ACP_NAME.get(session.harness) ? `${ACP_NAME.get(session.harness)} does not report its tool server list.` : 'None.'}</p>
+                  <p className="text-xs text-faint-foreground">{ACP.has(session.harness) ? `${harnessName(session.harness)} does not report its tool server list.` : 'None.'}</p>
                 ) : (
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {
@@ -378,11 +379,11 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 {link && !link.hasCredentials && (
                                   <Button asChild size="sm" variant="primary">
-                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`} aria-label="Open sign-in"><ExternalLink />Open</a>
                                   </Button>
                                 )}
-                                <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
-                                  Copy link
+                                <Button variant="outline" size="iconSm" aria-label="Copy link" title="Copy link" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
+                                  <Copy />
                                 </Button>
                                 {!sign.callback && onReconnect && (
                                   <Button variant="outline" size="sm" data-testid={`mcp-reconnect-${s.name}`} onClick={() => void reconnect(s.name)}>
@@ -390,8 +391,8 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                                   </Button>
                                 )}
                                 {canSign && (
-                                  <Button variant="ghost" size="sm" onClick={() => void signIn(s.name)}>
-                                    Start again
+                                  <Button aria-label="Start again" variant="ghost" size="sm" onClick={() => void signIn(s.name)}>
+                                    <RotateCcw />Restart
                                   </Button>
                                 )}
                               </div>

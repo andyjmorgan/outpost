@@ -12,7 +12,8 @@ import { api, hasSession } from './auth'
 // already run Grok are shown either way.
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-export type FeatureName = 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
+// file_actions: rename, delete, upload and download in a machine's file browser (Labs).
+export type FeatureName = 'file_actions' | 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {
@@ -54,13 +55,6 @@ function load() {
 export function refreshFeatures(): Promise<void> {
   loading = undefined
   return load()
-}
-
-/** Whether a flag is on, once the server has said. False when it cannot be asked. */
-export async function featureOn(name: FeatureName): Promise<boolean> {
-  // Not for ever: a caller that is connecting to a machine must not hang on this.
-  await Promise.race([load(), new Promise((r) => setTimeout(r, 3000))])
-  return flags[name] === true
 }
 
 /** The server's switches, for code outside a component. Undefined when they could not be read. */

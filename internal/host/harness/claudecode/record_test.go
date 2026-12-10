@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -58,6 +59,12 @@ var scenarios = []scenario{
 		prompts: []string{"Use the Write tool once to create auto.txt containing exactly: auto mode. Then reply exactly: auto written. Do not use any other tool."}},
 	{name: "command_output_streaming",
 		prompts: []string{"Run this exact shell command in the foreground and wait for it: `for i in 1 2 3; do printf '\\033[32mline %s\\033[0m\\n' $i; sleep 1; done; printf 'half 50%%\\rall 100%%\\n'`. Then reply exactly: streamed"}},
+	// Editing Swift makes the CLI send system/dev_intent once, where its detection is switched on.
+	// It was off where this was recorded, so the line after the edit's result was put in by hand,
+	// in the shape the flywheel reported (#245). Recorded again without it, a test fails.
+	{name: "claude_dev_intent",
+		files:   map[string]string{"Greeting.swift": "import SwiftUI\n\nstruct Greeting: View {\n    var body: some View {\n        Text(\"Hello\")\n    }\n}\n"},
+		prompts: []string{"Use the Edit tool once to change \"Hello\" to \"Hello, world\" in Greeting.swift, then reply exactly: edited"}},
 	{name: "claude_local_bash_task",
 		files:   map[string]string{"check.sh": "#!/bin/sh\necho checking\nsleep 1\necho ok\n"},
 		prompts: []string{"Run `sh check.sh` with the Bash tool, then reply exactly: check done"}},
@@ -171,8 +178,8 @@ func record(t *testing.T, binary string, creds []byte, sc scenario) {
 	for name, body := range sc.files {
 		_ = os.WriteFile(filepath.Join(work, name), []byte(body), 0o644)
 	}
-	model := cmpOr(sc.model, "haiku")
-	mode := cmpOr(sc.mode, "bypassPermissions")
+	model := cmp.Or(sc.model, "haiku")
+	mode := cmp.Or(sc.mode, "bypassPermissions")
 	sessionID := newUUID()
 	argv := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
@@ -249,7 +256,7 @@ func record(t *testing.T, binary string, creds []byte, sc scenario) {
 				req, _ := f["request"].(map[string]any)
 				if req["subtype"] == "can_use_tool" {
 					id, _ := f["request_id"].(string)
-					reply, ok := tr.Answer(id, session.Answer{Decision: cmpOr(sc.answer, "decline")})
+					reply, ok := tr.Answer(id, session.Answer{Decision: cmp.Or(sc.answer, "decline")})
 					if ok {
 						mu.Lock()
 						b, _ := json.Marshal(reply)
@@ -344,13 +351,6 @@ func scrub(line []byte) []byte {
 		line = regexp.MustCompile(`\b`+regexp.QuoteMeta(h)+`\b`).ReplaceAll(line, []byte("host"))
 	}
 	return line
-}
-
-func cmpOr(s, def string) string {
-	if s != "" {
-		return s
-	}
-	return def
 }
 
 func mustMap(b []byte) map[string]any {

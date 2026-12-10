@@ -384,6 +384,11 @@ func TestFilesInline(t *testing.T) {
 	if !mk.Created {
 		t.Fatal("mkdir did not create")
 	}
+	var rn wire.FilesRenameResult
+	must(t, r.host.Call(r.ctx, wire.MethodFilesRename, wire.FilesRenameParams{Path: "x/y", Name: "w"}, &rn))
+	if !strings.HasSuffix(rn.To, "/x/w") {
+		t.Fatalf("rename: %+v", rn)
+	}
 	var rm wire.FilesRemoveResult
 	var we *wire.Error
 	err := r.host.Call(r.ctx, wire.MethodFilesRemove, wire.FilesRemoveParams{Path: "x"}, &rm)

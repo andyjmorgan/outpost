@@ -13,13 +13,15 @@ Outpost has two parts: a host that runs your agents and an interface that lets y
 | Outpost host | Each computer where agents will work | Runs coding tools beside your projects and stores session history |
 | Desktop app or web console | The same computer, another computer or your phone's browser | Shows the work and lets you send instructions or answer requests |
 
-Install a host first. The desktop app is optional and does not install a host. Closing the app leaves the host working.
+Install a host on each computer where agents will work. The desktop app can install one on this computer after you sign in. Closing the app leaves the host working.
 
 ## Prepare your machine
 
 Use a Mac, Linux or Windows machine that can stay online while the agent works. Install a supported coding CLI for that operating system, then open it as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
 
-Outpost supports Claude Code, Codex and Antigravity CLI, which appears as **Gemini**. For Gemini, use Antigravity CLI 1.5.1 or later with ACP v1 support. Check the permission choices your host offers before starting. Older hosts require an explicit **Full access** choice, which allows commands and edits without asking. Host v0.1.406 or later adds restricted modes with a supporting app; see [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
+Outpost supports Claude Code, Codex, Gemini through Antigravity CLI, and [Grok CLI](/docs/grok/). Install each tool you want to use on the host; installing the desktop app does not install these coding tools.
+
+For Gemini, use Antigravity CLI 1.5.1 or later with ACP v1 support. Check the permission choices your host offers before starting. Older hosts require an explicit **Full access** choice, which allows commands and edits without asking. Host v0.1.406 or later adds restricted modes with a supporting app; see [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
 
 <span id="add-a-machine"></span>
 
@@ -55,17 +57,13 @@ In a container or workspace without systemd, run `outpost-host run` through its 
 
 ## Install on Windows
 
-1. Open the [latest host-agent release](https://github.com/andyjmorgan/outpost/releases/latest). Download `outpost-host-windows-amd64.exe` for Intel or AMD, or `outpost-host-windows-arm64.exe` for Windows on Arm.
-2. Keep the executable in a permanent folder under your user account and rename it `outpost-host.exe`.
-3. Open PowerShell in that folder and run the commands below. Follow the enrollment link and confirm the displayed code.
+Open PowerShell on the computer where your agents will work and run this command. If you run your own Outpost server, use the install command from **Machines → Add**, and choose **Windows**.
 
 ```powershell
-.\outpost-host.exe enrol
-.\outpost-host.exe install
-.\outpost-host.exe status
+irm https://dash.agentoutpost.app/install.ps1 | iex
 ```
 
-The host runs as your user through a Task Scheduler logon task named `outpost-host`. Installation does not need administrator rights. State and logs live under `%LOCALAPPDATA%\outpost-host`. Keep that user signed in for the task to run.
+Open the link the installer prints and sign in with your Outpost account. The host runs as your user through a Task Scheduler logon task named `outpost-host`. Installation does not need administrator rights. State and logs live under `%LOCALAPPDATA%\outpost-host`. Keep that user signed in for the task to run.
 
 ## Open Outpost
 
@@ -73,7 +71,7 @@ Open the [web console](https://dash.agentoutpost.app/) or [install the desktop a
 
 Connecting to a new host may ask you to sign in again, even if Outpost already shows you as signed in. This is a security check for the end-to-end encrypted connection: the host needs fresh proof that this app or browser’s encryption key belongs to your account. Follow the sign-in prompt using the same account, then return to the machine. See [why a new host may need another sign-in](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
 
-The desktop app is available for macOS, Windows and Linux. It connects to your hosts; installing it does not install a host. You can also use the web console from a phone. See [iPhone and iPad access](/docs/ios/) for Safari and the native iOS app.
+The desktop app is available for macOS, Windows and Linux. After you sign in it can install a host on that computer, and it connects to your other hosts. You can also use the web console from a phone. See [iPhone and iPad access](/docs/ios/) for Safari and the native iOS app.
 
 ## Start a session
 
