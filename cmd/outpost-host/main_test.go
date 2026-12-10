@@ -68,6 +68,10 @@ func TestRestartCheck(t *testing.T) {
 		t.Fatalf("running turns only warn: %v, %q", err, warn.String())
 	}
 	warn.Reset()
+	if err := restartCheck(update.Hold{Background: 1}, false, &warn); err != nil || !strings.Contains(warn.String(), "background tasks are stopped") {
+		t.Fatalf("background tasks only warn: %v, %q", err, warn.String())
+	}
+	warn.Reset()
 	err := restartCheck(update.Hold{NeedYou: 1}, false, &warn)
 	if err == nil || !strings.Contains(err.Error(), "1 session needs you") || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("a session waiting on you needs --force: %v", err)
