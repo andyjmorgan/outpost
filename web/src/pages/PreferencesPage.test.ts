@@ -3,17 +3,17 @@ import { HARNESSES } from '../outpost/hosts'
 import { agentOptions, shownAgent } from './PreferencesPage'
 
 describe('the default agent', () => {
-  it('offers every harness and the most headroom, Grok only with its switch on', () => {
+  it('offers the most headroom, then every harness, Grok and OpenCode only with their switches on', () => {
     expect(agentOptions(true, true)).toEqual([
+      ['lowest-usage', 'Most headroom'],
       ['claude', 'Claude Code'],
       ['codex', 'Codex'],
       ['antigravity', 'Gemini'],
       ['grok', 'Grok'],
       ['opencode', 'OpenCode'],
-      ['lowest-usage', 'Most headroom'],
     ])
-    expect(agentOptions(false).map(([id]) => id)).toEqual(['claude', 'codex', 'antigravity', 'lowest-usage'])
-    expect(agentOptions(true, true).map(([id]) => id)).toEqual([...HARNESSES, 'lowest-usage'])
+    expect(agentOptions(false).map(([id]) => id)).toEqual(['lowest-usage', 'claude', 'codex', 'antigravity'])
+    expect(agentOptions(true, true).map(([id]) => id)).toEqual(['lowest-usage', ...HARNESSES])
   })
 
   it('shows what was saved, Claude Code when nothing was, and the most headroom for one not offered', () => {
