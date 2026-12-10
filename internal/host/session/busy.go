@@ -14,7 +14,9 @@ type Activity struct {
 	// waiting on the person counts there and not as a turn.
 	Turns, NeedYou int
 	// Background counts the tasks sessions left running beside the conversation (background
-	// shells and sub-agents), whatever their session is doing: a restart stops them.
+	// shells and sub-agents), whatever their session is doing: a restart stops them. A completed
+	// (archived) session's are not counted: completing it stopped them, and a list an older
+	// host left behind is cleared when the agent next starts.
 	Background int
 }
 
@@ -27,7 +29,9 @@ func Busy(sessions []*Session) (a Activity) {
 		case s.Status == StatusStarting || s.Status == StatusRunning:
 			a.Turns++
 		}
-		a.Background += len(s.BackgroundTasks)
+		if s.ArchivedAt == nil {
+			a.Background += len(s.BackgroundTasks)
+		}
 	}
 	return a
 }

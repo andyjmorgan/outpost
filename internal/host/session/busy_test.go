@@ -67,6 +67,11 @@ func TestBusyCountsBackgroundTasks(t *testing.T) {
 	if a := Busy(sessions); a != (Activity{Turns: 1, Background: 1}) {
 		t.Fatalf("Busy = %+v", a)
 	}
+	// A completed session's list cannot be running: it must not hold every update for hours.
+	done := time.Now()
+	if a := Busy([]*Session{{Status: StatusIdle, ArchivedAt: &done, BackgroundTasks: two}}); a != (Activity{}) {
+		t.Fatalf("a completed session with stale background tasks = %+v", a)
+	}
 }
 
 // `outpost-host update` reads the store the running agent keeps open.

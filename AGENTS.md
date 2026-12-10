@@ -162,7 +162,8 @@ upload is skipped with a notice. To copy an older release in, `gh release downlo
 - It refuses a release unless the signature is from a built-in key for exactly the version
   offered, and checks the binary against the signed `SHA256SUMS` and that it reports that version.
 - A session waiting on the person holds the restart back indefinitely; a running turn or a
-  background task (shell or sub-agent) holds it for up to 12 hours. After a restart only a question can still be answered (as a message).
+  background task (shell or sub-agent) holds it for up to 12 hours. After a restart only a
+  question can still be answered (as a message).
 - It keeps the old binary as `outpost-host.prev` (`.prev.exe` on Windows, where the new binary is
   started under the same scheduled task and waits for the old process to go).
 - **Probation.** A new version that starts more than three times, or runs five minutes, without
