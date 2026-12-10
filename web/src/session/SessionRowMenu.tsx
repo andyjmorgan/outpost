@@ -89,7 +89,7 @@ export function FlagMark() {
 export function ReminderMark({ reminder }: { reminder: NonNullable<Session['reminder']> }) {
   const at = new Date(reminder.at)
   if (reminder.firedAt) {
-    return <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-accent"><BellRing className="size-3" />Reminder</span>
+    return <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-foreground"><BellRing className="size-3" />Reminder</span>
   }
   return (
     <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-[11px] text-faint-foreground" title={`Reminder ${at.toLocaleString()}`}>

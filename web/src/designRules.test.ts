@@ -65,6 +65,22 @@ describe('design rules', () => {
     expect(lines).toEqual([])
   })
 
+  // Sage means a primary action, a link, input focus, the on switch, the chosen thing, what is working
+  // now, or the first colour in a meter or chart. A new file here is a new use: check it against that.
+  it('uses sage only in the files that have one of its meanings', () => {
+    const files = [...new Set(uses(/(?<![\w-])(text|bg|border|decoration|ring|outline)-accent(?![\w])/g).map(use => use.split(':')[0]))]
+      .filter(file => !file.includes('Gallery')).sort()
+    expect(files).toEqual([
+      './agents/AgentProfileDialog.tsx', './agents/ScheduleFields.tsx', './components/HarnessIcon.tsx', './components/JsonTree.tsx',
+      './components/SettingsList.tsx', './components/SidebarUsage.tsx', './components/StatusPill.tsx', './fabric/DirectoryTree.tsx',
+      './machine/AreaChart.tsx', './machine/Performance.tsx', './pages/ActivityFilters.tsx', './pages/GitHubSource.tsx',
+      './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',
+      './session/Agents.tsx', './session/SessionRow.tsx', './session/SessionSheet.tsx', './session/SubagentCard.tsx',
+      './session/WorktreePreparation.tsx', './session/controls.tsx', './ui/components/dropdown-menu.tsx',
+      './ui/components/input.tsx',
+    ].sort())
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

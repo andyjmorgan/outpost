@@ -151,9 +151,9 @@ export function DirectoryTree({
             )}
             {entry.isDirectory ? (
               isOpen ? (
-                <FolderOpen className="size-3.5 shrink-0 text-accent" />
+                <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
               ) : (
-                <Folder className="size-3.5 shrink-0 text-accent" />
+                <Folder className="size-3.5 shrink-0 text-muted-foreground" />
               )
             ) : (
               <File className="size-3.5 shrink-0 text-[var(--faint-foreground)]" />

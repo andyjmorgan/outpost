@@ -17,6 +17,8 @@ them. The code follows them, and the next export should carry them:
 - Backdrops come in two strengths, 30% and 60%.
 - A segmented control for a choice of one from a few ([components/Segmented.md](components/Segmented.md))
   (2026-12-10).
+- Sage also marks the chosen thing, what is working now, and the first series in a meter or chart. Icons
+  and labels that are simply there (folders, a machine's mark, an agent's initial) are grey (2026-12-10).
 - No button is fully round: the ones floating over a conversation and the remove mark on a thumbnail take
   the standard corners (2026-12-10).
 - The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px
@@ -47,7 +49,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - The palette is Boring: plain black and white. Zinc neutrals on white in Boring light, neutrals on true black in Boring dark. These are the only two themes.
 - Page ground is `background`. Raise lists, dialogs, menus and settings groups on `card`. Use `elevated` for input fills, button fills and hover. The sidebar sits on `sidebar`.
 - Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only; a time beside a message and a side note such as "No output." count as hints. A control is never faint, however small. Every text colour reaches 4.5:1 on `background`, `card`, `elevated` and `sidebar` in both themes.
-- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else. Hover never turns a border sage: a card or row under the pointer takes an `elevated` fill.
+- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; for the chosen thing (a chosen row's `accent-subtle` fill, a chosen tab's underline, a tick in a menu, an open card's border); for what is working right now (the working dot, a spinner, the writing cursor); and as the first colour in a meter or chart; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else. Hover never turns a border sage: a card or row under the pointer takes an `elevated` fill.
 - Status hues (`success`, `warning`, `danger`, `info`) are saturated against the neutral ground. Never let colour carry a state alone: pair it with a dot and a word (StatusPill) or an icon (Callout).
 - Tinted fills are the status colour at 10% (icon tiles) or 5% with a 20% border (callouts).
 - Code sits on `code` in `code-foreground`. Syntax uses `plum` for keywords, `info` for names, `success` for strings and `danger` for deletions.
