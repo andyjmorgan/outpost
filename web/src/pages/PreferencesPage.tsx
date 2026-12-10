@@ -12,6 +12,7 @@ import { Pick, Row, Switch } from '../components/SettingsList'
 import { confirmShapes, getPreferences, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
 import { connect, listRelayHosts, offeredHarnesses } from '../outpost/hosts'
 import { harnessName } from '../components/HarnessIcon'
+import { AgentPick } from '../components/AgentPick'
 import { applyTidy, RETENTION_DAYS, tidyOf } from '../outpost/tidy'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
@@ -38,9 +39,9 @@ async function applyRetentionEverywhere() {
 
 type DefaultAgent = NonNullable<Preferences['defaultHarness']>
 
-/** What the default agent may be: every harness offered for new work, then the most headroom. */
+/** What the default agent may be: the most headroom, then every harness offered for new work. */
 export function agentOptions(grok: boolean, openCode = false): [DefaultAgent, string][] {
-  return [...offeredHarnesses(grok, openCode).map((h): [DefaultAgent, string] => [h, harnessName(h)]), ['lowest-usage', 'Most headroom']]
+  return [['lowest-usage', 'Most headroom'], ...offeredHarnesses(grok, openCode).map((h): [DefaultAgent, string] => [h, harnessName(h)])]
 }
 
 /**
@@ -259,7 +260,7 @@ export function PreferencesPage() {
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
           <Row label="Agent" hint={agent === 'lowest-usage' && 'Optimize subscription usage.'}>
-            <Pick label="Default agent" value={agent} onChange={(v) => save({ defaultHarness: v as DefaultAgent })} options={agents} />
+            <AgentPick label="Default agent" value={agent} onChange={(v) => save({ defaultHarness: v })} options={agents} />
           </Row>
         </div>
       </FormSection>

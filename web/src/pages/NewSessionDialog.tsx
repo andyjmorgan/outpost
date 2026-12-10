@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronRight,
-  ChevronsUpDown,
   ImagePlus,
   Loader2,
   LoaderCircle,
@@ -19,13 +18,13 @@ import {
 } from "../ui/components/dialog";
 import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../ui/components/dropdown-menu";
+import { AgentPick } from "../components/AgentPick";
 import { FolderPanel } from "./FolderPanel";
 import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
 import { useFeature } from "../features";
-import { HarnessGlyph, type Harness as HarnessID } from "../components/HarnessIcon";
+import type { Harness as HarnessID } from "../components/HarnessIcon";
 import { RpcError, type HostConnection } from "../outpost/connection";
 import { useAwaitingSignIn } from "../auth";
 import { command, refusal, type CommandArgs } from "../outpost/sessions";
@@ -789,31 +788,19 @@ export function NewSessionDialog({
                     )}
                   </span>
                 }>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label="Agent"
-                      aria-describedby="new-session-agent-usage"
-                      disabled={!info || offered.length === 0}
-                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-0.5 pl-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {usable && <HarnessGlyph harness={harness.id} px={16} />}
-                      <span className="truncate">{harnessId && info ? harness.name : "Choose"}</span>
-                      <ChevronsUpDown className="size-3.5 shrink-0 text-faint-foreground" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="z-[70] min-w-52">
-                      <DropdownMenuRadioGroup value={harnessId ?? ""} onValueChange={(id) => {
-                        const agent = offered.find((h) => h.id === id);
-                        if (agent) chooseHarness(agent);
-                      }}>
-                        {offered.map((h) => (
-                          <DropdownMenuRadioItem key={h.id} value={h.id}>
-                            <HarnessGlyph harness={h.id} px={16} />
-                            <span className="flex-1 truncate">{h.name}</span>
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <AgentPick
+                    label="Agent"
+                    describedBy="new-session-agent-usage"
+                    disabled={!info || offered.length === 0}
+                    value={harnessId}
+                    options={offered.map((h): [HarnessID, string] => [h.id, h.name])}
+                    onChange={(id) => {
+                      const agent = offered.find((h) => h.id === id);
+                      if (agent) chooseHarness(agent);
+                    }}
+                    shown={{ agent: usable ? harness.id : undefined, text: harnessId && info ? harness.name : "Choose" }}
+                    menuClassName="z-[70] min-w-52"
+                  />
                   </Row>
                 {profiles.length > 0 && (
                   <Row label="Subscription">

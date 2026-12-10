@@ -77,6 +77,11 @@ const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
 // The new-session dialog's agent menu: the trigger shows the chosen agent; the menu lists those installed.
 const agentMenu = (page) => page.getByRole('button', { name: 'Agent', exact: true })
 const agentIs = (page, name) => agentMenu(page).filter({ hasText: name })
+// The default agent in Preferences: the same menu, by the name shown.
+const chooseDefaultAgent = async (page, name) => {
+  await page.getByRole('button', { name: 'Default agent', exact: true }).click()
+  await page.getByRole('menuitemradio', { name }).click()
+}
 const chooseAgent = async (page, name) => {
   await agentMenu(page).click()
   await page.getByRole('menuitemradio', { name }).click()
@@ -1319,7 +1324,7 @@ for (const engine of engines) {
     const debugSwitch = page.getByRole('switch', { name: 'Show wire debug view' })
     ok('wire debug starts off', await debugSwitch.getAttribute('aria-checked') === 'false')
     await Promise.all([saved(), debugSwitch.click()])
-    await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
+    await Promise.all([saved(), chooseDefaultAgent(page, 'Most headroom')])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await agentIs(page, 'Codex').waitFor()
@@ -1938,10 +1943,10 @@ for (const engine of engines) {
     const prefs = async (mode, agent) => {
       await account()
       await Promise.all([saved(), page.getByLabel('Default permissions').selectOption(mode)])
-      await Promise.all([saved(), page.getByLabel('Default agent').selectOption(agent)])
+      await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
-    await prefs('ask', 'codex')
+    await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await agentIs(page, 'Codex').waitFor()
@@ -1950,7 +1955,7 @@ for (const engine of engines) {
     ok('the model last used with an agent is remembered', true)
     ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await agentMenu(page).innerText()).includes('Codex'))
     await page.getByRole('button', { name: 'Cancel' }).click()
-    await prefs('full-access', 'claude')
+    await prefs('full-access', 'Claude Code')
 
     // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
     // field names and types, and nothing that was said.

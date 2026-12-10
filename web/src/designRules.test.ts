@@ -55,6 +55,12 @@ describe('design rules', () => {
     expect(uses(/focus-visible:(ring|outline)-accent[\w/-]*/g)).toEqual([])
   })
 
+  it('chooses an agent with AgentPick, not a plain select', () => {
+    expect(uses(/<(Pick|FilterPick)\b[^>]*label="([^"]* )?[Aa]gent"/g)).toEqual([])
+    const files = [...new Set(uses(/<AgentPick\b/g).map(use => use.split(':')[0]))].sort()
+    expect(files).toEqual(['./pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx'])
+  })
+
   it('never turns a border sage on hover', () => {
     expect(uses(/hover:border-accent[\w/-]*/g)).toEqual([])
   })
