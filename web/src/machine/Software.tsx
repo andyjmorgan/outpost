@@ -14,6 +14,7 @@ const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, 
 
 export function Software({ conn, info }: { conn: HostConnection; info: HostInfo }) {
   const grok = useFeature('grok')
+  const openCode = useFeature('opencode')
   const [busy, setBusy] = useState<string | null>(null)
   const [versions, setVersions] = useState<Record<string, string>>({})
   // What the machine found when it looked for newer versions. Update is only offered for one
@@ -46,7 +47,7 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
     setBusy(null)
     void check()
   }
-  const tools = offeredHarnesses(grok).filter((t) => versions[t] || info.host[t]?.version)
+  const tools = offeredHarnesses(grok, openCode).filter((t) => versions[t] || info.host[t]?.version)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
     <section aria-label="Software" className="overflow-hidden rounded-lg border border-border bg-card">

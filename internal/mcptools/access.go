@@ -16,10 +16,9 @@ type Access struct {
 	// Steer lets MCP start, message, answer and stop sessions, full access included: it is as
 	// much as a shell on the machine.
 	Steer bool `json:"steer"`
-	// Grok says the Grok harness is switched on (the server's OUTPOST_FEATURE_GROK). Off, the
-	// tools neither list Grok on a machine nor start anything on it: a machine advertises Grok
-	// whenever its CLI is installed, and knows nothing of the server's switches.
-	Grok bool `json:"grok,omitempty"`
+	// Optional harnesses the MCP tools may offer for new work.
+	Grok     bool `json:"grok,omitempty"`
+	OpenCode bool `json:"opencode,omitempty"`
 }
 
 // ErrGrokOff is the answer to a request for Grok where it is not switched on.
@@ -28,7 +27,12 @@ var ErrGrokOff = errors.New("Grok is not turned on for this Outpost yet. Use cla
 // harness checks the name of a coding agent a tool was given.
 func (a Access) harness(name string) error {
 	switch name {
-	case "claude", "codex", "antigravity", "opencode":
+	case "claude", "codex", "antigravity":
+		return nil
+	case "opencode":
+		if !a.OpenCode {
+			return errors.New("OpenCode is not turned on for this Outpost yet. Use claude, codex or antigravity.")
+		}
 		return nil
 	case "grok":
 		if a.Grok {

@@ -18,7 +18,7 @@ Grok reports one weekly plan window when available. With host v0.1.442 or later,
 
 ## Use another subscription on the same machine
 
-The usual CLI sign-in appears as **Default sign-in**. Claude Code and Codex support extra subscription profiles. Gemini and Grok use their usual CLI sign-in.
+The usual CLI sign-in appears as **Default sign-in**. Claude Code and Codex support extra subscription profiles. Gemini, Grok and OpenCode use their usual CLI sign-in.
 
 To add a subscription, create a directory named for it under the host's configuration directory and sign in there. On macOS or Linux, use the commands below for a profile called **Work**. Run the commands for the provider you use.
 

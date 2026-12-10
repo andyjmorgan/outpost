@@ -20,7 +20,7 @@ type Editor = {
 export const canEditAgent = (host?: Host) => !!(host?.manageAgents || host?.manageSchedules)
 
 /** A machine as the agent dialog offers it: its name, and what its Gemini and Grok can do. */
-export const machineChoice = (host: Host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes })
+export const machineChoice = (host: Host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes, openCodeModes: host.openCodeModes })
 
 /**
  * Editing and deleting a named agent: `edit` reads its profile and schedule and opens the dialog,

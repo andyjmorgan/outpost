@@ -33,6 +33,7 @@ public struct ActivityHost: Equatable, Sendable {
     /// Whether the machine offers Gemini (Antigravity ACP) and which permission modes it advertises.
     public var gemini = false
     public var geminiModes: [SessionMode]? = nil
+    public var openCodeModes: [SessionMode]? = nil
     public var favoriteAgents = false
 }
 
@@ -149,6 +150,7 @@ public final class ActivityStore {
                 terminal: scopes.contains("terminal"),
                 gemini: info.host?.antigravity.map { !$0.version.isEmpty && !($0.permissionModes ?? []).isEmpty } ?? false,
                 geminiModes: info.host?.antigravity?.permissionModes,
+                openCodeModes: info.host?.opencode.flatMap { $0.version.isEmpty ? nil : $0.permissionModes },
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite")
             )
             failed.remove(hostId)

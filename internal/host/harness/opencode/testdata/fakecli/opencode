@@ -6,8 +6,15 @@ from pathlib import Path
 import sys
 
 fixtures = Path(__file__).resolve().parents[1]
+version_file = os.environ.get("FAKE_OPENCODE_VERSION_FILE")
+if sys.argv[1:] == ["upgrade"] and version_file:
+    Path(version_file).write_text("1.19.7")
+    sys.exit(0)
+if sys.argv[1:] == ["models", "--verbose"]:
+    print((fixtures / "models-1.19.6.txt").read_text(), end="")
+    sys.exit(0)
 if sys.argv[1:] == ["--version"]:
-    print("1.19.6")
+    print(Path(version_file).read_text() if version_file and Path(version_file).exists() else "1.19.6")
     sys.exit(0)
 
 assert sys.argv[1:] == ["acp", "--hostname", "127.0.0.1", "--port", "0", "--mdns=false"]

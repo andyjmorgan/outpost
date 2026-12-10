@@ -264,7 +264,7 @@ struct NewSessionSheet: View {
 
     private var agentSegments: some View {
             HStack(spacing: 0) {
-                ForEach(NewSessionModel.Harness.allCases) { h in
+                ForEach(model.offeredHarnesses) { h in
                     let selected = model.harness == h && model.info != nil
                     Button {
                         UISelectionFeedbackGenerator().selectionChanged()

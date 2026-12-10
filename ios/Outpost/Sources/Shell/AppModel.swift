@@ -105,6 +105,7 @@ final class AppModel {
         activity.resume()
         usage.start()
         Task { await preferences.refresh() }
+        Task { await transport.refreshHarnessFeatures() }
     }
 
     func pause() {
