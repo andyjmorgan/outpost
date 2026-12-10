@@ -25,7 +25,10 @@ struct AgentsScreen: View {
     }
 
     private var homes: [AgentMachine] {
-        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil) }
+        app.activity.hosts.filter(\.manageAgents).map {
+            AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes,
+                         grok: app.grok && $0.grok, grokModes: $0.grokModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil)
+        }
     }
 
     private var offline: Bool {
@@ -40,7 +43,7 @@ struct AgentsScreen: View {
                    onEdit: edit,
                    onCreate: {
                        let prefs = app.preferences
-                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity", "opencode"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
+                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity", "grok", "opencode"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
                        // An agent runs unattended, so it starts in full access, not the sessions' Default permissions.
                        model.create(machines: homes, mode: "full-access", defaultModels: defaults)
                    },

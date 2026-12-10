@@ -55,9 +55,16 @@ public struct SessionCommands: Sendable {
         try await run("session.delete", [:])
     }
 
-    /// The new session's id is minted here so a retried fork cannot make two.
-    public func fork(newSessionId: String, fromItemId: String, title: String) async throws -> Int {
-        try await run("session.fork", ["sessionId": .string(newSessionId), "fromItemId": .string(fromItemId), "title": .string(title)])
+    /// The new session's id is minted here so a retried fork cannot make two. Without `fromItemId`, from the conversation as it stands.
+    public func fork(newSessionId: String, fromItemId: String?, title: String) async throws -> Int {
+        var args: [String: JSONValue] = ["sessionId": .string(newSessionId), "title": .string(title)]
+        if let fromItemId { args["fromItemId"] = .string(fromItemId) }
+        return try await run("session.fork", args)
+    }
+
+    /// Sets or moves the owner's reminder, or with nil clears it, including one that has gone off.
+    public func remind(at: Date?) async throws -> Int {
+        try await run("session.remind", at.map { ["at": .string(Schedules.isoString($0))] } ?? [:])
     }
 
     /// Any of `model`, `effort`, `mode`, `plan`; holds from the next turn.

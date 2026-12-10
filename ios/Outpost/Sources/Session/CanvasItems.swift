@@ -21,6 +21,7 @@ struct AgentSender: Equatable {
         case "claude": "HarnessClaude"
         case "codex": "HarnessCodex"
         case "antigravity": "HarnessGemini"
+        case "grok": "HarnessGrok"
         case "opencode": "HarnessOpenCode"
         default: nil
         }
@@ -119,7 +120,7 @@ struct CanvasItemView: View {
         }
     }
 
-    private var serverIcons: [String: String] {
+    private var serverIcons: [String: ServerIcon] {
         guard item.type == "tool", item.text("server") != nil, ToolIcons.picture(item) == nil else { return [:] }
         return ToolIcons.serverIcons(model.view.state.items)
     }
@@ -197,7 +198,7 @@ struct FileChangeStepView: View {
 
 struct ToolStepView: View {
     let item: SessionItem
-    let serverIcons: [String: String]
+    let serverIcons: [String: ServerIcon]
     @Binding var open: Set<String>
     @Environment(\.op) private var c
 
@@ -1107,7 +1108,7 @@ struct ResolvedRequestRow: View {
         case "question":
             if decision == "accept" { return "Answered" }
             return request.resolution?.feedback?.isEmpty == false ? "Discussed" : "Skipped"
-        case "plan": return decision == "accept" ? "Plan approved" : "Kept planning"
+        case "plan": return ["accept": "Plan approved", "cancel": "Plan abandoned"][decision] ?? "Kept planning"
         default:
             if request.kind == "elicitation" {
                 let accepted = request.detail["url"]?.stringValue != nil ? "Acknowledged" : "Submitted"
@@ -2058,9 +2059,11 @@ struct MessageMeta: View {
 }
 
 struct ForkSheet: View {
-    let item: SessionItem
-    let model: SessionScreenModel
+    let hostId: String
+    /// Said in the sheet when the fork is made away from the conversation.
+    var machine: String?
     var preview = false
+    let fork: (_ newSessionId: String, _ title: String) async -> String?
     @State private var name: String
     @State private var selection: TextSelection?
     @State private var forking = false
@@ -2071,11 +2074,19 @@ struct ForkSheet: View {
     @Environment(\.op) private var c
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
 
-    init(item: SessionItem, model: SessionScreenModel, preview: Bool = false) {
-        self.item = item
-        self.model = model
+    init(hostId: String, title: String, machine: String? = nil, preview: Bool = false,
+         fork: @escaping (_ newSessionId: String, _ title: String) async -> String?) {
+        self.hostId = hostId
+        self.machine = machine
         self.preview = preview
-        _name = State(initialValue: ForkPoints.name(for: model.session?.displayTitle ?? "Session"))
+        self.fork = fork
+        _name = State(initialValue: ForkPoints.name(for: title))
+    }
+
+    init(item: SessionItem, model: SessionScreenModel, preview: Bool = false) {
+        self.init(hostId: model.hostId, title: model.session?.displayTitle ?? "Session", preview: preview) { id, title in
+            await model.fork(newSessionId: id, fromItemId: item.id, title: title)
+        }
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
@@ -2086,6 +2097,10 @@ struct ForkSheet: View {
                 Text("Fork session").opFont(.bodyStrong).foregroundStyle(c.foreground).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 OPCloseButton().disabled(forking)
+            }
+            if let machine {
+                Text("A new session with this conversation so far, on \(machine). The original carries on as it is.")
+                    .opFont(.footnote).foregroundStyle(c.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 TextField("Session name", text: $name, selection: $selection,
@@ -2131,7 +2146,7 @@ struct ForkSheet: View {
                 try? await Task.sleep(for: .seconds(1.2))
                 refusal = "The machine is not reachable right now."
             } else {
-                refusal = await model.fork(newSessionId: id, fromItemId: item.id, title: title)
+                refusal = await fork(id, title)
             }
             forking = false
             if let refusal {
@@ -2141,7 +2156,7 @@ struct ForkSheet: View {
             } else {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 dismiss()
-                navigation?.open(hostId: model.hostId, session: id, agent: false)
+                navigation?.open(hostId: hostId, session: id, agent: false)
             }
         }
     }

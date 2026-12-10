@@ -36,7 +36,7 @@ import {
   TriangleAlert,
   Wrench,
 } from 'lucide-react'
-import { toolIcon, type IconComponent } from './toolIcons'
+import { toolIcon, type IconComponent, type ServerIcon } from './toolIcons'
 import { gitActivity } from './gitActivity'
 import { SubagentCard } from './SubagentCard'
 import { GitCards } from './GitCard'
@@ -73,7 +73,7 @@ export interface Ctx {
   /** The request held above the composer; where it and those behind it were asked, they are only marked. */
   pinned?: string
   /** Each tool server's icon in this conversation, for its steps that did not carry it. */
-  serverIcons?: Map<string, string>
+  serverIcons?: Map<string, ServerIcon>
   /** Sessions this browser can see, keyed by session id, so a message can show the sender's icon. */
   senders?: ReadonlyMap<string, SenderMark>
   /** Whether a message is still waiting in a queued turn of its own. */
@@ -601,7 +601,8 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
   switch (a.item.type) {
     case 'tool': {
       const server = str(a.item.body?.server)
-      return a.ctx.serverIcons?.get(server) === b.ctx.serverIcons?.get(server)
+      const was = a.ctx.serverIcons?.get(server), now = b.ctx.serverIcons?.get(server)
+      return was?.light === now?.light && was?.dark === now?.dark
     }
     case 'request': {
       const id = str(a.item.body?.requestId)

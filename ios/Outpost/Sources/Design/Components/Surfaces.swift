@@ -286,7 +286,7 @@ struct OPListEmpty<Action: View>: View {
 enum Harness: String, CaseIterable, Sendable {
     case claude, codex
     case gemini = "antigravity"
-    case opencode
+    case grok, opencode
 
     init(_ raw: String) { self = Harness(rawValue: raw) ?? .claude }
 
@@ -295,6 +295,7 @@ enum Harness: String, CaseIterable, Sendable {
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .gemini: "Gemini"
+        case .grok: "Grok"
         case .opencode: "OpenCode"
         }
     }
@@ -306,6 +307,7 @@ enum Harness: String, CaseIterable, Sendable {
         case .claude: "HarnessClaude"
         case .codex: "HarnessCodex"
         case .gemini: "HarnessGemini"
+        case .grok: "HarnessGrok"
         case .opencode: "HarnessOpenCode"
         }
     }
@@ -404,7 +406,7 @@ struct OPAgentIcon: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image = image ?? url.flatMap(AgentIcons.shared.cached) {
                 Image(uiImage: image).renderingMode(url?.isAgentSVG == true ? .template : .original).resizable().scaledToFit()
                     .foregroundStyle(ink)
                     .padding(side * 0.06)
@@ -436,14 +438,21 @@ final class AgentIcons {
     private var failed: Set<URL> = []
     private var running: [URL: Task<UIImage?, Never>] = [:]
 
+    func cached(_ url: URL) -> UIImage? { done[url] }
+
     func image(_ url: URL) async -> UIImage? {
         if let hit = done[url] { return hit }
         if failed.contains(url) { return nil }
         if let task = running[url] { return await task.value }
         let task = Task<UIImage?, Never> {
-            var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
+            // Icons are replaced in place under "immutable" headers, so ask once a launch whether the copy kept is still current.
+            var request = URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 15)
             request.setValue(nil, forHTTPHeaderField: "Referer")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
+            var kept = request
+            kept.cachePolicy = .returnCacheDataDontLoad
+            var fetched = try? await URLSession.shared.data(for: request)
+            if fetched == nil { fetched = try? await URLSession.shared.data(for: kept) }
+            guard let (data, response) = fetched,
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
                   data.count < 512 * 1024 else { return nil }
             if let image = UIImage(data: data) { return image }

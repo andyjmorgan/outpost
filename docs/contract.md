@@ -207,7 +207,7 @@ type / body:
                                                   // cwd only from Codex, when it reports one; Claude's exitCode is null
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
-    | 'tool'           { name, server: string | null, input, output, isError, icon? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry
+    | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }

@@ -8,6 +8,8 @@ struct RootShell: View {
     let app: AppModel
     @State private var navigation = AppNavigation()
     @SceneStorage("outpost.navigation") private var savedNavigation = Data()
+    // Scene storage outlives sign-out, so a screen saved by another account isn't restored.
+    @SceneStorage("outpost.navigation.account") private var savedNavigationAccount = ""
     @State private var restoredNavigation = false
     @SceneStorage("outpost.sidebarVisible") private var sidebarVisible = true
     @Environment(\.scenePhase) private var scenePhase
@@ -43,14 +45,23 @@ struct RootShell: View {
         }
         .onAppear {
             if !restoredNavigation {
-                if !savedNavigation.isEmpty { navigation.saved = savedNavigation }
+                let account = app.account() ?? ""
+                if savedNavigationAccount == account, !savedNavigation.isEmpty {
+                    navigation.saved = savedNavigation
+                } else {
+                    savedNavigation = Data()
+                    savedNavigationAccount = account
+                }
                 restoredNavigation = true
             }
             openNotification()
         }
         .onChange(of: notifications.pending) { openNotification() }
         .onAppear { _ = HardwareKeyboard.shared }
-        .onChange(of: navigation.saved) { _, data in savedNavigation = data }
+        .onChange(of: navigation.saved) { _, data in
+            savedNavigation = data
+            savedNavigationAccount = app.account() ?? ""
+        }
         .onChange(of: app.activity.rows) { _, _ in
             app.noticeTransitions(open: navigation.openSession, navigation: navigation)
             PushNotifications.shared.setBadge(app.badge(agents: false) + app.badge(agents: true))
@@ -145,6 +156,7 @@ struct PhoneShell: View {
                     .ignoresSafeArea(.container, edges: .bottom)
                     .background(c.sidebar.ignoresSafeArea())
                     .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
+                    .geometryGroup()
                     .transition(reduceMotion ? .opacity : .move(edge: .leading))
                     .accessibilityAddTraits(.isModal)
             }

@@ -222,6 +222,8 @@ private struct SessionContent: View {
         .onChange(of: model.detailsAsked) { _, asked in
             if asked { present(.details); model.detailsAsked = false }
         }
+        .onChange(of: model.session?.reminder?.firedAt, initial: true) { model.clearFiredReminder() }
+        .onChange(of: model.canSteer) { model.clearFiredReminder() }
         .onChange(of: model.session?.status) { _, status in
             if status == "failed" { UINotificationFeedbackGenerator().notificationOccurred(.error) }
         }

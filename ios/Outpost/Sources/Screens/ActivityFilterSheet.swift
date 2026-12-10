@@ -6,6 +6,7 @@ struct ActivityFilterSheet: View {
     let rows: [ActivityRow]
     let hosts: [ActivityHost]
     let applied: ActivityFilter
+    let isFlagged: (ActivityRow) -> Bool
     let apply: (ActivityFilter) -> Void
     @State private var draft: ActivityFilter
     @State private var query = ""
@@ -13,19 +14,39 @@ struct ActivityFilterSheet: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.op) private var c
 
-    init(rows: [ActivityRow], hosts: [ActivityHost], applied: ActivityFilter, apply: @escaping (ActivityFilter) -> Void) {
+    init(rows: [ActivityRow], hosts: [ActivityHost], applied: ActivityFilter, isFlagged: @escaping (ActivityRow) -> Bool,
+         apply: @escaping (ActivityFilter) -> Void) {
         self.rows = rows
         self.hosts = hosts
         self.applied = applied
+        self.isFlagged = isFlagged
         self.apply = apply
         _draft = State(initialValue: applied)
     }
 
     var body: some View {
         let options = ActivityFilter.options(rows, hosts: hosts, selected: draft)
-        let count = draft.apply(rows).count
+        let count = draft.apply(rows, isFlagged: isFlagged).count
+        let flaggedCount = ActivityFilter(flagged: true).apply(rows, isFlagged: isFlagged).count
         NavigationStack {
             List {
+                Section {
+                    Button { draft.flagged.toggle() } label: {
+                        HStack(spacing: 8) {
+                            OPIcon.symbol("flag.fill").view(size: 12).foregroundStyle(c.warning)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Flagged only").opFont(.footnote).foregroundStyle(c.foreground)
+                                Text(flaggedCount == 1 ? "1 session" : "\(flaggedCount) sessions").opFont(.caption).foregroundStyle(c.mutedForeground)
+                            }
+                            Spacer(minLength: 8)
+                            OutlineSwitch(isOn: draft.flagged)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityRepresentation { Toggle("Flagged only", isOn: $draft.flagged) }
+                    .listRowBackground(c.card)
+                }
                 Section {
                     link(.machines, options.machines)
                     if !options.repositories.isEmpty { link(.repositories, options.repositories) }

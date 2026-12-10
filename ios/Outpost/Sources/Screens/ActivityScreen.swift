@@ -118,7 +118,7 @@ struct ActivityScreen: View {
                 TimelineView(.periodic(from: .now, by: freshest)) { context in
                     VStack(alignment: .leading, spacing: regular ? 24 : 16) {
                         ForEach(Group.allCases, id: \.self) { group in
-                            let rows = sessions.filter { Group.of($0.session) == group }
+                            let rows = rows(in: group)
                             if !rows.isEmpty { section(group, rows, now: context.date) }
                         }
                     }
@@ -134,7 +134,8 @@ struct ActivityScreen: View {
         }
         .refreshable { await app.activity.load() }
         .sheet(isPresented: $filtering) {
-            ActivityFilterSheet(rows: app.activity.rows, hosts: app.activity.hosts, applied: filter) { filter = $0 }
+            ActivityFilterSheet(rows: app.activity.rows, hosts: app.activity.hosts, applied: filter,
+                                isFlagged: app.marks.flagged) { filter = $0 }
         }
         .toolbar {
             if !regular {
@@ -163,7 +164,7 @@ struct ActivityScreen: View {
 
     private var visibleRows: [ActivityRow] {
         Group.allCases.filter { !folded.contains($0.rawValue) }
-            .flatMap { group in sessions.filter { Group.of($0.session) == group } }
+            .flatMap { rows(in: $0) }
     }
 
     private func move(_ step: Int) -> KeyPress.Result {
@@ -181,7 +182,11 @@ struct ActivityScreen: View {
     }
 
     /// Named agents have their own page; Activity is for plain sessions only.
-    private var sessions: [ActivityRow] { filter.apply(app.activity.rows) }
+    private var sessions: [ActivityRow] { filter.apply(app.activity.rows, isFlagged: app.marks.flagged) }
+
+    private func rows(in group: Group) -> [ActivityRow] {
+        app.marks.ranked(sessions.filter { Group.of($0.session) == group })
+    }
 
     private var filterButton: some View {
         Button { filtering = true } label: {
@@ -278,7 +283,9 @@ struct ActivityRowView: View {
     private var accessibilityText: String {
         let harness = Harness(row.session.harness.rawValue).displayName
         let count = row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0
-        return [harness, row.title, state.label, row.stale ? "Reconnecting…" : row.machine,
+        let mark = app.marks[row]
+        let reminder = row.session.reminder.map { $0.firedAt != nil ? "Reminder" : Schedules.instant($0.at).map { "Reminder \(Reminders.label($0, now: now))" } ?? "Reminder" }
+        return [mark.flagged ? "Flagged" : nil, harness, row.title, mark.pinned ? "Pinned" : nil, reminder, state.label, row.stale ? "Reconnecting…" : row.machine,
                 row.session.repositories?.first.flatMap { $0.github ?? $0.root } ?? row.shortFolder,
                 row.session.pullRequests?.last.map { "Pull request \($0.number), \($0.state.rawValue), \($0.repo)" }, RelativeTime.long(time, now: now),
                 count > 0 ? "\(count) in background" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
@@ -300,7 +307,7 @@ struct ActivityRowView: View {
                     mark
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 8) {
-                            Text(row.title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
+                            titled(Text(row.title).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1), wide: false)
                             Spacer(minLength: 0)
                             if said {
                                 HStack(spacing: 6) {
@@ -338,7 +345,7 @@ struct ActivityRowView: View {
                                       size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
+                            titled(Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1), wide: true)
                             HStack(alignment: .center, spacing: 6) {
                                 Text(row.stale ? "Reconnecting…" : row.machine).lineLimit(1).fixedSize()
                                 if row.session.repositories?.first != nil || row.session.pullRequests?.last != nil {
@@ -364,6 +371,31 @@ struct ActivityRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(OPRowButtonStyle())
+        }
+    }
+
+    /// A flag before the title; a pin and a reminder after it. The reminder's time shows in the wide row.
+    private func titled(_ title: some View, wide: Bool) -> some View {
+        let mark = app.marks[row]
+        return HStack(spacing: 4) {
+            if mark.flagged { OPIcon.symbol("flag.fill").view(size: 10).foregroundStyle(c.warning) }
+            title
+            if mark.pinned { OPIcon.symbol("pin").view(size: 10).rotationEffect(.degrees(45)).foregroundStyle(c.faintForeground) }
+            if let reminder = row.session.reminder {
+                if reminder.firedAt != nil {
+                    HStack(spacing: 3) {
+                        OPIcon.symbol("bell.badge").view(size: 10)
+                        Text("Reminder").opFont(.caption2)
+                    }
+                    .foregroundStyle(c.accent).fixedSize()
+                } else {
+                    HStack(spacing: 3) {
+                        OPIcon.symbol("alarm").view(size: 10)
+                        if wide, let at = Schedules.instant(reminder.at) { Text(Reminders.label(at, now: now)).opFont(.monoSmall) }
+                    }
+                    .foregroundStyle(c.faintForeground).fixedSize()
+                }
+            }
         }
     }
 

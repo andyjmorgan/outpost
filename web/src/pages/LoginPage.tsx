@@ -119,7 +119,6 @@ export function LoginPage() {
           {failed && <p role="alert" className="text-sm text-danger">Sign-in could not start. Reload and try again.</p>}
         </div>
       </main>
-      <footer className="p-4 text-center text-sm text-muted-foreground">Built with questionable decisions and caffeine</footer>
     </div>
   )
 }

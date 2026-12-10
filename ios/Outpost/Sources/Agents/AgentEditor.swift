@@ -282,7 +282,7 @@ struct AgentProfileFields: View {
     @ViewBuilder private var harnessRow: some View {
         AgentLine(label: "Harness") {
             if model.creating {
-                if sizeClass == .compact, model.harnesses.count > 2 {
+                if model.harnesses.count > (sizeClass == .compact ? 2 : 3) {
                     Menu {
                         Picker("Harness", selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) })) {
                             ForEach(model.harnesses, id: \.self) { h in

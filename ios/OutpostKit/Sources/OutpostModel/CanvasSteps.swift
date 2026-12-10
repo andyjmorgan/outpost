@@ -2,6 +2,19 @@ import Foundation
 import OutpostWire
 
 /// What a step looks like, after the web's toolIcons: the key names the picture, so steps that look alike count together.
+/// A tool server's icon, and its own for a dark theme when it has one.
+public struct ServerIcon: Hashable, Sendable {
+    public let light: String
+    public let dark: String?
+
+    public init(light: String, dark: String? = nil) {
+        self.light = light
+        self.dark = dark
+    }
+
+    public func uri(dark wanted: Bool) -> String { wanted ? dark ?? light : light }
+}
+
 public enum ToolIcons {
     private static let programs: [(Set<String>, String)] = [
         (["uv", "uvx", "pytest", "poetry"], "python"),
@@ -20,7 +33,9 @@ public enum ToolIcons {
     ]
 
     private static let builtin = ["Read": "read", "NotebookRead": "read", "Grep": "text-search", "Glob": "find", "LS": "find",
-                                  "WebFetch": "globe"]
+                                  "WebFetch": "globe",
+                                  // Grok's, by the label it gives each or its own name.
+                                  "Search": "text-search", "List Files": "find", "read_file": "read", "grep": "text-search", "glob": "find"]
     private static let wrappers: Set<String> = ["sudo", "env", "time", "nohup", "nice", "exec", "command"]
     private static let setup: Set<String> = ["cd", "pushd", "export", "set", "source", ".", "unset"]
 
@@ -69,31 +84,33 @@ public enum ToolIcons {
     }
 
     /// Each tool server's icon in one conversation, from any step that carried it; later steps win.
-    public static func serverIcons(_ items: [SessionItem]) -> [String: String] {
-        var icons: [String: String] = [:]
+    public static func serverIcons(_ items: [SessionItem]) -> [String: ServerIcon] {
+        var icons: [String: ServerIcon] = [:]
         for item in items where item.type == "tool" {
-            if let server = item.body["server"]?.stringValue, let icon = item.body["icon"]?.stringValue, icon.hasPrefix("data:image/") {
-                icons[server] = icon
-            }
+            if let server = item.body["server"]?.stringValue, let icon = carried(item) { icons[server] = icon }
         }
         return icons
     }
 
-    /// A tool server's own picture as a data URI: the step's own, else one its server's other steps carried.
-    public static func picture(_ item: SessionItem, serverIcons: [String: String] = [:]) -> String? {
+    /// A tool server's own picture as data URIs: the step's own, else one its server's other steps carried.
+    public static func picture(_ item: SessionItem, serverIcons: [String: ServerIcon] = [:]) -> ServerIcon? {
         guard item.type == "tool" else { return nil }
-        if let icon = item.body["icon"]?.stringValue, icon.hasPrefix("data:image/") { return icon }
-        return item.body["server"]?.stringValue.flatMap { serverIcons[$0] }
+        return carried(item) ?? item.body["server"]?.stringValue.flatMap { serverIcons[$0] }
+    }
+
+    private static func carried(_ item: SessionItem) -> ServerIcon? {
+        func image(_ key: String) -> String? { item.body[key]?.stringValue.flatMap { $0.hasPrefix("data:image/") ? $0 : nil } }
+        return image("icon").map { ServerIcon(light: $0, dark: image("iconDark")) }
     }
 
     /// The picture's key for a step that uses a tool, or nil for one that does not.
-    public static func key(_ item: SessionItem, serverIcons: [String: String] = [:]) -> String? {
+    public static func key(_ item: SessionItem, serverIcons: [String: ServerIcon] = [:]) -> String? {
         switch item.type {
         case "command": return commandKey(item.body["command"]?.stringValue ?? "")
         case "file_change": return "file_change"
         case "web_search": return "globe"
         case "tool":
-            if let icon = picture(item, serverIcons: serverIcons) { return "mcp:" + (item.body["server"]?.stringValue ?? icon) }
+            if let icon = picture(item, serverIcons: serverIcons) { return "mcp:" + (item.body["server"]?.stringValue ?? icon.light) }
             return builtin[item.body["name"]?.stringValue ?? ""] ?? "tool"
         default: return nil
         }

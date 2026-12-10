@@ -22,6 +22,18 @@ public struct ServerConfig: Codable, Equatable, Sendable {
     }
 }
 
+public struct TimerSummary: Codable, Equatable, Sendable {
+    public let device: String
+    public let count: Int
+    public let nextAt: String
+
+    public init(device: String, count: Int, nextAt: String) {
+        self.device = device
+        self.count = count
+        self.nextAt = nextAt
+    }
+}
+
 public struct RelayHost: Codable, Equatable, Sendable {
     public let hostId: String
     public let name: String?
@@ -194,6 +206,12 @@ public actor RelayAPI {
     /// The server's feature switches for this account, its own opt-ins and opt-outs included; anything absent is off.
     public func features() async throws -> [String: Bool] {
         try JSONDecoder().decode([String: Bool].self, from: try await request("GET", "api/v1/features", timeout: 6))
+    }
+
+    /// How many timers the server holds for each machine and when the next is due: all it knows of their schedules, wakes and reminders.
+    public func timers() async throws -> [TimerSummary] {
+        struct Body: Decodable { let machines: [TimerSummary] }
+        return try JSONDecoder().decode(Body.self, from: try await request("GET", "api/v1/timers", timeout: 6)).machines
     }
 
     /// Whether one switch is on for this account. Off when the server cannot be asked.

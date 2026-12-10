@@ -30,7 +30,7 @@ struct MachineSection<Content: View>: View {
 // MARK: - Software
 
 struct SoftwareItem: Identifiable {
-    enum Kind { case claude, codex, gemini, opencode, agent }
+    enum Kind { case claude, codex, gemini, grok, opencode, agent }
     let kind: Kind
     let version: String
     var latest: String?
@@ -40,6 +40,7 @@ struct SoftwareItem: Identifiable {
         switch kind {
         case .codex: "codex"
         case .gemini: "antigravity"
+        case .grok: "grok"
         case .opencode: "opencode"
         case .claude, .agent: "claude"
         }
@@ -50,6 +51,7 @@ struct SoftwareItem: Identifiable {
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .gemini: "Gemini"
+        case .grok: "Grok"
         case .opencode: "OpenCode"
         case .agent: "Outpost agent"
         }
@@ -119,6 +121,7 @@ struct SoftwareList: View {
         case .claude: OPSessionIcon(harness: .claude, size: .inline).frame(width: 20, height: 20)
         case .codex: OPSessionIcon(harness: .codex, size: .inline).frame(width: 20, height: 20)
         case .gemini: OPSessionIcon(harness: .gemini, size: .inline).frame(width: 20, height: 20)
+        case .grok: OPSessionIcon(harness: .grok, size: .inline).frame(width: 20, height: 20)
         case .opencode: OPSessionIcon(harness: .opencode, size: .inline).frame(width: 20, height: 20)
         case .agent: Image("BrandMark").resizable().scaledToFit().frame(width: 16, height: 16).frame(width: 20, height: 20)
                 .accessibilityHidden(true)

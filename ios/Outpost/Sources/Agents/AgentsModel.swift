@@ -8,6 +8,8 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     let name: String
     var gemini = false
     var geminiModes: [SessionMode]? = nil
+    var grok = false
+    var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
 }
 
@@ -97,6 +99,8 @@ struct AgentListItem: Identifiable, Hashable {
     var favorite = false
     var gemini = false
     var geminiModes: [SessionMode]? = nil
+    var grok = false
+    var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
 
     var id: String { hostId + "/" + sessionId }
@@ -134,6 +138,8 @@ struct AgentListItem: Identifiable, Hashable {
         self.favorite = favorite
         gemini = host?.gemini ?? false
         geminiModes = host?.geminiModes
+        grok = host?.grok ?? false
+        grokModes = host?.grokModes
         openCodeModes = host?.openCodeModes
     }
 }
@@ -153,7 +159,7 @@ final class AgentsModel {
     }
 
     /// Reads what the device may edit, then opens the editor; answers the refusal when a read fails.
-    func edit(_ item: AgentListItem, session: Session) async -> String? {
+    func edit(_ item: AgentListItem, session: Session, tab: AgentEditorModel.Tab? = nil) async -> String? {
         guard opening == nil else { return nil }
         opening = item.id
         defer { opening = nil }
@@ -164,6 +170,7 @@ final class AgentsModel {
             let profile = try await definition.value.map { AgentProfileForm(definition: $0, session: session, machine: item.hostId) }
             editor = AgentEditorModel(editing: item, profile: profile, revision: try await definition.value?.revision,
                                       schedule: try await schedule.value, backend: backend)
+            if let tab, editor?.tabbed == true { editor?.tab = tab }
             return nil
         } catch {
             return AgentsBackend.refusal(error)
@@ -244,7 +251,8 @@ final class AgentEditorModel: Identifiable {
          backend: AgentsBackend, now: Date = .now) {
         id = item.sessionId
         creating = false
-        machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes, openCodeModes: item.openCodeModes)]
+        machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
+                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -279,7 +287,12 @@ final class AgentEditorModel: Identifiable {
 
     private var offersGemini: Bool { machine?.gemini == true }
 
-    var harnesses: [String] { ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + ((machine?.openCodeModes?.isEmpty == false) ? ["opencode"] : []) }
+    private var offersGrok: Bool { machine?.grok == true }
+
+    var harnesses: [String] {
+        ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + (offersGrok ? ["grok"] : [])
+            + ((machine?.openCodeModes?.isEmpty == false) ? ["opencode"] : [])
+    }
 
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
@@ -298,7 +311,7 @@ final class AgentEditorModel: Identifiable {
 
     private var offeredPermissions: [PermissionMode] {
         PermissionMode.allCases.filter {
-            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .opencode ? machine?.openCodeModes : harness == .gemini ? machine?.geminiModes : nil)
+            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .opencode ? machine?.openCodeModes : harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
         }
     }
 
@@ -401,7 +414,10 @@ final class AgentEditorModel: Identifiable {
         guard let schedule else { return }
         var next: AgentSchedule?
         if case .set(let s) = change { next = s }
-        let params = AgentsSetScheduleParams(sessionId: id, schedule: next?.spec, cancel: next == nil, revision: schedule.revision)
+        var spec = next?.spec
+        // Editing a paused schedule keeps it paused; the switch on Triggers resumes it.
+        if schedule.schedule?.paused == true { spec?.paused = true }
+        let params = AgentsSetScheduleParams(sessionId: id, schedule: spec, cancel: next == nil, revision: schedule.revision)
         do {
             _ = try await backend.setSchedule(draft.machine, params)
         } catch {

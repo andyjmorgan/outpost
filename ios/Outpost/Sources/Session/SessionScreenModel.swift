@@ -39,6 +39,7 @@ final class SessionScreenModel {
     private(set) var hostname: String?
     private(set) var capabilities: Set<String> = []
     private(set) var antigravityModes: [SessionMode]?
+    private(set) var grokModes: [SessionMode]?
     private(set) var openCodeModes: [SessionMode]?
     private(set) var answering: Set<String> = []
     var error: String?
@@ -103,8 +104,20 @@ final class SessionScreenModel {
 
     var session: Session? { view.state.session }
 
+    /// Opening a session whose reminder has gone off is seeing it: the reminder is done.
+    func clearFiredReminder() {
+        guard session?.reminder?.firedAt != nil, canSteer, capabilities.contains("session.remind") else { return }
+        let commands = commands
+        Task { _ = try? await commands.remind(at: nil) }
+    }
+
     func permissionModes(for harness: String) -> [SessionMode]? {
-        harness == "opencode" ? openCodeModes : harness == "antigravity" ? antigravityModes : nil
+        switch harness {
+        case "antigravity": antigravityModes
+        case "grok": grokModes
+        case "opencode": openCodeModes
+        default: nil
+        }
     }
 
     var opensCommits: Bool {
@@ -175,6 +188,7 @@ final class SessionScreenModel {
             hostname = info.host?.hostname
             capabilities = Set(info.host?.capabilities ?? [])
             antigravityModes = info.host?.antigravity?.permissionModes
+            grokModes = info.host?.grok?.permissionModes
             openCodeModes = info.host?.opencode?.permissionModes
             attached = conn
             connection = .ready(scopes: Set(info.scopes))
@@ -338,7 +352,7 @@ final class SessionScreenModel {
 
     func markOpened(_ requestId: String) { openedLinks.insert(requestId) }
 
-    func fork(newSessionId: String, fromItemId: String, title: String) async -> String? {
+    func fork(newSessionId: String, fromItemId: String?, title: String) async -> String? {
         do {
             _ = try await commands.fork(newSessionId: newSessionId, fromItemId: fromItemId, title: title)
             return nil

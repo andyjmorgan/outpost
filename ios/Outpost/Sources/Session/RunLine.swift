@@ -82,7 +82,7 @@ struct RunLine: View {
 struct ToolStack: View {
     let items: [SessionItem]
     var animated = true
-    var serverIcons: [String: String]?
+    var serverIcons: [String: ServerIcon]?
     var limit = 3
     var chip: CGFloat = 18
     @Environment(\.op) private var c
@@ -107,7 +107,7 @@ struct ToolStack: View {
 
     struct Group { var key: String; var icon: StepGlyph; var count: Int }
 
-    static func groups(_ items: [SessionItem], serverIcons: [String: String], limit: Int = 3) -> [Group] {
+    static func groups(_ items: [SessionItem], serverIcons: [String: ServerIcon], limit: Int = 3) -> [Group] {
         rankTools(items, limit: limit) { ToolIcons.key($0, serverIcons: serverIcons) }.map { tool in
             let icon = ToolIcons.picture(tool.item, serverIcons: serverIcons).map(StepGlyph.picture) ?? StepGlyph.of(key: tool.key)
             return Group(key: tool.key, icon: icon, count: tool.count)

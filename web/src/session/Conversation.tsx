@@ -220,7 +220,7 @@ export function Conversation({
   }, [items, requests, childWorking])
   // Rebuilt only when an icon arrives or changes, so rows do not redraw on every update.
   const found = serverIconsOf(items)
-  const iconSig = [...found].map(([s, i]) => s + '=' + i).join(',')
+  const iconSig = [...found].map(([s, i]) => s + '=' + i.light + '|' + (i.dark ?? '')).join(',')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const serverIcons = useMemo(() => found, [iconSig])
   const senders = useContext(SenderMarks)

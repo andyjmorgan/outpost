@@ -21,6 +21,7 @@ final class NewSessionModel {
     enum Harness: String, CaseIterable, Identifiable {
         case claude, codex
         case gemini = "antigravity"
+        case grok
         case opencode
         var id: String { rawValue }
         var name: String {
@@ -28,6 +29,7 @@ final class NewSessionModel {
             case .claude: "Claude Code"
             case .codex: "Codex"
             case .gemini: "Gemini"
+            case .grok: "Grok"
             case .opencode: "OpenCode"
             }
         }
@@ -36,6 +38,7 @@ final class NewSessionModel {
             case .claude: "HarnessClaude"
             case .codex: "HarnessCodex"
             case .gemini: "HarnessGemini"
+            case .grok: "HarnessGrok"
             case .opencode: "HarnessOpenCode"
             }
         }
@@ -236,6 +239,7 @@ final class NewSessionModel {
         case .claude: info?.claude
         case .codex: info?.codex
         case .gemini: info?.antigravity
+        case .grok: app.grok ? info?.grok : nil
         case .opencode: info?.opencode
         }
     }
@@ -244,15 +248,16 @@ final class NewSessionModel {
         Harness.allCases.filter { $0 != .opencode || app.transport.openCodeOn }
     }
 
+    /// Gemini, Grok and OpenCode are offered when the machine advertises permission modes for them.
     func installed(_ h: Harness) -> Bool {
         guard offeredHarnesses.contains(h), let tool = tool(h) else { return false }
-        return (h != .gemini && h != .opencode) || !(tool.permissionModes ?? []).isEmpty
+        return h == .claude || h == .codex || !(tool.permissionModes ?? []).isEmpty
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
 
     func profiles(_ h: Harness) -> [String] {
-        h == .gemini ? [] : tool(h)?.profiles ?? []
+        h == .gemini || h == .grok ? [] : tool(h)?.profiles ?? []
     }
 
     /// The permission modes the machine accepts for this agent; Codex has no Plan.
@@ -349,6 +354,7 @@ final class NewSessionModel {
             case .codex: true
             case .opencode: false
             case .gemini: limit.id.hasPrefix("gemini-")
+            case .grok: true
             }
         }
         return limits.map(\.usedPercent).max()
