@@ -8,7 +8,7 @@ description: Import a closed Claude Code, Codex, Gemini or Grok conversation fro
 
 Bring a conversation you started in a terminal into Outpost, then follow it from your browser or desktop app. The coding tool and project stay on the original host.
 
-For example, finish a Codex turn in your workstation’s terminal and close that CLI session. Import the conversation into Outpost to review its context and send the next instruction from another device.
+For example, finish a Codex turn in your workstation’s terminal and close that CLI session. Import it to continue from another device.
 
 ## Choose a closed conversation
 
