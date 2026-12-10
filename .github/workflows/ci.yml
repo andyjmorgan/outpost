@@ -19,7 +19,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A release in flight finishes; a superseded pull request run does not.
+  # A release in flight finishes; a superseded pull request run does not. A run on main still
+  # waiting to start is replaced by a newer push, which is why the changes job on main compares
+  # with the last release.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -57,6 +59,17 @@ jobs:
             echo "no base to compare with: running everything"
             files=.github/workflows/ci.yml
           else
+            # On main, compare with the last release rather than the previous push, so a server
+            # or agent change whose own run was cancelled (a newer push replaces a pending run in
+            # the concurrency group) or failed is released by the next push that passes, even a
+            # web-only one.
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              released=$(git tag --merged HEAD --list 'v*' --sort=-v:refname | head -n1)
+              if [ -n "$released" ] && git merge-base --is-ancestor "$released" "$BASE"; then
+                echo "comparing with the last release, $released"
+                BASE=$released
+              fi
+            fi
             files=$(git diff --name-only "$(git merge-base "$BASE" HEAD)" HEAD)
           fi
           echo "$files"
