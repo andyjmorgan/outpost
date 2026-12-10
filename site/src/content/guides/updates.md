@@ -81,4 +81,6 @@ On first install, compare the fingerprints in `outpost-host status` with the [pu
 
 Run `outpost-host uninstall` on the machine to remove its service and installed binaries, including rollback and partial-update files. Host v0.1.490 or later performs this cleanup. It keeps the configuration directory; uninstalling is not account deletion.
 
-To revoke the machine’s sign-in and remove its local state, use `outpost-host unenrol`. That command removes the service but leaves the binaries available for enrolling again. It does not remove the machine’s row from Outpost; remove that separately in **Machines** if needed.
+Run `outpost-host unenrol` to remove the local enrolment and sign-in credentials. It removes the service and tries to revoke the sign-in. It keeps the binaries, session history and machine’s encryption key.
+
+Unenrolling does not remove the machine’s row from Outpost. If the command reports that revocation failed, remove the machine under **Machines** to cut off its access.
