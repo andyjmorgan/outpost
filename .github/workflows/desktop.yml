@@ -80,7 +80,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, target: darwin, os: macos-latest }
+          # Build both architectures on Intel; arm64 hosted runners have limited capacity.
+          - { name: macOS, target: darwin, os: macos-26-intel }
           - { name: Windows, target: windows, os: windows-latest }
           - { name: Linux x86_64, target: linux, os: ubuntu-24.04 }
           - { name: Linux arm64, target: linux, os: ubuntu-24.04-arm }
