@@ -195,7 +195,7 @@ function ImportableRow({ session: s, home, selected, onPick }: { session: Import
     >
       <div className="min-w-0 flex-1">
         <div className="truncate text-[13px] font-medium">{s.title || 'Untitled'}</div>
-        <div className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">{where}</div>
+        <div title={s.cwd} className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">{where}</div>
       </div>
       <span className={cn('shrink-0 whitespace-nowrap text-[11.5px] text-muted-foreground', !s.cwdMissing && 'font-mono')}>{s.cwdMissing ? 'Folder gone' : relativeTime(s.updatedAt)}</span>
     </div>

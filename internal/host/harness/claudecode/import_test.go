@@ -282,3 +282,26 @@ func TestImportRealSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestImportFolderOutlivesItsWorktree(t *testing.T) {
+	repo := t.TempDir()
+	other := t.TempDir()
+	tree := filepath.Join(repo, ".claude", "worktrees", "fix-x")
+	gone := filepath.Join(t.TempDir(), "deleted")
+	for _, c := range []struct {
+		cwds []string
+		want string
+	}{
+		{[]string{repo, other}, other},               // the last folder, while it is there
+		{[]string{other, gone}, other},               // else the last one still there
+		{[]string{tree}, repo},                       // a removed worktree: its repository
+		{[]string{filepath.Join(tree, "web")}, repo}, // from a folder inside it too
+		{[]string{gone}, gone},                       // nothing left: shown as gone
+		{[]string{filepath.Join(gone, ".claude", "worktrees", "y")}, filepath.Join(gone, ".claude", "worktrees", "y")},
+	} {
+		i := &importInfo{cwds: c.cwds, cwd: c.cwds[len(c.cwds)-1]}
+		if got := i.folder(); got != c.want {
+			t.Errorf("%v: %q, want %q", c.cwds, got, c.want)
+		}
+	}
+}
