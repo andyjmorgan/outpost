@@ -11,6 +11,13 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('keeps a field at 13px on phones: no field has a larger size below md', () => {
+    const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
+      .filter(line => /\btext-base\b/.test(line) && /outline-none|<Input|<input|<textarea/.test(line))
+      .map(() => file))
+    expect(lines).toEqual([])
+  })
+
   it('dims the page at 30% or 60%, and 85% only for the image viewer', () => {
     const odd = uses(/bg-black\/\d+/g).filter(use => !/bg-black\/(30|60)$/.test(use))
     expect(odd).toEqual(['./session/controls.tsx: bg-black/85'])

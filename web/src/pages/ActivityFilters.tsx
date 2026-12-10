@@ -71,7 +71,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
               placeholder={category === 'machines' ? 'Find a machine' : 'Find a repository'}
               value={queries[category]}
               onChange={event => setQueries(current => ({ ...current, [category]: event.target.value }))}
-              className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint-foreground md:h-8 md:text-xs"
+              className="h-11 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint-foreground md:h-8"
             />
           </label>
         )}

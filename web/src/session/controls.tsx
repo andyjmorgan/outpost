@@ -1350,7 +1350,7 @@ export function RequestControl({
                       setTyped({ ...typed, [q.id]: e.target.value })
                       if (!q.multi && e.target.value.trim()) setPicked({ ...picked, [q.id]: [] })
                     }}
-                    className="min-w-0 flex-1 text-base md:text-[13px]"
+                    className="min-w-0 flex-1"
                   />
                   {tabbed && (
                     <Button type="submit" variant="secondary" className="max-md:h-11" disabled={!canSteer || sent || !valueOf(q).length}>

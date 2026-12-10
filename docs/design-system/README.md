@@ -62,7 +62,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 
 - Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round. Nothing has a corner smaller than 4px.
 - Buttons are 28px tall, 24px small. Inputs are 32px. Icons are 14px and control text is 13px.
-- Below 768px, rows, fields and menu items are 44px tall so a thumb can hit them. Buttons keep their size. From 768px up, fields and rows are 32px.
+- Below 768px, rows, fields and menu items are 44px tall so a thumb can hit them. Buttons keep their size. From 768px up, fields and rows are 32px. A field's text is 13px at every width; it is not enlarged on phones (the page asks the browser not to zoom on focus).
 - Buttons are quiet: a `border` hairline and a very subtle `elevated` fill. No coloured outlines and no solid colour fills. Only the text colour says primary (`accent`) or destructive (`danger`).
 - A state is a dot and a word, with no capsule around it.
 - A count on the corner of an icon is a count badge: neutral, and red only where the count means trouble. No other colour.
