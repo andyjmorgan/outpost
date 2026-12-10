@@ -59,6 +59,12 @@ var scenarios = []scenario{
 		prompts: []string{"Use the Write tool once to create auto.txt containing exactly: auto mode. Then reply exactly: auto written. Do not use any other tool."}},
 	{name: "command_output_streaming",
 		prompts: []string{"Run this exact shell command in the foreground and wait for it: `for i in 1 2 3; do printf '\\033[32mline %s\\033[0m\\n' $i; sleep 1; done; printf 'half 50%%\\rall 100%%\\n'`. Then reply exactly: streamed"}},
+	// Editing Swift makes the CLI send system/dev_intent once, where its detection is switched on.
+	// It was off where this was recorded, so the line after the edit's result was put in by hand,
+	// in the shape the flywheel reported (#245). Recorded again without it, a test fails.
+	{name: "claude_dev_intent",
+		files:   map[string]string{"Greeting.swift": "import SwiftUI\n\nstruct Greeting: View {\n    var body: some View {\n        Text(\"Hello\")\n    }\n}\n"},
+		prompts: []string{"Use the Edit tool once to change \"Hello\" to \"Hello, world\" in Greeting.swift, then reply exactly: edited"}},
 	{name: "claude_local_bash_task",
 		files:   map[string]string{"check.sh": "#!/bin/sh\necho checking\nsleep 1\necho ok\n"},
 		prompts: []string{"Run `sh check.sh` with the Bash tool, then reply exactly: check done"}},
