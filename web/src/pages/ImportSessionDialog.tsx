@@ -8,12 +8,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { Callout } from '../components/Callout'
 import { HarnessGlyph, harnessName, type Harness } from '../components/HarnessIcon'
 import { useFeature } from '../features'
-import type { HostConnection } from '../outpost/connection'
+import { RpcError, type HostConnection } from '../outpost/connection'
 import type { HostInfo } from '../outpost/hosts'
-import { importableList, importSession, type ImportableList, type ImportableSession } from '../outpost/importable'
+import { importableList, importAttempt, importSession, type ImportAttempt, type ImportableList, type ImportableSession } from '../outpost/importable'
 import { chatPath, refusal } from '../outpost/sessions'
 import { cn, relativeTime, tilde } from '../lib'
 import { harnessesOf } from './NewSessionDialog'
+import { resolveMode } from '../session/modes'
+import { usePreferences } from '../preferences'
 
 /** Picks a closed conversation a harness had on this machine and imports or forks it. */
 export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
@@ -25,7 +27,11 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
 }) {
   const navigate = useNavigate()
   const grok = useFeature('grok')
-  const offered = useMemo(() => harnessesOf(info, grok).filter((h) => h.installed && h.supported).map((h) => h.id), [info, grok])
+  const choices = useMemo(() => harnessesOf(info, grok).filter((h) => h.installed && h.supported), [info, grok])
+  const offered = useMemo(() => choices.map((h) => h.id), [choices])
+  const { defaultMode } = usePreferences()
+  // An unanswered import, kept so trying again repeats it under the same ids.
+  const attempt = useRef<ImportAttempt>(undefined)
   const [list, setList] = useState<ImportableList>({ search: '', loading: false })
   const lister = useRef<ReturnType<typeof importableList>>(null)
   useEffect(() => {
@@ -45,11 +51,19 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
     if (!chosen || !harness || busy) return
     setBusy(fork ? 'fork' : 'import')
     setError(undefined)
+    // The account's default permissions, as New session uses them: never more than asked for.
+    const modes = choices.find((h) => h.id === harness)?.modes ?? []
+    const mode = resolveMode(modes, defaultMode)?.mode
+    const a = importAttempt(attempt.current, harness, chosen, fork, mode)
+    attempt.current = a
     try {
-      const id = await importSession(hostId, harness, chosen, fork)
+      const id = await importSession(hostId, harness, chosen, fork, a, mode)
+      attempt.current = undefined
       onClose()
       navigate(chatPath(hostId, { id }))
     } catch (e) {
+      // The machine said no, so nothing was made; otherwise it may have been, and a retry repeats it.
+      if (e instanceof RpcError) attempt.current = undefined
       setError(refusal(e))
       setBusy(undefined)
     }

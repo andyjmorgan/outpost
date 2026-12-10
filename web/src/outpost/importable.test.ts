@@ -7,7 +7,7 @@ vi.mock('./sessions', () => ({
   },
 }))
 
-import { importableList, importArgs, importSession, offersImport, SEARCH_DELAY, type ImportableList } from './importable'
+import { importableList, importArgs, importAttempt, importSession, offersImport, SEARCH_DELAY, type ImportableList } from './importable'
 
 const answer = { sessions: [{ nativeId: 'n1', title: 'Fix the build', cwd: '/home/me/src', updatedAt: '2026-12-10T10:00:00Z', cwdMissing: false }], live: 2 }
 
@@ -59,14 +59,26 @@ describe('the importable list', () => {
 })
 
 describe('the import command', () => {
-  it('names the new session and the conversation; fork only when forking', async () => {
+  it('names the new session, the conversation and its mode; fork only when forking', async () => {
     sent.length = 0
-    const id = await importSession('host-1', 'claude', { nativeId: 'n1', profile: 'work' }, false)
+    const a = importAttempt(undefined, 'claude', { nativeId: 'n1', profile: 'work' }, false, 'ask')
+    const id = await importSession('host-1', 'claude', { nativeId: 'n1', profile: 'work' }, false, a, 'ask')
+    expect(id).toBe(a.sessionId)
     expect(id).toMatch(/^ses_/)
-    expect(sent).toEqual([['host-1', 'session.import', undefined, { sessionId: id, harness: 'claude', nativeId: 'n1', profile: 'work' }]])
-    const forked = await importSession('host-1', 'codex', { nativeId: 'n2' }, true)
-    expect(sent[1]).toEqual(['host-1', 'session.import', undefined, { sessionId: forked, harness: 'codex', nativeId: 'n2', fork: true }])
+    expect(sent[0].slice(0, 4)).toEqual(['host-1', 'session.import', undefined, { sessionId: id, harness: 'claude', nativeId: 'n1', profile: 'work', mode: 'ask' }])
+    const b = importAttempt(undefined, 'codex', { nativeId: 'n2' }, true)
+    const forked = await importSession('host-1', 'codex', { nativeId: 'n2' }, true, b)
+    expect(sent[1].slice(0, 4)).toEqual(['host-1', 'session.import', undefined, { sessionId: forked, harness: 'codex', nativeId: 'n2', fork: true }])
     expect(importArgs('ses_x', 'grok', { nativeId: 'n3' }, false)).toEqual({ sessionId: 'ses_x', harness: 'grok', nativeId: 'n3' })
+  })
+
+  it('repeats an unanswered import under the same ids, and only the same import', () => {
+    const a = importAttempt(undefined, 'claude', { nativeId: 'n1' }, false, 'ask')
+    expect(importAttempt(a, 'claude', { nativeId: 'n1' }, false, 'ask')).toBe(a)
+    const fork = importAttempt(a, 'claude', { nativeId: 'n1' }, true, 'ask')
+    expect(fork.sessionId).not.toBe(a.sessionId)
+    expect(fork.commandId).not.toBe(a.commandId)
+    expect(importAttempt(a, 'claude', { nativeId: 'n9' }, false, 'ask')).not.toBe(a)
   })
 
   it('is offered only with the switch, steering and the capability', () => {

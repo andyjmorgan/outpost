@@ -87,7 +87,7 @@ func (s *Sessions) ImportHistory(ctx context.Context, imp session.Importable, li
 		return nil, errors.New("not a conversation id")
 	}
 	if s.Live != nil && s.Live(imp.NativeID) {
-		return nil, errors.New("this conversation is open in another process")
+		return nil, session.ErrImportLive
 	}
 	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
 	defer cancel()
@@ -108,6 +108,10 @@ func (s *Sessions) ImportHistory(ctx context.Context, imp session.Importable, li
 		}
 	})
 	if err != nil {
+		var call *CallError
+		if errors.As(err, &call) && strings.Contains(call.Message+string(call.Data), "held_by_other_process") {
+			return nil, fmt.Errorf("%w: %s", session.ErrImportLive, call.Message)
+		}
 		return nil, err
 	}
 	_ = p.Call("session/close", Object{"sessionId": imp.NativeID}, nil, nil)

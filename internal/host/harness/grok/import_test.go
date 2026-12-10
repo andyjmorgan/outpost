@@ -3,6 +3,7 @@
 package grok
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,7 +80,7 @@ func TestImportHistoryMergesChunks(t *testing.T) {
 		t.Fatalf("last two: %+v %v", last, err)
 	}
 	// Held by another process after all: Grok refuses, and says so plainly.
-	if _, err := a.ImportHistory(t.Context(), session.Importable{NativeID: "newer", Cwd: "/work/a"}, 0); err == nil || err.Error() != "This conversation is open in another Grok process." {
+	if _, err := a.ImportHistory(t.Context(), session.Importable{NativeID: "newer", Cwd: "/work/a"}, 0); !errors.Is(err, session.ErrImportLive) {
 		t.Fatalf("held: %v", err)
 	}
 }

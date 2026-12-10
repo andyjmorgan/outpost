@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,10 @@ type Importer interface {
 	// limit of them. It never opens the conversation for writing.
 	ImportHistory(ctx context.Context, imp Importable, limit int) ([]ImportedMessage, error)
 }
+
+// ErrImportLive is what an Importer returns when it finds, partway, that the conversation is
+// open in another process after all: the import is refused, never carried out without history.
+var ErrImportLive = errors.New("this conversation is open in another process; close it there first")
 
 // ImportQuery is what an Importer lists.
 type ImportQuery struct {
@@ -62,6 +67,8 @@ const (
 	importListLimit    = 100
 	importListMax      = 500
 	importHistoryLimit = 200
+	importListSlack    = 50   // room for conversations open elsewhere
+	importListAsk      = 3000 // the most asked of one importer
 )
 
 // importers are the adapters for harness, one per profile, that can import.
@@ -163,7 +170,8 @@ func (s *Service) Importable(ctx context.Context, harness, search string, limit 
 				add(p.profile, *one)
 			}
 		}
-		list, err := p.imp.Importable(ctx, ImportQuery{Search: search, Limit: limit})
+		// Outpost's own and open ones are left out below, so ask for enough to fill the list.
+		list, err := p.imp.Importable(ctx, ImportQuery{Search: search, Limit: min(limit+len(known)+importListSlack, importListAsk)})
 		if err != nil {
 			firstErr = cmp.Or(firstErr, err)
 			continue
@@ -261,6 +269,9 @@ func (s *Service) importSession(ctx context.Context, cmd Command, may Allowed) (
 		}
 	}
 	messages, err := imp.ImportHistory(ctx, *found, importHistoryLimit+1)
+	if errors.Is(err, ErrImportLive) {
+		return 0, errf("conflict", "%s", ErrImportLive.Error())
+	}
 	if err != nil {
 		s.Logf("import %s %s: reading its history: %v", a.Harness, a.NativeID, err)
 		messages = nil

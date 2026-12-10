@@ -12,16 +12,29 @@ export function offersImport(on: boolean, scopes: readonly string[] | undefined,
   return on && !!scopes?.includes('steer') && !!capabilities?.includes('sessions.importable')
 }
 
-/** The command's arguments: the new session's id, and the conversation it takes over (or copies, with fork). */
-export function importArgs(sessionId: string, harness: Harness, from: Pick<ImportableSession, 'nativeId' | 'profile'>, fork: boolean): CommandArgs {
-  return { sessionId, harness, nativeId: from.nativeId, ...(from.profile && { profile: from.profile }), ...(fork && { fork: true }) }
+/** The command's arguments: the new session's id, the conversation it takes over (or copies, with fork), and its permission mode. */
+export function importArgs(sessionId: string, harness: Harness, from: Pick<ImportableSession, 'nativeId' | 'profile'>, fork: boolean, mode?: string): CommandArgs {
+  return { sessionId, harness, nativeId: from.nativeId, ...(from.profile && { profile: from.profile }), ...(fork && { fork: true }), ...(mode && { mode }) }
 }
 
-/** Imports (or forks) a conversation as a new session. Resolves with the new session's id. */
-export async function importSession(hostId: string, harness: Harness, from: Pick<ImportableSession, 'nativeId' | 'profile'>, fork: boolean): Promise<string> {
-  const id = 'ses_' + crypto.randomUUID()
-  await command(hostId, 'session.import', undefined, importArgs(id, harness, from, fork))
-  return id
+/** One import as sent: kept, with its ids, until the machine answers, so a retry repeats it rather than importing twice. */
+export interface ImportAttempt {
+  key: string
+  sessionId: string
+  commandId: string
+}
+
+/** The attempt to send: the earlier one when it asked for the same thing and was never answered, else a new one. */
+export function importAttempt(earlier: ImportAttempt | undefined, harness: Harness, from: Pick<ImportableSession, 'nativeId' | 'profile'>, fork: boolean, mode?: string): ImportAttempt {
+  const key = [harness, from.profile ?? '', from.nativeId, fork ? 'fork' : 'import', mode ?? ''].join('\u0000')
+  if (earlier?.key === key) return earlier
+  return { key, sessionId: 'ses_' + crypto.randomUUID(), commandId: crypto.randomUUID() }
+}
+
+/** Imports (or forks) a conversation as a new session, under the attempt's ids. */
+export async function importSession(hostId: string, harness: Harness, from: Pick<ImportableSession, 'nativeId' | 'profile'>, fork: boolean, attempt: ImportAttempt, mode?: string): Promise<string> {
+  await command(hostId, 'session.import', undefined, importArgs(attempt.sessionId, harness, from, fork, mode), attempt.commandId)
+  return attempt.sessionId
 }
 
 export interface ImportableList {
