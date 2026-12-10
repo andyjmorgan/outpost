@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Info } from 'lucide-react'
+import { ExternalLink, Info } from 'lucide-react'
 import { login, useAwaitingSignIn } from '../auth'
 import { Button } from '../ui/components/button'
 
@@ -18,7 +18,7 @@ export function SignInWait() {
         Finish signing in in your browser. This window carries on when you're done.
         {failed && <span className="mt-0.5 block text-danger">The browser could not be opened.</span>}
       </p>
-      <Button
+      <Button aria-label="Open again"
         variant="outline"
         size="sm"
         className="shrink-0"
@@ -27,7 +27,7 @@ export function SignInWait() {
           void login().catch(() => setFailed(true))
         }}
       >
-        Open again
+        <ExternalLink />Reopen
       </Button>
     </div>
   )

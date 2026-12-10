@@ -26,7 +26,7 @@ export function AgentsPage() {
       <PageHeader title="Agents" actions={<PageAddButton label="Add an agent" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())} />} />
       {!agents.length && <ListCard>
         <ListEmpty icon={Bot} title={!loaded ? 'Loading agents…' : choices.length ? 'No agents yet' : 'No available home machine'}
-          hint={!loaded ? undefined : choices.length ? 'Add an agent to start its permanent chat.' : <Link to="/machines" className="underline underline-offset-2">Manage machines</Link>} />
+          hint={!loaded ? undefined : choices.length ? 'Add an agent to start its permanent chat.' : <Link to="/machines" aria-label="Manage machines" className="underline underline-offset-2">Machines</Link>} />
       </ListCard>}
       {!!agents.length && <PageRows>
           {agents.map((row) => {

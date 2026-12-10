@@ -100,7 +100,7 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
         <label className="block space-y-1 text-sm">First prompt<textarea className={cn(inputClassName, 'h-auto min-h-20 py-2 leading-5 md:h-auto')} value={draft?.text ?? ''} disabled={!canSteer || !draft || busy} onChange={(e) => draft && setDraft({ ...draft, text: e.target.value })} /></label>
         {!!draft?.images?.length && <p className="text-xs text-muted-foreground">{draft.images.length} attached</p>}
         {p.fetchFailed && !review && !p.github && <Button variant="outline" disabled={!canSteer || busy} onClick={() => { setSource('main'); setReview(true) }}>Use local main</Button>}
-        <Button className="ml-1" disabled={!canSteer || !draft || !branch.trim() || busy} onClick={() => void act(true)}>{review || p.phase === 'cancelled' ? 'Create' : p.fetchFailed ? 'Retry fetch' : 'Retry setup'}</Button>
+        <Button className="ml-1" disabled={!canSteer || !draft || !branch.trim() || busy} aria-label={review || p.phase === 'cancelled' ? undefined : p.fetchFailed ? 'Retry fetch' : 'Retry setup'} onClick={() => void act(true)}>{review || p.phase === 'cancelled' ? 'Create' : 'Retry'}</Button>
       </> : <>
         <ol className="space-y-4">
           {steps.map((step, i) => <li key={step} className="flex gap-3">
@@ -117,12 +117,12 @@ function Setup({ setup: p, sessionId, hostId, conn, canSteer, machine }: {
           <p className="text-xs text-muted-foreground">{!conn ? 'Last report ' + relativeTime(p.reportedAt) : quiet ? 'No Git progress for ' + elapsed(now - last) + '. The host is still preparing the worktree.' : 'You can leave this screen. Setup continues on ' + (machine || 'the host') + '.'}</p>
         </div></div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="ghost" disabled={!canSteer || busy || p.phase === 'finalizing' || p.phase === 'cancelling'} onClick={() => setConfirm(true)}>Cancel setup…</Button>
-          <Button onClick={() => navigate('/activity')}>View activity</Button>
+          <Button variant="ghost" disabled={!canSteer || busy || p.phase === 'finalizing' || p.phase === 'cancelling'} aria-label="Cancel setup" onClick={() => setConfirm(true)}>Cancel…</Button>
+          <Button aria-label="View activity" onClick={() => navigate('/activity')}>Activity</Button>
         </div>
       </>}
       {error && !confirm && <Callout tone="danger">{error}</Callout>}
     </div>
-    <ConfirmDialog open={confirm && !stopped} title="Cancel worktree setup?" description="Outpost will clean up its unfinished checkout and keep your first prompt as a draft." confirmLabel="Cancel setup" cancelLabel="Keep preparing" busy={busy} error={error} onCancel={() => setConfirm(false)} onConfirm={() => void act(false)} />
+    <ConfirmDialog open={confirm && !stopped} title="Cancel worktree setup?" description="Outpost will clean up its unfinished checkout and keep your first prompt as a draft." confirmLabel="Cancel setup" cancelLabel="Keep" busy={busy} error={error} onCancel={() => setConfirm(false)} onConfirm={() => void act(false)} />
   </section>
 }

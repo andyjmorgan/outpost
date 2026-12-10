@@ -145,8 +145,8 @@ export function LocalHostPrompt() {
             {job.error && <p className="text-sm text-danger">{job.error}</p>}
           </DialogBody>
           <DialogFooter>
-            <Button variant="ghost" onClick={dismiss}>Not now</Button>
-            <Button variant="primary" disabled={starting} onClick={() => void begin()}>{job.phase === 'error' ? 'Try again' : starting ? 'Starting…' : 'Start'}</Button>
+            <Button variant="ghost" aria-label="Not now" onClick={dismiss}>Later</Button>
+            <Button variant="primary" disabled={starting} aria-label={job.phase === 'error' ? 'Try again' : undefined} onClick={() => void begin()}>{job.phase === 'error' ? 'Retry' : starting ? 'Starting…' : 'Start'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -183,8 +183,8 @@ export function LocalHostPrompt() {
         <DialogFooter>
           {step === 1 ? (
             <>
-              <Button variant="ghost" onClick={dismiss}>Not now</Button>
-              <Button variant="primary" disabled={working} onClick={() => void begin()}>{job.phase === 'error' ? 'Try again' : working ? 'Installing…' : 'Install'}</Button>
+              <Button variant="ghost" aria-label="Not now" onClick={dismiss}>Later</Button>
+              <Button variant="primary" disabled={working} aria-label={job.phase === 'error' ? 'Try again' : undefined} onClick={() => void begin()}>{job.phase === 'error' ? 'Retry' : working ? 'Installing…' : 'Install'}</Button>
             </>
           ) : (
             <>

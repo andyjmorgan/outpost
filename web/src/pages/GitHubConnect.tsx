@@ -36,7 +36,7 @@ export function GitHubSignInButton({ reconnect = false, disabled = false }: { re
     <Button type="button" variant="primary" size={reconnect ? 'sm' : 'icon'}
       disabled={disabled || busy} aria-label={label} title={disabled ? 'Not set up on this server' : label}
       onClick={() => void connect()}>
-      <Plug />{reconnect && label}
+      <Plug />{reconnect && 'Reconnect'}
     </Button>
   )
 }

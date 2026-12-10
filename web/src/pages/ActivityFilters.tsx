@@ -155,7 +155,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
             {categories.map(choices)}
           </div>
           <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:px-6 md:py-4">
-            <Button variant="ghost" className="h-11 px-0 text-xs md:h-7" onClick={() => { onApply(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset all</Button>
+            <Button aria-label="Reset all" variant="ghost" className="h-11 px-0 text-xs md:h-7" onClick={() => { onApply(emptyActivityFilter()); setQueries({ machines: '', repositories: '' }) }}>Reset</Button>
             <Button variant="primary" className="h-11 px-4 md:h-7" onClick={() => setOpen(false)}>Show {matches} {matches === 1 ? 'session' : 'sessions'}</Button>
           </footer>
         </Dialog.Content>

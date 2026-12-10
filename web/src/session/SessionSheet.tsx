@@ -2,7 +2,7 @@ import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { Scissors, X } from 'lucide-react'
+import { Copy, ExternalLink, RotateCcw, Scissors, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { harnessName } from '../components/HarnessIcon'
 import { cn, linkTarget } from '../lib'
@@ -317,11 +317,11 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
               <Section title="Tool servers">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs text-faint-foreground">The session is not running, so its tool servers are not known yet.</p>
-                  <Button variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
+                  <Button aria-label="Start and inspect" variant="outline" size="sm" data-testid="inspect-wake" onClick={() => {
                     forced.current = true
                     setWake((n) => n + 1)
                   }}>
-                    Start and inspect
+                    Inspect
                   </Button>
                 </div>
               </Section>
@@ -379,11 +379,11 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 {link && !link.hasCredentials && (
                                   <Button asChild size="sm" variant="primary">
-                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`}>Open sign-in</a>
+                                    <a href={link.href} target="_blank" rel="noreferrer" data-testid={`mcp-sign-in-open-${s.name}`} aria-label="Open sign-in"><ExternalLink />Open</a>
                                   </Button>
                                 )}
-                                <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
-                                  Copy link
+                                <Button variant="outline" size="iconSm" aria-label="Copy link" title="Copy link" onClick={() => void navigator.clipboard?.writeText(link?.href ?? sign.url)}>
+                                  <Copy />
                                 </Button>
                                 {!sign.callback && onReconnect && (
                                   <Button variant="outline" size="sm" data-testid={`mcp-reconnect-${s.name}`} onClick={() => void reconnect(s.name)}>
@@ -391,8 +391,8 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                                   </Button>
                                 )}
                                 {canSign && (
-                                  <Button variant="ghost" size="sm" onClick={() => void signIn(s.name)}>
-                                    Start again
+                                  <Button aria-label="Start again" variant="ghost" size="sm" onClick={() => void signIn(s.name)}>
+                                    <RotateCcw />Restart
                                   </Button>
                                 )}
                               </div>
