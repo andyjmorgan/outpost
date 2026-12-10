@@ -849,6 +849,55 @@ export interface FolderUse {
     path: string;
 }
 
+export interface SessionsImportableParams {
+    /**
+     * claude, codex, antigravity or grok. Required: one harness is listed at a time.
+     */
+    harness: string;
+    /**
+     * Most sessions to return; 0 or absent for 100, at most 500.
+     */
+    limit?: number;
+    /**
+     * Text in the title or first prompt, or a native id.
+     */
+    search?: string;
+}
+
+export interface SessionsImportableResult {
+    /**
+     * How many were left out because they are open in another process.
+     */
+    live:     number;
+    sessions: ImportableSession[];
+}
+
+/**
+ * A closed conversation a harness had outside Outpost.
+ */
+export interface ImportableSession {
+    branch?: string;
+    cwd:     string;
+    /**
+     * Its folder is not on this machine any more: it cannot be imported.
+     */
+    cwdMissing: boolean;
+    model?:     string;
+    /**
+     * The harness's own id for the conversation.
+     */
+    nativeId: string;
+    /**
+     * The subscription profile it belongs to; absent for the default.
+     */
+    profile?: string;
+    /**
+     * Its name, or its first prompt; empty when it has neither.
+     */
+    title:     string;
+    updatedAt: string;
+}
+
 export interface ClaudeSessionsResult {
     sessions: ClaudeSession[];
 }
@@ -2001,11 +2050,16 @@ export interface Command {
      * }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
      * same conversation in a fresh harness once idle (session.reload capability).
      * session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-     * sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's
-     * reminder (a future time), or with no at clears it, including one that has gone off
-     * (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt,
-     * branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
-     * queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
+     * sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?,
+     * nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable
+     * listed (the new session resumes it), or with fork makes a copy and leaves it as it is;
+     * 409 when it is open in another process or (without fork) already an Outpost session, 404
+     * when there is no such conversation, 422 when its folder is gone. Like session.start it
+     * names its session in args. session.remind { at? } sets or moves the owner's reminder (a
+     * future time), or with no at clears it, including one that has gone off (session.remind
+     * capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text?
+     * }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }.
+     * turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
      * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
      * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
      * images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent
@@ -2030,14 +2084,15 @@ export interface Command {
      */
     id: string;
     /**
-     * session.start, session.rename, session.configure, session.reload, session.archive,
-     * session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send,
-     * turn.interrupt, message.send_now, message.remove, request.answer, subagent.send,
-     * subagent.stop or task.stop. Anything else is 422.
+     * session.start, session.import, session.rename, session.configure, session.reload,
+     * session.archive, session.delete, session.fork, session.remind, worktree.cancel,
+     * worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove,
+     * request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
      */
     op: string;
     /**
-     * The session acted on; absent only for session.start, which names its session in args.
+     * The session acted on; absent only for session.start and session.import, which name their
+     * session in args.
      */
     sessionId?: string;
 }
@@ -2703,6 +2758,7 @@ export interface HostMethods {
     "machines.set": { params: TrustedMachines; result: TrustedMachines };
     "sessions.watch": { params: undefined; result: SessionsWatchResult };
     "sessions.folders": { params: SessionsFoldersParams | undefined; result: SessionsFoldersResult };
+    "sessions.importable": { params: SessionsImportableParams; result: SessionsImportableResult };
     "session.subscribe": { params: SessionSubscribeParams; result: SessionSubscribeResult };
     "subscription.cancel": { params: SubscriptionCancelParams; result: EmptyResult };
     "session.page": { params: SessionPageParams; result: SessionPage };

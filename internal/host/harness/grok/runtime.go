@@ -254,6 +254,9 @@ func explain(err error) error {
 	if call.Code == -32000 {
 		return signedOut()
 	}
+	if strings.Contains(call.Message+string(call.Data), "held_by_other_process") {
+		return errors.New("This conversation is open in another Grok process.")
+	}
 	if msg := message(&call.RPCError); msg != call.Message {
 		return fmt.Errorf("%s: %s", call.Method, msg)
 	}

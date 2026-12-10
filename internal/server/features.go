@@ -84,6 +84,8 @@ type FeatureDef struct {
 var featureDefs = map[string]FeatureDef{
 	"file_actions": {PerUser: true, Label: "File actions",
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
+	"session_import": {PerUser: true, Label: "Import sessions",
+		Description: "Pick up conversations started outside Outpost."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

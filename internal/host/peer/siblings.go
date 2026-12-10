@@ -24,7 +24,7 @@ var SiblingView = set(
 // SiblingSteer adds starting, sending to, answering and stopping sessions (including full-access
 // ones: an accepted risk) and the agent tools.
 var SiblingSteer = set(
-	wire.MethodCommand, wire.MethodSessionRead, wire.MethodSessionCommands, wire.MethodSessionWorktreeDraft,
+	wire.MethodCommand, wire.MethodSessionsImportable, wire.MethodSessionRead, wire.MethodSessionCommands, wire.MethodSessionWorktreeDraft,
 	wire.MethodClaudeSessionsHistory, wire.MethodClaudeSessionsAgentHistory,
 	wire.MethodAgentsGetSchedule, wire.MethodAgentsSetSchedule, wire.MethodAgentsSetWake, wire.MethodAgentsCreate,
 	wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition,
@@ -57,7 +57,7 @@ var SiblingNever = set(
 var (
 	SiblingSteerCommands = set(
 		"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
-		"subagent.send", "subagent.stop", "task.stop", "session.configure", "session.fork", "session.rename",
+		"subagent.send", "subagent.stop", "task.stop", "session.configure", "session.fork", "session.import", "session.rename",
 		"session.reload", "worktree.cancel", "worktree.retry", "session.remind",
 	)
 	SiblingTerminalCommands = set("session.archive", "session.delete")

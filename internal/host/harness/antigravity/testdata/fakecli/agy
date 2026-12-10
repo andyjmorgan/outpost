@@ -38,14 +38,16 @@ def finish(id, reason="end_turn"):
     send(id=id, result={"stopReason":reason, "usage":{"inputTokens":17,"outputTokens":6}})
 def text(value):
     update("agent_message_chunk", content={"type":"text","text":value})
+signed_in = False
 for line in sys.stdin:
     msg = json.loads(line)
     id, method, p = msg.get("id"), msg.get("method"), msg.get("params", {})
     if method == "initialize":
         send(id=id,result={"protocolVersion":1,"agentInfo":{"version":"1.5.24"},"agentCapabilities":{
-            "sessionCapabilities":{"resume":{},"fork":{}},"_meta":{"antigravity":{"systemPrompt":{"append":True}}}}})
+            "sessionCapabilities":{"resume":{},"fork":{},"list":{},"load":{},"close":{}},"_meta":{"antigravity":{"systemPrompt":{"append":True}}}}})
     elif method == "authenticate":
         assert p["methodId"] == "oauth-personal"
+        signed_in = True
         send(id=id,result={})
     elif method in ("session/new","session/resume","session/fork"):
         assert p["cwd"] == os.getcwd() and p["_meta"]["antigravity"]["systemPrompt"]["append"]
@@ -53,6 +55,22 @@ for line in sys.stdin:
         if method == "session/fork": sid = p["sessionId"]+"-fork"
         update("available_commands_update",availableCommands=[{"name":"compact","description":"Compact the conversation"}])
         send(id=id,result={"sessionId":sid,"configOptions":options()})
+    elif method == "session/list":
+        # Every folder's in one page, not in order; a throwaway run's among them.
+        tmp = os.environ.get("FAKE_AGY_TMP", "/tmp")
+        send(id=id,result={"sessions":[
+            {"sessionId":"older","cwd":"/work/a","title":"Fix the login page","updatedAt":"2026-12-01T10:00:00Z"},
+            {"sessionId":"scratch","cwd":tmp+"/op123","title":"Reply with exactly OUTPOST-1","updatedAt":"2026-12-10T10:00:00Z"},
+            {"sessionId":"newer","cwd":"/work/b","title":"Login tests","updatedAt":"2026-12-09T10:00:00Z"}]})
+    elif method == "session/load":
+        assert signed_in and p["sessionId"] == "older" and p["cwd"] == "/work/a" and p["mcpServers"] == [], p
+        for kind, value in [("user_message_chunk","Fix the login page"),("agent_thought_chunk","Hmm"),("agent_message_chunk","Looking."),
+                            ("agent_message_chunk"," Done."),("user_message_chunk","Thanks"),("agent_message_chunk","Welcome.")]:
+            send(method="session/update",params={"sessionId":"older","update":{"sessionUpdate":kind,"content":{"type":"text","text":value}}})
+        send(id=id,result={"configOptions":options()})
+    elif method == "session/close":
+        assert p["sessionId"] == "older"
+        send(id=id,result={})
     elif method == "session/set_config_option":
         config[p["configId"]] = p["value"]
         send(id=id,result={"configOptions":options()})

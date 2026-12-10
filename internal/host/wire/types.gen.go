@@ -657,6 +657,37 @@ type FolderUse struct {
 	LastUsed string `json:"lastUsed"`
 }
 
+type SessionsImportableParams struct {
+	// claude, codex, antigravity or grok. Required: one harness is listed at a time.
+	Harness string `json:"harness"`
+	// Most sessions to return; 0 or absent for 100, at most 500.
+	Limit *int64 `json:"limit,omitempty"`
+	// Text in the title or first prompt, or a native id.
+	Search *string `json:"search,omitempty"`
+}
+
+type SessionsImportableResult struct {
+	Sessions []ImportableSession `json:"sessions"`
+	// How many were left out because they are open in another process.
+	Live int64 `json:"live"`
+}
+
+// A closed conversation a harness had outside Outpost.
+type ImportableSession struct {
+	// The harness's own id for the conversation.
+	NativeID string `json:"nativeId"`
+	// The subscription profile it belongs to; absent for the default.
+	Profile *string `json:"profile,omitempty"`
+	// Its name, or its first prompt; empty when it has neither.
+	Title     string  `json:"title"`
+	Cwd       string  `json:"cwd"`
+	Branch    *string `json:"branch,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	UpdatedAt string  `json:"updatedAt"`
+	// Its folder is not on this machine any more: it cannot be imported.
+	CwdMissing bool `json:"cwdMissing"`
+}
+
 type ClaudeSessionsResult struct {
 	Sessions []ClaudeSession `json:"sessions"`
 }
@@ -1454,11 +1485,16 @@ type Command struct {
 	// }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the
 	// same conversation in a fresh harness once idle (session.reload capability).
 	// session.archive { archived? } (false unarchives). session.delete {}. session.fork {
-	// sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's
-	// reminder (a future time), or with no at clears it, including one that has gone off
-	// (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt,
-	// branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer |
-	// queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
+	// sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?,
+	// nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable
+	// listed (the new session resumes it), or with fork makes a copy and leaves it as it is;
+	// 409 when it is open in another process or (without fork) already an Outpost session, 404
+	// when there is no such conversation, 422 when its folder is gone. Like session.start it
+	// names its session in args. session.remind { at? } sets or moves the owner's reminder (a
+	// future time), or with no at clears it, including one that has gone off (session.remind
+	// capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text?
+	// }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }.
+	// turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
 	// request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
 	// via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
 	// images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent
@@ -1479,12 +1515,13 @@ type Command struct {
 	Args json.RawMessage `json:"args,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
-	// session.start, session.rename, session.configure, session.reload, session.archive,
-	// session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send,
-	// turn.interrupt, message.send_now, message.remove, request.answer, subagent.send,
-	// subagent.stop or task.stop. Anything else is 422.
+	// session.start, session.import, session.rename, session.configure, session.reload,
+	// session.archive, session.delete, session.fork, session.remind, worktree.cancel,
+	// worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove,
+	// request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
 	Op string `json:"op"`
-	// The session acted on; absent only for session.start, which names its session in args.
+	// The session acted on; absent only for session.start and session.import, which name their
+	// session in args.
 	SessionID *string `json:"sessionId,omitempty"`
 }
 

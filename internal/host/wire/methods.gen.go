@@ -157,6 +157,8 @@ const (
 	MethodSessionsWatch = "sessions.watch"
 	// MethodSessionsFolders: The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
 	MethodSessionsFolders = "sessions.folders"
+	// MethodSessionsImportable: One harness's conversations on this machine that Outpost did not start and that are closed, newest first: what session.import can pick up. Ones open in another process are only counted (live). A search filters by title or first prompt; a search that is a native id finds that conversation. limit defaults to 100, at most 500. The importable capability is this method.
+	MethodSessionsImportable = "sessions.importable"
 	// MethodSessionSubscribe: One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.
 	MethodSessionSubscribe = "session.subscribe"
 	// MethodSubscriptionCancel: End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.
@@ -310,6 +312,7 @@ var Methods = []MethodInfo{
 	{Name: MethodMachinesSet, Direction: "plane", Notification: false},
 	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
 	{Name: MethodSessionsFolders, Direction: "plane", Notification: false},
+	{Name: MethodSessionsImportable, Direction: "plane", Notification: false},
 	{Name: MethodSessionSubscribe, Direction: "plane", Notification: false},
 	{Name: MethodSubscriptionCancel, Direction: "plane", Notification: false},
 	{Name: MethodSessionPage, Direction: "plane", Notification: false},

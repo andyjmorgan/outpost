@@ -1,0 +1,2 @@
+{"type":"user","cwd":"/home/u/delta","timestamp":"2026-12-01T08:00:00.000Z","message":{"role":"user","content":"first question"}}
+{"type":"last-prompt","lastPrompt":"Latest question asked"}

@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""A stand-in for `codex app-server` that only answers what importing asks: thread/list and
+thread/turns/list, over the threads in FAKE_CODEX_THREADS ({"threads": [...], "turns": {id:
+[turn, ...oldest first]}}). Threads are listed in the file's order, so it is newest first.
+Every request is appended to FAKE_CODEX_LOG."""
+import json, os, sys
+
+if sys.argv[1:2] != ['app-server']:
+    sys.exit(2)
+log = open(os.environ['FAKE_CODEX_LOG'], 'a')
+data = json.load(open(os.environ['FAKE_CODEX_THREADS']))
+
+def out(o):
+    print(json.dumps(o), flush=True)
+
+def page(rows, p):
+    start = int(p.get('cursor') or 0)
+    n = p.get('limit') or 25
+    rest = rows[start:start + n]
+    nxt = str(start + n) if start + n < len(rows) else None
+    return {'data': rest, 'nextCursor': nxt}
+
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    m = json.loads(line)
+    log.write(line if line.endswith('\n') else line + '\n'); log.flush()
+    method, p = m.get('method'), m.get('params') or {}
+    if 'id' not in m:
+        continue
+    if method == 'initialize':
+        out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
+    elif method == 'thread/list':
+        if p.get('modelProviders') != []:
+            out({'id': m['id'], 'result': {'data': [], 'nextCursor': None}})
+            continue
+        rows = [t for t in data['threads'] if not t.get('archived')]
+        inc = p.get('includedThreadIds')
+        if inc is not None:
+            rows = [t for t in rows if t['id'] in inc]
+        term = p.get('searchTerm')
+        if term:
+            rows = [t for t in rows if term.lower() in ((t.get('name') or '') + ' ' + t['preview']).lower()]
+        out({'id': m['id'], 'result': page(rows, p)})
+    elif method == 'thread/turns/list':
+        turns = data['turns'].get(p['threadId'])
+        if turns is None:
+            out({'id': m['id'], 'error': {'code': -32600, 'message': 'thread not found'}})
+            continue
+        if p.get('sortDirection', 'desc') == 'desc':
+            turns = list(reversed(turns))
+        out({'id': m['id'], 'result': page(turns, p)})
+    else:
+        out({'id': m['id'], 'error': {'code': -32601, 'message': 'not in the stand-in: ' + method}})
