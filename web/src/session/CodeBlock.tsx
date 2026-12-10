@@ -15,9 +15,9 @@ export function CodeBlock({ source, language, unfinished = false }: Snippet & { 
 
   return (
     <div className="my-2 min-w-0 rounded-md border border-border bg-code">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 min-h-8 border-b border-border px-3 text-xs text-muted-foreground">
         <span className="min-w-0 truncate font-mono">{language || 'Plain text'}</span>
-        <Button variant="ghost" size="sm" aria-label="Copy code" onClick={() => void copy(source)} className="-mr-2 min-h-8 shrink-0">
+        <Button variant="ghost" size="sm" aria-label="Copy code" onClick={() => void copy(source)} className="-mr-2 shrink-0">
           {copied ? <Check className="text-success" /> : <Copy />}
           <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
         </Button>

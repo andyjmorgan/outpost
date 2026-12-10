@@ -53,6 +53,18 @@ describe('design rules', () => {
     expect(uses(/hover:border-accent[\w/-]*/g)).toEqual([])
   })
 
+  it('builds a strip of choices with Segmented, not a radiogroup of its own', () => {
+    const files = [...new Set(uses(/role="radiogroup"/g).map(use => use.split(':')[0]))]
+    expect(files).toEqual([])
+  })
+
+  it('never draws a control in the faint grey', () => {
+    const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
+      .filter(line => line.includes('text-faint-foreground') && /cursor-pointer|<button|<Button/.test(line))
+      .map(() => file))
+    expect(lines).toEqual([])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

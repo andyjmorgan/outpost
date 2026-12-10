@@ -15,6 +15,8 @@ them. The code follows them, and the next export should carry them:
 - A count badge for counts on icons ([components/CountBadge.md](components/CountBadge.md)).
 - Shadows come in three steps, by kind of floating layer.
 - Backdrops come in two strengths, 30% and 60%.
+- A segmented control for a choice of one from a few ([components/Segmented.md](components/Segmented.md))
+  (2026-12-10).
 - No button is fully round: the ones floating over a conversation and the remove mark on a thumbnail take
   the standard corners (2026-12-10).
 - The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px
@@ -102,4 +104,4 @@ One note per component is in [components/](components/). Each names its source f
 - Fonts are the five TTF files committed for the iOS app; the web app loads the same faces from `@fontsource`.
 - Not copied: third-party marks (`web/public/harness`, `web/public/brand/google-g.png`, iOS provider and Simple Icons sets), app icon PNG sets, screenshots under `docs/` and `site/`.
 - The icon-first, one-word label rule is newer than the code, which still has many two and three word button labels.
-- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), CountBadge (`web/src/components/CountBadge.tsx`, added here), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).
+- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), Segmented (`ui/components/segmented.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), CountBadge (`web/src/components/CountBadge.tsx`, added here), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).

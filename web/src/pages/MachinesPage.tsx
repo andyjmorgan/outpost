@@ -6,6 +6,7 @@ import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { ListCard, ListEmpty, PageRow, PageRows, RowColumn, RowMenu } from '../components/ListCard'
 import { Callout } from '../components/Callout'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdown-menu'
@@ -256,19 +257,11 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
             </Button>
           )}
           {!!origin && (
-            <div role="group" aria-label="Operating system" className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-background p-0.5">
+            <Segmented wide aria-label="Operating system">
               {([['unix', 'macOS / Linux'], ['windows', 'Windows']] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={os === id}
-                  onClick={() => choose(id)}
-                  className={cn('h-7 cursor-pointer rounded-md text-xs font-medium text-muted-foreground', os === id && 'bg-elevated text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]')}
-                >
-                  {label}
-                </button>
+                <Segment key={id} selected={os === id} onClick={() => choose(id)}>{label}</Segment>
               ))}
-            </div>
+            </Segmented>
           )}
           {command && (
             <div className="flex items-center gap-2 rounded-lg bg-code py-1.5 pl-3 pr-1.5">

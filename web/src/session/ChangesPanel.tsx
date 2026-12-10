@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
 import { ChevronRight, X } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import type { HostConnection } from '../outpost/connection'
 import { cn } from '../lib'
 import { Diff } from './controls'
@@ -73,19 +74,13 @@ function FileRow({ file, load, readFile, version, shown = true }: { file: Change
           )}
         </button>
         {open && readFile && (
-          <div role="group" aria-label="Show" className="mr-4 flex shrink-0 rounded-md border border-border bg-elevated/40 p-0.5 text-[11px]">
+          <Segmented size="sm" aria-label="Show" className="mr-4 shrink-0">
             {(['changes', 'file'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={view === v}
-                onClick={() => setView(v)}
-                className={cn('cursor-pointer rounded-md px-2 py-0.5 font-medium', view === v ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:text-foreground')}
-              >
+              <Segment key={v} selected={view === v} onClick={() => setView(v)}>
                 {v === 'changes' ? 'Changes' : 'File'}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segmented>
         )}
       </div>
       {open && (

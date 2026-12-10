@@ -7,6 +7,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { PageHeader } from '../components/PageHeader'
 import { StatusPill } from '../components/StatusPill'
 import type { Answer, BackgroundTask, Item, ItemStatus, Request, Turn } from '../outpost/sessions'
@@ -489,12 +490,14 @@ export function GalleryPage() {
   const [last, setLast] = useState('')
   const [stops, setStops] = useState(0)
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
+  const [segment, setSegment] = useState('Today')
+  const [smallSegment, setSmallSegment] = useState('Changes')
   const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
   return (
     <AgentNavigation.Provider value={{open:setSelected,selected:selected?.item.id}}>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
       <div className="space-y-10 pb-16">
-        <Section title="Buttons" note="The five variants at rest, in each size: default (28px), small (24px), and the two icon sizes.">
+        <Section title="Buttons" note="The five variants at rest, in each size: default (28px), small (24px), and the two icon sizes. Then the segmented control in its two sizes.">
           <div className="grid gap-3" data-testid="gallery-buttons">
             {(['default', 'sm'] as const).map((size) => (
               <div key={size} className="flex flex-wrap items-center gap-2">
@@ -511,6 +514,14 @@ export function GalleryPage() {
                 ))}
               </div>
             ))}
+            <div className="flex flex-wrap items-center gap-3" data-testid="gallery-segmented">
+              <Segmented aria-label="Example choice">
+                {['Today', 'Tomorrow', 'Next week'].map((day) => <Segment key={day} selected={day === segment} onClick={() => setSegment(day)}>{day}</Segment>)}
+              </Segmented>
+              <Segmented size="sm" aria-label="Example small choice">
+                {['Changes', 'File'].map((view) => <Segment key={view} selected={view === smallSegment} onClick={() => setSmallSegment(view)}>{view}</Segment>)}
+              </Segmented>
+            </div>
           </div>
         </Section>
         <Section title="Background task details" note="Command details for Claude Code and Codex, with a Gemini compatibility example. All data is simulated.">

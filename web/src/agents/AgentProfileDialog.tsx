@@ -4,6 +4,7 @@ import { Maximize2, Minimize2 } from 'lucide-react'
 import { HarnessLabel, harnessName, type Harness } from '../components/HarnessIcon'
 import { Pick, Row, plain } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
 import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
@@ -162,16 +163,13 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 <Row label="Harness">
                   {profile ? <HarnessLabel harness={draft.harness} /> : <>
                     <span className={harnesses.length > 3 ? undefined : 'sm:hidden'}><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessName(h)])} onChange={(h) => chooseHarness(h as Harness)} /></span>
-                    <div role="radiogroup" aria-label="Harness" className={`hidden items-center rounded-lg border border-border bg-background p-0.5 ${harnesses.length > 3 ? '' : 'sm:inline-flex'}`}>
+                    <Segmented aria-label="Harness" className={cn('hidden', harnesses.length <= 3 && 'sm:inline-flex')}>
                       {harnesses.map((harness) => (
-                        <label key={harness} className="relative cursor-pointer">
-                          <input type="radio" name="harness" className="peer absolute inset-0 size-full cursor-pointer opacity-0" value={harness} checked={draft.harness === harness} onChange={() => chooseHarness(harness)} />
-                          <span className="flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground peer-checked:bg-elevated peer-checked:text-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-foreground">
-                            <HarnessLabel harness={harness} />
-                          </span>
-                        </label>
+                        <Segment key={harness} selected={draft.harness === harness} onClick={() => chooseHarness(harness)}>
+                          <HarnessLabel harness={harness} />
+                        </Segment>
                       ))}
-                    </div>
+                    </Segmented>
                   </>}
               </Row>
               <Row label="Model">

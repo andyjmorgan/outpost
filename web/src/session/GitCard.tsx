@@ -115,7 +115,7 @@ function Card({ activity: a, status, command, output, truncated, cwd, onCommit }
           <button type="button" className={press} onClick={() => onCommit(a.sha!, a.subject, cwd)} aria-label={`${a.label} ${a.sha!.slice(0, 7)}: ${a.subject ?? ''}`.trim()}>
             {Body}
           </button>
-          <button type="button" aria-label="Command and output" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="grid w-9 shrink-0 cursor-pointer place-items-center self-stretch rounded-r-lg border-l border-border/60 text-faint-foreground hover:bg-elevated/70">
+          <button type="button" aria-label="Command and output" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="grid w-9 shrink-0 cursor-pointer place-items-center self-stretch rounded-r-lg border-l border-border/60 text-muted-foreground hover:bg-elevated/70">
             <ChevronRight className={cn('size-3 transition-transform', open && 'rotate-90')} />
           </button>
         </div>

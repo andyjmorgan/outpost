@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { addDays, format } from 'date-fns'
-import { Check } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { Input } from '../ui/components/input'
+import { Segment, Segmented } from '../ui/components/segmented'
 import { cn } from '../lib'
 import { tomorrowMorning } from './reminders'
 
@@ -38,17 +38,9 @@ export function ReminderDialog({ title, initial, onSet, onClose }: {
             <DialogDescription className="truncate" title={title}>{title}</DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
-            <div role="group" aria-label="Day" className="grid grid-cols-3 gap-1.5">
-              {quick.map(([d, label]) => {
-                const chosen = day(d) === date
-                return (
-                  <Button key={label} type="button" variant={chosen ? 'primary' : 'outline'} aria-pressed={chosen} className="min-w-0 px-1" onClick={() => setDate(day(d))}>
-                    {chosen && <Check />}
-                    {label}
-                  </Button>
-                )
-              })}
-            </div>
+            <Segmented wide aria-label="Day">
+              {quick.map(([d, label]) => <Segment key={label} selected={day(d) === date} onClick={() => setDate(day(d))}>{label}</Segment>)}
+            </Segmented>
             <div className="grid grid-cols-[1fr_7rem] gap-2">
               <label className="space-y-1 text-xs text-muted-foreground">
                 Date

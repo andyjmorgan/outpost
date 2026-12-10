@@ -2244,7 +2244,7 @@ for (const engine of engines) {
       await gallery.getByRole('button', { name: 'Add an agent', exact: true }).click()
       await dialog.getByLabel('Name', { exact: true }).fill('Scout')
       await dialog.getByLabel('Job', { exact: true }).fill('Build monitor')
-      await dialog.getByRole('radio', { name: 'Claude Code' }).check()
+      await dialog.getByRole('button', { name: 'Claude Code', exact: true }).click()
       const prompt = dialog.getByRole('textbox', { name: 'Standing prompt' })
       const longPrompt = '  Review failing builds.\n\n' + 'Keep the original indentation.\n'.repeat(500)
       await dialog.getByRole('button', { name: 'Expand' }).click()
