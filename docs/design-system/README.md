@@ -15,6 +15,8 @@ them. The code follows them, and the next export should carry them:
 - A count badge for counts on icons ([components/CountBadge.md](components/CountBadge.md)).
 - Shadows come in three steps, by kind of floating layer.
 - Backdrops come in two strengths, 30% and 60%.
+- The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px
+  and 8px for small) (2026-12-10).
 - Below 12px there are four type sizes (11.5px, 11px, 10px and 9px), small labels are in sentence case, and no corner is
   smaller than 4px (2026-12-10).
 
