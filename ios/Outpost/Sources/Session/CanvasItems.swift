@@ -305,7 +305,6 @@ struct UserMessageView: View {
     /// A session_send block on the incoming side, named so it is not the person.
     @ViewBuilder private func agentRow(_ agent: AgentMessage) -> some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
-        let address = [agent.session, agent.machine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let spoken = "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)"
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
@@ -315,15 +314,14 @@ struct UserMessageView: View {
                     if agent.mcp, let from = agent.from, !from.isEmpty {
                         Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
                     }
+                    if !agent.mcp, let machine = agent.machine, !machine.isEmpty {
+                        Text(verbatim: machine)
+                            .opFont(.mono)
+                            .foregroundStyle(c.mutedForeground)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                     if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
-                }
-                if !address.isEmpty {
-                    Text(verbatim: address)
-                        .opFont(.monoCode)
-                        .foregroundStyle(c.mutedForeground)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.leading, 24)
                 }
                 if !agent.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(verbatim: agent.body)
