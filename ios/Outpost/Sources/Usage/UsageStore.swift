@@ -102,9 +102,10 @@ final class UsageStore {
             case .codex: info.host?.codex
             case .gemini: info.host?.antigravity
             case .grok: grok ? info.host?.grok : nil
+            case .opencode: info.host?.opencode
             }
             guard let tool, !tool.version.isEmpty else { continue }
-            let profiles: [String?] = [nil] + (harness == .gemini || harness == .grok ? [] : (tool.profiles ?? []).map { Optional($0) })
+            let profiles: [String?] = [nil] + (harness == .gemini || harness == .grok || harness == .opencode ? [] : (tool.profiles ?? []).map { Optional($0) })
             for profile in profiles {
                 guard let usage = try? await conn.call(HostMethods.usageRead,
                     HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),

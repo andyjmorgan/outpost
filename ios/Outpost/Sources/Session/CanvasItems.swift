@@ -21,6 +21,8 @@ struct AgentSender: Equatable {
         case "claude": "HarnessClaude"
         case "codex": "HarnessCodex"
         case "antigravity": "HarnessGemini"
+        case "grok": "HarnessGrok"
+        case "opencode": "HarnessOpenCode"
         default: nil
         }
     }
