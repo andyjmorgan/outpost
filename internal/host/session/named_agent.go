@@ -18,6 +18,9 @@ type AgentSettings struct {
 	Mode      string  `json:"mode,omitempty"`
 	Plan      *bool   `json:"plan,omitempty"`
 	Model     *string `json:"model,omitempty"`
+	// StartMode is the mode a new agent gets when Mode is empty; an agent that exists keeps its
+	// own. Empty is Ask.
+	StartMode string `json:"-"`
 }
 
 type AgentDocument struct {
@@ -69,7 +72,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		if settings.Revision != "" {
 			return nil, errf("not_found", "this agent no longer exists")
 		}
-		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: ModeAsk, Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
+		sess = &Session{ID: id, Harness: settings.Harness, Cwd: cwd, Mode: cmp.Or(settings.StartMode, ModeAsk), Status: StatusIdle, CreatedAt: time.Now().UTC(), BackgroundTasks: []BackgroundTask{}, External: adapter.Capabilities().External}
 		s.seedRepositories(ctx, sess, "")
 		w.Creates = []string{id}
 	} else if sess.Agent == nil || sess.Harness != settings.Harness {

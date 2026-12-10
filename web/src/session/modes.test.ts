@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modesForHarness, resolveMode } from './modes'
+import { agentStartMode, modesForHarness, resolveMode } from './modes'
 
 describe('modesForHarness', () => {
   it('offers all modes for Claude and all except Plan for Codex', () => {
@@ -63,5 +63,23 @@ describe('resolveMode', () => {
     expect(resolveMode(legacy, 'ask')).toBeUndefined()
     expect(resolveMode(legacy, 'accept-edits')).toBeUndefined()
     expect(resolveMode(legacy, 'auto')).toBeUndefined()
+  })
+})
+
+describe('agentStartMode', () => {
+  it('starts a new agent in full access where the machine offers it', () => {
+    expect(agentStartMode(modesForHarness('claude'))?.id).toBe('full-access')
+    expect(agentStartMode(modesForHarness('codex'))?.id).toBe('full-access')
+    expect(agentStartMode(modesForHarness('antigravity', ['full-access', 'accept-edits', 'ask']))?.id).toBe('full-access')
+  })
+
+  it('falls back to the most permissive mode on offer', () => {
+    expect(agentStartMode(modesForHarness('antigravity', ['auto', 'accept-edits', 'ask']))?.id).toBe('auto')
+    expect(agentStartMode(modesForHarness('grok', ['accept-edits', 'ask']))?.id).toBe('accept-edits')
+    expect(agentStartMode(modesForHarness('grok', ['ask']))?.id).toBe('ask')
+  })
+
+  it('never starts a new agent in Plan', () => {
+    expect(agentStartMode(modesForHarness('antigravity', ['ask']))?.plan).toBeFalsy()
   })
 })

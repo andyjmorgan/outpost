@@ -269,7 +269,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.Attachment = session.AttachmentCheck(&f)
 	legacy := a.Sessions
 	svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
-	registerDefinitions(a.Router, dir, opts.Home, svc)
+	registerDefinitions(a.Router, dir, opts.Home, svc, a.harnessModes)
 	svc.Repository = a.git.Repository
 	svc.Worktree = a.git.NewWorktree
 	svc.Prepare = a.git.PrepareWorktree
@@ -405,6 +405,23 @@ func (a *Agent) probeMissing() {
 // allModes is the permission modes of a CLI that has them all, in the order clients list them.
 // Each hello gets its own copy.
 var allModes = []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+
+// harnessModes is the permission modes this machine offers for a harness, most permissive first,
+// as host.hello lists them. A harness without a list of its own offers them all, as clients take it.
+func (a *Agent) harnessModes(harness string) []wire.SessionMode {
+	h := a.Hello()
+	var t *wire.ToolVersion
+	switch harness {
+	case "antigravity":
+		t = h.Antigravity
+	case "grok":
+		t = h.Grok
+	}
+	if t != nil && len(t.PermissionModes) > 0 {
+		return t.PermissionModes
+	}
+	return slices.Clone(allModes)
+}
 
 // Hello builds host.hello.
 func (a *Agent) Hello() wire.HostHelloParams {

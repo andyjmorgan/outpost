@@ -33,7 +33,7 @@ func TestDefinitionUsesTheCompiledPromptAndAsksNobody(t *testing.T) {
 	defer func() { http.DefaultTransport = transport }()
 	root := t.TempDir()
 	router := rpc.NewRouter()
-	registerDefinitions(router, root, root, nil)
+	registerDefinitions(router, root, root, nil, nil)
 	save, _, _ := router.Lookup(wire.MethodAgentsSaveDefinition)
 	read, _, _ := router.Lookup(wire.MethodAgentsReadDefinition)
 	request := func(id, text string) *rpc.Call {
@@ -92,3 +92,26 @@ func TestDefinitionUsesTheCompiledPromptAndAsksNobody(t *testing.T) {
 type roundTripper func(*http.Request) (*http.Response, error)
 
 func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A new agent's mode, unnamed: the most permissive the machine offers for its harness and the
+// caller may give.
+func TestAgentStartMode(t *testing.T) {
+	all := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAuto, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+	noAuto := []wire.SessionMode{wire.SessionModeFullAccess, wire.SessionModeAcceptEdits, wire.SessionModeAsk}
+	for _, c := range []struct {
+		offered    []wire.SessionMode
+		fullAccess bool
+		want       string
+	}{
+		{all, true, "full-access"},
+		{all, false, "auto"},
+		{noAuto, true, "full-access"},
+		{noAuto, false, "accept-edits"},
+		{[]wire.SessionMode{wire.SessionModeFullAccess}, false, "ask"},
+		{nil, true, "ask"},
+	} {
+		if got := agentStartMode(c.offered, c.fullAccess); got != c.want {
+			t.Errorf("%v, full access %v: %q, want %q", c.offered, c.fullAccess, got, c.want)
+		}
+	}
+}

@@ -82,43 +82,46 @@ func (f *mcpFixture) stored(t *testing.T, id string) wire.AgentProfile {
 
 func (f *mcpFixture) create(t *testing.T, name string) mcptools.AgentCreated {
 	t.Helper()
-	return callTool[mcptools.AgentCreated](t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{
-		Machine: f.hostID, Name: name, Job: "Disposable test agent", Harness: "codex", Prompt: "Test fixture."})
+	return f.createIn(t, name, "")
 }
 
-// agent_create starts a named agent in the account's saved Default permissions, only as far as
-// the Outpost MCP setting allows, and Ask otherwise. The mode is stored on the agent's permanent
-// session, which its scheduled runs and wakes resume in.
-func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
+func (f *mcpFixture) createIn(t *testing.T, name, permissions string) mcptools.AgentCreated {
+	t.Helper()
+	return callTool[mcptools.AgentCreated](t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{
+		Machine: f.hostID, Name: name, Job: "Disposable test agent", Harness: "codex", Prompt: "Test fixture.", Permissions: permissions})
+}
+
+// agent_create starts a named agent in full access, which steering allows, whatever Default
+// permissions says for sessions: nobody watches an agent's scheduled runs, so one that asks
+// stalls. A mode the caller names wins. The mode is stored on the agent's permanent session,
+// which its scheduled runs and wakes resume in.
+func TestMCPAgentCreateDefaultsToFullAccess(t *testing.T) {
 	f := newMCPFixture(t)
-	f.prefs(t, `{"mcp":true,"mcpSteer":true}`)
+	f.prefs(t, `{"mcp":true,"mcpSteer":true,"defaultMode":"ask"}`)
 	f.apply(t, true)
 
-	check := func(name, want, note string) mcptools.AgentCreated {
+	check := func(name, permissions, want string) mcptools.AgentCreated {
 		t.Helper()
-		got := f.create(t, name)
-		if got.Permissions != want || (note == "") != (got.Note == "") || !strings.Contains(got.Note, note) {
-			t.Fatalf("%s: permissions %q note %q, want %q note containing %q", name, got.Permissions, got.Note, want, note)
+		got := f.createIn(t, name, permissions)
+		if got.Permissions != want || got.Note != "" {
+			t.Fatalf("%s: permissions %q note %q, want %q", name, got.Permissions, got.Note, want)
 		}
 		if stored := f.stored(t, got.SessionID); string(wire.Val(stored.Mode, "")) != want {
 			t.Fatalf("%s: stored mode %q, want %q", name, wire.Val(stored.Mode, ""), want)
 		}
 		return got
 	}
-	// Unset (the web app shows full access then, but nothing was chosen): Ask.
-	check("Unset", "ask", "")
-	// Safer saved modes are used as they are, and Ask is Ask.
-	f.prefs(t, `{"defaultMode":"auto"}`)
-	check("Auto", "auto", "")
-	f.prefs(t, `{"defaultMode":"accept-edits"}`)
-	check("Edits", "accept-edits", "")
-	f.prefs(t, `{"defaultMode":"ask"}`)
-	check("Ask", "ask", "")
+	// Explicit choices win, Ask included.
+	check("Ask", "ask", "ask")
+	check("Auto", "auto", "auto")
+	check("Edits", "accept-edits", "accept-edits")
+	if msg := toolError(t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{Machine: f.hostID, Name: "Odd", Job: "x", Harness: "codex", Prompt: "x", Permissions: "everything"}); !strings.Contains(msg, "permissions is one of") {
+		t.Fatalf("an unknown mode: %q", msg)
+	}
 
-	// Full access saved: steering is as much, so the agent gets it and keeps it for its
-	// scheduled runs.
-	f.prefs(t, `{"defaultMode":"full-access"}`)
-	full := check("Full", "full-access", "")
+	// Unasked, full access, even with Ask saved as the sessions' default; the agent keeps it for
+	// its scheduled runs.
+	full := check("Full", "", "full-access")
 	set := callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
 		Machine: f.hostID, Session: full.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
 	if set.Schedule == nil || set.NextAt == nil {
@@ -134,7 +137,7 @@ func TestMCPAgentCreateUsesTheSavedDefaultMode(t *testing.T) {
 		t.Fatalf("agent_profile mode: %+v", read)
 	}
 
-	// The preference is not consent by itself: read-only MCP still cannot create anything.
+	// Read-only MCP cannot create anything, full access or not.
 	f.prefs(t, `{"mcpSteer":false}`)
 	f.apply(t, false)
 	if msg := toolError(t, f.ctx, f.cs, "agent_create", mcptools.AgentCreateInput{Machine: f.hostID, Name: "Read-only", Job: "x", Harness: "codex", Prompt: "x"}); !strings.Contains(msg, "read-only") {
