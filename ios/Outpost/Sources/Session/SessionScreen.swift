@@ -154,6 +154,23 @@ private struct SessionContent: View {
         app.activity.rows.first { $0.hostId == model.hostId && $0.session.id == model.sessionId }
     }
 
+    /// Senders this phone can see, so a message can draw that session's own icon.
+    private var agentSenders: [String: AgentSender] {
+        var out: [String: AgentSender] = [:]
+        out.reserveCapacity(app.activity.rows.count)
+        for row in app.activity.rows where out[row.session.id] == nil {
+            let icon = row.session.agent?.iconUrl.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            out[row.session.id] = AgentSender(
+                name: row.title,
+                iconURL: URL(string: icon),
+                iconColor: row.session.agent?.iconColor,
+                named: row.session.agent != nil,
+                harness: row.session.harness.rawValue
+            )
+        }
+        return out
+    }
+
     private var isConnected: Bool {
         if case .ready = model.connection { return true }
         return false
@@ -185,6 +202,7 @@ private struct SessionContent: View {
             child = id
             show(.agents)
         } : nil)
+        .environment(\.agentSenders, agentSenders)
     }
 
     private var column: some View {

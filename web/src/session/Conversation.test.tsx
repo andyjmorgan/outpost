@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { Item } from '../outpost/sessions'
 import { Conversation } from './Conversation'
+import { SenderMarks, type SenderMark } from './senders'
 
 it('shows the counted divider once when an older host recorded overlapping compaction updates', () => {
   const first: Item = {
@@ -63,6 +64,34 @@ it('draws an agent message and an MCP message as rows, and leaves the person as 
   expect(html).toContain('When the deploy is green, write the console notes.')
   expect(html).not.toContain('&lt;agent-message')
   expect(html).not.toContain('<agent-message')
+  expect(html).toContain('>D</span>')
+  expect(html).toContain('viewBox="0 0 180 180"')
+})
+
+it('draws the sending session’s own icon', () => {
+  const msg = (id: string, text: string): Item => ({
+    id, type: 'user_message', turnId: 'turn', parentItemId: null, status: 'completed',
+    body: { text, intent: 'turn' },
+  })
+  const senders = new Map<string, SenderMark>([
+    ['ses_devops', { name: 'DevOps', harness: 'claude', agent: { iconUrl: 'https://example.com/devops.svg', iconColor: '#538ecd' } }],
+    ['ses_release', { name: 'Release', harness: 'codex' }],
+  ])
+  const html = renderToStaticMarkup(
+    <SenderMarks.Provider value={senders}>
+      <Conversation
+        items={[
+          msg('named', '<agent-message from="DevOps" session="ses_devops" machine="minigpu">\nShipped.\n</agent-message>'),
+          msg('plain', '<agent-message from="Release" session="ses_release" machine="studio-mac">\nNotes are up.\n</agent-message>'),
+          msg('gone', '<agent-message from="Navi" session="ses_missing" machine="minigpu">\nHolding.\n</agent-message>'),
+        ]}
+        turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}}
+      />
+    </SenderMarks.Provider>,
+  )
+  expect(html).toContain('src="https://example.com/devops.svg"')
+  expect(html).toContain('src="/harness/openai.svg"')
+  expect(html).toContain('>N</span>')
 })
 
 it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {

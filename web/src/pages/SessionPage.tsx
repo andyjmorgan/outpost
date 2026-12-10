@@ -23,6 +23,7 @@ import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
+import { SessionSenders } from '../session/senders'
 import { ForkDialog } from '../session/ForkDialog'
 import { Agents } from '../session/Agents'
 import { AgentNavigation, taskCard, type AgentSelection } from '../session/SubagentCard'
@@ -523,6 +524,7 @@ function SessionPage() {
     )
   }
   return (
+    <SessionSenders rows={activity.rows}>
     <AgentNavigation.Provider value={{open:openChild,childControls,selected:selected?.item.id,linked:work.linked,harness:session?.harness,stop:canSteer ? stopChild : undefined}}>
     <div className="flex min-h-0 flex-1">
     <div className="flex min-w-0 flex-1 flex-col">
@@ -916,5 +918,6 @@ function SessionPage() {
       {!desktop && child}
     </div>
     </AgentNavigation.Provider>
+    </SessionSenders>
   )
 }
