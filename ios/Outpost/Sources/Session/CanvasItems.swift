@@ -292,8 +292,10 @@ struct UserMessageView: View {
                         .padding(.top, 2)
                 }
             }
-            .padding(.trailing, 12)
-            .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1) }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
+            .opBorder(c.border, radius: OPRadius.md)
             .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
             HStack(spacing: 8) {
                 if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }

@@ -626,7 +626,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         const title = agent.from || (mcp ? 'MCP' : 'Agent')
         return (
           <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
-            <div className="max-w-[85%] border-r border-border pr-3">
+            <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
               <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
                 {mcp ? <McpMark className="size-4 shrink-0" /> : <Bot className="size-4 shrink-0" />}
                 <span className="font-medium text-foreground">{title}</span>

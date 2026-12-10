@@ -53,6 +53,7 @@ it('draws an agent message and an MCP message as rows, and leaves the person as 
     />,
   )
   expect(html.match(/data-agent-message[^>]*items-end/g)).toHaveLength(2)
+  expect(html.match(/data-agent-message[\s\S]*?bg-elevated/g)).toHaveLength(2)
   expect(html).toContain('DevOps')
   expect(html).toContain('Reply')
   expect(html).toContain('ses_0194a7c2e81b · studio-mac')
