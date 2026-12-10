@@ -14,7 +14,7 @@ While the page is visible, the web console checks your online machines for readi
 
 Gemini uses the account signed in to Antigravity CLI. Its usage separates Gemini quotas from partner-model quotas. These pools can have different limits and reset times.
 
-Grok reports one weekly plan window when available. With host v0.1.442 or later, the same interactive Grok sign-in on several machines shares one usage row. An API-key account without a plan window has no subscription reading. Grok usage appears in the web console and desktop app.
+Grok reports one weekly plan window when available. With host v0.1.442 or later, the same interactive Grok sign-in on several machines shares one usage row. An API-key account without a plan window has no subscription reading. Grok usage appears in the web console, desktop app and supporting native iOS builds.
 
 ## Use another subscription on the same machine
 
@@ -34,11 +34,17 @@ CLAUDE_CONFIG_DIR="$state_dir/profiles/claude/Work" claude auth login
 
 Restart the Outpost host after adding a directory. Choose **Subscription** when starting a session on web or iOS. The host uses that sign-in for the model list, usage, session, and forks. Keep the directory name when resuming existing sessions. MCP clients can discover names with `machines_list` and pass `profile` to `session_start`.
 
+## Choose a default coding agent
+
+In **Preferences → New sessions start with**, set **Agent** to your preferred coding tool or **Most headroom**. Updated clients offer all available tools, including OpenCode when enabled in Labs. If the selected machine lacks your saved choice, Outpost falls back to the same selection used by Most headroom. Check the choice before starting.
+
+OpenCode has no subscription reading. It does not outrank a tool with reported allowance when Outpost selects by headroom.
+
 ## Delegate new work by headroom
 
 In **Preferences**, find **New sessions start with** and set **Agent** to **Most headroom**. On web and iOS, Outpost compares Claude Code and Codex subscription profiles with the native Gemini quota on the selected machine. For Gemini it uses the lower of the remaining five-hour and weekly allowances. When Gemini wins, the picker selects your last native Gemini model if available, or another native model from the machine. You can change the model before starting.
 
-The web console and desktop app also include Grok when the machine offers it, using its reported plan allowance.
+The web console, desktop app and supporting native iOS builds also include Grok when the machine offers it, using its reported plan allowance.
 
 Outpost compares each subscription’s fullest account-wide usage window. For example, if Claude is 20% through its five-hour allowance but 80% through its weekly allowance, its tightest window has 20% left. If Codex has at least 45% left in each window, Outpost selects Codex. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
 

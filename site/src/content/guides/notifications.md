@@ -60,7 +60,7 @@ If an app crashes, sleeps or loses its network, its status expires within 45 sec
 
 ## Ask an agent to notify you
 
-Ask a named agent to tell you when it needs attention or when a job is done. It sends a note with `notify_operator` and chooses one of two kinds: a note that needs you (`steer`, the default) or a note for your information (`info`). Outpost shows the note where you are:
+Ask an agent in any Outpost coding session to tell you when it needs attention or when a job is done. When `notify_operator` is available, the agent uses it for the note. Named agents use it too. It chooses one of two kinds: a note that needs you (`steer`, the default) or a note for your information (`info`). Outpost shows the note where you are:
 
 | You are | A note that needs you | A note for your information |
 | --- | --- | --- |

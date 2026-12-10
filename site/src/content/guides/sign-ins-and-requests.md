@@ -14,7 +14,7 @@ Some tools finish at a `localhost` or `127.0.0.1` address. On your phone, that a
 
 ## Sign in to an MCP server
 
-For a Claude Code session in the web console or desktop app, open **Details**, then find the server under **Tool servers**. Choose **Sign in** when offered, then **Open sign-in** or **Copy link**. This server sign-in stays in Details; it does not add a card to the conversation.
+For a Claude Code session in the web console or desktop app, open **Details**, then find the server under **Tool servers**. Choose **Sign in** when offered, then **Open** or the copy button labelled **Copy link**. This server sign-in stays in Details; it does not add a card to the conversation.
 
 If signing in on another device ends at a localhost address, paste that final address into the callback field in Details and choose **Finish**. When the server’s sign-in ends on the provider’s site instead, return to Details and choose **Reconnect** when offered.
 

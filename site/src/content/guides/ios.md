@@ -95,6 +95,16 @@ When starting a session, search the repository and branch pickers instead of scr
 
 Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
 
+## Organize work on iOS
+
+On a supporting build, press and hold an ordinary session in Activity to **Pin to top**, **Flag**, set a reminder or **Fork…**. Available actions depend on the session and your access. Use **Flagged only** in the filter panel to find marked work. Pins and flags stay on this device.
+
+A reminder brings you back to a conversation; it does not start an agent turn. Keep the host online to deliver it. See [reminders](/docs/web-console/#set-a-reminder-for-yourself) and [session forks](/docs/session-canvas/) for their behavior and limits.
+
+Open **Triggers** to inspect [schedules and pending wakes](/docs/agents/#see-what-will-run). Supporting builds can edit or pause a schedule and cancel a wake there.
+
+If the agent picker offers Grok, you can start sessions and named agents with it. First [install and sign in to Grok on the host](/docs/grok/). If these controls are missing, check your installed iOS build; updating the host alone does not update the app.
+
 ## Inspect a background task
 
 Open a task from the session’s task controls to read its command, status and retained output. Stop appears for a running task the coding tool can stop separately. See [background task details and their limits](/docs/tasks-and-subagents/#inspect-a-background-command).
@@ -109,7 +119,7 @@ Updated native builds report when Outpost is in the foreground and give up that 
 
 While the iOS app is in front, automatic session alerts stay quiet across your account. Unlike updated web and desktop apps, iOS does not yet report which individual requests it displayed, so the 10-second display check and later unanswered-request reminder do not apply while it is active. Notes sent by an agent can appear as banners over the native app. See [how Outpost routes notifications](/docs/notifications/) for older-build limits.
 
-A named agent can use `notify_operator` to send you a note. While you use Outpost in a browser or the desktop app, the note appears there and your phone can stay quiet; otherwise it reaches your registered installations. See [how notes from an agent are routed](/docs/notifications/#ask-an-agent-to-notify-you). A note may include a short message of up to 200 characters, which the relay receives, and Apple too when the note is sent to a phone. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
+An agent with `notify_operator` can send you a note. While you use Outpost in a browser or the desktop app, the note appears there and your phone can stay quiet; otherwise it reaches your registered installations. See [how notes from an agent are routed](/docs/notifications/#ask-an-agent-to-notify-you). A note may include a short message of up to 200 characters, which the relay receives, and Apple too when the note is sent to a phone. Without a message, the alert says “Your Outpost agent needs your attention.” Keep private information out of notification text.
 
 <span id="native-client-protocol"></span>
 
