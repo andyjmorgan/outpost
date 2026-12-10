@@ -3,18 +3,19 @@ title: Keep Outpost and your coding tools up to date
 nav: Software updates
 group: Manage machines
 order: 10
-description: Update Claude Code, Codex or Gemini on a connected machine and check how the Outpost host and desktop app receive updates.
+description: Update coding tools on a connected machine and check how the Outpost host and desktop app receive updates.
 ---
 
 <span id="update-claude-code-or-codex"></span>
+<span id="update-claude-code-codex-or-gemini"></span>
 
-## Update Claude Code, Codex or Gemini
+## Update your coding tools
 
-Open **Machines** and select an online host. Find Claude Code, Codex or Gemini in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
+Open **Machines** and select an online host. Find Claude Code, Codex, Gemini or Grok in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
 
-The selected machine runs the CLI’s own updater (`claude update`, `codex update` or `agy update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update` or `grok update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini is missing from this list, update the Outpost host and client. The installed version remains visible when the release service cannot be reached.
+If Gemini or Grok is missing from this list, update the Outpost host and client. Grok also needs an [enabled server and compatible CLI](/docs/grok/). The installed version remains visible when the release service cannot be reached.
 
 ## How automatic host updates work
 
@@ -33,6 +34,10 @@ The desktop app checks for newer releases and asks before installing one. These 
 Reload an old browser tab, or update your desktop or iOS app. The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
 
 If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
+
+## If a Claude session keeps showing Starting
+
+On older hosts, sending a slash command such as `/btw` during a running turn could leave later messages queued behind a turn that never starts. Host v0.1.475 fixes this. Update the host, stop any stuck turn, then choose [Reload harness](/docs/web-console/#reload-after-configuration-changes) once it is idle. Check pending work before resending an instruction.
 
 ## Use Gemini with approvals
 
