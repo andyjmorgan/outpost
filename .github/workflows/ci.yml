@@ -5,6 +5,9 @@
 name: ci
 
 on:
+  # Also lets a maintainer validate a branch when a pull request cannot be opened. With no
+  # comparison base the changes job runs every check; only pushes to main can publish.
+  workflow_dispatch:
   pull_request:
     # Site changes still start this workflow. The app jobs skip, but branch protection
     # requires those check names to be reported. Push to main stays ignored below.
@@ -309,7 +312,9 @@ jobs:
     # The client against the real server and agent: for a change to either side.
     needs: web
     if: needs.web.result == 'success'
-    runs-on: ubuntu-latest
+    # Playwright's system dependencies are available on 24.04; the 26.04 runner image
+    # currently lacks several font packages required by install --with-deps.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

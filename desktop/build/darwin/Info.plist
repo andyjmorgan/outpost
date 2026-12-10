@@ -24,6 +24,16 @@
     <string>public.app-category.developer-tools</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>SUFeedURL</key>
+    <string>https://pub-12769504ce7540c8a369a16dce87dfe8.r2.dev/desktop/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>nLjHpUpxtsueePZ3FUWsGU6/cDJM41LolO3bcqRmAf0=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>21600</integer>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
     <!-- The window loads the app's own loopback server (http://127.0.0.1:47615). -->
     <key>NSAppTransportSecurity</key>
     <dict>

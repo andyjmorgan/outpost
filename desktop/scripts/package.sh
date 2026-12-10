@@ -61,24 +61,39 @@ native() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else pri
 
 case "$target" in
 darwin)
+  scripts/sparkle.sh
+  flags=(-tags production,sparkle -trimpath -buildvcs=false)
   for arch in amd64 arm64; do
     CGO_ENABLED=1 GOOS=darwin GOARCH=$arch MACOSX_DEPLOYMENT_TARGET=12.0 \
-      CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 \
+      CGO_CFLAGS=-mmacosx-version-min=12.0 \
+      CGO_LDFLAGS="-mmacosx-version-min=12.0 -Wl,-rpath,@executable_path/../Frameworks" \
       go build "${flags[@]}" -ldflags "$ldflags" -o "bin/outpost-desktop-$arch" .
   done
   lipo -create -output bin/outpost-desktop bin/outpost-desktop-amd64 bin/outpost-desktop-arm64
   app=bin/Outpost.app
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  mkdir -p "$app/Contents/Frameworks"
+  cp -R .sparkle/Sparkle.framework "$app/Contents/Frameworks/"
+  cp .sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
   cp bin/outpost-desktop "$app/Contents/MacOS/"
   cp build/darwin/icons.icns "$app/Contents/Resources/"
   sub build/darwin/Info.plist > "$app/Contents/Info.plist"
   xattr -cr "$app"
+  # Outpost is not sandboxed and does not use Sparkle's XPC services. Its installer helpers
+  # still need signing, inside out, before the enclosing framework and application.
+  framework="$app/Contents/Frameworks/Sparkle.framework"
+  rm -rf "$framework/Versions/B/XPCServices" "$framework/XPCServices"
   if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
     # Developer ID, with the hardened runtime and a secure timestamp: what notarization needs.
+    for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework"; do
+      codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$code"
+    done
     codesign --force --options runtime --timestamp --sign "$MACOS_SIGN_IDENTITY" "$app"
   else
     # Ad hoc: Gatekeeper still warns, but Apple silicon refuses to run an unsigned binary at all.
-    codesign --force --deep --sign - "$app"
+    for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework" "$app"; do
+      codesign --force --sign - "$code"
+    done
   fi
   codesign --verify --deep --strict "$app"
   zip=$out/Outpost-$version-macos-universal.zip

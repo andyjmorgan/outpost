@@ -74,9 +74,13 @@ Select an alert to open its session, then review and answer the request. With de
 
 ## Update the app
 
-Outpost checks for a newer release every few hours. When there is one, the tray menu shows **Update to v0.1.N…** and you get one notification. Nothing installs until you choose to update. Outpost checks the release's signature first. On macOS it opens the new disk image: drag Outpost onto Applications. On Windows it runs the installer. A Linux AppImage replaces itself and restarts; a `.deb` or `.rpm` opens in your software installer. You can also install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop).
+Outpost checks for a newer release every few hours and verifies its signature before installing it.
 
-**Check for updates…** stays in the tray menu even while **Update to v0.1.N…** is shown. Both actions check the latest release again, as does choosing to download from an open confirmation, so an older offer does not make you update twice.
+On macOS, Sparkle offers the update, installs it and relaunches Outpost. Choose **Outpost → Check for Updates…** to check immediately; the tray menu has the same command. Sparkle also lets you skip a release or come back later. Older copies that still open a disk image need one final install by dragging Outpost onto Applications; subsequent updates use Sparkle.
+
+On Windows and Linux, the tray menu shows **Update to v0.1.N…** and you get one notification. Nothing installs until you choose to update. Windows runs the installer. A Linux AppImage replaces itself and restarts; a `.deb` or `.rpm` opens in your software installer. You can also install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop).
+
+On Windows and Linux, **Check for updates…** stays in the tray menu even while **Update to v0.1.N…** is shown. Both actions check the latest release again, as does choosing to download from an open confirmation, so an older offer does not make you update twice.
 
 Desktop releases use tags such as `desktop-v0.1.N`. GitHub’s **Latest** release is for host agents, so use the desktop list to find app updates.
 
