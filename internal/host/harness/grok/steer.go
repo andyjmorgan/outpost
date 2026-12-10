@@ -342,9 +342,14 @@ func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure)
 	}
 }
 
+// notice adds a line to the conversation. One with no level is plain: muted, with no icon.
 func (f *flavour) notice(s *acp.State, text, level string) {
+	body := object{"text": text, "tone": "muted"}
+	if level != "" {
+		body = object{"text": text, "level": level}
+	}
 	s.FinishText()
-	s.Item("notice:"+wire.NewUUID(), "", "notice", session.ItemCompleted, object{"text": text, "level": level})
+	s.Item("notice:"+wire.NewUUID(), "", "notice", session.ItemCompleted, body)
 }
 
 // sum is two turns' usage as one. Either may be nil.

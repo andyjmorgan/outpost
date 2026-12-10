@@ -446,3 +446,24 @@ func TestFork(t *testing.T) {
 		t.Fatal("fork is not offered")
 	}
 }
+
+// Grok folds what it noted into its memory between turns. A run that changed memory is one plain
+// line; one with nothing to do is not shown; neither is anything Outpost has no control for.
+func TestDreamIsOneNotice(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Mode: session.ModeAsk}) // the fixture fails on an unknown shape
+	var notices []string
+	for _, word := range []string{"dream", "dream-idle", "report"} {
+		if err := rt.StartTurn(session.TurnInput{Text: word}); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range through(t, rt, turnEnd) { // with what came since the turn before
+
+			if e.Item != nil && e.Item.Type == "notice" {
+				notices = append(notices, e.Item.Status+" "+string(e.Item.Body))
+			}
+		}
+	}
+	if want := []string{`completed {"text":"Memory updated","tone":"muted"}`}; !slices.Equal(notices, want) {
+		t.Fatalf("notices: %q", notices)
+	}
+}

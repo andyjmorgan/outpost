@@ -683,6 +683,15 @@ for line in sys.stdin:
             note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window", no_estimate=True)
             note("auto_compact_completed", tokens_before=30531, tokens_after=9000, elapsed_ms=8648, summary_preview=None)
             finish(id)
+        elif word in ("dream", "dream-idle"):
+            # Dream runs once the turn is over. As recorded from Grok 2.0.15: the count is 0 even
+            # when a note was folded in, and a run with nothing to do never says it started.
+            text("ok")
+            finish(id)
+            note("memory_dream_queued")
+            if word == "dream":
+                note("memory_dream_started", observation_count=0)
+            note("memory_dream_completed", result="completed" if word == "dream" else "no work")
         elif word == "compact-cut":
             held = id
             note("auto_compact_started", tokens_used=30531, context_window=256000, percentage=12, reason="Compacting to fit the context window")

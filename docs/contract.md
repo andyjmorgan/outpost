@@ -836,6 +836,11 @@ session on it.
 - `auto_compact_started` and `auto_compact_completed` are a `compaction` item with the context size
   before and after. `retry_state` is one `notice` item that stays `running` while Grok tries its
   model again, and closes when the turn goes on, fails or is stopped.
+- `memory_dream_queued`, `memory_dream_started` and `memory_dream_completed` are Grok folding what
+  it noted into its memory (Dream), between turns or for `/dream`. Only the last is shown, and only
+  when its `result` is `completed`: a muted `notice`, "Memory updated", in the last turn. `result` is
+  one word with no counts (`no work` when there was nothing to fold in), and `observation_count` has
+  been 0 even when a note was folded in.
 - A fork is `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}`, then `session/resume` of the
   session it names. It copies the whole conversation, so only the latest turn can be forked.
 - Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
