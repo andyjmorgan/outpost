@@ -179,7 +179,7 @@ export function Agents({
           there were) and background tasks. Each half opens the panel on its own tab. */}
       <div
         data-testid="agents-pill"
-        className={cn('absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-full border bg-card text-[11px] font-medium shadow-lg', failure ? 'border-danger' : 'border-border')}
+        className={cn('absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-stretch divide-x divide-border overflow-hidden rounded-lg border bg-card text-[11px] font-medium shadow-lg', failure ? 'border-danger' : 'border-border')}
       >
         {totalAgents > 0 && (
           <button

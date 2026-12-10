@@ -67,7 +67,7 @@ function RowMenu({ name, isDir, actions, onRename, onDelete, onDownload }: {
         <button
           type="button"
           aria-label={`More for ${name}`}
-          className="list-row-action grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-faint-foreground hover:text-foreground data-[state=open]:!opacity-100 data-[state=open]:text-foreground md:size-6"
+          className="list-row-action grid size-9 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground data-[state=open]:!opacity-100 data-[state=open]:text-foreground md:size-6"
         >
           <Ellipsis className="size-3.5" />
         </button>

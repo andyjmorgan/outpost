@@ -290,8 +290,9 @@ function QueuedMenu({ className, sendNow, remove }: { className: string; sendNow
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="iconSm"
           aria-label="Queued message actions"
           title="More"
           className={className}
@@ -303,8 +304,8 @@ function QueuedMenu({ className, sendNow, remove }: { className: string; sendNow
             if (touch.current) setOpen((o) => !o)
           }}
         >
-          <MoreHorizontal className="size-3" />
-        </button>
+          <MoreHorizontal />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-0 text-xs">
         <DropdownMenuItem className="py-1 text-xs" onSelect={sendNow}>
@@ -338,13 +339,12 @@ function MessageMeta({
   // A copy the browser refuses says nothing.
   const { copied, copy } = useCopy(1500)
   const when = at ? clockOf(at) : null
-  const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
-  // As quiet as the time beside them, with the same small icon as the menu's.
-  const action = '-m-1 text-faint-foreground [&_svg]:size-3'
+  // The time beside them is a hint and fainter; these are controls.
+  const action = '-m-1 [&_svg]:size-3'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
-      {queued && <QueuedMenu className={cn(button, 'mr-2')} sendNow={queued.sendNow} remove={queued.remove} />}
+      {queued && <QueuedMenu className={cn(action, 'mr-2')} sendNow={queued.sendNow} remove={queued.remove} />}
       {when && (
         <time dateTime={at!} title={when.full} className="font-mono">
           {when.short}

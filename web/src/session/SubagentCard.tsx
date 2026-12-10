@@ -127,7 +127,7 @@ export function SubagentCard({
       data-shape="subagent"
       data-status={live.status}
       className={cn(
-        'group relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-lg border border-border-strong bg-card px-3 py-2.5 hover:border-accent/65',
+        'group relative isolate grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1 rounded-lg border border-border-strong bg-card px-3 py-2.5 hover:bg-elevated',
         nav.selected === item.id && 'border-accent',
       )}
     >

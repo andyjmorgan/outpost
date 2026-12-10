@@ -306,7 +306,7 @@ export function SubagentCanvas({
                   type="button"
                   onClick={() => unattach(new Set([a.id]))}
                   aria-label={'Remove ' + a.name}
-                  className="absolute -right-1 -top-1 rounded-full bg-card"
+                  className="absolute -right-1 -top-1 rounded-md bg-card"
                 >
                   <X className="size-3" />
                 </button>

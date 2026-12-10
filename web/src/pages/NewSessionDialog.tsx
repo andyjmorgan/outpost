@@ -768,7 +768,7 @@ export function NewSessionDialog({
                       aria-label="Agent"
                       aria-describedby="new-session-agent-usage"
                       disabled={!info || offered.length === 0}
-                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-0.5 pl-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-0.5 pl-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {usable && <HarnessGlyph harness={harness.id} px={16} />}
                       <span className="truncate">{harnessId && info ? harness.name : "Choose agent"}</span>
@@ -1008,7 +1008,7 @@ export function NewSessionDialog({
                           aria-label={`Remove ${a.name}`}
                           disabled={busy}
                           onClick={() => unattach(new Set([a.id]))}
-                          className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                          className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground"
                         >
                           <X className="size-2.5" />
                         </button>

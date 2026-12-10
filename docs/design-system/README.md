@@ -15,6 +15,12 @@ them. The code follows them, and the next export should carry them:
 - A count badge for counts on icons ([components/CountBadge.md](components/CountBadge.md)).
 - Shadows come in three steps, by kind of floating layer.
 - Backdrops come in two strengths, 30% and 60%.
+- A segmented control for a choice of one from a few ([components/Segmented.md](components/Segmented.md))
+  (2026-12-10).
+- No button is fully round: the ones floating over a conversation and the remove mark on a thumbnail take
+  the standard corners (2026-12-10).
+- The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px
+  and 8px for small) (2026-12-10).
 - Below 12px there are four type sizes (11.5px, 11px, 10px and 9px), small labels are in sentence case, and no corner is
   smaller than 4px (2026-12-10).
 
@@ -40,8 +46,8 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 
 - The palette is Boring: plain black and white. Zinc neutrals on white in Boring light, neutrals on true black in Boring dark. These are the only two themes.
 - Page ground is `background`. Raise lists, dialogs, menus and settings groups on `card`. Use `elevated` for input fills, button fills and hover. The sidebar sits on `sidebar`.
-- Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only. Every text colour reaches 4.5:1 on `background`, `card`, `elevated` and `sidebar` in both themes.
-- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else.
+- Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only; a time beside a message and a side note such as "No output." count as hints. A control is never faint, however small. Every text colour reaches 4.5:1 on `background`, `card`, `elevated` and `sidebar` in both themes.
+- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else. Hover never turns a border sage: a card or row under the pointer takes an `elevated` fill.
 - Status hues (`success`, `warning`, `danger`, `info`) are saturated against the neutral ground. Never let colour carry a state alone: pair it with a dot and a word (StatusPill) or an icon (Callout).
 - Tinted fills are the status colour at 10% (icon tiles) or 5% with a 20% border (callouts).
 - Code sits on `code` in `code-foreground`. Syntax uses `plum` for keywords, `info` for names, `success` for strings and `danger` for deletions.
@@ -60,7 +66,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 
 ## Density and shape
 
-- Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round. Nothing has a corner smaller than 4px.
+- Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round; a button never is, even one floating over content. Nothing has a corner smaller than 4px.
 - Buttons are 28px tall, 24px small. Inputs are 32px. Icons are 14px and control text is 13px.
 - Below 768px, rows, fields and menu items are 44px tall so a thumb can hit them. Buttons keep their size. From 768px up, fields and rows are 32px. A field's text is 13px at every width; it is not enlarged on phones (the page asks the browser not to zoom on focus).
 - Buttons are quiet: a `border` hairline and a very subtle `elevated` fill. No coloured outlines and no solid colour fills. Only the text colour says primary (`accent`) or destructive (`danger`).
@@ -69,7 +75,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - Forms are settings lists: a label, its value, a hairline. A field gets a box of its own only when it is somewhere to write at length.
 - A step in a conversation is a row down a rule, not a card. Cards are for containers and for things waiting on you.
 - Spacing follows a 4px step. `space-2` is the default gap, `space-4` pads dialog bodies and settings rows, `space-5` pads list rows.
-- Edges are 1px `border` hairlines. Shadows are for floating layers only; nothing on the page itself casts one. There are three steps: `shadow-sm` for tooltips, `shadow-lg` for popovers and floating round buttons, `shadow-2xl` for dialogs, sheets, menus, panels and toasts.
+- Edges are 1px `border` hairlines. Shadows are for floating layers only; nothing on the page itself casts one. There are three steps: `shadow-sm` for tooltips, `shadow-lg` for popovers and buttons that float over content, `shadow-2xl` for dialogs, sheets, menus, panels and toasts.
 
 ## States and motion
 
@@ -98,4 +104,4 @@ One note per component is in [components/](components/). Each names its source f
 - Fonts are the five TTF files committed for the iOS app; the web app loads the same faces from `@fontsource`.
 - Not copied: third-party marks (`web/public/harness`, `web/public/brand/google-g.png`, iOS provider and Simple Icons sets), app icon PNG sets, screenshots under `docs/` and `site/`.
 - The icon-first, one-word label rule is newer than the code, which still has many two and three word button labels.
-- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), CountBadge (`web/src/components/CountBadge.tsx`, added here), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).
+- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), Segmented (`ui/components/segmented.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), CountBadge (`web/src/components/CountBadge.tsx`, added here), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).
