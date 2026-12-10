@@ -7,6 +7,48 @@ extension SessionItem {
     func text(_ key: String) -> String? { body[key]?.stringValue }
 }
 
+/// A session this phone can see, enough to draw the icon on a message it sent.
+struct AgentSender: Equatable {
+    var name: String
+    var iconURL: URL?
+    var iconColor: String?
+    /// A named agent has its own mark. A plain session uses its harness.
+    var named: Bool
+    var harness: String
+
+    var harnessAsset: String? {
+        switch harness {
+        case "claude": "HarnessClaude"
+        case "codex": "HarnessCodex"
+        case "antigravity": "HarnessGemini"
+        default: nil
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var agentSenders: [String: AgentSender] = [:]
+}
+
+/// The sender's own mark. MCP keeps the protocol mark. An unknown sender is its initial.
+private struct AgentSenderMark: View {
+    let agent: AgentMessage
+    @Environment(\.agentSenders) private var senders
+    @Environment(\.op) private var c
+
+    var body: some View {
+        if agent.mcp {
+            OPIcon.mcp.view(size: 16).foregroundStyle(c.mutedForeground)
+        } else if let sender = agent.session.flatMap({ senders[$0] }), sender.named {
+            OPAgentIcon(name: sender.name.isEmpty ? agent.title : sender.name, url: sender.iconURL, side: 16, iconColor: sender.iconColor)
+        } else if let asset = agent.session.flatMap({ senders[$0] })?.harnessAsset {
+            Image(asset).resizable().scaledToFit().frame(width: 16, height: 16).accessibilityHidden(true)
+        } else {
+            OPAgentIcon(name: agent.title, url: nil, side: 16)
+        }
+    }
+}
+
 /// One conversation item, dispatched by type. Anything this build doesn't know draws as the Unknown fallback.
 struct CanvasItemView: View {
     let item: SessionItem
@@ -268,7 +310,7 @@ struct UserMessageView: View {
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    (agent.mcp ? OPIcon.mcp : OPIcon.bot).view(size: 16).foregroundStyle(c.mutedForeground)
+                    AgentSenderMark(agent: agent)
                     Text(agent.title).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
                     if agent.mcp, let from = agent.from, !from.isEmpty {
                         Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
