@@ -82,5 +82,6 @@ it('offers a fork where each agent can branch: Codex at any turn it names, Claud
   expect(points('codex')).toEqual(['a', 'b'])
   expect(points('claude')).toEqual(['b'])
   expect(points('grok')).toEqual(['b'])
+  expect(points('opencode')).toEqual(['b'])
   expect(points('antigravity')).toEqual([])
 })

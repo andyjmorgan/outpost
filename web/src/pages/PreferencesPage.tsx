@@ -39,8 +39,8 @@ async function applyRetentionEverywhere() {
 type DefaultAgent = NonNullable<Preferences['defaultHarness']>
 
 /** What the default agent may be: every harness offered for new work, then the most headroom. */
-export function agentOptions(grok: boolean): [DefaultAgent, string][] {
-  return [...offeredHarnesses(grok).map((h): [DefaultAgent, string] => [h, harnessName(h)]), ['lowest-usage', 'Most headroom']]
+export function agentOptions(grok: boolean, openCode = false): [DefaultAgent, string][] {
+  return [...offeredHarnesses(grok, openCode).map((h): [DefaultAgent, string] => [h, harnessName(h)]), ['lowest-usage', 'Most headroom']]
 }
 
 /**
@@ -187,7 +187,8 @@ export function PreferencesPage() {
   const account = me()
   const prefs = usePreferences()
   const grokOffered = useFeature('grok')
-  const agents = agentOptions(grokOffered)
+  const openCodeOffered = useFeature('opencode')
+  const agents = agentOptions(grokOffered, openCodeOffered)
   const agent = shownAgent(prefs.defaultHarness, agents)
   const mode = useTheme()
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))

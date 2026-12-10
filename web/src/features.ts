@@ -14,7 +14,7 @@ import { api, hasSession } from './auth'
 // that has the endpoint lists it.
 // file_actions: rename, delete, upload and download in a machine's file browser (Labs).
 // session_import: Import on a machine's page, for conversations started outside Outpost (Labs).
-export type FeatureName = 'file_actions' | 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence' | 'session_import'
+export type FeatureName = 'file_actions' | 'github' | 'grok' | 'opencode' | 'machine_levels' | 'password_signin' | 'presence' | 'session_import'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

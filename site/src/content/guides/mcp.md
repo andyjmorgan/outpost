@@ -10,7 +10,7 @@ MCP lets an agent inspect or assign work in Outpost. Agents running inside Outpo
 
 ## Use the local tools inside Outpost
 
-Claude Code, Codex and Gemini sessions receive `outpost-local` on their home machine without another sign-in. Use these tools first when they are available. They can inspect and steer sessions on the same machine, including full-access sessions. The external MCP switches below do not limit this local access.
+Claude Code, Codex, Gemini, Grok and OpenCode sessions receive `outpost-local` on their home machine without another sign-in. Use these tools first when they are available. They can inspect and steer sessions on the same machine, including full-access sessions. The external MCP switches below do not limit this local access.
 
 In a full-access session, Codex does not ask for approval on each call to Outpost’s own `outpost` and `outpost-local` servers. In any other mode it asks before a tool that acts, and reads without asking. Outpost still enforces the connection’s access settings. Other MCP servers keep their own approval settings.
 
@@ -59,7 +59,7 @@ For Gemini, `session_start` uses `agent: "antigravity"`. Older host or MCP versi
 
 ## Coordinate a team across machines
 
-Start with the [agent teamwork guide](/docs/teamwork/) to plan with a dedicated expert and give specialists ongoing jobs. Agents can coordinate across Claude Code, Codex and Gemini; the providers do not need to match.
+Start with the [agent teamwork guide](/docs/teamwork/) to plan with a dedicated expert and give specialists ongoing jobs. Agents can coordinate across Claude Code, Codex, Gemini, Grok and OpenCode; the providers do not need to match.
 
 Give the coordinating agent a full brief, including what each specialist owns and how to tell when the work is done. For example, “Have the deployment agent on the build host check the release. Once it reports the shipped version, send the version and changes to the documentation agent on my other machine.”
 

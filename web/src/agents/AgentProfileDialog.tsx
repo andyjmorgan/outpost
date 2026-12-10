@@ -28,7 +28,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab }: {
   profile?: AgentProfile
   schedule?: ScheduleState
-  machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[] }[]
+  machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[] }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   /** removedWakes are the ids of pending wakes to cancel. */
   onSave: (profile: AgentProfile, schedule?: AgentSchedule | null, removedWakes?: string[]) => void | Promise<void>
@@ -68,11 +68,12 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     return () => { live = false }
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const machine = machines.find((m) => m.id === draft.machine)
-  // Gemini and Grok are offered only on a machine that can run them, Grok only while its switch is on.
+  // Optional harnesses require a compatible machine and their server switch, where applicable.
   const grokOn = useFeature('grok')
-  const offers = (m: typeof machine, harness: Harness) => harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? grokOn && !!m?.grok : true
-  const hostModes = (harness: Harness) => harness === 'antigravity' ? machine?.geminiModes : harness === 'grok' ? machine?.grokModes : undefined
-  const harnesses = (['codex', 'claude', 'antigravity', 'grok'] as const).filter((h) => offers(machine, h))
+  const openCodeOn = useFeature('opencode')
+  const offers = (m: typeof machine, harness: Harness) => harness === 'opencode' ? openCodeOn && !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? grokOn && !!m?.grok : true
+  const hostModes = (harness: Harness) => harness === 'opencode' ? machine?.openCodeModes : harness === 'antigravity' ? machine?.geminiModes : harness === 'grok' ? machine?.grokModes : undefined
+  const harnesses = (['codex', 'claude', 'antigravity', 'grok', 'opencode'] as const).filter((h) => offers(machine, h))
   const chooseHarness = (harness: Harness) => {
     const nextModes = modesForHarness(harness, hostModes(harness))
     change({ harness, model: '', plan: draft.plan && nextModes.some((m) => m.plan) })

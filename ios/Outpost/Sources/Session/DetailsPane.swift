@@ -50,7 +50,7 @@ struct DetailsSheet: View {
             DetailsBody(details: details, phase: phase, workspace: workspace, repositories: model.session?.repositories ?? [],
                         pullRequests: model.session?.pullRequests ?? [],
                         canSignIn: model.canSteer && model.session?.harness == "claude",
-                        gemini: model.session?.harness == "antigravity",
+                        configuredServerHarness: model.session.flatMap { ["antigravity", "opencode"].contains($0.harness.rawValue) ? Harness($0.harness.rawValue).displayName : nil },
                         signIns: signIns, wake: { Task { await ask(ifRunning: false) } },
                         signIn: { name in Task { await signIn(name) } },
                         retry: { name in Task { await reconnect(name) } },
@@ -159,7 +159,7 @@ struct DetailsBody: View {
     var pullRequests: [SessionPullRequest] = []
     var canSignIn = false
     /// Gemini's ACP reports no live connection count, only what Outpost configured.
-    var gemini = false
+    var configuredServerHarness: String? = nil
     var signIns: [String: ToolServerSignIn] = [:]
     var wake: () -> Void = {}
     var signIn: (String) -> Void = { _ in }
@@ -224,9 +224,9 @@ struct DetailsBody: View {
                         }
                     }
                 } else {
-                    DetailsSection(title: "Tool servers", aside: gemini ? nil : ToolServerState.aside(details.mcpServers)) {
+                    DetailsSection(title: "Tool servers", aside: configuredServerHarness != nil ? nil : ToolServerState.aside(details.mcpServers)) {
                         if details.mcpServers.isEmpty {
-                            Text(gemini ? "Gemini does not report its tool server list." : "None.").opFont(.footnote).foregroundStyle(c.faintForeground)
+                            Text(configuredServerHarness.map { "\($0) does not report its tool server list." } ?? "None.").opFont(.footnote).foregroundStyle(c.faintForeground)
                         } else {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(details.mcpServers, id: \.name) { server in

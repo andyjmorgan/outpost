@@ -1016,7 +1016,7 @@
     },
     {
       "name": "tools.update",
-      "summary": "Run a CLI's own updater (claude, codex, antigravity or grok). A running session keeps its version; the next one gets the new one.",
+      "summary": "Run a CLI's own updater (claude, codex, antigravity, grok or opencode). A running session keeps its version; the next one gets the new one.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
@@ -1059,7 +1059,7 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
-      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity", "grok"], "description": "The coding agent a session runs." },
+      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity", "grok", "opencode"], "description": "The coding agent a session runs." },
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, subject to the harness's supported modes." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
@@ -1094,6 +1094,7 @@
           "claude": { "$ref": "#/components/schemas/ToolVersion" },
           "antigravity": { "$ref": "#/components/schemas/ToolVersion" },
           "grok": { "$ref": "#/components/schemas/ToolVersion" },
+          "opencode": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
         },
         "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
@@ -3293,7 +3294,7 @@
       },
       "ToolsUpdateParams": {
         "type": "object",
-        "properties": { "tool": { "type": "string", "description": "claude | codex | antigravity | grok" } },
+        "properties": { "tool": { "type": "string", "description": "claude | codex | antigravity | grok | opencode" } },
         "required": ["tool"]
       },
       "ToolsUpdateResult": {

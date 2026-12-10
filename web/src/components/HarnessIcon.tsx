@@ -8,12 +8,13 @@ import type { Harness } from '@wire/hostWire'
 import { CountBadge } from './CountBadge'
 export type { Harness }
 
-const NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Gemini', grok: 'Grok' }
+const NAMES: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Gemini', grok: 'Grok', opencode: 'OpenCode' }
 // Codex uses the OpenAI mark: white on dark, ink on light. So does Grok's.
 const MARK: Record<Harness, { dark: string; light: string }> = {
   claude: { dark: 'claude', light: 'claude' },
   antigravity: { dark: 'gemini', light: 'gemini' },
   codex: { dark: 'openai', light: 'openai-ink' },
+  opencode: { dark: 'opencode-dark', light: 'opencode-light' },
   grok: { dark: 'grok', light: 'grok-ink' },
 }
 // A harness this build has not heard of: a machine can run a newer agent than an open tab knows.

@@ -58,18 +58,30 @@ func TestLiveGeminiLocalMCP(t *testing.T) {
 	if os.Getenv("OUTPOST_LIVE_GEMINI") != "1" {
 		t.Skip("requires a signed-in Antigravity CLI and outpost-host on PATH")
 	}
+	checkLiveLocalMCP(t, wire.HarnessAntigravity, "")
+}
+
+func TestLiveOpenCodeLocalMCP(t *testing.T) {
+	if os.Getenv("OUTPOST_LIVE_OPENCODE") != "1" {
+		t.Skip("set OUTPOST_LIVE_OPENCODE=1 to run the OpenCode free-provider MCP smoke test")
+	}
+	checkLiveLocalMCP(t, wire.HarnessOpencode, "opencode/nemotron-3.5-lightning-free")
+}
+
+func checkLiveLocalMCP(t *testing.T, harness wire.Harness, model string) {
+	t.Helper()
 	home := t.TempDir()
 	ctx, a, local, call := localMCPRig(t, home, os.Environ)
 	const question = "Call the outpost-local whoami MCP tool. Reply only with the subject it returns. Use no other tools."
 	for _, kind := range []string{"regular", "named"} {
-		id := "ses_google_local_" + kind
+		id := "ses_" + string(harness) + "_local_" + kind
 		if kind == "regular" {
-			args, err := json.Marshal(map[string]string{"harness": "antigravity", "cwd": home, "sessionId": id, "mode": "full-access", "prompt": question})
+			args, err := json.Marshal(map[string]string{"harness": string(harness), "model": model, "cwd": home, "sessionId": id, "mode": "full-access", "prompt": question})
 			must(t, err)
 			call(wire.MethodCommand, wire.Command{ID: wire.NewUUID(), Op: "session.start", Args: args})
 		} else {
 			call(wire.MethodAgentsSaveProfile, wire.AgentProfile{ID: &id, Name: wire.Ptr("MCP check"), Job: wire.Ptr("Check the local connection"),
-				Harness: wire.Ptr(wire.HarnessAntigravity), Mode: wire.Ptr(wire.SessionModeFullAccess), Prompt: "Answer using the requested tool."})
+				Harness: wire.Ptr(harness), Model: wire.Opt(model), Mode: wire.Ptr(wire.SessionModeFullAccess), Prompt: "Answer using the requested tool."})
 			args, err := json.Marshal(map[string]string{"text": question})
 			must(t, err)
 			call(wire.MethodCommand, wire.Command{ID: wire.NewUUID(), SessionID: &id, Op: "turn.send", Args: args})
@@ -98,7 +110,7 @@ func checkLocalMCPReply(t *testing.T, ctx context.Context, a *agent.Agent, id, s
 		reply = reply || i.Type == "assistant_message"
 	}
 	if !tool || !reply {
-		t.Fatalf("%s: missing whoami subject in completed tool result (%v) or Gemini reply (%v)", id, tool, reply)
+		t.Fatalf("%s: missing whoami subject in completed tool result (%v) or assistant reply (%v)", id, tool, reply)
 	}
 }
 

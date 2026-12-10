@@ -17,6 +17,8 @@ import { harnessesOf } from './NewSessionDialog'
 import { resolveMode } from '../session/modes'
 import { loadPreferences, usePreferences } from '../preferences'
 
+const IMPORTS: readonly string[] = ['claude', 'codex', 'antigravity', 'grok']
+
 /** Picks a closed conversation a harness had on this machine and imports or forks it. */
 export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
   hostId: string
@@ -27,7 +29,8 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
 }) {
   const navigate = useNavigate()
   const grok = useFeature('grok')
-  const choices = useMemo(() => harnessesOf(info, grok).filter((h) => h.installed && h.supported), [info, grok])
+  // Only the harnesses a machine can import from; OpenCode has no importer yet.
+  const choices = useMemo(() => harnessesOf(info, grok).filter((h) => h.installed && h.supported && IMPORTS.includes(h.id)), [info, grok])
   const offered = useMemo(() => choices.map((h) => h.id), [choices])
   const { defaultMode } = usePreferences()
   // The saved default permissions must be in before anything is imported: until then the

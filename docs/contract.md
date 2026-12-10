@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp
                         ▲
                     relay (ciphertext)
 ```
@@ -138,7 +138,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -826,6 +826,39 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
+**OpenCode** is off by default. With `OUTPOST_FEATURE_OPENCODE=true`, the server includes
+`"opencode": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer
+OpenCode for new work. Hosted MCP includes it in `machines_list` and accepts it in `session_start`
+and `agent_create`. Local MCP reads the same switch from the host agent’s environment.
+Turning the switch off preserves access to existing conversations and named agents.
+Host inventory reports the installed CLI independently of these switches.
+
+The OpenCode adapter (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
+1.x installation (1.19.6 or later) advertises four permission modes in
+`host.info.host.opencode.permissionModes`. An older or incompatible CLI reports its version
+only. `tools.update` invokes `opencode upgrade`. OpenCode uses the machine's provider
+configuration and sign-ins. Its model IDs include the provider. Model variants appear as efforts.
+ACP supplies turn token counts and context usage. `usage.read` returns the unsupported reason
+with no subscription limits. Only the default Outpost profile is registered.
+
+The host passes the local stdio MCP server and, for named agents when enabled, the hosted MCP
+entry on new, resume and fork. Inspection shows configured servers. Each process runs a primary
+OpenCode agent with the session's instructions. Ask permits in-workspace reads and asks before
+actions. Accept edits also permits workspace edits. Auto additionally permits web fetches.
+Full access permits tools. Plan permits read-only workspace inspection and the in-memory to-do
+list. Changing mode or entering or leaving Plan replaces the process before the next turn and
+resumes the same native ID. Switching modes discards process-local remembered approvals.
+Native slash commands require full access because a command can select its own agent.
+Restricted agents cannot delegate tools to a separately configured OpenCode sub-agent.
+OpenCode's interactive question and plan-transition tools are unavailable over this ACP interface.
+
+Follow-up messages queue during a turn. Interrupt sends `session/cancel`. The process can fork
+the whole conversation. Command output, exit codes, diffs, plans, reasoning and assistant text
+use the usual session items. ACP does not advertise an independent background task inventory
+or task-stop method. The adapter disables experimental detached sub-agents. Foreground
+sub-agents appear as steps in full-access sessions. Named-agent wakes, schedules and agent-message delivery use normal Outpost
+turns.
+
 **Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
 and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the
 client Gemini uses, plus xAI's `_x.ai/…` extensions. The wire ID is `grok`. It needs Grok CLI 2.0.15
@@ -939,18 +972,18 @@ session on it.
 
 ## 7. Permission modes
 
-The table gives the Claude, Codex, Gemini and Grok mappings. Clients discover a host's supported
+The table gives the native permission mappings. Clients discover a host's supported
 Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
 later; Plan is available whenever the host advertises `ask`) and its Grok modes in
 `host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini | Grok |
-|---|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` |
-| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` |
+| Mode | Claude | Codex | Gemini | Grok | OpenCode |
+|---|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
@@ -1323,9 +1356,8 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok` is accepted only from an account the `grok` switch is on for, unless it
-is already the saved value. Clients offer the harnesses they can start, Grok only with its switch
-on.
+anything else (422). `grok` and `opencode` each require their corresponding switch unless the value is
+already saved. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
 not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the

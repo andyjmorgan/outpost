@@ -157,7 +157,7 @@ public enum HostMethods {
     public static let usageRead = HostMethod<HarnessParams, UsageReadResult>("usage.read", scope: "view")
     /// The installed coding CLIs, their versions and whether a newer one is published.
     public static let toolsCheck = HostMethod<NoParams, ToolsCheckResult>("tools.check", scope: "view")
-    /// Run a CLI's own updater (claude, codex, antigravity or grok). A running session keeps its version; the next one gets the new one.
+    /// Run a CLI's own updater (claude, codex, antigravity, grok or opencode). A running session keeps its version; the next one gets the new one.
     public static let toolsUpdate = HostMethod<ToolsUpdateParams, ToolsUpdateResult>("tools.update", scope: "admin")
     /// The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
     public static let shapesList = HostMethod<NoParams, ShapesListResult>("shapes.list", scope: "view")

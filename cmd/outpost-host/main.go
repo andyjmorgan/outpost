@@ -700,12 +700,14 @@ func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory
 	if binErr != nil {
 		return nil
 	}
-	grok := false
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("OUTPOST_FEATURE_GROK"))) {
-	case "1", "true", "on", "yes": // as the server reads its switches
-		grok = true
+	featureOn := func(name string) bool {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("OUTPOST_FEATURE_" + name))) {
+		case "1", "true", "on", "yes":
+			return true
+		}
+		return false
 	}
-	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: grok,
+	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: featureOn("GROK"), OpenCode: featureOn("OPENCODE"),
 		Enabled: func() bool {
 			on, _ := directory.Switches()
 			return on

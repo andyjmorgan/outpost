@@ -1327,6 +1327,7 @@ export interface HostHelloParams {
      * uuid of this agent run; a new one means processes from an earlier run are gone
      */
     instanceId: string;
+    opencode?:  ToolVersion;
     /**
      * GOOS: linux, darwin
      */
@@ -1656,7 +1657,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex" | "antigravity" | "grok";
+export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode";
 
 export interface SessionFailure {
     /**
@@ -2534,7 +2535,7 @@ export interface ToolStatus {
 
 export interface ToolsUpdateParams {
     /**
-     * claude | codex | antigravity | grok
+     * claude | codex | antigravity | grok | opencode
      */
     tool: string;
 }

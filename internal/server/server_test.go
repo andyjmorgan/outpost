@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -860,38 +861,50 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 	}
 }
 
-// The MCP service reads no switches of its own: whether its tools may offer Grok comes with
-// the account's MCP setting.
-func TestMCPAccessCarriesTheGrokSwitch(t *testing.T) {
-	for on, want := range map[bool]string{
-		false: `{"enabled":false,"fullAccess":false,"steer":false}`,
-		true:  `{"enabled":false,"fullAccess":false,"grok":true,"steer":false}`,
-	} {
-		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: on}}).Handler())
-		h := &harness{t: t, srv: srv}
-		if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != want+"\n" {
-			t.Errorf("grok %v: %d %s", on, code, body)
+// The hosted MCP service receives the server's switches with the account's access level.
+func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
+	for _, feature := range []string{FeatureOpenCode, FeatureGrok} {
+		for _, enabled := range []bool{false, true} {
+			var env []string
+			if enabled {
+				env = []string{"OUTPOST_FEATURE_" + strings.ToUpper(feature) + "=true"}
+			}
+			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: FeaturesFromEnv(env)}).Handler())
+			t.Cleanup(srv.Close)
+			h := &harness{t: t, srv: srv}
+			for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
+				code, body := h.do("GET", path, "web:alice", "")
+				var values map[string]bool
+				if code != 200 || json.Unmarshal([]byte(body), &values) != nil || values[feature] != enabled {
+					t.Fatalf("%s %s=%v: %d %s", path, feature, enabled, code, body)
+				}
+				if path == "/api/v1/mcp-access" {
+					want := map[string]bool{"enabled": false, "fullAccess": false, "steer": false}
+					if enabled {
+						want[feature] = true
+					}
+					if !maps.Equal(want, values) {
+						t.Fatalf("MCP access %v, want %v", values, want)
+					}
+				}
+			}
 		}
-		srv.Close()
-	}
-	if f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GROK=true"}); !f.On(FeatureGrok) {
-		t.Fatal("OUTPOST_FEATURE_GROK is not the grok switch")
 	}
 }
 
 // Every harness a session can run may be the default agent, and the most headroom; nothing
-// else. Grok only for someone the grok switch is on for.
+// else. An optional harness requires its switch.
 func TestDefaultAgentIsAnyHarness(t *testing.T) {
 	for _, grok := range []bool{false, true} {
-		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: grok}}).Handler())
+		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: grok, FeatureOpenCode: !grok}}).Handler())
 		t.Cleanup(srv.Close)
 		h := &harness{t, srv}
 		const path = "/api/v1/preferences"
 		for _, agent := range append(slices.Clone(wire.Harnesses), "lowest-usage") {
 			code, body := h.do("PUT", path, "web:alice", `{"defaultHarness":"`+string(agent)+`"}`)
-			if agent == wire.HarnessGrok && !grok {
+			if agent == wire.HarnessGrok && !grok || agent == wire.HarnessOpencode && grok {
 				if code != 422 {
-					t.Fatalf("grok with the switch off: %d %s", code, body)
+					t.Fatalf("%s with its switch off: %d %s", agent, code, body)
 				}
 				continue
 			}
@@ -899,7 +912,7 @@ func TestDefaultAgentIsAnyHarness(t *testing.T) {
 				t.Fatalf("grok %v, %s: %d %s", grok, agent, code, body)
 			}
 		}
-		for _, bad := range []string{`"opencode"`, `"Claude"`, `""`, `1`, `true`, `["claude"]`} {
+		for _, bad := range []string{`"unknown-cli"`, `"Claude"`, `""`, `1`, `true`, `["claude"]`} {
 			if code, _ := h.do("PUT", path, "web:alice", `{"defaultHarness":`+bad+`}`); code != 422 {
 				t.Fatalf("%s: %d", bad, code)
 			}

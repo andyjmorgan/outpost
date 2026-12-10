@@ -994,7 +994,8 @@ type HostHelloParams struct {
 	Home     string       `json:"home"`
 	Hostname string       `json:"hostname"`
 	// uuid of this agent run; a new one means processes from an earlier run are gone
-	InstanceID string `json:"instanceId"`
+	InstanceID string       `json:"instanceId"`
+	Opencode   *ToolVersion `json:"opencode,omitempty"`
 	// GOOS: linux, darwin
 	OS string `json:"os"`
 	// Wire protocol version (1).
@@ -1844,7 +1845,7 @@ type ToolStatus struct {
 }
 
 type ToolsUpdateParams struct {
-	// claude | codex | antigravity | grok
+	// claude | codex | antigravity | grok | opencode
 	Tool string `json:"tool"`
 }
 
@@ -2031,6 +2032,7 @@ const (
 	HarnessClaude      Harness = "claude"
 	HarnessCodex       Harness = "codex"
 	HarnessGrok        Harness = "grok"
+	HarnessOpencode    Harness = "opencode"
 )
 
 // What a request asks the user for.

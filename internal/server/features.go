@@ -59,6 +59,9 @@ const FeaturePresenceOnly = "presence_only"
 // they can draw a Grok session.
 const FeatureGrok = "grok"
 
+// FeatureOpenCode offers OpenCode in clients and MCP when the machine has a compatible CLI.
+const FeatureOpenCode = "opencode"
+
 // FeatureDef describes a switch beyond on and off.
 type FeatureDef struct {
 	// PerUser lets each person opt in or out in Preferences.

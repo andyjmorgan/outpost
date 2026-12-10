@@ -138,9 +138,17 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	// One read, change and write, so two changes at once cannot take the same Outpost MCP
 	// revision.
 	refuse := func(text string) error { return &prefRefusal{http.StatusUnprocessableEntity, text} }
-	// Grok is offered as the default agent only to someone the grok switch is on for. Read here,
+	// Read the requested harness switch before updating preferences,
 	// not in the change, which holds the account's preferences (where its choices are kept).
-	grokOff := patch["defaultHarness"] == string(wire.HarnessGrok) && !s.featureFor(r.Context(), owner, FeatureGrok)
+	requested, _ := patch["defaultHarness"].(string)
+	var gatedName string
+	switch requested {
+	case FeatureGrok:
+		gatedName = "Grok"
+	case FeatureOpenCode:
+		gatedName = "OpenCode"
+	}
+	disabled := gatedName != "" && !s.featureFor(r.Context(), owner, requested)
 	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
@@ -159,8 +167,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// Only a change is refused: a client sending back the whole document it read is not.
-		if grokOff && saved["defaultHarness"] != string(wire.HarnessGrok) {
-			return refuse("Grok is not turned on for this account")
+		if disabled && saved["defaultHarness"] != requested {
+			return refuse(gatedName + " is not turned on for this account")
 		}
 		for k, v := range patch {
 			if v == nil {
@@ -297,9 +305,12 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 		out["defaultMode"] = mode
 	}
 	// The MCP service is another process and reads no switches of its own: this tells it
-	// whether its tools may list and start Grok.
+	// which optional harnesses its tools may list and start.
 	if s.Features.On(FeatureGrok) {
 		out["grok"] = true
+	}
+	if s.Features.On(FeatureOpenCode) {
+		out["opencode"] = true
 	}
 	writeJSON(w, out)
 }

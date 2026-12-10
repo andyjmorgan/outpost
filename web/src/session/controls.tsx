@@ -651,15 +651,13 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         return (
           <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
             <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
-              <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
+              <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
                 <SenderIcon message={agent} title={title} sender={!mcp && agent.session ? ctx.senders?.get(agent.session) : undefined} />
-                <span className="font-medium text-foreground">{title}</span>
-                {mcp && agent.from ? <span>MCP</span> : null}
+                <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+                {mcp && agent.from ? <span className="shrink-0">MCP</span> : null}
+                {!mcp && agent.machine ? <span className="shrink-0 font-mono">{agent.machine}</span> : null}
                 {agent.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
               </div>
-              {(agent.session || agent.machine) && (
-                <div className="truncate pl-6 font-mono text-[11.5px] leading-4 text-muted-foreground">{[agent.session, agent.machine].filter(Boolean).join(' · ')}</div>
-              )}
               {agent.body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{agent.body}</LinkedText></div> : null}
             </div>
             <MessageMeta

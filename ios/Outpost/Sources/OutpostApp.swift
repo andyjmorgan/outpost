@@ -130,6 +130,12 @@ final class Transport {
         listen()
     }
 
+    private(set) var openCodeOn = false
+
+    func refreshHarnessFeatures() async {
+        openCodeOn = await relay.feature("opencode")
+    }
+
     var relay: RelayAPI { RelayAPI(server: server, accessToken: accessToken) }
 
     private static func makeManager(server: URL, identity: Identity, pins: PinStore,

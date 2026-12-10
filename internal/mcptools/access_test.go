@@ -2,7 +2,12 @@ package mcptools
 
 import "testing"
 
-// Grok is an agent only where it is switched on; the other three always are.
+func TestOpenCodeNeedsItsOwnSwitch(t *testing.T) {
+	if (Access{Grok: true}).harness("opencode") == nil || (Access{OpenCode: true}).harness("opencode") != nil {
+		t.Fatal("OpenCode must follow its own switch")
+	}
+}
+
 func TestGrokNeedsItsSwitch(t *testing.T) {
 	for _, name := range []string{"claude", "codex", "antigravity"} {
 		if err := (Access{}).harness(name); err != nil {

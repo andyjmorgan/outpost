@@ -8,6 +8,7 @@ public enum Harness: Codable, Hashable, Sendable {
     case codex
     case antigravity
     case grok
+    case opencode
     case unknown(String)
 
     public init(rawValue: String) {
@@ -16,6 +17,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case "codex": self = .codex
         case "antigravity": self = .antigravity
         case "grok": self = .grok
+        case "opencode": self = .opencode
         default: self = .unknown(rawValue)
         }
     }
@@ -26,6 +28,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case .codex: "codex"
         case .antigravity: "antigravity"
         case .grok: "grok"
+        case .opencode: "opencode"
         case .unknown(let value): value
         }
     }
@@ -445,6 +448,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var claude: ToolVersion?
     public var antigravity: ToolVersion?
     public var grok: ToolVersion?
+    public var opencode: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -463,10 +467,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case claude
         case antigravity
         case grok
+        case opencode
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, opencode: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -482,6 +487,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.claude = claude
         self.antigravity = antigravity
         self.grok = grok
+        self.opencode = opencode
         self.python = python
     }
 
@@ -502,6 +508,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.claude = try c.decodeIfPresent(ToolVersion.self, forKey: .claude)
         self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
         self.grok = try c.decodeIfPresent(ToolVersion.self, forKey: .grok)
+        self.opencode = try c.decodeIfPresent(ToolVersion.self, forKey: .opencode)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -522,6 +529,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(claude, forKey: .claude)
         try c.encodeIfPresent(antigravity, forKey: .antigravity)
         try c.encodeIfPresent(grok, forKey: .grok)
+        try c.encodeIfPresent(opencode, forKey: .opencode)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -8810,7 +8818,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex | antigravity | grok
+    /// claude | codex | antigravity | grok | opencode
     public var tool: String
 
     enum CodingKeys: String, CodingKey {

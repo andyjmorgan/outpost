@@ -330,14 +330,20 @@ jobs:
         working-directory: web
       - run: npx playwright install --with-deps chromium
         working-directory: web
-      # The tests start their own server and agent, with stand-in claude and codex CLIs.
-      - run: node web/tests/e2e.mjs chromium
+      # The tests start their own server and agent, with stand-in CLIs.
+      - run: mkdir -p "$RUNNER_TEMP/browser-screenshots" && node web/tests/e2e.mjs chromium
+        env:
+          SHOTS: ${{ runner.temp }}/browser-screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/browser-screenshots/*.png
+          retention-days: 7
       - name: Cancel and resume a worktree with the browser closed
         run: OUTPOST_CHECKOUT_TEST=short node web/tests/e2e.mjs chromium
 
   # The iOS app. Its package (wire, transport, model) builds and runs its tests on macOS with
-  # no simulator. The app itself is then built for the simulator, unsigned, from the project
-  # xcodegen makes of ios/project.yml. Nothing is archived or shipped from here.
+  # no simulator. Hosted app tests render the native controls on an iPhone simulator.
   ios:
     name: iOS (package tests, app build)
     needs: changes
@@ -348,14 +354,21 @@ jobs:
       - name: swift test
         working-directory: ios/OutpostKit
         run: swift test
-      - name: Build the app for the simulator
+      - name: Test the app on an iPhone simulator
         working-directory: ios
         run: |
           brew install xcodegen
           xcodegen generate
-          xcodebuild build -quiet -project Outpost.xcodeproj -scheme Outpost \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO \
-            -skipPackagePluginValidation -skipMacroValidation
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild test -quiet -project Outpost.xcodeproj -scheme Outpost \
+            -destination "id=$device" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO \
+            -skipPackagePluginValidation -skipMacroValidation -resultBundlePath "$RUNNER_TEMP/Outpost.xcresult"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Outpost.xcresult" --output-path "$RUNNER_TEMP/ios-screenshots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ${{ runner.temp }}/ios-screenshots
+          retention-days: 7
 
   release:
     name: Release
