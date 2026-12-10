@@ -67,10 +67,15 @@ func hostUpdateFixture(t *testing.T) (*hostUpdates, *update.Updater, *atomic.Int
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	restarts := &atomic.Int32{}
 	s := &hostUpdates{ctx: ctx, newManual: func() (*update.Updater, error) { return u, nil },
 		restart: func() { restarts.Add(1) }}
+	t.Cleanup(func() {
+		cancel()
+		if s.done != nil {
+			<-s.done // the automatic loop saves its final state before TempDir is removed
+		}
+	})
 	return s, u, restarts
 }
 
