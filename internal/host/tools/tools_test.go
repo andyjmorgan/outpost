@@ -157,3 +157,31 @@ func TestGrokChecksAndUpdatesItself(t *testing.T) {
 		t.Fatalf("after the update: %+v", got)
 	}
 }
+
+func TestOpenCodeChecksPackageAndRunsUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	fakeCLI(t, dir, "opencode", `case "$*" in
+ --version) if test -f "$HOME/upgraded"; then echo 1.19.7; else echo 1.19.6; fi ;;
+ upgrade) : > "$HOME/upgraded" ;;
+ *) exit 2 ;;
+ esac`)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/opencode-ai/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"version":"1.19.7"}`))
+	}))
+	defer registry.Close()
+	s := Service{Env: func() []string { return []string{"HOME=" + dir, "PATH=" + dir} }, Registry: registry.URL}
+	ctx := context.Background()
+	if got := s.Check(ctx); len(got) != 1 || got[0] != (Status{Tool: "opencode", Current: "1.19.6", Latest: "1.19.7", Available: true}) {
+		t.Fatalf("installed: %+v", got)
+	}
+	if got, err := s.Update(ctx, "opencode"); err != nil || !got.Changed || got.After != "1.19.7" {
+		t.Fatalf("upgrade: %+v %v", got, err)
+	}
+	if got := s.Check(ctx); len(got) != 1 || got[0].Available {
+		t.Fatalf("after upgrade: %+v", got)
+	}
+}
