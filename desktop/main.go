@@ -230,15 +230,7 @@ func run() error {
 	}
 	menu := application.NewMenu()
 	menu.Add("Open Outpost").OnClick(func(*application.Context) { show() })
-	// Keep checking available alongside an offered release.
-	if ui, off := newUpdateUI(app, sh.notes, os.Getenv); ui != nil {
-		ui.checkItem = menu.Add(checkLabel).OnClick(func(*application.Context) { ui.clicked() })
-		ui.item = menu.Add("Update Outpost…").SetHidden(true).OnClick(func(*application.Context) { ui.clicked() })
-		sh.notes.onUpdate = ui.clicked
-		go ui.loop()
-	} else {
-		log.Printf("updates: %s", off)
-	}
+	setupUpdates(app, sh.notes, menu, os.Getenv)
 	menu.AddSeparator()
 	menu.Add("Quit Outpost").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)

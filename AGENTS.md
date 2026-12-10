@@ -314,17 +314,35 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
   `web/dist` into `desktop/frontend/dist`, then `go run .` in `desktop/`. Test builds take
   `-ldflags "-X main.controlPlane=… -X main.issuer=… -X main.catalogURL=…"`. Package with
   `scripts/package.sh <darwin|linux|windows> <version>` (needs `wails3` v3.1.0).
+  macOS packaging fetches checksum-pinned Sparkle 2.10.1 and builds with `-tags sparkle`.
+  Plain `go run` and `go test` need no framework and have no macOS updater. To test the bridge,
+  run `scripts/sparkle.sh`, then `DYLD_FRAMEWORK_PATH="$PWD/.sparkle" go test -tags sparkle ./...`.
+  `catalogURL` is for the Windows/Linux updater; macOS's feed is `SUFeedURL` in
+  `desktop/build/darwin/Info.plist`.
 - The `.deb` and `.rpm` install an AppArmor profile that only allows user namespaces, which
   WebKitGTK needs on Ubuntu 24.04+. CI checks this (`scripts/smoke-linux.sh`).
 - **Releases:** `.github/workflows/desktop.yml` publishes `desktop-v0.1.N` (never marked latest),
   signed with the same release key and message as the agents. It then uploads to R2 under
-  `desktop/v0.1.N/` and writes `desktop/latest.json` last, after verifying everything it names.
+  `desktop/v0.1.N/` and writes `desktop/latest.json` and `desktop/appcast.xml` after verifying
+  everything they name. Publishing is serialized and neither pointer moves to an older release.
   The catalog format is `internal/desktoprelease`. The bucket needs a CORS rule allowing `GET` and
   `HEAD` from `https://agentoutpost.app` for the site's download section.
 - **macOS** is signed with the AndrewMorgan Ltd. Developer ID (NYG9V7955H) and notarized. Secrets:
   `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`. The
   certificate expires 4 January 2028 and is in Bifrost as
   `apple-developer-id-application-outpost{,-key}`. Windows and Linux are unsigned.
+- **macOS updates** use Sparkle's standard controller, started after the application launches.
+  It checks every six hours and offers installation and relaunch, with a manual check in the
+  Outpost application menu and tray. `OUTPOST_UPDATE=off` and development versions disable it.
+  The old Go updater runs only on Windows and Linux. Older Mac apps need one final disk-image
+  installation to get Sparkle.
+- **Sparkle signing:** `desktopcatalog -appcast appcast.xml` signs the notarized disk image's
+  exact bytes with the existing `OUTPOST_RELEASE_SIGNING_KEY` (Ed25519). Sparkle verifies it
+  before extraction using `SUPublicEDKey` in `desktop/build/darwin/Info.plist`. Update that key
+  when rotating the release's `current` key; `TestSparkleReleaseKey` checks they match. Keep the
+  same Developer ID when rotating the Ed25519 key: a signed disk image lets Sparkle validate
+  that transition. Packaging signs Sparkle's helpers and framework before the app. CI checks
+  the native bridge and signature compatibility with Sparkle's own `sign_update` tool.
 
 ## MCP service
 

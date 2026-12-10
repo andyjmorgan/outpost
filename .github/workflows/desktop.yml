@@ -2,7 +2,8 @@
 # Linux. A push to main that passes publishes the packages as a GitHub Release named
 # desktop-v0.1.N, never marked latest: "latest" stays the agents' release, which the server
 # image is built from (AGENTS.md, Releases). It then copies the release to R2 under desktop/v0.1.N/
-# and points desktop/latest.json at it, for the public site and the app's update check.
+# and publishes desktop/latest.json for the public site and Windows/Linux updater, plus
+# desktop/appcast.xml for Sparkle on macOS.
 name: desktop
 
 on:
@@ -113,6 +114,15 @@ jobs:
       - if: matrix.target == 'windows' || matrix.target == 'darwin'
         working-directory: desktop
         run: go vet ./... && go test ./...
+      - if: matrix.target == 'darwin'
+        name: Sparkle bridge
+        working-directory: desktop
+        run: |
+          scripts/sparkle.sh
+          export DYLD_FRAMEWORK_PATH="$PWD/.sparkle"
+          go vet -tags sparkle ./...
+          go test -tags sparkle ./...
+          OUTPOST_SPARKLE_SIGN_UPDATE="$PWD/.sparkle/bin/sign_update" go test -count=1 ../internal/desktoprelease
       - run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
       # Developer ID signing and notarization, when the repository has the secrets (AGENTS.md, Desktop app).
       # Without them, as on a fork's pull request, the app is signed ad hoc.
@@ -151,6 +161,10 @@ jobs:
       - name: package
         working-directory: desktop
         run: scripts/package.sh ${{ matrix.target }} ${{ steps.version.outputs.version }}
+      - if: matrix.target == 'darwin'
+        name: Sparkle bundle and native menu
+        working-directory: desktop
+        run: scripts/smoke-sparkle.sh
       # Install the .deb as a user would and open the app. Ubuntu 24.04 restricts user
       # namespaces, so this fails if the package's AppArmor profile is missing (AGENTS.md, Desktop app).
       # The check is shown to fail without the profile, so a pass means something.
@@ -182,6 +196,9 @@ jobs:
     needs: package
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    concurrency:
+      group: desktop-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -244,8 +261,8 @@ jobs:
       #   vars.R2_ACCOUNT_ID, vars.R2_BUCKET, vars.OUTPOST_AGENT_RELEASES_URL (the public URL)
       #   secrets.R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
       # Packages, SHA256SUMS, SHA256SUMS.sig and catalog.json go to desktop/v0.1.N/ and never
-      # change. desktop/latest.json goes last, once everything it names reads back and verifies,
-      # and never moves to an older version.
+      # change. desktop/latest.json and Sparkle's desktop/appcast.xml go last, once everything
+      # they name reads back and verifies, and never move to an older version.
       - name: Upload to R2
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -258,6 +275,7 @@ jobs:
           AWS_DEFAULT_REGION: auto
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          OUTPOST_RELEASE_SIGNING_KEY: ${{ secrets.OUTPOST_RELEASE_SIGNING_KEY }}
         run: |
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET" ] || [ -z "$PUBLIC_URL" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
             echo "::notice title=R2 upload skipped::Set vars R2_ACCOUNT_ID, R2_BUCKET and OUTPOST_AGENT_RELEASES_URL and secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY to publish the desktop catalog (AGENTS.md, Desktop app). desktop-$VERSION is on GitHub Releases only."
@@ -269,7 +287,7 @@ jobs:
           released=$(gh release view "desktop-$VERSION" --json publishedAt -q .publishedAt)
           "$RUNNER_TEMP/desktopcatalog" -dir packages -version "$VERSION" -base "$base" \
             -notes "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-$VERSION" \
-            -released "$released" -out catalog.json
+            -released "$released" -out catalog.json -appcast appcast.xml
           put() { # put FILE KEY CONTENT-TYPE CACHE-CONTROL
             aws s3 cp "$1" "s3://$R2_BUCKET/$2" --endpoint-url "$endpoint" --only-show-errors \
               --content-type "$3" --cache-control "$4"
@@ -282,6 +300,7 @@ jobs:
           put packages/SHA256SUMS "$prefix/SHA256SUMS" "text/plain; charset=utf-8" "$forever"
           put packages/SHA256SUMS.sig "$prefix/SHA256SUMS.sig" "text/plain; charset=utf-8" "$forever"
           put catalog.json "$prefix/catalog.json" application/json "$forever"
+          put appcast.xml "$prefix/appcast.xml" application/rss+xml "$forever"
           # Read it all back from the public URL before naming it as the latest.
           check=$(mktemp -d)
           curl -fsSL --retry 5 --retry-all-errors -o "$check/SHA256SUMS" "$base/$prefix/SHA256SUMS"
@@ -291,6 +310,8 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors -o "$check/${url##*/}" "$url"
           done
           (cd "$check" && sha256sum -c SHA256SUMS)
+          curl -fsSL --retry 5 --retry-all-errors -o "$check/appcast.xml" "$base/$prefix/appcast.xml"
+          cmp appcast.xml "$check/appcast.xml"
           # Read what latest.json names from the bucket itself. Only a missing object counts as
           # the first release; any other failure stops here rather than risk moving it back.
           if aws s3api head-object --bucket "$R2_BUCKET" --key desktop/latest.json --endpoint-url "$endpoint" >/dev/null 2>"$check/head.err"; then
@@ -305,4 +326,5 @@ jobs:
             exit 1
           fi
           put catalog.json desktop/latest.json application/json "public, max-age=300"
+          put appcast.xml desktop/appcast.xml application/rss+xml "public, max-age=300"
           echo "desktop/latest.json now names $VERSION"
