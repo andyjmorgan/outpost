@@ -62,10 +62,11 @@ func TestAppcast(t *testing.T) {
 	}
 
 	// On the macOS CI runner, prove that Sparkle itself accepts our signatures. The key is
-	// generated for this test only; Go's private key representation is Sparkle's seed+public key.
+	// generated for this test only. Sparkle's key file holds the 32-byte seed, not Go's
+	// 64-byte private key (seed plus public key).
 	if verifier := os.Getenv("OUTPOST_SPARKLE_SIGN_UPDATE"); verifier != "" {
 		keyPath := filepath.Join(t.TempDir(), "test-key")
-		if err := os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(key)), 0o600); err != nil {
+		if err := os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(key.Seed())), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		verify := func(file string) error {
