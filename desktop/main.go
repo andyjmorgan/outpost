@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -358,3 +359,22 @@ func (s *wailsShell) Navigate(path string) {
 }
 
 func (s *wailsShell) OpenExternal(u string) error { return s.app.Browser.OpenURL(u) }
+
+// SaveFile shows the system's save dialog over the window, suggesting name in Downloads.
+func (s *wailsShell) SaveFile(name string) (string, error) {
+	d := s.app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true)
+	if home, err := os.UserHomeDir(); err == nil {
+		if dl := filepath.Join(home, "Downloads"); isDir(dl) {
+			d = d.SetDirectory(dl)
+		}
+	}
+	if s.window != nil {
+		d = d.AttachToWindow(s.window)
+	}
+	return d.PromptForSingleSelection()
+}
+
+func isDir(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}

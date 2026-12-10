@@ -647,6 +647,35 @@ false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.
 
+### Files
+
+The `files.*` methods act on paths on the machine. A path is absolute, or relative to the home
+directory (`~` expands). Without `allowOutsideHome: true` a path, and where its symlinks lead,
+must be inside the home directory (`invalid`, `data.reason: outsideHome`). Even with it, the
+agent's own state directory is refused to everyone (`forbidden`, `data.reason: protected`).
+Scopes: `files.list`, `files.stat`, `files.read`, `files.realpath` and `files.pull` need `view`;
+`files.write`, `files.mkdir`, `files.remove`, `files.rename` and `files.push` need `files`.
+Delegated keys reach none of them; steer-level sibling machines reach all of them.
+
+- `files.read` and `files.write` move a small file inline (base64, at most 8 MiB). Only an
+  ordinary file is read or pulled; a pipe or device is `invalid`.
+- `files.pull { path }` answers `{ channel, size, sha256 }` and then streams the file on that
+  agent-opened channel, ending with `stream.eof`. The client checks size and hash.
+- `files.push { path, size, sha256, mkdirs? }` answers `{ channel }`. The client streams the bytes
+  (at most 1 MiB ahead of `stream.ack`) and sends `stream.eof`; the agent checks size and hash,
+  renames a temp file into place and sends `files.push.done { channel, ok, error? }`. It replaces
+  an existing file, so a client that must not overwrite checks with `files.stat` first. A
+  channel that fails or a socket that closes leaves nothing behind; there is no resume.
+- `files.remove { path, recursive? }` deletes for good: there is no trash. A non-empty folder
+  needs `recursive` (`conflict` otherwise). The home directory, `/` and any folder holding the
+  agent's state directory are refused. A symlink is removed, not what it points to.
+- `files.rename { path, name }` gives a file or folder a new name in the same folder. `name` is
+  one name (no `/`, `\`, `.` or `..`); an existing name is `conflict`, never replaced. The same
+  paths as `files.remove` are refused.
+- Nothing knows whether a session is using a file. A client warns before removing a session's
+  folder; the agent does not stop it.
+- A client shows an action only when `host.info` lists its method in `host.capabilities`.
+
 ### Raw wire messages
 
 With **Show wire debug view** enabled in Preferences, an admin browser captures the CLI’s stdin and

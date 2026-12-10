@@ -459,6 +459,20 @@ export interface FilesRemoveResult {
     path:    string;
 }
 
+export interface FilesRenameParams {
+    allowOutsideHome?: boolean;
+    /**
+     * The new name: one name, without a folder.
+     */
+    name: string;
+    path: string;
+}
+
+export interface FilesRenameResult {
+    path: string;
+    to:   string;
+}
+
 export interface FilesRealpathResult {
     exists: boolean;
     path:   string;
@@ -2636,6 +2650,7 @@ export interface HostMethods {
     "files.write": { params: FilesWriteParams; result: FilesWriteResult };
     "files.mkdir": { params: FilesMkdirParams; result: FilesMkdirResult };
     "files.remove": { params: FilesRemoveParams; result: FilesRemoveResult };
+    "files.rename": { params: FilesRenameParams; result: FilesRenameResult };
     "files.realpath": { params: FilesPathParams; result: FilesRealpathResult };
     "files.pull": { params: FilesPullParams; result: FilesPullResult };
     "files.push": { params: FilesPushParams; result: FilesPushResult };

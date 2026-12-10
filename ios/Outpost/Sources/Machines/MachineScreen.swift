@@ -42,6 +42,7 @@ struct MachineDetail: View {
     @State private var removing = false
     @State private var trusting = false
     @State private var browsing = false
+    @State private var fileActionsOn = false
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.op) private var c
@@ -113,8 +114,11 @@ struct MachineDetail: View {
                 }
             }
         }
+        .task { fileActionsOn = await app.transport.relay.feature("file_actions") }
         .sheet(isPresented: $browsing) {
             let manager = app.transport.manager, hostId = model.hostId
+            let allowed = FileActionsAllowed(on: fileActionsOn, scopes: model.scopes,
+                                             capabilities: Set(model.info?.host?.capabilities ?? []))
             FilesSheet(start: model.home ?? "/", home: model.home,
                        list: { path in
                            try await manager.connect(hostId).call(HostMethods.filesList,
@@ -127,7 +131,16 @@ struct MachineDetail: View {
                            } catch {
                                return FileText(note: SessionScreenModel.describe(error))
                            }
-                       }, title: "Files on \(title)")
+                       }, title: "Files on \(title)",
+                       ops: FileOps(
+                           rename: allowed.rename ? { path, name in
+                               _ = try await manager.connect(hostId).call(HostMethods.filesRename,
+                                   FilesRenameParams(path: path, name: name, allowOutsideHome: true))
+                           } : nil,
+                           remove: allowed.remove ? { path, isDir in
+                               _ = try await manager.connect(hostId).call(HostMethods.filesRemove,
+                                   FilesRemoveParams(path: path, recursive: isDir, allowOutsideHome: true))
+                           } : nil))
         }
         .sheet(isPresented: $trusting) {
             ConfirmSheet(title: "Connect with the new key?", message: "Only if you reinstalled the agent on this machine.",

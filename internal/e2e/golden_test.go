@@ -305,6 +305,16 @@ func TestWireGolden(t *testing.T) {
 	g.call(c, "claude", wire.MethodToolsUpdate, map[string]string{"tool": "claude"})
 	g.call(c, "no updater", wire.MethodToolsUpdate, map[string]string{"tool": "nope"})
 	g.call(c, "none", wire.MethodShapesList, nil)
+	g.call(c, "new file", wire.MethodFilesWrite, map[string]any{"path": "golden/a.txt", "data": "aGVsbG8=", "mkdirs": true})
+	g.call(c, "", wire.MethodFilesWrite, map[string]any{"path": "golden/b.txt", "data": ""})
+	g.call(c, "", wire.MethodFilesList, map[string]any{"path": "golden"})
+	g.call(c, "new name", wire.MethodFilesRename, map[string]any{"path": "golden/a.txt", "name": "c.txt"})
+	g.call(c, "name taken", wire.MethodFilesRename, map[string]any{"path": "golden/c.txt", "name": "b.txt"})
+	g.call(c, "not one name", wire.MethodFilesRename, map[string]any{"path": "golden/c.txt", "name": "../c.txt"})
+	g.call(c, "folder not empty", wire.MethodFilesRemove, map[string]any{"path": "golden"})
+	g.call(c, "file", wire.MethodFilesRemove, map[string]any{"path": "golden/c.txt"})
+	g.call(c, "folder", wire.MethodFilesRemove, map[string]any{"path": "golden", "recursive": true})
+	g.call(c, "gone", wire.MethodFilesRemove, map[string]any{"path": "golden"})
 
 	// A Claude session: a reply, a command to approve, and the end of the turn.
 	sid := "ses_golden"

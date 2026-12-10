@@ -37,7 +37,7 @@ var SiblingTerminal = set(
 	wire.MethodClaudeSessionsUpdate, wire.MethodClaudeSessionsImport, wire.MethodClaudeSessionsRemove,
 	wire.MethodHttpLoopbackGet,
 	wire.MethodFilesList, wire.MethodFilesStat, wire.MethodFilesRead, wire.MethodFilesRealpath, wire.MethodFilesPull,
-	wire.MethodFilesWrite, wire.MethodFilesMkdir, wire.MethodFilesRemove, wire.MethodFilesPush,
+	wire.MethodFilesWrite, wire.MethodFilesMkdir, wire.MethodFilesRemove, wire.MethodFilesRename, wire.MethodFilesPush,
 	wire.MethodGitInfo, wire.MethodGitStatus, wire.MethodGitDiff, wire.MethodGitRevs, wire.MethodGitBranches,
 	wire.MethodGitWorktreeCreate, wire.MethodGitWorktreeRemove,
 	wire.MethodProcessList, wire.MethodTmuxList, wire.MethodProcessSpawn, wire.MethodTerminalOpen,

@@ -7,7 +7,7 @@ struct SessionPanesGallery: View {
     @Environment(\.op) private var c
 
     enum Sheet: String, Identifiable {
-        case files, markdown, json, text
+        case files, markdown, json, text, rename, delete, deleteFolder
         var id: String { rawValue }
     }
 
@@ -27,7 +27,7 @@ struct SessionPanesGallery: View {
                         case .details: ScrollView { DetailsBody(details: Self.claude, phase: .shown, workspace: Self.workspace) }
                         case .changes: ScrollView { ChangesList(changes: Self.changes, diff: Self.diff, read: Self.read) }
                         case .files: FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read,
-                                                inline: true)
+                                                inline: true, ops: Self.ops)
                         case .agents: Text("No sub-agents in this session.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                         case .jobs: Text("Nothing is running in the background.").opFont(.footnote).foregroundStyle(c.mutedForeground)
                         case .terminal: TerminalEnded {}
@@ -86,11 +86,28 @@ struct SessionPanesGallery: View {
                 Button("JSON") { sheet = .json }.opStyle(.outline, size: .small)
                 Button("Binary") { sheet = .text }.opStyle(.outline, size: .small)
             }
+            label("files · rename and delete (long-press a row in Files for the menu)")
+            HStack(spacing: 8) {
+                Button("Rename") { sheet = .rename }.opStyle(.outline, size: .small)
+                Button("Delete file") { sheet = .delete }.opStyle(.outline, size: .small)
+                Button("Delete session folder") { sheet = .deleteFolder }.opStyle(.outline, size: .small)
+            }
         }
         .sheet(item: $sheet) { which in
             switch which {
             case .files:
-                FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read)
+                FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read, ops: Self.ops)
+            case .rename:
+                FileRenameSheet(target: FileTarget(path: "/Users/me/src/outpost/notes.md", name: "notes.md", isDir: false),
+                                holdsSession: false) { name in
+                    if name == "README.md" { throw RpcError(code: 409, message: "already exists: /Users/me/src/outpost/README.md") }
+                }
+            case .delete:
+                FileDeleteSheet(target: FileTarget(path: "/Users/me/src/outpost/notes.md", name: "notes.md", isDir: false),
+                                holdsSession: false) {}
+            case .deleteFolder:
+                FileDeleteSheet(target: FileTarget(path: "/Users/me/src/outpost", name: "outpost", isDir: true),
+                                holdsSession: true) { throw RpcError(code: 500, message: "permission denied: /Users/me/src/outpost") }
             case .markdown: fileSheet("/Users/me/src/outpost/README.md")
             case .json: fileSheet("/Users/me/src/outpost/package.json")
             case .text: fileSheet("/Users/me/src/outpost/logo.png")
@@ -204,6 +221,9 @@ struct SessionPanesGallery: View {
         """
 
     static func diff(_ path: String) async -> String { patch }
+
+    /// Rename and delete that succeed without a machine (the tree does not change).
+    static let ops = FileOps(rename: { _, _ in }, remove: { _, _ in }, sessionFolders: ["/Users/me/src/outpost"])
 
     static func read(_ path: String) async -> FileText {
         if path.hasSuffix(".png") { return FileText(note: "Not text (11,226 bytes).") }

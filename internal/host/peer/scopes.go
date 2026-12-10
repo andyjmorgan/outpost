@@ -76,6 +76,7 @@ var methodScope = map[string]string{
 	wire.MethodFilesWrite:        ScopeFiles,
 	wire.MethodFilesMkdir:        ScopeFiles,
 	wire.MethodFilesRemove:       ScopeFiles,
+	wire.MethodFilesRename:       ScopeFiles,
 	wire.MethodFilesPush:         ScopeFiles,
 	wire.MethodGitWorktreeCreate: ScopeFiles,
 	wire.MethodGitWorktreeRemove: ScopeFiles,

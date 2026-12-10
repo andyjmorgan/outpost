@@ -35,6 +35,8 @@ public enum HostMethods {
     public static let filesMkdir = HostMethod<FilesMkdirParams, FilesMkdirResult>("files.mkdir", scope: "files")
     /// Remove a file, or a directory (recursive: true for a non-empty one). The home directory itself is refused.
     public static let filesRemove = HostMethod<FilesRemoveParams, FilesRemoveResult>("files.remove", scope: "files")
+    /// Give a file or folder a new name in the same folder. An existing name is refused (409), never replaced. The home directory itself is refused.
+    public static let filesRename = HostMethod<FilesRenameParams, FilesRenameResult>("files.rename", scope: "files")
     /// The canonical path (symlinks resolved).
     public static let filesRealpath = HostMethod<FilesPathParams, FilesRealpathResult>("files.realpath", scope: "view")
     /// Stream a file to the client on a new channel; the result carries its size and sha256 (computed before streaming).
@@ -236,6 +238,7 @@ extension HostMethods {
         "files.write": MethodCodec(HostMethods.filesWrite),
         "files.mkdir": MethodCodec(HostMethods.filesMkdir),
         "files.remove": MethodCodec(HostMethods.filesRemove),
+        "files.rename": MethodCodec(HostMethods.filesRename),
         "files.realpath": MethodCodec(HostMethods.filesRealpath),
         "files.pull": MethodCodec(HostMethods.filesPull),
         "files.push": MethodCodec(HostMethods.filesPush),

@@ -261,7 +261,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	// shell or spawn a process.
 	withTerminal, err := r.dial(key, "KK")
 	must(t, err)
-	for _, method := range []string{wire.MethodTerminalOpen, wire.MethodProcessSpawn, wire.MethodClaudeSpawn, wire.MethodFilesWrite} {
+	for _, method := range []string{wire.MethodTerminalOpen, wire.MethodProcessSpawn, wire.MethodClaudeSpawn, wire.MethodFilesWrite, wire.MethodFilesRemove, wire.MethodFilesRename, wire.MethodFilesPush} {
 		if err := withTerminal.Call(r.ctx, method, map[string]any{}, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("a steering MCP key reached %s: %v", method, err)
 		}

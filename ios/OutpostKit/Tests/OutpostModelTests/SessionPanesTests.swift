@@ -4,6 +4,28 @@ import Testing
 import OutpostWire
 
 struct SessionPanesTests {
+    @Test func fileActionsNeedTheSwitchTheScopeAndTheMethod() {
+        let all: Set<String> = ["files.rename", "files.remove"]
+        #expect(FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: all) == .init(on: true, scopes: ["files"], capabilities: all))
+        let allowed = FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: all)
+        #expect(allowed.rename && allowed.remove)
+        let off = FileActionsAllowed(on: false, scopes: ["view", "files"], capabilities: all)
+        #expect(!off.rename && !off.remove)
+        let viewOnly = FileActionsAllowed(on: true, scopes: ["view"], capabilities: all)
+        #expect(!viewOnly.rename && !viewOnly.remove)
+        // An agent from before files.rename.
+        let older = FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: ["files.remove"])
+        #expect(!older.rename && older.remove)
+    }
+
+    @Test func aSessionFolderIsHeld() {
+        let folders = ["/Users/me/src/app"]
+        #expect(FileActionsAllowed.holdsSession("/Users/me/src/app", folders: folders))
+        #expect(FileActionsAllowed.holdsSession("/Users/me/src/", folders: folders))
+        #expect(!FileActionsAllowed.holdsSession("/Users/me/src/app/lib", folders: folders))
+        #expect(!FileActionsAllowed.holdsSession("/Users/me/src/ap", folders: folders))
+    }
+
     @Test(arguments: [
         (700, "700"), (999, "999"), (1000, "1.0k"), (5500, "5.5k"), (30_000, "30.0k"), (99_950, "100.0k"),
         (100_000, "100k"), (167_000, "167k"), (200_000, "200k"), (1_200_000, "1.2M"), (12_000_000, "12M"),
