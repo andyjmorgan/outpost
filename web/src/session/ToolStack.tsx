@@ -3,7 +3,7 @@ import { cn, DESKTOP, useMedia } from '../lib'
 import type { Item } from '../outpost/sessions'
 import { PHRASES } from './phrases'
 import { rankTools } from './rankTools'
-import { toolIcon } from './toolIcons'
+import { toolIcon, type ServerIcon } from './toolIcons'
 
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -17,7 +17,7 @@ type Seen = { order: string[]; counts: Map<string, number>; at: Map<string, numb
  * and another call to a tool hops its icon. Nothing moves
  * on the first draw, so a finished run in the history sits still.
  */
-export function ToolStack({ items, serverIcons, compact = false }: { items: Item[]; serverIcons?: Map<string, string>; compact?: boolean }) {
+export function ToolStack({ items, serverIcons, compact = false }: { items: Item[]; serverIcons?: Map<string, ServerIcon>; compact?: boolean }) {
   const chip = compact ? 18 : 28
   const step = compact ? 11 : 17
   const desktop = useMedia(DESKTOP)

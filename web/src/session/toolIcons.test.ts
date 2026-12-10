@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from '../outpost/sessions'
-import { program, toolIcon } from './toolIcons'
+import { program, serverIconsOf, toolIcon } from './toolIcons'
 
 const command = (c: string) => ({ id: 'x', type: 'command', status: 'completed', body: { command: c } }) as unknown as Item
 
@@ -36,6 +36,8 @@ describe('toolIcon', () => {
     const tool = (icon: unknown) => ({ id: 't', type: 'tool', status: 'completed', body: { name: 'mcp__obsidian__list', server: 'obsidian', icon } }) as unknown as Item
     expect(toolIcon(tool('data:image/svg+xml;base64,PHN2Zy8+'))?.key).toBe('mcp:obsidian')
     expect(toolIcon(tool('https://example.com/icon.svg'))?.key).toBe('tool')
+    const themed = { id: 'd', type: 'tool', status: 'completed', body: { server: 'obsidian', icon: 'data:image/svg+xml;base64,TA==', iconDark: 'data:image/svg+xml;base64,RA==' } } as unknown as Item
+    expect(serverIconsOf([themed]).get('obsidian')).toEqual({ light: 'data:image/svg+xml;base64,TA==', dark: 'data:image/svg+xml;base64,RA==' })
     expect(toolIcon({ id: 'g', type: 'tool', status: 'completed', body: { name: 'Read', server: null } } as unknown as Item)?.key).toBe('read')
     expect(toolIcon({ id: 'r', type: 'reasoning', status: 'completed', body: {} } as unknown as Item)).toBeNull()
   })

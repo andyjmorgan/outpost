@@ -120,7 +120,7 @@ struct CanvasItemView: View {
         }
     }
 
-    private var serverIcons: [String: String] {
+    private var serverIcons: [String: ServerIcon] {
         guard item.type == "tool", item.text("server") != nil, ToolIcons.picture(item) == nil else { return [:] }
         return ToolIcons.serverIcons(model.view.state.items)
     }
@@ -198,7 +198,7 @@ struct FileChangeStepView: View {
 
 struct ToolStepView: View {
     let item: SessionItem
-    let serverIcons: [String: String]
+    let serverIcons: [String: ServerIcon]
     @Binding var open: Set<String>
     @Environment(\.op) private var c
 

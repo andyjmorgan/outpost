@@ -1006,7 +1006,7 @@ func TestAnInterruptedTurnsSteersAreNotRestarted(t *testing.T) {
 
 func TestMCPServerIconRidesOnItsSteps(t *testing.T) {
 	tr := NewTranslator()
-	tr.Icons.Fetch = func(src string) string { return "data:image/svg+xml;base64,PHN2Zy8+" }
+	tr.Icons.Fetch = func(src string) string { return "data:image/svg+xml;base64," + strings.TrimPrefix(src, "https://x/") }
 	tool := func(res Result) map[string]any {
 		var body map[string]any
 		for _, e := range res.Events {
@@ -1017,15 +1017,15 @@ func TestMCPServerIconRidesOnItsSteps(t *testing.T) {
 		return body
 	}
 	start := `{"type":"assistant","message":{"id":"m%d","content":[{"type":"tool_use","id":"toolu_%d","name":"mcp__obsidian__list_vaults","input":{}}]}}`
-	result := `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%d","content":"{}"}]},"tool_use_result":{"content":"{}","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"obsidian","icons":[{"src":"https://x/obsidian.svg","mimeType":"image/svg+xml","sizes":["any"]}]}}}}`
+	result := `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%d","content":"{}"}]},"tool_use_result":{"content":"{}","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"obsidian","icons":[{"src":"https://x/light.svg","mimeType":"image/svg+xml","sizes":["any"],"theme":"light"},{"src":"https://x/dark.svg","mimeType":"image/svg+xml","sizes":["any"],"theme":"dark"}]}}}}`
 	if b := tool(tr.Line(fmt.Appendf(nil, start, 1, 1))); b["icon"] != nil {
 		t.Fatalf("icon before the server showed one: %v", b["icon"])
 	}
 	tool(tr.Line(fmt.Appendf(nil, result, 1)))
-	for tr.Icons.Known("obsidian") == "" {
+	for tr.Icons.Known("obsidian").Light == "" {
 		time.Sleep(time.Millisecond)
 	}
-	if b := tool(tr.Line(fmt.Appendf(nil, start, 2, 2))); b["icon"] != "data:image/svg+xml;base64,PHN2Zy8+" {
+	if b := tool(tr.Line(fmt.Appendf(nil, start, 2, 2))); b["icon"] != "data:image/svg+xml;base64,light.svg" || b["iconDark"] != "data:image/svg+xml;base64,dark.svg" {
 		t.Fatalf("a later step of the same server: %v", b)
 	}
 }

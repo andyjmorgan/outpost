@@ -19,15 +19,28 @@ func TestPickPrefersAVectorThenTheBitmapNearest32(t *testing.T) {
 		{"src":"https://x/16.png","mimeType":"image/png","sizes":["16x16"]},
 		{"src":"https://x/64.png","mimeType":"image/png","sizes":["64x64"]},
 		{"src":"http://x/plain.svg","mimeType":"image/svg+xml"}]}}`
-	if got := Pick(json.RawMessage(meta)); got != "https://x/64.png" {
+	if got := Pick(json.RawMessage(meta)); got != (Icon{Light: "https://x/64.png"}) {
 		t.Fatalf("without https vector: %q", got)
 	}
 	meta = strings.Replace(meta, "http://x/plain.svg", "https://x/icon.svg", 1)
-	if got := Pick(json.RawMessage(meta)); got != "https://x/icon.svg" {
+	if got := Pick(json.RawMessage(meta)); got != (Icon{Light: "https://x/icon.svg"}) {
 		t.Fatalf("with vector: %q", got)
 	}
-	if got := Pick(json.RawMessage(`{"other":1}`)); got != "" {
+	if got := Pick(json.RawMessage(`{"other":1}`)); got != (Icon{}) {
 		t.Fatalf("no icons: %q", got)
+	}
+}
+
+func TestPickKeepsEachTheme(t *testing.T) {
+	themed := `{"io.modelcontextprotocol/serverInfo":{"icons":[
+		{"src":"https://x/light.svg","mimeType":"image/svg+xml","theme":"light"},
+		{"src":"https://x/dark.svg","mimeType":"image/svg+xml","theme":"dark"}]}}`
+	if got := Pick(json.RawMessage(themed)); got != (Icon{"https://x/light.svg", "https://x/dark.svg"}) {
+		t.Fatalf("light and dark: %+v", got)
+	}
+	darkOnly := `{"io.modelcontextprotocol/serverInfo":{"icons":[{"src":"https://x/dark.svg","mimeType":"image/svg+xml","theme":"dark"}]}}`
+	if got := Pick(json.RawMessage(darkOnly)); got != (Icon{Light: "https://x/dark.svg"}) {
+		t.Fatalf("dark only: %+v", got)
 	}
 }
 
@@ -72,18 +85,19 @@ func TestFetchKeepsSmallImagesOnly(t *testing.T) {
 func TestServersFetchOncePerServer(t *testing.T) {
 	var calls atomic.Int32
 	s := Servers{Fetch: func(src string) string { calls.Add(1); return "data:image/png;base64,AA==" }}
+	want := Icon{Light: "data:image/png;base64,AA=="}
 	meta := json.RawMessage(`{"io.modelcontextprotocol/serverInfo":{"icons":[{"src":"https://x/a.svg","mimeType":"image/svg+xml"}]}}`)
-	if s.Known("obsidian") != "" {
+	if s.Known("obsidian") != (Icon{}) {
 		t.Fatal("known before any result")
 	}
-	if got := s.Learn("obsidian", meta); got != "" {
+	if got := s.Learn("obsidian", meta); got != (Icon{}) {
 		t.Fatalf("the first sight waited for the fetch: %q", got)
 	}
-	for s.Known("obsidian") == "" {
+	for s.Known("obsidian") == (Icon{}) {
 		time.Sleep(time.Millisecond)
 	}
 	for range 3 {
-		if got := s.Learn("obsidian", meta); got != "data:image/png;base64,AA==" {
+		if got := s.Learn("obsidian", meta); got != want {
 			t.Fatalf("learn: %q", got)
 		}
 	}
@@ -94,12 +108,15 @@ func TestServersFetchOncePerServer(t *testing.T) {
 
 func TestAttachLeavesTheIconOffABodyTooBigToKeep(t *testing.T) {
 	small := map[string]any{"output": "ok"}
-	Attach(small, "data:image/png;base64,AA==")
-	if small["icon"] == nil {
+	Attach(small, Icon{"data:image/png;base64,AA==", "data:image/png;base64,AQ=="})
+	if small["icon"] == nil || small["iconDark"] == nil {
 		t.Fatal("a small body lost its icon")
 	}
+	if got := Detach(small); got != (Icon{"data:image/png;base64,AA==", "data:image/png;base64,AQ=="}) || len(small) != 1 {
+		t.Fatalf("detach: %+v, left %v", got, small)
+	}
 	big := map[string]any{"output": strings.Repeat("x", session.MaxItemBody-10)}
-	Attach(big, "data:image/png;base64,"+strings.Repeat("A", 100))
+	Attach(big, Icon{Light: "data:image/png;base64," + strings.Repeat("A", 100)})
 	if big["icon"] != nil {
 		t.Fatal("an icon pushed the body over the limit")
 	}

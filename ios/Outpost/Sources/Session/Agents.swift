@@ -162,7 +162,7 @@ struct SubagentCard: View {
         return [stand]
     }
 
-    private var serverIcons: [String: String] { ToolIcons.serverIcons(model.view.state.items) }
+    private var serverIcons: [String: ServerIcon] { ToolIcons.serverIcons(model.view.state.items) }
 
     private var identity: String {
         [item.body["model"]?.stringValue, item.body["role"]?.stringValue ?? item.body["agentType"]?.stringValue]

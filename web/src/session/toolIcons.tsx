@@ -3,6 +3,7 @@ import { Clock, Container, Eye, FilePen, FolderSearch, Globe, Package, SquareTer
 import { siGit, siGithub, siGo, siPython } from 'simple-icons'
 import { HarnessGlyph } from '../components/HarnessIcon'
 import type { Item } from '../outpost/sessions'
+import { cn } from '../lib'
 
 export type IconComponent = ComponentType<{ className?: string }>
 
@@ -77,34 +78,48 @@ export function program(command: string): string {
   return ''
 }
 
+/** A tool server's icon, and its own for a dark theme when it has one. */
+export type ServerIcon = { light: string; dark?: string }
+
+const dataImage = (v: unknown): string | undefined => (typeof v === 'string' && v.startsWith('data:image/') ? v : undefined)
+
 // One component per MCP icon, so a stack or a row does not remount it on every update.
 const pictures = new Map<string, IconComponent>()
-function picture(src: string): IconComponent {
-  let p = pictures.get(src)
+function picture({ light, dark }: ServerIcon): IconComponent {
+  const key = light + '|' + (dark ?? '')
+  let p = pictures.get(key)
   if (!p) {
+    const img = (src: string, cls: string | undefined) => <img src={src} alt="" aria-hidden className={cls} style={{ objectFit: 'contain' }} />
     p = function McpIcon({ className }) {
-      return <img src={src} alt="" aria-hidden className={className} style={{ objectFit: 'contain' }} />
+      return dark ? <>{img(light, cn(className, 'dark:hidden'))}{img(dark, cn(className, 'hidden dark:block'))}</> : img(light, className)
     }
-    pictures.set(src, p)
+    pictures.set(key, p)
   }
   return p
+}
+
+/** The icon a step carries, if the host handed one over. */
+function carried(b: Record<string, unknown>): ServerIcon | undefined {
+  const light = dataImage(b.icon)
+  return light ? { light, dark: dataImage(b.iconDark) } : undefined
 }
 
 /**
  * Each tool server's icon in one conversation, from any step that carried it. The host passes a
  * server's icon on only once it has fetched it, so the server's earlier steps learn it from here.
  */
-export function serverIconsOf(items: Item[]): Map<string, string> {
-  const icons = new Map<string, string>()
+export function serverIconsOf(items: Item[]): Map<string, ServerIcon> {
+  const icons = new Map<string, ServerIcon>()
   for (const i of items) {
     const b = i.body ?? {}
-    if (i.type === 'tool' && typeof b.server === 'string' && typeof b.icon === 'string' && b.icon.startsWith('data:image/')) icons.set(b.server, b.icon)
+    const icon = carried(b)
+    if (i.type === 'tool' && typeof b.server === 'string' && icon) icons.set(b.server, icon)
   }
   return icons
 }
 
 /** The picture for a step that uses a tool, or null for a step that does not. */
-export function toolIcon(item: Item, serverIcons?: Map<string, string>): ToolIcon | null {
+export function toolIcon(item: Item, serverIcons?: Map<string, ServerIcon>): ToolIcon | null {
   const b = item.body ?? {}
   switch (item.type) {
     case 'command': {
@@ -117,8 +132,8 @@ export function toolIcon(item: Item, serverIcons?: Map<string, string>): ToolIco
       return WEB
     case 'tool': {
       // A tool server's own icon, passed on by the host as a data URI; never fetched from elsewhere.
-      const icon = typeof b.icon === 'string' && b.icon.startsWith('data:image/') ? b.icon : typeof b.server === 'string' ? serverIcons?.get(b.server) : undefined
-      if (icon) return { key: 'mcp:' + (b.server ?? icon), Icon: picture(icon) }
+      const icon = carried(b) ?? (typeof b.server === 'string' ? serverIcons?.get(b.server) : undefined)
+      if (icon) return { key: 'mcp:' + (b.server ?? icon.light), Icon: picture(icon) }
       return BUILTIN[typeof b.name === 'string' ? b.name : ''] ?? { key: 'tool', Icon: Wrench }
     }
     default:

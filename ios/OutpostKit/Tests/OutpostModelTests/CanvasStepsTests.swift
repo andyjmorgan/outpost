@@ -53,9 +53,17 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
         let first = item("tool", ["name": "mcp__github__list", "server": "github"])
         let later = item("tool", ["name": "mcp__github__get", "server": "github", "icon": "data:image/png;base64,AAAA"])
         let icons = ToolIcons.serverIcons([first, later])
-        #expect(icons == ["github": "data:image/png;base64,AAAA"])
-        #expect(ToolIcons.picture(first, serverIcons: icons) == "data:image/png;base64,AAAA")
+        #expect(icons == ["github": ServerIcon(light: "data:image/png;base64,AAAA")])
+        #expect(ToolIcons.picture(first, serverIcons: icons)?.light == "data:image/png;base64,AAAA")
         #expect(ToolIcons.key(first, serverIcons: icons) == "mcp:github")
+    }
+
+    @Test func keepsAServersDarkIcon() {
+        let step = item("tool", ["server": "outpost", "icon": "data:image/svg+xml;base64,TA==", "iconDark": "data:image/svg+xml;base64,RA=="])
+        let icon = ToolIcons.picture(step)
+        #expect(icon?.uri(dark: true) == "data:image/svg+xml;base64,RA==")
+        #expect(icon?.uri(dark: false) == "data:image/svg+xml;base64,TA==")
+        #expect(ServerIcon(light: "data:image/png;base64,AAAA").uri(dark: true) == "data:image/png;base64,AAAA")
     }
 }
 

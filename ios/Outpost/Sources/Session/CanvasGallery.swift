@@ -525,6 +525,8 @@ private struct StepGallery: View {
     @Binding var open: Set<String>
     @Environment(\.op) private var c
 
+    private static let inkIcon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzFmMWQxYSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+"
+    private static let paperIcon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2YxZWNlYyIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+"
     private static let svgIcon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3QgeD0iMSIgeT0iMSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iNCIgZmlsbD0iIzdhNWM4NSIvPjxwYXRoIGQ9Ik01IDhoNk04IDV2NiIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg=="
 
     private static let editDiff = "@@ -12,7 +12,9 @@ func (s *Service) Call(ctx context.Context) error {\n \tif err := s.check(); err != nil {\n-\t\treturn err\n+\t\treturn fmt.Errorf(\"call: %w\", err)\n+\t}\n+\tif s.closed {\n \t}\n"
@@ -589,6 +591,8 @@ private struct StepGallery: View {
             "output": ["total": 2, "issues": [["number": 41, "title": "Relay drops idle sockets"], ["number": 44, "title": "Fork names"]]]])),
         ("tool · MCP with its server's icon", false, CanvasGallery.item(343, "tool", [
             "name": "mcp__obsidian__search", "server": "obsidian", "icon": .string(svgIcon), "input": ["query": "relay"], "output": "3 notes"])),
+        ("tool · MCP with light and dark icons", false, CanvasGallery.item(347, "tool", [
+            "name": "mcp__outpost__list_machines", "server": "outpost", "icon": .string(inkIcon), "iconDark": .string(paperIcon), "input": [:], "output": "2 machines"])),
         ("tool · failed WebFetch", true, CanvasGallery.item(344, "tool", [
             "name": "WebFetch", "input": ["url": "https://noiseprotocol.org/noise.html"], "output": "Request failed with status 503", "isError": true],
             status: "failed")),

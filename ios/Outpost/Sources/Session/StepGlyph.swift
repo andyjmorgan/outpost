@@ -7,9 +7,9 @@ import UIKit
 enum StepGlyph: Hashable {
     case icon(OPIcon)
     case mark(String)
-    case picture(String)
+    case picture(ServerIcon)
 
-    static func of(_ item: SessionItem, serverIcons: [String: String] = [:]) -> StepGlyph? {
+    static func of(_ item: SessionItem, serverIcons: [String: ServerIcon] = [:]) -> StepGlyph? {
         if let uri = ToolIcons.picture(item, serverIcons: serverIcons) { return .picture(uri) }
         return ToolIcons.key(item, serverIcons: serverIcons).map(of(key:))
     }
@@ -50,24 +50,27 @@ struct StepGlyphView: View {
         switch glyph {
         case .icon(let icon): icon.view(size: size).foregroundStyle(tint)
         case .mark(let name): Image(name).resizable().scaledToFit().frame(width: size, height: size)
-        case .picture(let uri): ServerPicture(uri: uri, size: size, tint: tint)
+        case .picture(let icon): ServerPicture(icon: icon, size: size, tint: tint)
         }
     }
 }
 
 private struct ServerPicture: View {
-    let uri: String
+    let icon: ServerIcon
     let size: CGFloat
     let tint: Color
+    @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
     @State private var failed = false
 
-    init(uri: String, size: CGFloat, tint: Color) {
-        self.uri = uri
+    init(icon: ServerIcon, size: CGFloat, tint: Color) {
+        self.icon = icon
         self.size = size
         self.tint = tint
-        _image = State(initialValue: ServerPictures.shared.cached(uri))
+        _image = State(initialValue: icon.dark == nil ? ServerPictures.shared.cached(icon.light) : nil)
     }
+
+    private var uri: String { icon.uri(dark: scheme == .dark) }
 
     var body: some View {
         Group {
@@ -81,8 +84,9 @@ private struct ServerPicture: View {
         }
         .frame(width: size, height: size)
         .task(id: uri) {
-            guard image == nil else { return }
-            image = await ServerPictures.shared.image(uri)
+            if icon.dark == nil, image != nil { return }
+            image = ServerPictures.shared.cached(uri)
+            if image == nil { image = await ServerPictures.shared.image(uri) }
             failed = image == nil
         }
     }

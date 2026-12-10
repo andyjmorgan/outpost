@@ -64,22 +64,30 @@ func publicOnly(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// Pick is the icon a tool result's _meta offers for its server: a vector, else the bitmap
-// nearest 32 pixels. "" when it offers none.
-func Pick(meta json.RawMessage) string {
+// Icon is a server's icon for a light background, and its own for a dark one where it has one.
+type Icon struct {
+	Light, Dark string
+}
+
+// Pick is the icon a tool result's _meta offers for its server, for each theme: a vector, else
+// the bitmap nearest 32 pixels. An icon with no theme serves the light one; Dark is set only for
+// an icon marked dark, and Light falls back to it.
+func Pick(meta json.RawMessage) Icon {
 	var r struct {
 		Server struct {
 			Icons []struct {
 				Src      string   `json:"src"`
 				MimeType string   `json:"mimeType"`
 				Sizes    []string `json:"sizes"`
+				Theme    string   `json:"theme"`
 			} `json:"icons"`
 		} `json:"io.modelcontextprotocol/serverInfo"`
 	}
 	if json.Unmarshal(meta, &r) != nil {
-		return ""
+		return Icon{}
 	}
-	best, score := "", -1
+	var picked Icon
+	score := map[bool]int{false: -1, true: -1}
 	for _, ic := range r.Server.Icons {
 		if !strings.HasPrefix(ic.Src, "https://") && !strings.HasPrefix(ic.Src, "data:image/") {
 			continue
@@ -100,11 +108,20 @@ func Pick(meta json.RawMessage) string {
 				}
 			}
 		}
-		if s > score {
-			best, score = ic.Src, s
+		dark := ic.Theme == "dark"
+		if s > score[dark] {
+			score[dark] = s
+			if dark {
+				picked.Dark = ic.Src
+			} else {
+				picked.Light = ic.Src
+			}
 		}
 	}
-	return best
+	if picked.Light == "" {
+		picked.Light, picked.Dark = picked.Dark, ""
+	}
+	return picked
 }
 
 // Fetch turns an icon's address into a data URI, once per address for the life of the host.
@@ -142,15 +159,30 @@ func Fetch(src string) string {
 }
 
 // Attach puts the icon on a tool step's body unless that would make the body too big to keep:
-// a picture is never worth losing the step's input and output for.
-func Attach(body map[string]any, icon string) {
-	if icon == "" {
+// a picture is never worth losing the step's input and output for. The dark one goes first.
+func Attach(body map[string]any, icon Icon) {
+	if icon.Light == "" {
 		return
 	}
-	body["icon"] = icon
+	body["icon"] = icon.Light
+	if icon.Dark != "" {
+		body["iconDark"] = icon.Dark
+		if b, err := json.Marshal(body); err != nil || len(b) > session.MaxItemBody {
+			delete(body, "iconDark")
+		}
+	}
 	if b, err := json.Marshal(body); err != nil || len(b) > session.MaxItemBody {
 		delete(body, "icon")
 	}
+}
+
+// Detach takes the icon off a body, to be attached again once the body has changed.
+func Detach(body map[string]any) Icon {
+	light, _ := body["icon"].(string)
+	dark, _ := body["iconDark"].(string)
+	delete(body, "icon")
+	delete(body, "iconDark")
+	return Icon{light, dark}
 }
 
 // Servers remembers each server's icon for one session, so a server's later steps show it. The
@@ -160,11 +192,11 @@ func Attach(body map[string]any, icon string) {
 type Servers struct {
 	Fetch func(src string) string
 	mu    sync.Mutex
-	icons map[string]string // server -> data URI, "" while fetching or once known to have none
+	icons map[string]Icon // server -> data URIs, empty while fetching or once known to have none
 }
 
 // Known is the server's icon if it has been fetched.
-func (s *Servers) Known(server string) string {
+func (s *Servers) Known(server string) Icon {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.icons[server]
@@ -172,9 +204,9 @@ func (s *Servers) Known(server string) string {
 
 // Learn takes the icon a result's _meta offers for its server and fetches it once, in the
 // background. It says the icon if it is already to hand.
-func (s *Servers) Learn(server string, meta json.RawMessage) string {
+func (s *Servers) Learn(server string, meta json.RawMessage) Icon {
 	if server == "" || s.Fetch == nil {
-		return ""
+		return Icon{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -182,18 +214,21 @@ func (s *Servers) Learn(server string, meta json.RawMessage) string {
 		return icon
 	}
 	src := Pick(meta)
-	if src == "" {
-		return ""
+	if src.Light == "" {
+		return Icon{}
 	}
 	if s.icons == nil {
-		s.icons = map[string]string{}
+		s.icons = map[string]Icon{}
 	}
-	s.icons[server] = ""
+	s.icons[server] = Icon{}
 	go func() {
-		icon := s.Fetch(src)
+		icon := Icon{Light: s.Fetch(src.Light)}
+		if icon.Light != "" && src.Dark != "" {
+			icon.Dark = s.Fetch(src.Dark)
+		}
 		s.mu.Lock()
 		s.icons[server] = icon
 		s.mu.Unlock()
 	}()
-	return ""
+	return Icon{}
 }

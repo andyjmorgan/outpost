@@ -1595,17 +1595,16 @@ func reset(key, trigger string) session.AdapterEvent {
 // result if it offers one, and checked again against the body limit now the output is there.
 func (t *Translator) reicon(tl *tool, structured json.RawMessage) {
 	server, _ := tl.body["server"].(string)
-	icon, _ := tl.body["icon"].(string)
-	delete(tl.body, "icon")
+	icon := mcpicon.Detach(tl.body)
 	var r struct {
 		Meta json.RawMessage `json:"_meta"`
 	}
 	_ = json.Unmarshal(structured, &r)
 	if r.Meta != nil {
-		if learnt := t.Icons.Learn(server, r.Meta); learnt != "" {
+		if learnt := t.Icons.Learn(server, r.Meta); learnt.Light != "" {
 			icon = learnt
 		}
-	} else if icon == "" {
+	} else if icon.Light == "" {
 		icon = t.Icons.Known(server)
 	}
 	mcpicon.Attach(tl.body, icon)
