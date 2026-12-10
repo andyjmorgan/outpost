@@ -536,6 +536,31 @@ func TestABackgroundSubAgentFollowsItsTask(t *testing.T) {
 }
 
 // A line the translator has no mapping for is put in the conversation, not dropped.
+// system/dev_intent says the CLI has noticed a mobile app being built. Nothing is shown for it.
+func TestDevIntentIsQuiet(t *testing.T) {
+	tr := NewTranslator()
+	tr.OnUnknown = func(where string, _ json.RawMessage) { t.Fatalf("unexpected report: %s", where) }
+	res := tr.Line([]byte(`{"type":"system","subtype":"dev_intent","uuid":"d1","session_id":"s1","written_at":"2026-12-06T00:34:00.000Z","kind":"ios_app","trigger":"swift_edit"}`))
+	if len(res.Events) != 0 || len(res.Replies) != 0 {
+		t.Fatalf("a dev_intent line: %+v", res)
+	}
+
+	// The recording with the line in it shows the edit and nothing else.
+	raw, err := os.ReadFile("testdata/recorded/claude_dev_intent.ndjson")
+	if err != nil || !strings.Contains(string(raw), `"subtype":"dev_intent"`) {
+		t.Fatalf("the recording has no dev_intent line: %v", err)
+	}
+	r := run(t, "claude_dev_intent")
+	if len(r.unknown) != 0 {
+		t.Fatalf("unknown shapes: %v", r.unknown)
+	}
+	for _, e := range r.events {
+		if e.Item != nil && (e.Item.Type == "unknown" || e.Item.Type == "notice") {
+			t.Fatalf("shown: %+v", e.Item)
+		}
+	}
+}
+
 func TestAnUnknownLineIsShown(t *testing.T) {
 	tr := NewTranslator()
 	res := tr.Line([]byte(`{"type":"system","subtype":"hologram_ready","depth":3}`))

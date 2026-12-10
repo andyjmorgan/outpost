@@ -343,7 +343,7 @@ var quietSystem = map[string]bool{
 	"hook_response": true, "local_command_output": true, "files_persisted": true,
 	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
-	"commands_changed": true,
+	"commands_changed": true, "dev_intent": true,
 }
 
 // Top-level types that carry nothing the contract shows (rate limits are read elsewhere).
