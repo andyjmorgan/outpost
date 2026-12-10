@@ -8,7 +8,7 @@ description: Give agents dedicated jobs, coordinate Claude Code, Codex and Gemin
 
 Start with an expert you can plan with. Give it a goal, agree on the approach and ask it to divide the work. It can send assignments to other agents, read their results and follow up before returning to you.
 
-Your team can mix Claude Code, Codex and Gemini. An agent's provider does not have to match the provider of the agent it talks to. Each runs on the host you choose, with that machine's projects, coding tools and signed-in accounts.
+Your team can mix Claude Code, Codex, Gemini, Grok and OpenCode. An agent's provider does not have to match the provider of the agent it talks to. Each runs on the host you choose, with that machine's projects, coding tools and signed-in accounts.
 
 ## Run a design table
 

@@ -11,11 +11,11 @@ description: Update coding tools on a connected machine and check how the Outpos
 
 ## Update your coding tools
 
-Open **Machines** and select an online host. Find Claude Code, Codex, Gemini or Grok in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
+Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Grok or OpenCode in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
 
-The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update` or `grok update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update` or `opencode upgrade`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini or Grok is missing from this list, update the Outpost host and client. Grok also needs an [enabled server and compatible CLI](/docs/grok/). The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. Grok also needs an [enabled server and compatible CLI](/docs/grok/). The installed version remains visible when the release service cannot be reached.
 
 ## How automatic host updates work
 
