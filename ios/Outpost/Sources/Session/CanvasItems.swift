@@ -260,12 +260,12 @@ struct UserMessageView: View {
         }
     }
 
-    /// A session_send block: the caller's name on the conversation rule, the text inside the tag.
+    /// A session_send block on the incoming side, named so it is not the person.
     @ViewBuilder private func agentRow(_ agent: AgentMessage) -> some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         let address = [agent.session, agent.machine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let spoken = "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)"
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     (agent.mcp ? OPIcon.mcp : OPIcon.bot).view(size: 16).foregroundStyle(c.mutedForeground)
@@ -274,7 +274,6 @@ struct UserMessageView: View {
                         Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
                     }
                     if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
-                    Spacer(minLength: 0)
                 }
                 if !address.isEmpty {
                     Text(verbatim: address)
@@ -293,9 +292,9 @@ struct UserMessageView: View {
                         .padding(.top, 2)
                 }
             }
-            .padding(.leading, 12)
-            .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
-            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1) }
+            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
             HStack(spacing: 8) {
                 if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
                 if canManageQueued {
@@ -310,7 +309,7 @@ struct UserMessageView: View {
                 MessageMeta(item: item, model: model, copyText: agent.body)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .contextMenu {
             if canManageQueued { queuedActions }
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = agent.body }

@@ -625,8 +625,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         const mcp = agent.source === 'mcp'
         const title = agent.from || (mcp ? 'MCP' : 'Agent')
         return (
-          <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col gap-1">
-            <div className="ml-1.5 border-l border-border pl-3">
+          <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
+            <div className="max-w-[85%] border-r border-border pr-3">
               <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
                 {mcp ? <McpMark className="size-4 shrink-0" /> : <Bot className="size-4 shrink-0" />}
                 <span className="font-medium text-foreground">{title}</span>
@@ -647,6 +647,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
                   ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }
                   : undefined
               }
+              end
             />
           </div>
         )
