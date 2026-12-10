@@ -103,8 +103,8 @@ struct PreferencesContent<Developer: View>: View {
                     let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
                     let options = PreferenceOptions.agents(openCodeOn: openCodeOn)
                     let shown = PreferenceOptions.shownAgent(preferences.defaultHarness, options: options)
-                    PickRow(label: "Agent", hint: shown == "lowest-usage" ? "Optimize subscription usage." : nil,
-                            selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: options)
+                    AgentPickRow(hint: shown == "lowest-usage" ? "Optimize subscription usage." : nil,
+                                 selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: options)
                 }
             }
             OPFormSection(title: "Conversations") {
@@ -159,7 +159,7 @@ enum PreferenceOptions {
     /// Every agent this app can start, then the most headroom. Harness is the one list: a harness
     /// added there is offered here too.
     static func agents(openCodeOn: Bool) -> [(String, String)] {
-        Harness.allCases.filter { $0 != .opencode || openCodeOn }.map { ($0.rawValue, $0.displayName) } + [("lowest-usage", "Most headroom")]
+        [("lowest-usage", "Most headroom")] + Harness.allCases.filter { $0 != .opencode || openCodeOn }.map { ($0.rawValue, $0.displayName) }
     }
 
     /// The default agent as shown. One this app cannot start (Grok, saved on the web) shows as
@@ -418,6 +418,49 @@ struct PickRow<Option: Hashable>: View {
         }
         .buttonStyle(OPRowButtonStyle())
         .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// The default agent: each with its own mark, Most headroom first with a grey gauge, above a hairline.
+struct AgentPickRow: View {
+    var hint: String?
+    @Binding var selection: String
+    let options: [(String, String)]
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let value = options.first { $0.0 == selection }?.1 ?? ""
+        Menu {
+            Picker("Agent", selection: $selection) {
+                ForEach(options.filter { $0.0 == "lowest-usage" }, id: \.0) { o in
+                    Label { Text(o.1) } icon: { Image(systemName: "gauge.with.dots.needle.33percent") }.tag(o.0)
+                }
+                Section {
+                    ForEach(options.filter { $0.0 != "lowest-usage" }, id: \.0) { o in
+                        Label { Text(o.1) } icon: { Image(Harness(o.0).mark) }.tag(o.0)
+                    }
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            SettingsLine(label: "Agent", hint: hint) {
+                HStack(spacing: 5) {
+                    if selection == "lowest-usage" {
+                        OPIcon.gauge.view(size: 13).foregroundStyle(c.mutedForeground)
+                    } else {
+                        Image(Harness(selection).mark).resizable().scaledToFit().frame(width: 13, height: 13)
+                    }
+                    Text(value).opFont(.calloutMedium).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
+                }
+                .foregroundStyle(c.foreground)
+                .fixedSize()
+            }
+        }
+        .buttonStyle(OPRowButtonStyle())
+        .accessibilityLabel("Agent")
         .accessibilityValue(value)
         .sensoryFeedback(.selection, trigger: selection)
     }

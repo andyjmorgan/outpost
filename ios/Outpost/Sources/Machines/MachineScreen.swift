@@ -44,6 +44,8 @@ struct MachineDetail: View {
     @State private var browsing = false
     @State private var updatingHost = false
     @State private var fileActionsOn = false
+    @State private var importOn = false
+    @State private var importing = false
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.op) private var c
@@ -121,7 +123,24 @@ struct MachineDetail: View {
                 }
             }
         }
-        .task { fileActionsOn = await app.transport.relay.feature("file_actions") }
+        .task {
+            let relay = app.transport.relay
+            async let files = relay.feature("file_actions")
+            async let imports = relay.feature("session_import")
+            (fileActionsOn, importOn) = await (files, imports)
+        }
+        .sheet(isPresented: $importing) {
+            let manager = app.transport.manager, hostId = model.hostId, prefs = app.preferences
+            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, backend: .init(
+                list: { try await manager.connect(hostId).call(HostMethods.sessionsImportable, $0) },
+                send: { _ = try await manager.connect(hostId).call(HostMethods.command, $0) },
+                defaultMode: {
+                    if !prefs.isLoaded { _ = await prefs.refresh() }
+                    return prefs.defaultMode
+                }))) { sessionId in
+                navigation?.path.append(.session(hostId: hostId, sessionId: sessionId))
+            }
+        }
         .sheet(isPresented: $browsing) {
             let manager = app.transport.manager, hostId = model.hostId
             let allowed = FileActionsAllowed(on: fileActionsOn, scopes: model.scopes,
@@ -188,6 +207,10 @@ struct MachineDetail: View {
         Menu {
             Button("Rename…") { renaming = true }
             Button("Copy Name") { UIPasteboard.general.string = title }
+            if ImportSessionModel.offered(on: importOn, connected: model.connected, scopes: model.scopes,
+                                          capabilities: Set(model.info?.host?.capabilities ?? [])) {
+                Button("Import Session…") { importing = true }
+            }
             Section {
                 Button("Remove…", role: .destructive) { removing = true }
             }
