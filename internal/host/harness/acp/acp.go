@@ -35,6 +35,8 @@ type Config struct {
 	// SkipCommands are slash commands the agent lists that are not offered to the person, by
 	// name without the slash: ones that do nothing over ACP, or that this client sends itself.
 	SkipCommands []string
+	// DisableCommands gives the reason slash commands are unavailable in this process.
+	DisableCommands string
 	// RefuseCommands are slash commands a message may not begin with, each with why: a turn or a
 	// steer that starts with one is refused and nothing is sent to the agent.
 	RefuseCommands map[string]string

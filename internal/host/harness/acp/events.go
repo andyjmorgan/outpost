@@ -259,7 +259,7 @@ func (rt *Runtime) receive(f frame) {
 		if u.SessionUpdate == "available_commands_update" && (match || rt.sid == "" && p.SessionID != "") {
 			list := make([]session.ComposerCommand, 0, len(u.AvailableCommands))
 			for _, c := range u.AvailableCommands {
-				if slices.Contains(rt.cfg.SkipCommands, c.Name) {
+				if rt.cfg.DisableCommands != "" || slices.Contains(rt.cfg.SkipCommands, c.Name) {
 					continue
 				}
 				list = append(list, session.ComposerCommand{Token: "/" + c.Name, Description: c.Description, ArgumentHint: c.Input.Hint})
