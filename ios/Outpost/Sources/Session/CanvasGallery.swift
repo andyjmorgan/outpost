@@ -603,6 +603,7 @@ private struct StepGallery: View {
             "path": nil, "revisedPrompt": nil, "failure": "The image generation limit was reached. It resets at 17:30 UTC on 4 December."],
             status: "failed")),
         ("notice · muted", false, CanvasGallery.item(350, "notice", ["text": "This machine restarted in the middle of a turn. Picking up where it left off.", "tone": "muted"])),
+        ("notice · Grok updated its memory", false, CanvasGallery.item(354, "notice", ["text": "Memory updated", "tone": "muted"])),
         ("notice · warning", false, CanvasGallery.item(351, "notice", ["text": "Approaching the context limit; older turns may be summarised.", "level": "warning"])),
         ("notice · info", false, CanvasGallery.item(352, "notice", ["text": "The model was switched to Model One for this turn.", "level": "info"])),
         ("notice · danger", false, CanvasGallery.item(353, "notice", ["text": "This message could not be added to the running turn: the turn ended.", "tone": "danger"])),

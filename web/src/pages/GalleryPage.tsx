@@ -218,9 +218,10 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Notices, compaction and resets',
-    note: 'notice (plain and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
+    note: 'notice (plain, Grok having updated its memory, and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
     items: [
       item('notice', 'completed', { text: 'The model was changed to Opus.', tone: 'muted' }),
+      item('notice', 'completed', { text: 'Memory updated', tone: 'muted' }),
       item('notice', 'completed', { text: 'The agent process exited unexpectedly and was restarted.', tone: 'danger' }),
       item('compaction', 'running', {}),
       item('compaction', 'completed', { before: 27445, after: 1192 }),

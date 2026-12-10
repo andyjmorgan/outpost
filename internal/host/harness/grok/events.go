@@ -31,11 +31,14 @@ var quietMethods = map[string]bool{
 // the answer to session/set_config_option is what is believed; interaction_resolved and
 // plan_executing follow an answer this client gave; hook_annotation says why a hook refused a
 // call, which the call's own item says too; background_tasks lists what a loaded session left.
+// memory_dream_queued and memory_dream_started say Grok is about to fold what it noted into its
+// memory: only how that came out is shown (dreamed).
 var quietKinds = map[string]bool{
 	"response_started": true, "response_completed": true,
 	"session_summary_generated": true, "last_turn_summary": true, "model_changed": true,
 	"interaction_resolved": true, "hook_run_started": true, "hook_execution": true, "hooks_changed": true,
 	"hook_annotation": true, "plan_executing": true, "background_tasks": true, "monitor_event": true,
+	"memory_dream_queued": true, "memory_dream_started": true,
 }
 
 func (f *flavour) Notification(s *acp.State, method string, params json.RawMessage) bool {
@@ -100,6 +103,8 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 		f.compaction(s, u.SessionUpdate, p.Update)
 	case u.SessionUpdate == "retry_state":
 		f.retry(s, p.Update)
+	case u.SessionUpdate == "memory_dream_completed":
+		f.dreamed(s, p.Update)
 	case !quietKinds[u.SessionUpdate]:
 		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
 	}
@@ -151,6 +156,18 @@ func (f *flavour) compacted(s *acp.State, status string, before, after int64) {
 	}
 	s.FinishText()
 	s.Item(f.compacting, "", "compaction", status, body)
+}
+
+// dreamed shows that Grok folded what it noted in earlier turns into its memory (Dream), which it
+// does by itself between turns and for /dream. Grok says how that came out in one word, with no
+// counts: "completed" when memory changed, "no work" when there was nothing to fold in. Only a
+// change is worth a line, and one that did nothing or did not finish is not the person's to mend.
+func (f *flavour) dreamed(s *acp.State, raw json.RawMessage) {
+	var p struct{ Result string }
+	_ = json.Unmarshal(raw, &p)
+	if p.Result == "completed" {
+		f.notice(s, "Memory updated", "")
+	}
 }
 
 // retry shows Grok trying a model call again after an error: it does so for minutes before it
