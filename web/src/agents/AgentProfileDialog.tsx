@@ -68,9 +68,10 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     return () => { live = false }
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const machine = machines.find((m) => m.id === draft.machine)
-  // Gemini and Grok are offered only on a machine that can run them, Grok only while its switch is on.
+  // Optional harnesses require a compatible machine and their server switch, where applicable.
   const grokOn = useFeature('grok')
-  const offers = (m: typeof machine, harness: Harness) => harness === 'opencode' ? !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? grokOn && !!m?.grok : true
+  const openCodeOn = useFeature('opencode')
+  const offers = (m: typeof machine, harness: Harness) => harness === 'opencode' ? openCodeOn && !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? grokOn && !!m?.grok : true
   const hostModes = (harness: Harness) => harness === 'opencode' ? machine?.openCodeModes : harness === 'antigravity' ? machine?.geminiModes : harness === 'grok' ? machine?.grokModes : undefined
   const harnesses = (['codex', 'claude', 'antigravity', 'grok', 'opencode'] as const).filter((h) => offers(machine, h))
   const chooseHarness = (harness: Harness) => {

@@ -364,6 +364,10 @@ descriptions are the reference for what each tool takes.
 
 ## OpenCode
 
+OpenCode is default-off. `OUTPOST_FEATURE_OPENCODE=true` on the server enables the apps and hosted
+MCP. Local MCP reads the same variable from the host agent’s environment. Existing chats remain
+accessible when the switch is off.
+
 The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses `opencode
 --version`; software updates use `opencode upgrade`. For the live tests, put a build of
 `outpost-host` on PATH and run `OUTPOST_LIVE_OPENCODE=1 go test -count=1 -run TestLiveOpenCode

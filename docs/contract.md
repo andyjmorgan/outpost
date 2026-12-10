@@ -800,7 +800,14 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
-**OpenCode** (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
+**OpenCode** is off by default. With `OUTPOST_FEATURE_OPENCODE=true`, the server includes
+`"opencode": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer
+OpenCode for new work. Hosted MCP includes it in `machines_list` and accepts it in `session_start`
+and `agent_create`. Local MCP reads the same switch from the host agent’s environment.
+Turning the switch off preserves access to existing conversations and named agents.
+Host inventory reports the installed CLI independently of these switches.
+
+The OpenCode adapter (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
 1.x installation (1.19.6 or later) advertises four permission modes in
 `host.info.host.opencode.permissionModes`. An older or incompatible CLI reports its version
 only. `tools.update` invokes `opencode upgrade`. OpenCode uses the machine's provider
@@ -939,18 +946,18 @@ session on it.
 
 ## 7. Permission modes
 
-The table gives the Claude, Codex, Gemini and Grok mappings. Clients discover a host's supported
+The table gives the native permission mappings. Clients discover a host's supported
 Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
 later; Plan is available whenever the host advertises `ask`) and its Grok modes in
 `host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini | Grok |
-|---|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` |
-| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` |
+| Mode | Claude | Codex | Gemini | Grok | OpenCode |
+|---|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
@@ -1323,9 +1330,8 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok` is accepted only from an account the `grok` switch is on for, unless it
-is already the saved value. Clients offer the harnesses they can start, Grok only with its switch
-on.
+anything else (422). `grok` and `opencode` each require their corresponding switch unless the value is
+already saved. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
 not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the

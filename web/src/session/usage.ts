@@ -47,9 +47,10 @@ export function useAccounts(): Account[] | null {
   const [accounts, setAccounts] = useState<Account[] | null>(null)
   // Off until the server has said otherwise: a Grok subscription is not read, so not shown.
   const grok = useFeature('grok')
+  const openCode = useFeature('opencode')
   useEffect(() => {
     let live = true
-    const providers = offeredHarnesses(grok)
+    const providers = offeredHarnesses(grok, openCode)
     const load = async () => {
       try {
         const hosts = (await listRelayHosts()).filter((h) => h.online)
@@ -94,7 +95,7 @@ export function useAccounts(): Account[] | null {
       live = false
       stop()
     }
-  }, [grok])
+  }, [grok, openCode])
   // A reading taken while the switch was on is not shown once it is off.
-  return useMemo(() => (grok ? accounts : (accounts?.filter((a) => a.harness !== 'grok') ?? null)), [accounts, grok])
+  return useMemo(() => accounts?.filter(a => offeredHarnesses(grok, openCode).includes(a.harness)) ?? null, [accounts, grok, openCode])
 }

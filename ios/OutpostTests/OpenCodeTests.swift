@@ -8,6 +8,8 @@ final class OpenCodeTests: XCTestCase {
         XCTAssertEqual(NewSessionModel.Harness.opencode.name, "OpenCode")
         XCTAssertTrue(PermissionMode.offered(.plan, harness: "opencode", permissionModes: [.ask]))
         XCTAssertFalse(PermissionMode.offered(.auto, harness: "opencode", permissionModes: [.ask]))
+        XCTAssertEqual(PreferenceOptions.shownAgent("opencode", options: PreferenceOptions.agents(openCodeOn: false)), "lowest-usage")
+        XCTAssertEqual(PreferenceOptions.shownAgent("opencode", options: PreferenceOptions.agents(openCodeOn: true)), "opencode")
         let items = MachinesGallery.software(latest: true)
         let item = try XCTUnwrap(items.first { $0.kind == .opencode })
         XCTAssertEqual(item.tool, "opencode")

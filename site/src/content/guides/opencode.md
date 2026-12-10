@@ -6,6 +6,11 @@ order: 4.06
 description: Run OpenCode sessions and named agents from the browser, desktop app or iOS.
 ---
 
+OpenCode is off by default. Set `OUTPOST_FEATURE_OPENCODE=true` on your Outpost server to offer it
+in the apps and hosted MCP. Set the same variable on the host agent to let local MCP list OpenCode
+and start sessions and named agents with it. Existing OpenCode chats stay accessible when the
+switch is off.
+
 Install OpenCode 1.19.6 or a later 1.x release as the user who runs your Outpost host. With npm,
 the official package is `opencode-ai`. Check the installation with `opencode --version` and
 list your available models with `opencode models`. Use `opencode auth login` on the machine

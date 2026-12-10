@@ -107,7 +107,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_OPENCODE: 'true', OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -2961,6 +2961,22 @@ for (const engine of engines) {
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
+
+    // A rollout can be paused while people still have OpenCode conversations.
+    await page.route('**/api/v1/features', async route => {
+      const response = await route.fetch()
+      const flags = await response.json()
+      delete flags.opencode
+      await route.fulfill({ response, json: flags })
+    })
+    await page.reload()
+    await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
+    ok('an existing OpenCode agent stays accessible with the switch off', true)
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await agentMenu(page).click()
+    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
+    ok('the picker hides an installed OpenCode when its switch is off', await page.getByRole('menuitemradio', { name: 'OpenCode' }).count() === 0)
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

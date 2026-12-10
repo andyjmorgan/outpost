@@ -240,9 +240,12 @@ final class NewSessionModel {
         }
     }
 
-    /// Gemini is offered when the machine advertises ACP permission modes for Antigravity.
+    var offeredHarnesses: [Harness] {
+        Harness.allCases.filter { $0 != .opencode || app.transport.openCodeOn }
+    }
+
     func installed(_ h: Harness) -> Bool {
-        guard let tool = tool(h) else { return false }
+        guard offeredHarnesses.contains(h), let tool = tool(h) else { return false }
         return (h != .gemini && h != .opencode) || !(tool.permissionModes ?? []).isEmpty
     }
 
@@ -286,7 +289,7 @@ final class NewSessionModel {
     }
 
     private var selection: Choice? {
-        if let picked { return picked }
+        if let picked, installed(picked.harness) { return picked }
         guard preferencesLoaded else { return nil }
         if let preferred { return Choice(harness: preferred) }
         let available = choices
@@ -540,7 +543,7 @@ final class NewSessionModel {
     var locked: Bool { busy || unanswered != nil }
 
     var canCreate: Bool {
-        if unanswered != nil { return !busy }
+        if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) }
         let place = fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
             : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))

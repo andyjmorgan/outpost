@@ -15,7 +15,7 @@ Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Gr
 
 The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update` or `opencode upgrade`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. Grok also needs an [enabled server and compatible CLI](/docs/grok/). The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. [Grok](/docs/grok/) and [OpenCode](/docs/opencode/) each need their server switch enabled. The installed version remains visible when the release service cannot be reached.
 
 ## How automatic host updates work
 

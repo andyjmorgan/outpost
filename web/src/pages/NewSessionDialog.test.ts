@@ -88,9 +88,10 @@ describe('agentFor', () => {
 })
 describe('OpenCode sessions', () => {
   it('requires an installed CLI with advertised permission modes', () => {
-    const choices = (permissionModes?: ('ask' | 'auto')[]) => harnessesOf({
+    const choices = (permissionModes?: ('ask' | 'auto')[], enabled = true) => harnessesOf({
       host: { opencode: { version: '1.19.6', permissionModes } }, scopes: [],
-    } as unknown as HostInfo, false)
+    } as unknown as HostInfo, false, enabled)
+    expect(choices(['ask'], false).some(h => h.id === 'opencode')).toBe(false)
     expect(choices().some(h => h.id === 'opencode')).toBe(false)
     expect(choices(['ask', 'auto']).find(h => h.id === 'opencode')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
   })

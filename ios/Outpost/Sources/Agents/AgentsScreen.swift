@@ -25,7 +25,7 @@ struct AgentsScreen: View {
     }
 
     private var homes: [AgentMachine] {
-        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes, openCodeModes: $0.openCodeModes) }
+        app.activity.hosts.filter(\.manageAgents).map { AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil) }
     }
 
     private var offline: Bool {
