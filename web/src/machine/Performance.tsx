@@ -5,7 +5,9 @@ import { AreaChart } from './AreaChart'
 import { formatBytes, formatPercent, formatRate, formatRateShort, formatUsage } from './format'
 import { netRates, type HostMetricsState, type MetricsStatus, type Reading } from './useHostMetrics'
 
-const eyebrow = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground'
+// A tile's or panel's name: a small label in sentence case.
+const label = 'text-[11px] font-medium text-faint-foreground'
+const columnHead = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground'
 const DASH = '—'
 
 // What to say when the tiles have nothing in them.
@@ -24,7 +26,7 @@ function Tile({ icon: Icon, title, head, children, stats, open, onToggle, bare }
     <section aria-label={title} className="min-w-0 rounded-xl border border-border bg-card px-3 py-2.5">
       {/* Opening one opens them all: the tiles are read together. */}
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
-        <h3 className={cn(eyebrow, 'm-0 flex min-w-0 items-center gap-1.5')}>
+        <h3 className={cn(label, 'm-0 flex min-w-0 items-center gap-1.5')}>
           <Icon className="size-3.5 shrink-0" aria-hidden />
           <span className={cn('truncate', bare && 'sr-only')}>{title}</span>
         </h3>
@@ -213,7 +215,7 @@ function Panel({ icon: Icon, title, note, children }: { icon: LucideIcon; title:
   return (
     <section aria-label={title} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
       <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
-        <h3 className={cn(eyebrow, 'flex items-center gap-1.5')}>
+        <h3 className={cn(label, 'flex items-center gap-1.5')}>
           <Icon className="size-3.5 shrink-0" aria-hidden /> {title}
         </h3>
         {note && <span className="truncate text-xs text-muted-foreground">{note}</span>}
@@ -278,7 +280,7 @@ export function MachineDetails({ metrics }: { metrics: HostMetricsState }) {
       {top.length > 0 && (
         <Panel icon={ListTree} title="Busiest processes" note={r.processes != null ? `${r.processes.toLocaleString()} running` : undefined}>
           <div className="px-5 py-2">
-            <div className={cn(eyebrow, 'grid grid-cols-[minmax(0,1fr)_3.5rem_4.5rem] gap-3 py-2')}>
+            <div className={cn(columnHead, 'grid grid-cols-[minmax(0,1fr)_3.5rem_4.5rem] gap-3 py-2')}>
               <span>Name</span>
               <span className="text-right" title="Share of one core">
                 CPU

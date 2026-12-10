@@ -604,7 +604,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       return (
         <div data-shape="assistant_message" data-status={item.status}>
           <Prose text={str(b.text)} streaming={item.status === 'running'} />
-          {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle" aria-label="Writing" />}
+          {item.status === 'running' && <span className="mt-1 inline-block h-4 w-1.5 animate-pulse rounded-md bg-accent align-middle" aria-label="Writing" />}
           {item.status === 'interrupted' && <p className="mt-1 text-xs text-faint-foreground">Stopped before it finished.</p>}
           {item.status !== 'running' && str(b.text).trim() && <MessageMeta text={str(b.text)} at={item.endedAt ?? item.startedAt} onFork={ctx.fork?.(item)} />}
         </div>

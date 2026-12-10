@@ -15,6 +15,8 @@ them. The code follows them, and the next export should carry them:
 - A count badge for counts on icons ([components/CountBadge.md](components/CountBadge.md)).
 - Shadows come in three steps, by kind of floating layer.
 - Backdrops come in two strengths, 30% and 60%.
+- Below 12px there are four type sizes (11.5px, 11px, 10px and 9px), small labels are in sentence case, and no corner is
+  smaller than 4px (2026-12-10).
 
 Where this and the code disagree, this is the target. [tokens.json](tokens.json) holds every
 token with its values in Boring light and Boring dark and a note on its use.
@@ -44,6 +46,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - Tinted fills are the status colour at 10% (icon tiles) or 5% with a 20% border (callouts).
 - Code sits on `code` in `code-foreground`. Syntax uses `plum` for keywords, `info` for names, `success` for strings and `danger` for deletions.
 - The terminal has its own `term-*` set. Do not use those outside a terminal.
+- The terminal's 16 ANSI colours are terminal data, set in the terminal's own code, not tokens.
 - Never hard-code a hex; every colour comes from a token.
 
 ## Type
@@ -52,10 +55,12 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - Body is `body` (14px). Controls and settings rows are 13px (`control`). Most secondary text is 12px (`caption`, `description`).
 - Page titles use `page-title`, or `page-title-compact` on phones. Dialog titles use `dialog-title`. Headings are weight 600.
 - Column heads use `column-head`: 10px, uppercase, tracked. Do not track or uppercase anything else.
+- Below 12px there are four sizes and no others: 11.5px (`hint`) for hints and small mono lines; 11px for small labels and chips; 10px for column heads and the smallest marks in a row (a tag, a key hint, a chart label); 9px inside a count badge only.
+- A small label above or beside a value (a machine tile's name, "Confirm this code") is 11px, weight 500, `faint-foreground`, in sentence case.
 
 ## Density and shape
 
-- Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round.
+- Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round. Nothing has a corner smaller than 4px.
 - Buttons are 28px tall, 24px small. Inputs are 32px. Icons are 14px and control text is 13px.
 - Below 768px, rows, fields and menu items are 44px tall so a thumb can hit them. Buttons keep their size. From 768px up, fields and rows are 32px.
 - Buttons are quiet: a `border` hairline and a very subtle `elevated` fill. No coloured outlines and no solid colour fills. Only the text colour says primary (`accent`) or destructive (`danger`).

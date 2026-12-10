@@ -168,7 +168,7 @@ export function LocalHostPrompt() {
           <Steps step={step} />
           {step === 2 && job.userCode && (
             <div className="flex flex-col items-center gap-1.5 rounded-lg bg-code px-3 py-3.5">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Confirm this code</span>
+              <span className="text-[11px] font-medium text-faint-foreground">Confirm this code</span>
               <strong className="font-mono text-[22px] font-medium tracking-[0.12em] text-code-foreground">{job.userCode}</strong>
             </div>
           )}
