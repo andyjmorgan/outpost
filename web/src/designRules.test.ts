@@ -41,6 +41,14 @@ describe('design rules', () => {
     expect(files).toEqual(['./components/ListCard.tsx', './machine/Performance.tsx'])
   })
 
+  it('writes 12px as text-xs', () => {
+    expect(uses(/text-\[12px\]/g)).toEqual([])
+  })
+
+  it('leaves the focus ring to the base rule: no accent ring or outline on focus-visible', () => {
+    expect(uses(/focus-visible:(ring|outline)-accent[\w/-]*/g)).toEqual([])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

@@ -263,7 +263,7 @@ function AddMachineDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   aria-pressed={os === id}
                   onClick={() => choose(id)}
-                  className={cn('h-7 cursor-pointer rounded-md text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent/40', os === id && 'bg-elevated text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]')}
+                  className={cn('h-7 cursor-pointer rounded-md text-xs font-medium text-muted-foreground', os === id && 'bg-elevated text-foreground shadow-[inset_0_0_0_1px_var(--border-strong)]')}
                 >
                   {label}
                 </button>
