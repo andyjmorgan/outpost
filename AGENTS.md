@@ -68,7 +68,10 @@ reported true and `OUTPOST_FEATURE_CLIENT_MUX` is ignored.
 
 Every push to `main` that changes the server or the agent publishes a signed release
 `v0.1.<commits on main>` (`git rev-list --count HEAD`) to GitHub Releases and to the R2 bucket
-`outpost-releases`, under `v0.1.N/`. Nobody tags anything. A web-only change makes no release.
+`outpost-releases`, under `v0.1.N/`. Nobody tags anything. A web-only change makes no release, unless
+an earlier server or agent change on `main` is still unreleased (its run was cancelled or failed):
+on `main` the changes job compares with the last release, not the previous push, so the next
+passing push releases it.
 Versions only grow; a run that finishes after a newer release publishes nothing. To start
 `v0.2.x`, change `VERSION_BASE` in `ci.yml`.
 
