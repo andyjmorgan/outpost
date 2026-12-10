@@ -1294,9 +1294,10 @@ type SessionItem struct {
 	Ordinal      int64   `json:"ordinal"`
 	// user_message, assistant_message, reasoning, command, file_change, web_search, tool,
 	// image_generation (an image the agent generated, by its path on the machine), plan,
-	// subagent, request, notice, compaction, conversation_reset, link (a sign-in link the
-	// session's CLI opened) or unknown (a native message no adapter maps); a client draws a
-	// type it does not know as best it can.
+	// subagent, request, notice, compaction, goal (an objective the agent works toward across
+	// turns, updated in place), goal_end (where a goal stopped), conversation_reset, link (a
+	// sign-in link the session's CLI opened) or unknown (a native message no adapter maps); a
+	// client draws a type it does not know as best it can.
 	Type      string     `json:"type"`
 	Status    ItemStatus `json:"status"`
 	StartedAt string     `json:"startedAt"`

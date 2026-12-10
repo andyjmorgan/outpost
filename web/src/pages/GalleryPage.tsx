@@ -217,6 +217,19 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Goals',
+    note: 'goal: an objective the agent works toward across turns (Grok\'s /goal), one row kept up to date in place: running, verifying its own claim, paused, and complete. goal_end: the divider where a goal stopped.',
+    items: [
+      item('goal', 'running', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'active', phase: 'executing', continuations: 2, elapsedMs: 512000, tokensUsed: 184220, tokenBudget: 400000, deliverables: { done: 2, total: 4 }, rounds: { worked: 3, verified: 1 } }),
+      item('goal', 'running', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'active', phase: 'executing', verifying: true, continuations: 3, elapsedMs: 2391000, tokensUsed: 371900, tokenBudget: 400000, deliverables: { done: 4, total: 4 }, rounds: { worked: 4, verified: 1 } }),
+      item('goal', 'interrupted', { objective: 'Check every 20 seconds whether ready.txt exists', status: 'user_paused', phase: 'idle', continuations: 2, elapsedMs: 60986, tokensUsed: 5732 }),
+      item('goal_end', 'completed', { end: 'paused', objective: 'Check every 20 seconds whether ready.txt exists', elapsedMs: 60986, continuations: 2 }),
+      item('goal', 'completed', { objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', status: 'complete', phase: 'idle', continuations: 3, elapsedMs: 2460000, tokensUsed: 379000, tokenBudget: 400000, deliverables: { done: 4, total: 4 }, rounds: { worked: 4, verified: 2 } }),
+      item('goal_end', 'completed', { end: 'complete', objective: 'Move session storage to SQLite, verified by go test ./internal/host/session/... passing', elapsedMs: 2460000, continuations: 3 }),
+      item('goal_end', 'completed', { end: 'cleared', objective: 'Check every 20 seconds whether ready.txt exists', elapsedMs: 0, continuations: 0 }),
+    ],
+  },
+  {
     title: 'Notices, compaction and resets',
     note: 'notice (plain, Grok having updated its memory, and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
     items: [

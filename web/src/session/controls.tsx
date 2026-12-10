@@ -32,6 +32,7 @@ import {
   Scissors,
   ShieldQuestion,
   SquareTerminal,
+  Target,
   TriangleAlert,
   Wrench,
 } from 'lucide-react'
@@ -47,6 +48,7 @@ import { LinkedText } from './links'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
+import { StatusPill, type Tone } from '../components/StatusPill'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 const REQUEST_KINDS: readonly string[] = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
@@ -424,6 +426,41 @@ function State({ status }: { status: ItemStatus }) {
   }
 }
 
+/** A token count as it is written beside a step: 812, 27.4k, 167k. */
+const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
+
+/** How long something took: 48s, 8m 32s, 1h 05m. */
+function took(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+/** One of the agent's own words for a state, as a label: budget_limited is "Budget limited". */
+const worded = (word: string) => {
+  const w = word.replace(/_/g, ' ').trim()
+  return w.charAt(0).toUpperCase() + w.slice(1)
+}
+
+/**
+ * A goal's state as a dot and a word. The word is the agent's own: its status, or while the goal
+ * is active the phase of the work. Every kind of pause reads "Paused".
+ */
+export function goalState(b: { status?: unknown; phase?: unknown; verifying?: unknown }): { tone: Tone; label: string } {
+  const status = str(b.status)
+  const phase = str(b.phase)
+  if (status === 'active') {
+    if (b.verifying === true || phase.startsWith('verif')) return { tone: 'accent', label: 'Verifying' }
+    return { tone: 'accent', label: phase && phase !== 'idle' ? worded(phase) : 'Active' }
+  }
+  if (status === 'complete') return { tone: 'success', label: 'Complete' }
+  if (status.endsWith('paused')) return { tone: 'muted', label: 'Paused' }
+  if (status === 'blocked') return { tone: 'danger', label: 'Blocked' }
+  if (status === 'budget_limited') return { tone: 'warning', label: 'Budget limited' }
+  return { tone: 'muted', label: worded(status) || 'Unknown' }
+}
+
 /** One step of a turn: an icon, what it is, a one-line summary, and the detail on demand. */
 function Step({
   shape,
@@ -433,6 +470,7 @@ function Step({
   summary,
   mono = true,
   open: startOpen = false,
+  state,
   children,
 }: {
   shape: string
@@ -442,12 +480,14 @@ function Step({
   summary?: string
   mono?: boolean
   open?: boolean
+  /** A state of the step's own, for one the item's status does not say (a goal's). */
+  state?: ReactNode
   children?: ReactNode
 }) {
   const [open, setOpen] = useState(startOpen)
   const has = Children.toArray(children).length > 0
   // A refused call reads like a failed one; the word at the end says which it was.
-  const red = status === 'failed' || status === 'blocked'
+  const red = state === undefined && (status === 'failed' || status === 'blocked')
   // A step is a row, not a card: the turn it belongs to draws the rule down its left, and the
   // detail hangs off that rule when the row is opened.
   return (
@@ -462,7 +502,7 @@ function Step({
         <Icon className={cn('size-3.5 shrink-0', red ? 'text-danger' : 'text-faint-foreground')} />
         <span className={cn('shrink-0 text-xs font-medium', red ? 'text-danger' : 'text-foreground')}>{label}</span>
         <span className={cn('min-w-0 truncate text-xs text-muted-foreground', mono && 'font-mono text-[11.5px]')}>{summary}</span>
-        <State status={status} />
+        {state ?? <State status={status} />}
         {has && <ChevronRight className={cn('size-3 shrink-0 text-faint-foreground transition-transform', open && 'rotate-90')} />}
       </button>
       {has && open && <div className="mb-1.5 ml-[6px] mt-1 space-y-1.5 border-l border-border pl-3">{children}</div>}
@@ -715,6 +755,54 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         </Step>
       )
     }
+    case 'goal': {
+      // An objective the agent works toward across turns. Its state is the goal's own, not the
+      // item's: the row stays where the goal was set while later turns work on it.
+      const g = goalState(b)
+      const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0)
+      const rows: [string, string, boolean][] = [['Objective', str(b.objective), false]]
+      if (num(b.deliverables?.total)) rows.push(['Deliverables', `${num(b.deliverables.done)} of ${b.deliverables.total} done`, false])
+      if (num(b.rounds?.worked) || num(b.rounds?.verified)) rows.push(['Rounds', `${num(b.rounds.worked)} worked, ${num(b.rounds.verified)} verified`, false])
+      if (num(b.continuations)) rows.push(['Continuations', String(b.continuations), true])
+      if (num(b.elapsedMs)) rows.push(['Time', took(b.elapsedMs), true])
+      if (num(b.tokensUsed) || num(b.tokenBudget)) rows.push(['Tokens', tokens(num(b.tokensUsed)) + (num(b.tokenBudget) ? ` of ${tokens(b.tokenBudget)}` : ''), true])
+      return (
+        // A row down a rule of its own: it is never folded into a run of steps.
+        <div className="ml-[5px] border-l border-border pl-3">
+          <Step
+            shape="goal"
+            status={item.status}
+            icon={Target}
+            label="Goal"
+            summary={str(b.objective)}
+            mono={false}
+            state={<StatusPill tone={g.tone} className={cn('shrink-0', g.tone === 'muted' && 'font-medium')}>{g.label}</StatusPill>}
+          >
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-xs">
+              {rows.map(([label, value, mono]) => (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className={cn('[overflow-wrap:anywhere]', mono && 'font-mono')}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Step>
+        </div>
+      )
+    }
+    case 'goal_end': {
+      // Where a goal stopped, in the agent's word for how: complete, paused, cleared.
+      const turns = typeof b.continuations === 'number' ? b.continuations : 0
+      return (
+        <Divider shape="goal_end" status={item.status} icon={Target}>
+          <span className="flex flex-wrap justify-center gap-x-2">
+            <span className="whitespace-nowrap">Goal {worded(str(b.end)).toLowerCase() || 'ended'}</span>
+            {b.elapsedMs > 0 && <span className="whitespace-nowrap font-mono">· {took(b.elapsedMs)}</span>}
+            {turns > 0 && <span className="whitespace-nowrap">· {turns} {turns === 1 ? 'continuation' : 'continuations'}</span>}
+          </span>
+        </Divider>
+      )
+    }
     case 'subagent':
       return <SubagentCard item={item} steps={ctx.children(item.id)} />
     case 'request': {
@@ -741,7 +829,6 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       // Something the agent said that Outpost has no control for yet: shown as it arrived.
       return <Unknown what={`${str(b.where)}${b.count > 1 ? `, ${b.count} times` : ''}`} value={pretty(b.sample)} />
     case 'compaction': {
-      const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n))
       // Running while the agent summarises; completed once the earlier conversation was replaced;
       // failed or interrupted when it was not.
       const running = item.status === 'running'
@@ -1376,7 +1463,7 @@ export function TurnNote({ turn }: { turn: Turn }) {
 }
 
 /** The item types an agent's own conversation is made of: not requests, and not shapes with no control. */
-export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
+export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'goal', 'goal_end', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
 
 /** A raw sample as readable JSON where it is JSON. */
 function pretty(sample: unknown): unknown {

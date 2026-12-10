@@ -208,6 +208,9 @@ type / body:
     | 'request'        { requestId }                                             // the card
     | 'notice'         { text, level?: 'info' | 'warning', tone?: 'muted' | 'danger' }
     | 'compaction'     { before?, after? }                                       // token counts, when Claude reports them
+    | 'goal'           { objective, status, phase?, verifying?, deliverables?: { done, total }, rounds?: { worked, verified },
+                         continuations, elapsedMs, tokensUsed, tokenBudget? }     // an objective the agent works toward across turns (Grok's /goal)
+    | 'goal_end'       { end, objective, elapsedMs, continuations }             // where a goal stopped
     | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
     | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
@@ -230,6 +233,14 @@ best it can and never fails on it.
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
   moves to it, so resume and fork continue the conversation after the reset.
+- `goal`: one item for a goal, where it was set, kept up to date in place through every turn the
+  goal takes. `status`, `phase` and a `goal_end`'s `end` are the harness's own words, and a client
+  shows a word it does not know as it is. Read the goal's state from `status`, not from the item's:
+  the item is `running` while the goal is active, `completed` once it is complete and `interrupted`
+  otherwise, and a turn's end closes it like any other item of the turn. `verifying` says the
+  agent is checking its own claim that the goal is complete. `continuations` counts the turns the
+  agent added by itself. `goal_end` is a divider like `compaction`, in the turn where the goal
+  stopped. A goal that was paused and resumed is the same item, with a `goal_end` for each stop.
 - `image_generation`: running while the image is made, with no `path`. Completed, `path` is the
   file a client reads with `files.read` and shows, like a `user_message` image; it is where Codex
   saved the image, or, when Codex sent only the image's data, a file the host wrote under
@@ -833,6 +844,17 @@ session on it.
   session with `_meta["x.ai/requestingSessionId"]`, is shown under its card, and stays open across
   the parent's turns until it is answered or the sub-agent ends. A sub-agent cannot be messaged, and
   Grok reports no token count for one.
+- A goal (`/goal`) is a `goal` item and its ends are `goal_end` items. `_x.ai/agent_host/goal`
+  gives the objective, `status` (`active`, `paused`, `complete`), `continuations`, `workedMs`,
+  `tokensUsed` and, when the goal stops, `ended.end` (`complete`, `paused`, `cleared`).
+  `goal_updated` gives a finer `status` (`active`, `complete`, `user_paused`, `back_off_paused`,
+  `no_progress_paused`, `infra_paused`, `blocked`, `budget_limited`), `phase` (`executing`, `idle`),
+  `verifying_completion`, and counts of deliverables, worker and verify rounds, time and tokens. Both
+  are sent on each change, and the finer status is kept. The item's key is made from the objective,
+  so a restarted agent goes on with the item it had. A turn Grok starts to go on with its goal is
+  named `remote-turn-<id>` in `_x.ai/queue/changed` and sends its updates under
+  `notifications-goal-<id>`; `turn_completed` ends it. The `CreateGoal` and `UpdateGoal` tool calls
+  carry nothing and are not shown.
 - `auto_compact_started` and `auto_compact_completed` are a `compaction` item with the context size
   before and after. `retry_state` is one `notice` item that stays `running` while Grok tries its
   model again, and closes when the turn goes on, fails or is stopped.

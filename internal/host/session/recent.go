@@ -98,18 +98,21 @@ func firstLine(s string) string {
 // here, so a new kind of item stays out until someone decides it may be read this way.
 func recentEntry(item *Item, full bool) (RecentEntry, bool) {
 	var b struct {
-		Text    string          `json:"text"`
-		Command string          `json:"command"`
-		Output  string          `json:"output"`
-		Query   string          `json:"query"`
-		Name    string          `json:"name"`
-		Title   string          `json:"title"`
-		Prompt  string          `json:"prompt"`
-		Result  string          `json:"result"`
-		Error   string          `json:"error"`
-		Input   json.RawMessage `json:"input"`
-		Path    string          `json:"path"`
-		Changes []struct {
+		Text      string          `json:"text"`
+		Command   string          `json:"command"`
+		Output    string          `json:"output"`
+		Query     string          `json:"query"`
+		Name      string          `json:"name"`
+		Title     string          `json:"title"`
+		Prompt    string          `json:"prompt"`
+		Result    string          `json:"result"`
+		Error     string          `json:"error"`
+		Input     json.RawMessage `json:"input"`
+		Path      string          `json:"path"`
+		Objective string          `json:"objective"`
+		Status    string          `json:"status"`
+		End       string          `json:"end"`
+		Changes   []struct {
 			Path string `json:"path"`
 			Diff string `json:"diff"`
 		} `json:"changes"`
@@ -151,6 +154,11 @@ func recentEntry(item *Item, full bool) (RecentEntry, bool) {
 		}
 	case "subagent":
 		e.Kind, e.Status, e.Text = "step", item.Status, firstLine("Sub-agent: "+b.Title)
+	case "goal":
+		// The goal's own state, in the agent's word for it: the item's status is its turn's.
+		e.Kind, e.Status, e.Text = "step", item.Status, firstLine("Goal ("+strings.ReplaceAll(b.Status, "_", " ")+"): "+b.Objective)
+	case "goal_end":
+		e.Kind, e.Text = "notice", "Goal "+strings.ReplaceAll(b.End, "_", " ")+"."
 	case "compaction":
 		e.Kind, e.Text = "notice", "The conversation was compacted."
 		switch item.Status {

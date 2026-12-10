@@ -331,8 +331,11 @@ func (f *flavour) remoteEnded(s *acp.State, id, reason string, u *tokens, e *acp
 // said puts how a turn of Grok's own ended into the turn it ran in, which goes on.
 func (f *flavour) said(s *acp.State, id, status string, failed *session.Failure) {
 	done, broke := "Grok answered a message sent earlier first. This turn's message is next.", "Grok's answer to a message sent earlier failed: "
-	if f.woke[id] {
+	switch f.woke[id] {
+	case "work":
 		done, broke = "Grok first followed up on background work that finished. This turn's message is next.", "Grok's follow-up on background work that finished failed: "
+	case "goal":
+		done, broke = "Grok first went on with its goal. This turn's message is next.", "Grok's work on its goal failed: "
 	}
 	switch status {
 	case session.TurnCompleted:

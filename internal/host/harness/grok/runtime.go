@@ -49,14 +49,14 @@ type flavour struct {
 
 	// What is kept with the runtime locked: by the reader's goroutine, and by Steer inside
 	// Runtime.Do.
-	calls   map[string]*call // this turn's tool calls, by Grok's id
-	steers  []*steer         // steered messages Grok has not been seen to deal with, oldest first
-	queue   []string         // the turns of its own in Grok's queue, as it last listed them
-	running string           // the turn of its own Grok last said it was running
-	remote  string           // the turn of Grok's own that is open here, when one is
-	inside  map[string]bool  // turns of Grok's own running inside a turn that was open already
-	over    []string         // the turns of its own Grok last said were over
-	woke    map[string]bool  // those of them a background task or a sub-agent woke
+	calls   map[string]*call  // this turn's tool calls, by Grok's id
+	steers  []*steer          // steered messages Grok has not been seen to deal with, oldest first
+	queue   []string          // the turns of its own in Grok's queue, as it last listed them
+	running string            // the turn of its own Grok last said it was running
+	remote  string            // the turn of Grok's own that is open here, when one is
+	inside  map[string]bool   // turns of Grok's own running inside a turn that was open already
+	over    []string          // the turns of its own Grok last said were over
+	woke    map[string]string // those of them no message started: "work" a background task or a sub-agent woke, "goal" its goal
 
 	// What runs beside the conversation (background.go), and the notices open in the turn.
 	tasks      map[string]*command // background commands, by Grok's task id
@@ -69,10 +69,15 @@ type flavour struct {
 	retrying   string // the notice of the model call being tried again
 	attempts   int
 	extra      *session.Usage // what those used, to count with the turn they ran in
+
+	// The session's goal (goal.go).
+	goal     *goal
+	goals    map[string]int // how many goals each objective has been
+	goalEnds []object       // the ends of it not yet reported
 }
 
 func newFlavour(a *Adapter) *flavour {
-	return &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}, woke: map[string]bool{},
+	return &flavour{a: a, calls: map[string]*call{}, inside: map[string]bool{}, woke: map[string]string{}, goals: map[string]int{},
 		tasks: map[string]*command{}, agents: map[string]*agent{}, children: map[string]*agent{}, spawns: map[string]spawned{}}
 }
 
