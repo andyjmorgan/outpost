@@ -1,5 +1,6 @@
 import OutpostModel
 import OutpostTransport
+import OutpostWire
 import SwiftUI
 
 /// Debug-only: every Machines state that is hard to reach live, drawn from fixed data.
@@ -9,7 +10,7 @@ struct MachinesGallery: View {
     @Environment(\.op) private var c
 
     enum Sheet: String, Identifiable {
-        case add, rename, remove, trust, update
+        case add, rename, remove, trust, update, importing, importEmpty, importRefused
         var id: String { rawValue }
     }
 
@@ -69,6 +70,12 @@ struct MachinesGallery: View {
                 Button("Remove") { sheet = .remove }.opStyle(.dangerOutline, size: .small)
                 Button("New key") { sheet = .trust }.opStyle(.dangerOutline, size: .small)
             }
+            label("import a session · list, empty, refused")
+            HStack(spacing: 8) {
+                Button("Import") { sheet = .importing }.opStyle(.outline, size: .small)
+                Button("None closed") { sheet = .importEmpty }.opStyle(.outline, size: .small)
+                Button("Refused") { sheet = .importRefused }.opStyle(.outline, size: .small)
+            }
         }
         .navigationTitle("Machines gallery")
         .gallerySearch()
@@ -83,12 +90,47 @@ struct MachinesGallery: View {
             case .update: ConfirmSheet(title: "Update Outpost?",
                                       message: "Install the offered release and restart now. Running work is interrupted; pending approvals, plans and forms are lost.",
                                       action: "Update", height: 200) {}
+            case .importing: ImportSessionSheet(model: Self.importModel(Self.importable)) { _ in }
+            case .importEmpty: ImportSessionSheet(model: Self.importModel([])) { _ in }
+            case .importRefused: ImportSessionSheet(model: Self.importModel(Self.importable, refuse: true)) { _ in }
             }
         }
     }
 
     private func label(_ text: String) -> some View {
         GalleryLabel(text).padding(.top, 8)
+    }
+
+    static let importable: [ImportableSession] = [
+        ImportableSession(nativeId: "a1", title: "Fix the flaky relay test", cwd: "/Users/me/src/outpost", branch: "main",
+                          updatedAt: Self.ago(-600), cwdMissing: false),
+        ImportableSession(nativeId: "b2", profile: "work", title: "Draft the release notes for the next agent build and the desktop app",
+                          cwd: "/Users/me/src/outpost/site", updatedAt: Self.ago(-86_400 * 2), cwdMissing: false),
+        ImportableSession(nativeId: "c3", title: "", cwd: "/Users/me/old/prototype", updatedAt: Self.ago(-86_400 * 40),
+                          cwdMissing: true),
+    ]
+
+    private static func ago(_ seconds: TimeInterval) -> String {
+        Date().addingTimeInterval(seconds).formatted(.iso8601)
+    }
+
+    static func importModel(_ sessions: [ImportableSession], refuse: Bool = false) -> ImportSessionModel {
+        let tool = ToolVersion(version: "1.0", permissionModes: [.ask])
+        let host = HostHelloParams(deviceId: "a", instanceId: "i", startedAt: "", hostname: "studio-mac", os: "darwin", arch: "arm64",
+                                   user: "me", home: "/Users/me", agentVersion: "v0.1.80", protocol: 1, capabilities: ["sessions.importable"],
+                                   codex: tool, claude: tool, antigravity: tool, grok: tool)
+        let model = ImportSessionModel(machine: "studio-mac", host: host, grok: true, backend: .init(
+            list: { _ in
+                try await Task.sleep(for: .milliseconds(400))
+                return SessionsImportableResult(sessions: sessions, live: sessions.isEmpty ? 0 : 2)
+            },
+            send: { _ in
+                try await Task.sleep(for: .milliseconds(600))
+                if refuse { throw OutpostTransport.RpcError(code: 409, message: "That conversation is open in another process.") }
+            },
+            defaultMode: { "full-access" }))
+        model.pick(.claude)
+        return model
     }
 
     static let names = ["a": "studio-mac", "b": "pi-garage", "c": "a-machine-with-a-very-long-name-that-truncates"]
