@@ -387,7 +387,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 		return mcptools.AgentProfileInput{Machine: r.hostID, Session: created.SessionID, Action: action, Prompt: prompt, Revision: revision}
 	}
 	read := callTool[mcptools.AgentProfileResult](t, r.ctx, cs, "agent_profile", profile("get", nil, ""))
-	if read.Prompt != "  "+canary+"\n" || read.Name != "Navi" || read.Job != "Release coordinator" || read.Harness != "codex" || read.Mode != "ask" || read.Revision == "" {
+	if read.Prompt != "  "+canary+"\n" || read.Name != "Navi" || read.Job != "Release coordinator" || read.Harness != "codex" || read.Mode != "full-access" || read.Revision == "" {
 		t.Fatalf("agent_profile get: %+v", read)
 	}
 	// The prompt round-trips verbatim, even holding the divider's own heading.
@@ -426,7 +426,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
 		t.Fatalf("delegated read: %+v", held)
 	}
-	for _, change := range []map[string]any{{"mode": "full-access"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
+	for _, change := range []map[string]any{{"mode": "ask"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
 		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
 		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key changed %v: %v", change, err)

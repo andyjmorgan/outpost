@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,13 +15,14 @@ import (
 )
 
 type AgentCreateInput struct {
-	Machine    string `json:"machine" jsonschema:"home machine ID or name from machines_list"`
-	Name       string `json:"name" jsonschema:"display name for the agent"`
-	Job        string `json:"job" jsonschema:"short description of the agent's job"`
-	Harness    string `json:"harness" jsonschema:"claude, codex, antigravity or grok: one machines_list shows on the machine"`
-	Prompt     string `json:"prompt" jsonschema:"standing instructions for the agent, preserved verbatim"`
-	IconURL    string `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
-	RequestKey string `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
+	Machine     string `json:"machine" jsonschema:"home machine ID or name from machines_list"`
+	Name        string `json:"name" jsonschema:"display name for the agent"`
+	Job         string `json:"job" jsonschema:"short description of the agent's job"`
+	Harness     string `json:"harness" jsonschema:"claude, codex, antigravity or grok: one machines_list shows on the machine"`
+	Prompt      string `json:"prompt" jsonschema:"standing instructions for the agent, preserved verbatim"`
+	IconURL     string `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
+	RequestKey  string `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"full-access (the default), auto, accept-edits or ask; pass one only when the user chose it"`
 }
 
 type AgentCreated struct {
@@ -28,8 +30,8 @@ type AgentCreated struct {
 	SessionID   string `json:"sessionId,omitempty" jsonschema:"permanent chat and agent ID; pass it as session to session_send or session_read"`
 	Name        string `json:"name,omitempty"`
 	ChatURL     string `json:"chatUrl,omitempty"`
-	Permissions string `json:"permissions,omitempty" jsonschema:"the agent's permission mode, which its scheduled and woken runs use: the user's Default permissions where allowed, else ask"`
-	Note        string `json:"note,omitempty" jsonschema:"why the agent did not get the user's Default permissions"`
+	Permissions string `json:"permissions,omitempty" jsonschema:"the agent's permission mode, which its scheduled and woken runs use: full-access unless another was asked for or the machine does not allow it"`
+	Note        string `json:"note,omitempty" jsonschema:"why the agent did not get full access"`
 	Access      string `json:"access,omitempty"`
 	Error       string `json:"error,omitempty"`
 }
@@ -52,6 +54,14 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	if in.RequestKey == "" {
 		in.RequestKey = in.Name
 	}
+	// An agent runs unattended, so unless told otherwise it starts in full access: one that asks
+	// stalls at its first prompt with nobody there. Steering, which creating needs, allows it.
+	explicit := in.Permissions != ""
+	if !explicit {
+		in.Permissions = "full-access"
+	} else if !slices.Contains(startModes, in.Permissions) {
+		return nil, AgentCreated{}, fmt.Errorf("permissions is one of %s", strings.Join(startModes, ", "))
+	}
 	// Creating also fetches the shared Outpost prompt, with its own 15-second deadline.
 	ctx, cancel := context.WithTimeout(ctx, perHost+20*time.Second)
 	defer cancel()
@@ -67,8 +77,7 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		return nil, AgentCreated{MachineID: h.ID, Access: early.Access, Error: early.Error}, err
 	}
 	defer c.Close()
-	// The agent starts in the person's saved Default permissions, as the web app's editor does.
-	mode, note := a.AgentMode(), ""
+	note := ""
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
 	// Machine selection is already complete and the host derives the permanent ID.
 	var created wire.Session
@@ -76,23 +85,28 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		// A map rather than wire.AgentProfile: that writes its fields in the schema's order, and this
 		// request has always gone with its keys sorted. The host reads either.
 		args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
-		if mode != "ask" {
-			// Ask is the host's own default; a host from before modes refuses the key.
+		if mode != "" {
+			// Without a mode the machine chooses: the most permissive it allows this key, or Ask on
+			// an Outpost from before that choice.
 			args["mode"] = mode
 		}
 		return c.Call(ctx, wire.MethodAgentsCreate, args, &created)
 	}
-	err = create(mode)
-	if err != nil && mode != "ask" {
-		// Nothing was created. The machine's Outpost is from when full access was a setting of
-		// its own, or predates modes on agents.create: fall back to Ask, which needs neither.
+	err = create(in.Permissions)
+	if err != nil {
+		// Nothing was created. Either this key may not give full access on the machine, or the
+		// machine's Outpost predates modes on agents.create.
 		switch {
+		case needsTerminal(err) && !explicit:
+			note = "Outpost MCP cannot give full access on " + h.Name + ": its Outpost is out of date"
+			err = create("")
 		case needsTerminal(err):
-			note = "started in Ask: Default permissions is Full access, but Outpost on " + h.Name + " is out of date"
-			err = create("ask")
+			return nil, AgentCreated{}, noFullAccessOn(h)
+		case refusesMode(err) && (!explicit || in.Permissions == "ask"):
+			note = "update Outpost on " + h.Name + " to start agents in full access"
+			err = create("")
 		case refusesMode(err):
-			note = "started in Ask: update Outpost on " + h.Name + " to start agents in the Default permissions"
-			err = create("ask")
+			return nil, AgentCreated{}, fmt.Errorf("update Outpost on %s to choose a new agent's permissions", h.Name)
 		}
 	}
 	if err != nil {
@@ -107,9 +121,11 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		}
 		return nil, AgentCreated{}, err
 	}
-	if created.Mode != "ask" {
-		// A retry can find the agent already made, in the mode it had then.
+	if explicit || created.Mode == wire.SessionModeFullAccess {
+		// Chosen, or full access after all: a retry can find the agent already made.
 		note = ""
+	} else if note != "" {
+		note = "started in " + string(created.Mode) + ": " + note
 	}
 	return nil, AgentCreated{MachineID: h.ID, SessionID: created.ID, Name: in.Name, Permissions: string(created.Mode), Note: note,
 		ChatURL: strings.TrimRight(s.WebURL, "/") + "/agents/" + url.PathEscape(h.ID) + "/" + url.PathEscape(created.ID)}, nil

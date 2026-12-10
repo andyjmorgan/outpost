@@ -7,11 +7,11 @@ import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { inputClassName } from '../ui/components/input'
 import { listModels, modelOf, type Model, type Models } from '../outpost/catalog'
-import { getPreferences, startMode } from '../preferences'
+import { getPreferences } from '../preferences'
 import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
-import { modesForHarness, resolveMode } from '../session/modes'
+import { agentStartMode, modesForHarness, resolveMode } from '../session/modes'
 import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn, webUrl } from '../lib'
@@ -44,9 +44,12 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   const [removedWakes, setRemovedWakes] = useState<string[]>([])
   const tabsId = useId()
   const [draft, setDraft] = useState<AgentProfile>(profile ?? {
-    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: startMode(), plan: false, model: '', iconUrl: '', prompt: '',
+    name: '', job: '', machine: machines[0]?.id ?? '', harness: 'codex', mode: 'full-access', plan: false, model: '', iconUrl: '', prompt: '',
   })
   const change = (patch: Partial<AgentProfile>) => setDraft((current) => ({ ...current, ...patch }))
+  // A new agent starts in the most permissive mode on offer (full access where there is one) until
+  // someone picks; a pick, or an agent that exists, keeps its own.
+  const [modeChosen, setModeChosen] = useState(false)
   const [catalog, setCatalog] = useState<{ key: string; models: Model[] }>()
   const catalogKey = JSON.stringify([draft.machine, draft.harness])
   const models = catalog?.key === catalogKey ? catalog.models : undefined
@@ -80,7 +83,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     if (stranded) chooseHarness(harnesses[0])
   })
   const allowedModes = modesForHarness(draft.harness, hostModes(draft.harness))
-  const permission = resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode)
+  const permission = profile || modeChosen ? resolveMode(allowedModes, draft.plan ? 'plan' : draft.mode) : agentStartMode(allowedModes)
   const modes = profile && permission && !allowedModes.some((m) => m.id === permission.id) ? [permission, ...allowedModes] : allowedModes
   const efforts = modelOf(models, draft.model)?.efforts ?? []
   const [saving, setSaving] = useState(false)
@@ -187,7 +190,9 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 ]}
                   onChange={(id) => {
                     const selected = modes.find((m) => m.id === id)
-                    if (selected) change({ mode: selected.mode, plan: !!selected.plan })
+                    if (!selected) return
+                    setModeChosen(true)
+                    change({ mode: selected.mode, plan: !!selected.plan })
                   }} />
               </Row>
               <Row label="Icon URL">

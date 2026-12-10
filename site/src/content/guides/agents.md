@@ -11,7 +11,7 @@ A named agent is a specialist you can keep working with. Give it a job such as p
 ## Create a named agent
 
 1. Open **Agents** and choose **Add**.
-2. Give the agent a name and a job. Select its home machine, coding CLI, model and permissions.
+2. Give the agent a name and a job. Select its home machine, coding CLI, model and permissions. A new agent starts in **Full access**, so its unattended runs don't stop at a prompt. If its machine doesn't offer that, it starts in the most permissive mode the machine offers. Your **Default permissions** apply to sessions, not agents.
 3. Write a **Standing prompt**. Describe its responsibilities, the project it should use and what a good result looks like.
 4. Save the agent. Open its conversation from **Agents** to try an assignment.
 
@@ -75,7 +75,7 @@ Favorites are stored on each agent’s home machine and sync to connected web, d
 
 ## Manage an agent through MCP
 
-An external MCP client’s `agent_create` uses your saved **Default permissions** where its access allows them. Otherwise, it starts the agent in **Ask**. Check the returned `permissions` and any `note`. Creation through `outpost-local` starts in **Ask**, because it cannot read the account default.
+`agent_create`, from an external MCP client or `outpost-local`, starts the agent in **Full access** unless you ask for another mode with `permissions`. An external client needs **Allow steering**. If the machine doesn't allow full access, the agent gets the most permissive mode it does allow. Check the returned `permissions` and any `note`. Existing agents keep their permissions.
 
 Use `agent_profile` to read the stored prompt, then save an edited prompt with the returned revision. Edit the stored profile instead of its generated `AGENT.md` copy. Renaming preserves the conversation, schedule and wakes.
 

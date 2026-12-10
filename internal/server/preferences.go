@@ -279,9 +279,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	steer := enabled && saved["mcpSteer"] == true
 	// fullAccess is for an MCP service from before the two levels: it is steering now.
 	out := map[string]any{"enabled": enabled, "steer": steer, "fullAccess": steer}
-	// defaultMode is the person's saved Default permissions, for agent_create. Only a mode they
-	// saved is sent: unset, the tool starts agents in Ask. It grants nothing: full access still
-	// needs steering here and the terminal scope on the machine.
+	// defaultMode is the person's saved Default permissions, for an MCP service from when
+	// agent_create started agents in it. It grants nothing: full access still needs steering here
+	// and the terminal scope on the machine.
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
 	}
