@@ -99,8 +99,10 @@ struct PreferencesContent<Developer: View>: View {
                 OPSettingsCard {
                     PickRow(label: "Permissions", selection: binding(\.defaultMode, key: "defaultMode") { .string($0) },
                             options: PreferenceOptions.modes, tint: preferences.defaultMode == "full-access" ? c.danger : nil)
-                    PickRow(label: "Agent", hint: preferences.defaultHarness == "lowest-usage" ? "Optimize subscription usage." : nil,
-                            selection: binding(\.defaultHarness, key: "defaultHarness") { .string($0) }, options: PreferenceOptions.agents)
+                    let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
+                    let shown = PreferenceOptions.shownAgent(preferences.defaultHarness)
+                    PickRow(label: "Agent", hint: shown == "lowest-usage" ? "Optimize subscription usage." : nil,
+                            selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: PreferenceOptions.agents)
                 }
             }
             OPFormSection(title: "Conversations") {
@@ -152,7 +154,15 @@ struct PreferencesContent<Developer: View>: View {
 
 enum PreferenceOptions {
     static let modes = [("full-access", "Full access"), ("auto", "Auto"), ("accept-edits", "Accept edits"), ("ask", "Ask")]
-    static let agents = [("claude", "Claude Code"), ("codex", "Codex"), ("lowest-usage", "Most headroom")]
+    /// Every agent this app can start, then the most headroom. Harness is the one list: a harness
+    /// added there is offered here too.
+    static let agents: [(String, String)] = Harness.allCases.map { ($0.rawValue, $0.displayName) } + [("lowest-usage", "Most headroom")]
+
+    /// The default agent as shown. One this app cannot start (Grok, saved on the web) shows as
+    /// the most headroom, which is what a new session here gets.
+    static func shownAgent(_ saved: String) -> String {
+        agents.contains { $0.0 == saved } ? saved : "lowest-usage"
+    }
 }
 
 // MARK: - Outpost MCP

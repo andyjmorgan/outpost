@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
@@ -874,5 +876,51 @@ func TestMCPAccessCarriesTheGrokSwitch(t *testing.T) {
 	}
 	if f := FeaturesFromEnv([]string{"OUTPOST_FEATURE_GROK=true"}); !f.On(FeatureGrok) {
 		t.Fatal("OUTPOST_FEATURE_GROK is not the grok switch")
+	}
+}
+
+// Every harness a session can run may be the default agent, and the most headroom; nothing
+// else. Grok only for someone the grok switch is on for.
+func TestDefaultAgentIsAnyHarness(t *testing.T) {
+	for _, grok := range []bool{false, true} {
+		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: grok}}).Handler())
+		t.Cleanup(srv.Close)
+		h := &harness{t, srv}
+		const path = "/api/v1/preferences"
+		for _, agent := range append(slices.Clone(wire.Harnesses), "lowest-usage") {
+			code, body := h.do("PUT", path, "web:alice", `{"defaultHarness":"`+string(agent)+`"}`)
+			if agent == wire.HarnessGrok && !grok {
+				if code != 422 {
+					t.Fatalf("grok with the switch off: %d %s", code, body)
+				}
+				continue
+			}
+			if code != 200 || !strings.Contains(body, `"defaultHarness":"`+string(agent)+`"`) {
+				t.Fatalf("grok %v, %s: %d %s", grok, agent, code, body)
+			}
+		}
+		for _, bad := range []string{`"opencode"`, `"Claude"`, `""`, `1`, `true`, `["claude"]`} {
+			if code, _ := h.do("PUT", path, "web:alice", `{"defaultHarness":`+bad+`}`); code != 422 {
+				t.Fatalf("%s: %d", bad, code)
+			}
+		}
+		// What an older client saved is kept: it is still valid, and changing something else
+		// leaves it.
+		h.do("PUT", path, "web:bob", `{"defaultHarness":"codex"}`)
+		if code, body := h.do("PUT", path, "web:bob", `{"quiet":false}`); code != 200 || !strings.Contains(body, `"defaultHarness":"codex"`) {
+			t.Fatalf("an older client's default: %d %s", code, body)
+		}
+	}
+	// Grok saved while the switch was on stays saved when it goes off, and a client sending the
+	// whole document back is not refused for it.
+	store := &MemoryStore{}
+	on := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGrok: true}}).Handler())
+	t.Cleanup(on.Close)
+	(&harness{t, on}).do("PUT", "/api/v1/preferences", "web:carol", `{"defaultHarness":"grok"}`)
+	off := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store}).Handler())
+	t.Cleanup(off.Close)
+	h := &harness{t, off}
+	if code, body := h.do("PUT", "/api/v1/preferences", "web:carol", `{"defaultHarness":"grok","quiet":false}`); code != 200 || !strings.Contains(body, `"defaultHarness":"grok"`) {
+		t.Fatalf("grok kept after the switch went off: %d %s", code, body)
 	}
 }

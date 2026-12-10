@@ -103,6 +103,22 @@ export function harnessesOf(info: HostInfo | null, grok: boolean): Harness[] {
   return agents;
 }
 
+/**
+ * The agent a new session starts with on a machine offering these agents: the one picked in the
+ * dialog, else the account's default, else Claude Code. One the machine does not offer gives
+ * way to the next, and when neither is offered the dialog takes the most headroom among those it
+ * does, as a lowest-usage default would.
+ */
+export function agentFor(
+  picked: HarnessID | undefined,
+  preferred: HarnessID | "lowest-usage" | undefined,
+  offered: readonly HarnessID[],
+): HarnessID | "lowest-usage" {
+  if (picked && offered.includes(picked)) return picked;
+  const wanted = preferred ?? "claude";
+  return wanted === "lowest-usage" || offered.includes(wanted) ? wanted : "lowest-usage";
+}
+
 const WORKTREES_DIR = ".claude/worktrees";
 
 const RECENT_FOLDERS = 5;
@@ -418,7 +434,9 @@ export function NewSessionDialog({
   const grokOffered = useFeature("grok");
   const harnesses = useMemo(() => harnessesOf(info, grokOffered), [info, grokOffered]);
   const offered = harnesses.filter((h) => h.installed && h.supported);
-  const preferred = pickedHarness ?? (preferencesReady ? defaultHarness ?? "claude" : undefined);
+  const preferred = preferencesReady || pickedHarness
+    ? agentFor(pickedHarness, defaultHarness, offered.map((h) => h.id))
+    : undefined;
   const candidates = useMemo(() => harnesses
     .filter((h) => h.installed && h.supported && (preferred === "lowest-usage" || preferred === h.id))
     .flatMap((h) => preferred === "lowest-usage"
@@ -729,7 +747,7 @@ export function NewSessionDialog({
                       label="Machine"
                       value={hostId ?? ""}
                       onChange={(id) => {
-                        if (defaultHarness === "lowest-usage" || pickedHarness === "antigravity" || pickedHarness === "grok") setPickedHarness(undefined);
+                        if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
                         setPickedModel(undefined);
                         setPickedProfile("");
                         setHostId(id);
