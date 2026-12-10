@@ -443,9 +443,14 @@ final class AgentIcons {
         if failed.contains(url) { return nil }
         if let task = running[url] { return await task.value }
         let task = Task<UIImage?, Never> {
-            var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 15)
+            // Icons are replaced in place under "immutable" headers, so ask once a launch whether the copy kept is still current.
+            var request = URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 15)
             request.setValue(nil, forHTTPHeaderField: "Referer")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
+            var kept = request
+            kept.cachePolicy = .returnCacheDataDontLoad
+            var fetched = try? await URLSession.shared.data(for: request)
+            if fetched == nil { fetched = try? await URLSession.shared.data(for: kept) }
+            guard let (data, response) = fetched,
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
                   data.count < 512 * 1024 else { return nil }
             if let image = UIImage(data: data) { return image }
