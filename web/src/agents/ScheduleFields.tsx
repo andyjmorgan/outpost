@@ -37,7 +37,7 @@ function Wakes({ state, removed, onRemove }: { state: ScheduleState; removed: st
   if (!wakes.length) return null
   return <div className="space-y-1.5">
     <h3 className="text-[13px] font-medium">Wakes</h3>
-    <ul aria-label="Wakes" className="divide-y divide-border rounded-lg border border-border">
+    <ul aria-label="Wakes" className="divide-y divide-border rounded-xl border border-border">
       {wakes.map(w => <li key={w.id || w.at} className="flex items-start gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <time dateTime={w.at} className="block text-xs text-muted-foreground">{localTime(w.at)}</time>
@@ -64,7 +64,7 @@ export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRe
   const hours = Number(draft.hours)
   const step = (amount: number) => change({ hours: String(Math.max(1, (Number.isSafeInteger(hours) ? hours : 0) + amount)) })
   return <>
-    <div className="divide-y divide-border rounded-lg border border-border">
+    <div className="divide-y divide-border rounded-xl border border-border">
       <Row label="Repeat"><Pick label="Repeat" value={draft.kind} options={[['off', 'Off'], ['daily', 'Every day'], ['interval', 'Every X hours']]} onChange={v => change({ kind: v as ScheduleDraft['kind'] })} /></Row>
       {draft.kind === 'interval' && <Row label="Interval">
         <div className="flex items-center gap-2">

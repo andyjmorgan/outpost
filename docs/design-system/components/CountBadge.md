@@ -1,6 +1,6 @@
 # CountBadge
 
-A small count on the corner of an icon. Source: `web/src/components/CountBadge.tsx`. Added to this copy on 2026-12-09, ahead of the design system.
+A small count on the corner of an icon. Source: `web/src/components/CountBadge.tsx`.
 
 ## When to use
 

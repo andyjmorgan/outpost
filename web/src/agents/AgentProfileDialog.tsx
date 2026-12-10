@@ -151,7 +151,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
         }}>
           <DialogBody id={tabsId + 'panel'} role={profile && schedule ? 'tabpanel' : undefined} aria-labelledby={profile && schedule && !expanded ? tabsId + tab : undefined} inert={saving} className={expanded ? 'flex flex-col space-y-0' : undefined}>
             {!scheduleOnly && <div hidden={tab !== 'Profile'} className={cn('space-y-4', expanded && 'flex min-h-0 flex-1 flex-col space-y-0')}>
-              <div hidden={expanded} className="divide-y divide-border rounded-lg border border-border [&>div:focus-within]:bg-elevated">
+              <div hidden={expanded} className="divide-y divide-border rounded-xl border border-border [&>div:focus-within]:bg-elevated">
                 <Row label="Name"><input aria-label="Name" className={plain} autoFocus={!editing} required value={draft.name} placeholder="Navi" onChange={(e) => change({ name: e.target.value })} /></Row>
                 <Row label="Job"><input aria-label="Job" className={plain} required value={draft.job} placeholder="Release coordinator" onChange={(e) => change({ job: e.target.value })} /></Row>
                 <Row label="Home machine">

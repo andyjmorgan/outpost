@@ -29,7 +29,7 @@ export function Segment({ selected, className, type = 'button', ...props }: Comp
       aria-pressed={selected}
       className={cn(
         'flex min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground disabled:pointer-events-none disabled:opacity-50 [&>svg]:size-3 [&>svg]:shrink-0',
-        size === 'sm' ? 'h-4.5 px-1.5 text-[11px]' : 'h-10 px-2 text-xs md:h-6.5',
+        size === 'sm' ? 'h-4.5 px-1.5 text-[11px]' : 'h-9.5 px-2 text-xs md:h-6.5',
         selected && 'bg-elevated text-foreground ring-1 ring-inset ring-border-strong',
         className,
       )}

@@ -63,7 +63,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
       >
         <h3 id={`${id}-${category}-heading`} className="mb-3 hidden text-sm font-semibold md:block">{title}</h3>
         {(category === 'repositories' || options.machines.length > 6) && (
-          <label className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-accent/40">
+          <label className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
             <Search className="size-3.5 shrink-0 text-faint-foreground" />
             <input
               type="search"

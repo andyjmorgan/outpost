@@ -22,6 +22,8 @@ Source: `web/src/ui/components/button-variants.ts` and `button.tsx`.
 
 ## Do and don't
 
-- Give an icon-only button an `aria-label`.
+- Give an icon-only button an `aria-label` and a `title`.
+- When one word stands for a longer phrase, keep the phrase as the `aria-label`: "Retry" is "Retry fetch".
+- A button keeps its size on phones. The exception is an icon button alone at the end of a row, which takes a 44px square below 768px (`size-11 md:size-7`).
 - Use one primary per group.
 - Don't draw a coloured border or a solid colour fill. The fill is `elevated` at 60% at rest and full `elevated` on hover, with the border stepping to `border-strong`.

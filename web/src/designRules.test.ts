@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 // The design system's rules that a search can check (docs/design-system/README.md). A new value
 // here is a design decision: change the rule there first, then this list.
 const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+// The guide itself, to check it against the code it describes.
+const guide = import.meta.glob('../../docs/design-system/{README.md,tokens.json,components/*.md}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const css = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./index.css']
+const sourceFiles = Object.keys(import.meta.glob('./**/*.{ts,tsx,css}'))
 const uses = (pattern: RegExp) => Object.entries(sources).flatMap(([file, text]) =>
   [...text.matchAll(pattern)].map(match => `${file}: ${match[0]}`))
 
@@ -34,6 +38,8 @@ describe('design rules', () => {
 
   it('has no corner smaller than 4px', () => {
     expect(uses(/(?<![\w-])rounded(-[trblse]{1,2})?-(sm|xs)(?![\w-])/g)).toEqual([])
+    // A corner size set by hand: only the logo's, which is a share of its size.
+    expect(uses(/(?<![\w-])rounded(-[trblse]{1,2})?-\[[^\]]+\]/g)).toEqual(['./components/Logo.tsx: rounded-[21%]'])
   })
 
   it('keeps uppercase for column heads', () => {
@@ -81,8 +87,54 @@ describe('design rules', () => {
     ].sort())
   })
 
+  it('tints with a status colour at 5%, 10% or 30%, 15% only under the pointer, and borders a tint at 20%', () => {
+    const tone = '(success|warning|danger|info|plum)'
+    expect(uses(new RegExp(`(?<![\\w:-])bg-${tone}/\\d+`, 'g')).filter(use => !/\/(5|10|30)$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`hover:bg-${tone}/\\d+`, 'g')).filter(use => !/\/15$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`border-${tone}/\\d+`, 'g')).filter(use => !/\/20$/.test(use))).toEqual([])
+    expect(uses(new RegExp(`text-${tone}/\\d+`, 'g'))).toEqual([])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])
+  })
+
+  // The guide in docs/design-system must not drift from the code it describes.
+  describe('the guide', () => {
+    const text = (name: string) => guide[`../../docs/design-system/${name}`]
+
+    it('is read', () => {
+      expect(Object.keys(guide).length).toBeGreaterThan(10)
+    })
+
+    it('names only source files that exist', () => {
+      const named = Object.entries(guide).flatMap(([file, body]) =>
+        [...body.matchAll(/web\/src\/([\w./-]+\.(?:tsx|ts|css))/g)].map(match => ({ file, path: `./${match[1]}` })))
+      expect(named.length).toBeGreaterThan(10)
+      // A glob leaves out the file it is written in.
+      expect(named.filter(({ path }) => path !== './designRules.test.ts' && !sourceFiles.includes(path))).toEqual([])
+    })
+
+    it('has a note for every component in tokens.json, and no other', () => {
+      const listed = Object.keys(JSON.parse(text('tokens.json')).meta.components).sort()
+      const notes = Object.keys(guide).flatMap(file => file.match(/components\/(\w+)\.md$/)?.[1] ?? []).sort()
+      expect(notes).toEqual(listed)
+      expect(notes.filter(name => !text('README.md').includes(`(components/${name}.md)`))).toEqual([])
+    })
+
+    it('gives every colour the value the stylesheet has, in both themes', () => {
+      const block = (start: string) => {
+        const from = css.indexOf(start)
+        return Object.fromEntries([...css.slice(from, css.indexOf('}', from)).matchAll(/--([a-z-]+):\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]))
+      }
+      const themes = { 'boring-light': block(':root {'), 'boring-dark': block('.dark {') }
+      const tokens = JSON.parse(text('tokens.json')).color.tokens as { name: string; value: Record<string, string> }[]
+      const wrong = tokens.flatMap(token => Object.entries(themes)
+        .filter(([theme, values]) => values[token.name] !== token.value[theme])
+        .map(([theme]) => `${token.name} in ${theme}`))
+      expect(wrong).toEqual([])
+      expect(Object.keys(themes['boring-light']).filter(name => !tokens.some(token => token.name === name))).toEqual([])
+    })
   })
 })
