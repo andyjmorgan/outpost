@@ -20,6 +20,20 @@ describe('design rules', () => {
     expect(uses(/(?<![\w-])shadow-(md|xl|inner)(?![\w-])/g)).toEqual([])
   })
 
+  it('sets small type at 11.5px, 11px, 10px or 9px', () => {
+    const sizes = uses(/text-\[\d+(\.\d+)?px\]/g).map(use => Number(use.match(/\[([\d.]+)px/)![1]))
+    expect([...new Set(sizes.filter(size => size < 12))].sort((a, b) => a - b)).toEqual([9, 10, 11, 11.5])
+  })
+
+  it('has no corner smaller than 4px', () => {
+    expect(uses(/(?<![\w-])rounded(-[trblse]{1,2})?-(sm|xs)(?![\w-])/g)).toEqual([])
+  })
+
+  it('keeps uppercase for column heads', () => {
+    const files = [...new Set(uses(/(?<![\w-])uppercase(?![\w-])/g).map(use => use.split(':')[0]))]
+    expect(files).toEqual(['./components/ListCard.tsx', './machine/Performance.tsx'])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

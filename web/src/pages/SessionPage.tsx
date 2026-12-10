@@ -537,7 +537,7 @@ function SessionPage() {
                 <span className="min-w-0 truncate">{(session.agent ? [session.agent.job, machine?.hostname] : [machine?.hostname, tilde(session.cwd, home)]).filter(Boolean).join(' · ')}</span>
                 {/* Where the work is, and how much of it is uncommitted. */}
                 {workspace.branch && (
-                  <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
+                  <span data-testid="branch-chip" className="flex max-w-[40%] shrink-0 items-center gap-1 rounded-md border border-border px-1 font-mono text-[11px]" title={git?.worktree ? 'A worktree of its own' : 'Branch'}>
                     {git?.worktree ? <FolderGit2 className="size-3 shrink-0" /> : <GitBranch className="size-3 shrink-0" />}
                     <span className="truncate">{workspace.branch}</span>
                   </span>
@@ -547,7 +547,7 @@ function SessionPage() {
                     type="button"
                     data-testid="changes-chip"
                     onClick={() => (desktop ? side.show('changes') : setChanges(true))}
-                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[10.5px] hover:bg-elevated"
+                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border px-1 font-mono text-[11px] hover:bg-elevated"
                     aria-label={`${git.files.length} changed ${git.files.length === 1 ? 'file' : 'files'}`}
                   >
                     <FilePen className="size-3 shrink-0" />
