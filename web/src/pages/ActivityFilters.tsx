@@ -107,7 +107,7 @@ export function ActivityFilters({ rows, hosts, value, onApply, matches, isFlagge
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/30 motion-safe:animate-overlay-in md:bg-black/15 dark:md:bg-black/25" />
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/30 motion-safe:animate-overlay-in" />
         <Dialog.Content
           aria-describedby={`${id}-description`}
           onOpenAutoFocus={event => { event.preventDefault(); closeButton.current?.focus() }}

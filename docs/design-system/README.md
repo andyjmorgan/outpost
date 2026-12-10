@@ -6,10 +6,15 @@ cards, fonts and marks, which are not copied here. When it changes, this copy is
 new export, not edited by hand. Two notes in the export about code that has since caught up (the
 Outpost palette and the older button style) were left out.
 
-One change was made here ahead of the design system, on 2026-12-09: seven text colours were
-moved to reach 4.5:1 contrast (`muted-foreground`, `faint-foreground`, `success`, `warning`,
-`danger`, `plum` and `term-note`; nine values across the two themes). The code has the same
-values, and the next export should carry them.
+These changes were made here ahead of the design system, on 2026-12-09, as the owner decided
+them. The code follows them, and the next export should carry them:
+
+- Seven text colours were moved to reach 4.5:1 contrast (`muted-foreground`, `faint-foreground`,
+  `success`, `warning`, `danger`, `plum` and `term-note`; nine values across the two themes).
+- Sizes on phones: rows, fields and menu items are 44px tall below 768px.
+- A count badge for counts on icons ([components/CountBadge.md](components/CountBadge.md)).
+- Shadows come in three steps, by kind of floating layer.
+- Backdrops come in two strengths, 30% and 60%.
 
 Where this and the code disagree, this is the target. [tokens.json](tokens.json) holds every
 token with its values in Boring light and Boring dark and a note on its use.
@@ -52,12 +57,14 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 
 - Corners are `radius-md` 4px, `radius-lg` 6px, `radius-xl` 8px and `radius-2xl` 10px. Buttons, inputs and menu items take `radius-lg`; dialogs, menus, callouts and settings groups take `radius-xl`; list cards take `radius-2xl`. Only dots, switches and avatars are fully round.
 - Buttons are 28px tall, 24px small. Inputs are 32px. Icons are 14px and control text is 13px.
+- Below 768px, rows, fields and menu items are 44px tall so a thumb can hit them. Buttons keep their size. From 768px up, fields and rows are 32px.
 - Buttons are quiet: a `border` hairline and a very subtle `elevated` fill. No coloured outlines and no solid colour fills. Only the text colour says primary (`accent`) or destructive (`danger`).
 - A state is a dot and a word, with no capsule around it.
+- A count on the corner of an icon is a count badge: neutral, and red only where the count means trouble. No other colour.
 - Forms are settings lists: a label, its value, a hairline. A field gets a box of its own only when it is somewhere to write at length.
 - A step in a conversation is a row down a rule, not a card. Cards are for containers and for things waiting on you.
 - Spacing follows a 4px step. `space-2` is the default gap, `space-4` pads dialog bodies and settings rows, `space-5` pads list rows.
-- Edges are 1px `border` hairlines. Shadows are for floating layers only (dialogs and menus); nothing on the page itself casts one.
+- Edges are 1px `border` hairlines. Shadows are for floating layers only; nothing on the page itself casts one. There are three steps: `shadow-sm` for tooltips, `shadow-lg` for popovers and floating round buttons, `shadow-2xl` for dialogs, sheets, menus, panels and toasts.
 
 ## States and motion
 
@@ -65,7 +72,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - Hover: buttons and rows fill with `elevated`; a button's border steps to `border-strong`.
 - Disabled: 50% opacity, no pointer events.
 - Motion is short and functional: 140 to 220ms, ease-out, opacity and small offsets only. Honour reduced motion.
-- Modal overlays dim the page with black at 70%.
+- Backdrops dim the page with black at one of two strengths: 60% behind a dialog, which must be answered; 30% behind a sheet, a side panel or the phone drawer, where the page stays readable. The full-screen image viewer alone uses 85%.
 
 ## Iconography
 
@@ -86,4 +93,4 @@ One note per component is in [components/](components/). Each names its source f
 - Fonts are the five TTF files committed for the iOS app; the web app loads the same faces from `@fontsource`.
 - Not copied: third-party marks (`web/public/harness`, `web/public/brand/google-g.png`, iOS provider and Simple Icons sets), app icon PNG sets, screenshots under `docs/` and `site/`.
 - The icon-first, one-word label rule is newer than the code, which still has many two and three word button labels.
-- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).
+- The component notes cover: Button (`web/src/ui/components/button.tsx`), Input (`ui/components/input.tsx`), Dialog (`ui/components/dialog.tsx`), DropdownMenu (`ui/components/dropdown-menu.tsx`), CountBadge (`web/src/components/CountBadge.tsx`, added here), StatusPill, IconTile, Callout, Logo, ListCard, PageHeader, SettingsList (`web/src/components/`), FormSection (`components/FormField.tsx`).

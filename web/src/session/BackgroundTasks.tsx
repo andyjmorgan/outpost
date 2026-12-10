@@ -484,7 +484,7 @@ export function BackgroundTasksView({
       </div>
       <DialogPrimitive.Root open={!desktop && task !== null} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60" />
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30" />
           <DialogPrimitive.Content
             aria-describedby={undefined}
             onCloseAutoFocus={(e) => {
