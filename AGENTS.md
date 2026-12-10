@@ -364,9 +364,10 @@ descriptions are the reference for what each tool takes.
 
 ## OpenCode
 
-OpenCode is default-off. `OUTPOST_FEATURE_OPENCODE=true` on the server enables the apps and hosted
-MCP. Local MCP reads the same variable from the host agent’s environment. Existing chats remain
-accessible when the switch is off.
+OpenCode is a default-off per-account choice in **Preferences → Labs**. The apps, hosted MCP and
+local MCP use that choice. Enrolled hosts receive it in `directory.snapshot.openCode`.
+Setting `OUTPOST_FEATURE_OPENCODE` on the server forces it for everyone and hides the Labs option.
+Existing chats remain accessible when the switch is off.
 
 The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses `opencode
 --version`; software updates use `opencode upgrade`. For the live tests, put a build of

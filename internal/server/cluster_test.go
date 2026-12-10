@@ -1207,3 +1207,43 @@ func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
 		t.Fatalf("%d refusals counted", n)
 	}
 }
+
+// A Labs change is an account change. Local MCP learns it on an already-connected host.
+func TestOpenCodeLabsFollowsTheOwner(t *testing.T) {
+	r := newCluster(t, 2)
+	r.enrol("alice", "box1")
+	f := startHost(t, r.h[0].srv.URL, "alice", "box1", newKey(t), answerGood)
+	first := f.snapshot(t)
+	if first.OpenCode == nil || *first.OpenCode {
+		t.Fatalf("default snapshot: %+v", first)
+	}
+	for _, step := range []struct {
+		body string
+		on   bool
+	}{{`{"on":true}`, true}, {`{"on":null}`, false}} {
+		if code, body := r.h[1].do("PUT", "/api/v1/features/options/opencode", "web:alice", step.body); code != 200 {
+			t.Fatalf("Labs change: %d %s", code, body)
+		}
+		next := f.snapshot(t)
+		if next.Revision <= first.Revision || next.OpenCode == nil || *next.OpenCode != step.on {
+			t.Fatalf("snapshot: %+v", next)
+		}
+		first = next
+		for _, user := range []string{"alice", "bob"} {
+			want := user == "alice" && step.on
+			for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
+				code, body := r.h[1].do("GET", path, "web:"+user, "")
+				var values map[string]bool
+				if code != 200 || json.Unmarshal([]byte(body), &values) != nil || values["opencode"] != want {
+					t.Fatalf("%s %s: %d %s", user, path, code, body)
+				}
+			}
+		}
+		// Switch back to a normal default so this is a fresh OpenCode selection each time.
+		r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"codex"}`)
+		code, body := r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"opencode"}`)
+		if step.on && code != 200 || !step.on && code != 422 {
+			t.Fatalf("default harness: %d %s", code, body)
+		}
+	}
+}
