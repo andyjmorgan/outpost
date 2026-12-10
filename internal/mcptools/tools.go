@@ -149,7 +149,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
 		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The agent runs unattended, so its chat starts idle in full access unless permissions names another mode the user chose, or the machine allows less; then it gets the most permissive mode the machine allows. permissions in the result is the mode it got, which its scheduled and woken runs use, and note says why it is not full access. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
 	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
-		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex, Gemini through Antigravity, or Grok where machines_list shows it) in a folder, with a first prompt. Needs steer access. " +
+		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex, Gemini through Antigravity, OpenCode or Grok where machines_list shows it) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
 			"Nobody is watching a session started from here, so use full-access only when the user asked for it. " +
@@ -247,7 +247,7 @@ func harnessTools(host *wire.HostHelloParams) map[string]*wire.ToolVersion {
 	if host == nil {
 		return nil
 	}
-	return map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity, "grok": host.Grok}
+	return map[string]*wire.ToolVersion{"claude": host.Claude, "codex": host.Codex, "antigravity": host.Antigravity, "grok": host.Grok, "opencode": host.Opencode}
 }
 
 func hostProfiles(host *wire.HostHelloParams) map[string][]string {
@@ -328,7 +328,7 @@ func (s *Tools) machinesList(ctx context.Context, req *mcp.CallToolRequest, _ an
 			m.Profiles = hostProfiles(info.Host)
 			for name, tool := range harnessTools(info.Host) {
 				// A machine advertises Grok whenever its CLI is installed; it is listed only where it is switched on.
-				if tool != nil && setting.harness(name) == nil {
+				if tool != nil && (name != "opencode" || len(tool.PermissionModes) > 0) && setting.harness(name) == nil {
 					m.Harnesses = append(m.Harnesses, name)
 				}
 			}
@@ -926,7 +926,7 @@ type Folder struct {
 	MachineID string    `json:"machineId"`
 	Folder    string    `json:"folder" jsonschema:"the full path: a repository's main folder when it is one"`
 	Git       bool      `json:"git" jsonschema:"it is a git repository, so a session can have a branch of its own"`
-	Agents    []string  `json:"agents" jsonschema:"the agents that have worked here: claude, codex, antigravity, grok"`
+	Agents    []string  `json:"agents" jsonschema:"the agents that have worked here: claude, codex, antigravity, grok, opencode"`
 	Sessions  int       `json:"sessions"`
 	LastUsed  time.Time `json:"lastUsed"`
 }
@@ -984,13 +984,13 @@ func (s *Tools) foldersList(ctx context.Context, req *mcp.CallToolRequest, in Fo
 type SessionStartInput struct {
 	Profile     string `json:"profile,omitempty" jsonschema:"subscription profile for this agent on this machine from machines_list; omit for its default sign-in"`
 	Machine     string `json:"machine" jsonschema:"the machine id or name, from machines_list"`
-	Agent       string `json:"agent" jsonschema:"claude (Claude Code), codex, antigravity (Gemini) or grok: one machines_list shows on the machine"`
+	Agent       string `json:"agent" jsonschema:"claude (Claude Code), codex, antigravity (Gemini), grok or opencode: one machines_list shows on the machine"`
 	Folder      string `json:"folder,omitempty" jsonschema:"the full path of the folder to work in, such as one from folders_list; required unless github is given; do not combine with github"`
 	GitHub      string `json:"github,omitempty" jsonschema:"GitHub repository as owner/name, from github_repos_list; instead of folder; requires from and branch and a GitHub connection in Outpost Preferences → Integrations"`
 	Prompt      string `json:"prompt" jsonschema:"the first message, in the user's words: what the session is to do"`
 	Name        string `json:"name,omitempty" jsonschema:"a title for the session; left out, it is named from the prompt"`
 	Permissions string `json:"permissions,omitempty" jsonschema:"ask (the default), accept-edits, auto or full-access; full-access only when the user asked for it"`
-	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code, Gemini and Grok)"`
+	Plan        bool   `json:"plan,omitempty" jsonschema:"start in plan mode: the agent proposes a plan and waits for it to be approved (Claude Code, Gemini, Grok and OpenCode)"`
 	Branch      string `json:"branch,omitempty" jsonschema:"give the session its own git worktree on a new branch of this name; required with github; with folder, the folder must be in a git repository"`
 	From        string `json:"from,omitempty" jsonschema:"with github: required existing source branch name from github_branches_list (not a tag, commit or 'published main'); with folder and branch: a local revision or 'published main' to fetch main's upstream, defaulting to the current commit"`
 	Model       string `json:"model,omitempty" jsonschema:"a model id the agent offers; its default when left out"`

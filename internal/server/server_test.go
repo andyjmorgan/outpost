@@ -899,7 +899,7 @@ func TestDefaultAgentIsAnyHarness(t *testing.T) {
 				t.Fatalf("grok %v, %s: %d %s", grok, agent, code, body)
 			}
 		}
-		for _, bad := range []string{`"opencode"`, `"Claude"`, `""`, `1`, `true`, `["claude"]`} {
+		for _, bad := range []string{`"unknown-cli"`, `"Claude"`, `""`, `1`, `true`, `["claude"]`} {
 			if code, _ := h.do("PUT", path, "web:alice", `{"defaultHarness":`+bad+`}`); code != 422 {
 				t.Fatalf("%s: %d", bad, code)
 			}

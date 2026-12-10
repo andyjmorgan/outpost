@@ -9,9 +9,10 @@ describe('the default agent', () => {
       ['codex', 'Codex'],
       ['antigravity', 'Gemini'],
       ['grok', 'Grok'],
+      ['opencode', 'OpenCode'],
       ['lowest-usage', 'Most headroom'],
     ])
-    expect(agentOptions(false).map(([id]) => id)).toEqual(['claude', 'codex', 'antigravity', 'lowest-usage'])
+    expect(agentOptions(false).map(([id]) => id)).toEqual(['claude', 'codex', 'antigravity', 'opencode', 'lowest-usage'])
     expect(agentOptions(true).map(([id]) => id)).toEqual([...HARNESSES, 'lowest-usage'])
   })
 

@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp
                         ▲
                     relay (ciphertext)
 ```
@@ -138,7 +138,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -799,6 +799,32 @@ Google login. The wire ID is `antigravity`. ACP `session/resume` must return the
 A steer sends another `session/prompt` to the same conversation while the original is pending.
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
+
+**OpenCode** (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
+1.x installation (1.19.6 or later) advertises four permission modes in
+`host.info.host.opencode.permissionModes`. An older or incompatible CLI reports its version
+only. `tools.update` invokes `opencode upgrade`. OpenCode uses the machine's provider
+configuration and sign-ins. Its model IDs include the provider. Model variants appear as efforts.
+ACP supplies turn token counts and context usage. `usage.read` returns the unsupported reason
+with no subscription limits. Only the default Outpost profile is registered.
+
+The host passes the local stdio MCP server and, for named agents when enabled, the hosted MCP
+entry on new, resume and fork. Inspection shows configured servers. Each process runs a primary
+OpenCode agent with the session's instructions. Ask permits in-workspace reads and asks before
+actions. Accept edits also permits workspace edits. Auto additionally permits web fetches.
+Full access permits tools. Plan permits read-only workspace inspection and the in-memory to-do
+list. Changing mode or entering or leaving Plan replaces the process before the next turn and
+resumes the same native ID. Switching modes discards process-local remembered approvals.
+Native slash commands require full access because a command can select its own agent.
+Restricted agents cannot delegate tools to a separately configured OpenCode sub-agent.
+OpenCode's interactive question and plan-transition tools are unavailable over this ACP interface.
+
+Follow-up messages queue during a turn. Interrupt sends `session/cancel`. The process can fork
+the whole conversation. Command output, exit codes, diffs, plans, reasoning and assistant text
+use the usual session items. ACP does not advertise an independent background task inventory
+or task-stop method. The adapter disables experimental detached sub-agents. Foreground
+sub-agents appear as steps in full-access sessions. Named-agent wakes, schedules and agent-message delivery use normal Outpost
+turns.
 
 **Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
 and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the

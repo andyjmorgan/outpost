@@ -44,6 +44,8 @@ type Capabilities struct {
 	// next idle turn, as FullAccessAtStart does for full access; a move between two modes
 	// that are not listed does not. Plan does not come into it.
 	ModesAtStart []string
+	// PlanAtStart means entering or leaving plan requires a fresh process.
+	PlanAtStart bool
 	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
 	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
 	Fork string
