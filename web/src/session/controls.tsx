@@ -338,9 +338,9 @@ function MessageMeta({
   // A copy the browser refuses says nothing.
   const { copied, copy } = useCopy(1500)
   const when = at ? clockOf(at) : null
-  const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md hover:bg-elevated hover:text-foreground'
-  // As quiet as the time beside them, with the same small icon as the menu's.
-  const action = '-m-1 text-faint-foreground [&_svg]:size-3'
+  const button = '-m-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-elevated hover:text-foreground'
+  // The same small icon as the menu's. The time beside them is a hint and fainter; these are controls.
+  const action = '-m-1 [&_svg]:size-3'
   return (
     <div data-shape-part="message-meta" className={cn('mt-1 flex items-center gap-2 text-[11px] leading-4 text-faint-foreground', end && 'justify-end')}>
       {note && <span>{note}</span>}
