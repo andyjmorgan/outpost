@@ -77,9 +77,6 @@ struct LiveRelayTests {
         await #expect(throws: RpcError(code: -32601, message: "method not found: nope.method", data: nil)) {
             try await channel.call("nope.method")
         }
-        await #expect(throws: RpcError(code: -32601, message: "host.update is not implemented by this agent version", data: nil)) {
-            try await channel.call("host.update")
-        }
         do {
             _ = try await channel.call("files.list", .object(["path": .number(5)]))
             Issue.record("files.list accepted a number path")

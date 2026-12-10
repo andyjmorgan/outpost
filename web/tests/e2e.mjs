@@ -2109,6 +2109,19 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Files', exact: true }).waitFor()
 
     // The agents on the machine can be updated from here: the machine runs each one's own updater.
+    // The host update requires confirmation. This development host refuses replacing itself.
+    const hostUpdate = page.getByRole('button', { name: 'Update Outpost', exact: true })
+    await hostUpdate.click()
+    const updateDialog = page.getByRole('dialog', { name: 'Update Outpost?' })
+    await updateDialog.waitFor()
+    ok('host update explains the restart before acting', (await updateDialog.innerText()).includes('pending approvals, plans and forms are lost'))
+    await updateDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    ok('cancelling host update leaves its action ready', await hostUpdate.isEnabled())
+    await hostUpdate.click()
+    await updateDialog.getByRole('button', { name: 'Update', exact: true }).click()
+    await page.getByText('This is a development build; it cannot be replaced by a release', { exact: true }).waitFor()
+    ok('host update errors are shown and the action can be retried', await hostUpdate.isEnabled())
+
     await page.getByRole('button', { name: 'Update Codex' }).waitFor()
     ok('an update is offered only where a newer version is out', (await page.getByRole('button', { name: 'Update Codex' }).innerText()) === 'Update to 0.173.0' && (await page.getByRole('button', { name: 'Update Claude Code' }).count()) === 0)
     await page.getByRole('button', { name: 'Update Codex' }).click()

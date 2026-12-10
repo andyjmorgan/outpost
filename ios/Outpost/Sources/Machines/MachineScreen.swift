@@ -42,6 +42,7 @@ struct MachineDetail: View {
     @State private var removing = false
     @State private var trusting = false
     @State private var browsing = false
+    @State private var updatingHost = false
     @State private var fileActionsOn = false
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -71,7 +72,8 @@ struct MachineDetail: View {
             PerformanceSection(status: model.metrics.status, readings: model.metrics.readings)
             sessionsSection
             if model.connected, !software.isEmpty {
-                SoftwareList(items: software, busy: model.busy, canUpdate: model.canUpdate) { model.update($0) }
+                SoftwareList(items: software, busy: model.busy, canUpdate: model.canUpdate,
+                             hostUpdate: model.supportsHostUpdate ? { updatingHost = true } : nil, update: { model.update($0) })
             }
             if let r = model.metrics.readings.last, model.connected, !(r.disks.isEmpty && r.top.isEmpty) {
                 let wide = regularWidth && !dynamicTypeSize.isAccessibilitySize
@@ -104,6 +106,11 @@ struct MachineDetail: View {
         .onChange(of: reachedByActivity) { _, reached in if reached { model.reachedElsewhere() } }
         .sheet(isPresented: $renaming) {
             RenameMachineSheet(current: title, hostname: hostname) { name in Task { await app.rename(model.hostId, to: name) } }
+        }
+        .sheet(isPresented: $updatingHost) {
+            ConfirmSheet(title: "Update Outpost?",
+                         message: "Install the offered release and restart now. Running work is interrupted; pending approvals, plans and forms are lost.",
+                         action: "Update", height: 200) { model.updateHost() }
         }
         .sheet(isPresented: $removing) {
             let name = title

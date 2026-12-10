@@ -422,6 +422,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `models.list { harness, profile? }` | Section 10. |
 | `usage.read { harness, profile? }` | Section 10. |
 | `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
+| `host.update` | Owner-only: install a newer signed release from the machine's configured source and restart after answering. `force: true` permits interrupting work and pending requests; otherwise a busy host refuses. Returns `{version, restarting}`; a lost connection without an answer leaves the outcome unknown. |
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 

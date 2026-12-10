@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,10 +22,11 @@ import (
 // fakeRelease serves a desktop release the way R2 does: the catalog, SHA256SUMS, its
 // signature and the packages.
 type fakeRelease struct {
-	srv   *httptest.Server
-	files map[string][]byte
-	key   ed25519.PrivateKey
-	pub   ed25519.PublicKey
+	srv         *httptest.Server
+	files       map[string][]byte
+	key         ed25519.PrivateKey
+	pub         ed25519.PublicKey
+	revalidated atomic.Int32
 }
 
 func newFakeRelease(t *testing.T, version string) *fakeRelease {
@@ -32,6 +34,9 @@ func newFakeRelease(t *testing.T, version string) *fakeRelease {
 	pub, key, _ := ed25519.GenerateKey(nil)
 	r := &fakeRelease{files: map[string][]byte{}, key: key, pub: pub}
 	r.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/desktop/latest.json" && req.Header.Get("Cache-Control") == "no-cache" {
+			r.revalidated.Add(1)
+		}
 		body, ok := r.files[strings.TrimPrefix(req.URL.Path, "/")]
 		if !ok {
 			http.NotFound(w, req)
@@ -130,6 +135,42 @@ func TestUpdateDownload(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(u.dir, ".outpost-update-*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestUpdateCheckRefreshesAnExistingOffer(t *testing.T) {
+	r := newFakeRelease(t, "v0.1.500")
+	u := r.updater(t, "v0.1.499", "windows", "amd64", "installer")
+	old, err := u.check(t.Context())
+	if err != nil || old.Version() != "v0.1.500" {
+		t.Fatal(old, err)
+	}
+	// Another release appears while the old update is offered. A new check must get the
+	// current catalog and its signed package, skipping the earlier offer altogether.
+	newest := newFakeRelease(t, "v0.1.502")
+	r.files["desktop/latest.json"] = newest.files["desktop/latest.json"]
+	u.keys = append(u.keys, update.ReleaseKey{Name: "newest", Key: newest.pub})
+	o, err := u.check(t.Context())
+	if err != nil || o.Version() != "v0.1.502" || r.revalidated.Load() != 2 {
+		t.Fatalf("refreshed offer: %+v, %v; revalidations %d", o, err, r.revalidated.Load())
+	}
+	path, err := u.download(t.Context(), o)
+	if err != nil || filepath.Base(path) != "Outpost-v0.1.502-windows-amd64-setup.exe" {
+		t.Fatalf("downloaded %q: %v", path, err)
+	}
+	if _, err := os.Stat(filepath.Join(u.dir, old.File.Name)); !os.IsNotExist(err) {
+		t.Fatal("downloaded the stale offer")
+	}
+	// A withdrawn release clears the offer; a failed check must not fall back to it.
+	c := r.catalog(t)
+	c.Version = u.current
+	r.setCatalog(t, c)
+	if o, err := u.check(t.Context()); err != nil || o != nil {
+		t.Fatalf("withdrawn offer: %+v, %v", o, err)
+	}
+	delete(r.files, "desktop/latest.json")
+	if o, err := u.check(t.Context()); err == nil || o != nil {
+		t.Fatalf("unreachable catalog: %+v, %v", o, err)
 	}
 }
 

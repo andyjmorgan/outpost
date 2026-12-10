@@ -16,19 +16,20 @@ import (
 // downloadPage is where a copy with no package of its own to update from is sent.
 const downloadPage = "https://agentoutpost.app/#download-desktop"
 
-// updateUI offers updates: a tray menu item that checks, or names the newer release, a
+// updateUI offers updates: separate tray items to check and install a newer release, a
 // notification once a release is found, and a dialog that asks before anything is fetched.
 type updateUI struct {
-	app    *application.App
-	u      *updater
-	item   *application.MenuItem
-	notes  *notifier
-	browse func(string) error
+	app       *application.App
+	u         *updater
+	item      *application.MenuItem
+	checkItem *application.MenuItem
+	notes     *notifier
+	browse    func(string) error
 
 	mu       sync.Mutex
-	offered  *offer
 	notified string
 	busy     bool
+	checking bool
 }
 
 const checkLabel = "Check for updates…"
@@ -43,20 +44,41 @@ func (ui *updateUI) loop() {
 }
 
 func (ui *updateUI) setItem(label string, enabled bool) {
-	application.InvokeSync(func() { ui.item.SetLabel(label).SetEnabled(enabled) })
+	application.InvokeSync(func() { ui.item.SetLabel(label).SetHidden(false).SetEnabled(enabled) })
 }
 
 // check reads the catalog. asked is a check the person asked for, who is told the outcome.
 func (ui *updateUI) check(asked bool) {
 	ui.mu.Lock()
-	if ui.busy {
+	if ui.busy || ui.checking {
 		ui.mu.Unlock()
 		return
 	}
+	ui.checking = true
 	ui.mu.Unlock()
+	application.InvokeSync(func() {
+		ui.checkItem.SetLabel("Checking for updates…").SetEnabled(false)
+		ui.item.SetEnabled(false)
+	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	o, err := ui.u.check(ctx)
+	ui.mu.Lock()
+	ui.checking = false
+	first := o != nil && ui.notified != o.Version()
+	ui.mu.Unlock()
+	// Release the check before showing a native modal dialog: its callback can run before
+	// Show returns on some platforms.
+	application.InvokeSync(func() {
+		ui.checkItem.SetLabel(checkLabel).SetEnabled(true)
+		ui.item.SetEnabled(true)
+		if err == nil {
+			ui.item.SetHidden(o == nil)
+			if o != nil {
+				ui.item.SetLabel("Update to " + o.Version() + "…")
+			}
+		}
+	})
 	if err != nil {
 		log.Printf("update check: %v", err)
 		if asked {
@@ -70,11 +92,6 @@ func (ui *updateUI) check(asked bool) {
 		}
 		return
 	}
-	ui.mu.Lock()
-	ui.offered = o
-	first := ui.notified != o.Version()
-	ui.mu.Unlock()
-	ui.setItem("Update to "+o.Version()+"…", true)
 	switch {
 	case asked:
 		ui.prompt(o)
@@ -88,18 +105,10 @@ func (ui *updateUI) check(asked bool) {
 	}
 }
 
-// clicked is the tray item, or the notification: ask about the release found, or look for one.
+// Every click refreshes the catalog, including an old notification or an offered update.
+// Otherwise a person can install an old offer and immediately have to update a second time.
 func (ui *updateUI) clicked() {
-	ui.mu.Lock()
-	o, busy := ui.offered, ui.busy
-	ui.mu.Unlock()
-	switch {
-	case busy:
-	case o != nil:
-		go ui.prompt(o)
-	default:
-		go ui.check(true)
-	}
+	go ui.check(true)
 }
 
 // prompt asks before anything is fetched.
@@ -123,27 +132,50 @@ func (ui *updateUI) prompt(o *offer) {
 
 // apply fetches and checks the package, then installs or opens it.
 func (ui *updateUI) apply(o *offer) {
+	ui.mu.Lock()
+	if ui.busy || ui.checking {
+		ui.mu.Unlock()
+		return
+	}
+	ui.busy = true
+	ui.mu.Unlock()
+	application.InvokeSync(func() { ui.checkItem.SetEnabled(false) })
+	finish := sync.OnceFunc(func() {
+		ui.mu.Lock()
+		ui.busy = false
+		ui.mu.Unlock()
+		application.InvokeSync(func() { ui.checkItem.SetEnabled(true) })
+	})
+	defer finish()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	// A confirmation can stay open for hours. Refresh once more before fetching its package.
+	checkCtx, checkCancel := context.WithTimeout(ctx, time.Minute)
+	latest, err := ui.u.check(checkCtx)
+	checkCancel()
+	if err != nil {
+		ui.app.Dialog.Error().SetTitle("Outpost could not check for updates").SetMessage(err.Error()).Show()
+		return
+	}
+	if latest == nil {
+		application.InvokeSync(func() { ui.item.SetHidden(true) })
+		ui.app.Dialog.Info().SetTitle("Outpost is up to date").SetMessage("No newer release is offered.").Show()
+		return
+	}
+	if latest.Version() != o.Version() || latest.Format != o.Format {
+		ui.setItem("Update to "+latest.Version()+"…", true)
+		finish()
+		ui.prompt(latest)
+		return
+	}
+	o = latest
 	if o.Format == "" {
 		if err := ui.browse(downloadPage); err != nil {
 			log.Printf("opening the download page: %v", err)
 		}
 		return
 	}
-	ui.mu.Lock()
-	if ui.busy {
-		ui.mu.Unlock()
-		return
-	}
-	ui.busy = true
-	ui.mu.Unlock()
-	defer func() {
-		ui.mu.Lock()
-		ui.busy = false
-		ui.mu.Unlock()
-	}()
 	ui.setItem("Downloading "+o.Version()+"…", false)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-	defer cancel()
 	path, err := ui.u.download(ctx, o)
 	ui.setItem("Update to "+o.Version()+"…", true)
 	if err != nil {
