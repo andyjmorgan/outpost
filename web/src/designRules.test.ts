@@ -49,6 +49,10 @@ describe('design rules', () => {
     expect(uses(/focus-visible:(ring|outline)-accent[\w/-]*/g)).toEqual([])
   })
 
+  it('never turns a border sage on hover', () => {
+    expect(uses(/hover:border-accent[\w/-]*/g)).toEqual([])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

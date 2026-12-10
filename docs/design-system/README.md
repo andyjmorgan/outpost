@@ -45,7 +45,7 @@ Outpost runs Claude Code, Codex or Gemini on your own machine and lets you pick 
 - The palette is Boring: plain black and white. Zinc neutrals on white in Boring light, neutrals on true black in Boring dark. These are the only two themes.
 - Page ground is `background`. Raise lists, dialogs, menus and settings groups on `card`. Use `elevated` for input fills, button fills and hover. The sidebar sits on `sidebar`.
 - Text is `foreground`. Secondary text is `muted-foreground`. Keep `faint-foreground` for hints and placeholders only; a time beside a message and a side note such as "No output." count as hints. A control is never faint, however small. Every text colour reaches 4.5:1 on `background`, `card`, `elevated` and `sidebar` in both themes.
-- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else.
+- Sage is the one brand hue kept. Use `accent` for the primary action's text, the input focus border, link underlines and the on switch; `accent-strong` is its hover step; put `on-accent` on any accent fill. Use it nowhere else. Hover never turns a border sage: a card or row under the pointer takes an `elevated` fill.
 - Status hues (`success`, `warning`, `danger`, `info`) are saturated against the neutral ground. Never let colour carry a state alone: pair it with a dot and a word (StatusPill) or an icon (Callout).
 - Tinted fills are the status colour at 10% (icon tiles) or 5% with a 20% border (callouts).
 - Code sits on `code` in `code-foreground`. Syntax uses `plum` for keywords, `info` for names, `success` for strings and `danger` for deletions.
