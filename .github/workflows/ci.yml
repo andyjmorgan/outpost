@@ -5,6 +5,9 @@
 name: ci
 
 on:
+  # Also lets a maintainer validate a branch when a pull request cannot be opened. With no
+  # comparison base the changes job runs every check; only pushes to main can publish.
+  workflow_dispatch:
   pull_request:
     # Site changes still start this workflow. The app jobs skip, but branch protection
     # requires those check names to be reported. Push to main stays ignored below.
