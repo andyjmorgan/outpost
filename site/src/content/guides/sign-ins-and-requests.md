@@ -26,6 +26,8 @@ An MCP tool can pause to ask you for information. MCP calls this an elicitation.
 
 A tool can also ask you to visit a URL. Review the destination, open it and finish the step on the provider’s site. Back in the session, choose **I’m done, continue** to tell the tool you finished. Opening the link alone leaves the request pending. Use **Decline** or **Cancel** when offered if you want to stop there.
 
+Grok supports forms in its main conversation, but not MCP URL requests. Outpost cancels unsupported requests and shows a notice. Its child agents have [separate input limits](/docs/grok/#follow-background-work).
+
 Codex can ask a question while continuing other work. You can still answer that question after its current turn finishes.
 
 ## Review an approval

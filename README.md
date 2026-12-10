@@ -5,7 +5,7 @@
 
 # Outpost
 
-Run Claude Code, Codex or Gemini on your own machine and pick up the session from a phone, desktop app or browser. End-to-end encryption keeps your prompts, Git diffs and terminal output private from the Outpost relay.
+Run Claude Code, Codex, Gemini or Grok on your own machine and pick up the session from a phone, desktop app or browser. End-to-end encryption keeps your prompts, Git diffs and terminal output private from the Outpost relay.
 
 Start a change in its own Git worktree, close the tab and come back when the agent needs you. You can review its diff, approve a command or finish a tool’s sign-in from the same conversation.
 
@@ -13,7 +13,7 @@ Start a change in its own Git worktree, close the tab and come back when the age
 
 ## Start your first session
 
-1. On the computer where agents will work, install and sign in to Claude Code, Codex or Antigravity CLI (Gemini). Follow the [public quickstart](https://agentoutpost.app/docs/) for host setup on macOS, Linux or Windows and the supported Gemini permissions.
+1. On the computer where agents will work, install and sign in to Claude Code, Codex, Antigravity CLI (Gemini) or Grok CLI. Follow the [public quickstart](https://agentoutpost.app/docs/) for host setup and the [Grok guide](https://agentoutpost.app/docs/grok/) for its supported apps and limits.
 2. Sign in to Outpost. Under **Machines**, choose **Add**. Run the command it shows in a terminal on that machine.
 3. Follow the installer’s sign-in link using the same account. The host agent runs as your user and connects outward to the relay.
 4. Under **Activity**, choose **New**. Pick your machine, agent and project folder, then send your first prompt.

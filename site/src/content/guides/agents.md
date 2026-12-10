@@ -3,7 +3,7 @@ title: Give an agent a job and a schedule
 nav: Named agents and schedules
 group: Work with agents
 order: 4
-description: Give a Claude Code, Codex or Gemini agent a standing prompt and schedule recurring assignments on its home machine.
+description: Give a coding agent a standing prompt and schedule recurring assignments on its home machine.
 ---
 
 A named agent is a specialist you can keep working with. Give it a job such as planning, reviewing code or maintaining documentation. It keeps a permanent conversation and can work with agents on other providers and machines. See [how to plan and run an agent team](/docs/teamwork/).
@@ -22,6 +22,8 @@ A named agent has a permanent conversation on its home machine. For example, a r
 To use Gemini, install and sign in to a [compatible Antigravity CLI](/docs/#prepare-your-machine) on the home machine. The permission choices depend on your host and app versions. Host v0.1.406 or later adds restricted modes and planning; older hosts offer only **Full access**, which you must choose explicitly. See [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
 
 Use **Agents → Add** to create a Gemini agent. Creating one through MCP also needs a service or local bridge that supports `harness: "antigravity"`; older versions accept only Claude Code and Codex.
+
+For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Create the agent from the web console or desktop app. Grok needs a supporting host and an enabled server; native iOS does not yet offer it.
 
 You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to follow the theme accent again. This setting does not recolor bitmap images.
 

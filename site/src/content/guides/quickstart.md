@@ -19,7 +19,9 @@ Install a host on each computer where agents will work. The desktop app can inst
 
 Use a Mac, Linux or Windows machine that can stay online while the agent works. Install a supported coding CLI for that operating system, then open it as your usual user. Sign in and send a short prompt to check that the CLI can reach its provider.
 
-Outpost supports Claude Code, Codex and Antigravity CLI, which appears as **Gemini**. For Gemini, use Antigravity CLI 1.5.1 or later with ACP v1 support. Check the permission choices your host offers before starting. Older hosts require an explicit **Full access** choice, which allows commands and edits without asking. Host v0.1.406 or later adds restricted modes with a supporting app; see [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
+Outpost supports Claude Code, Codex, Gemini through Antigravity CLI, and [Grok CLI](/docs/grok/). Install each tool you want to use on the host; installing the desktop app does not install these coding tools.
+
+For Gemini, use Antigravity CLI 1.5.1 or later with ACP v1 support. Check the permission choices your host offers before starting. Older hosts require an explicit **Full access** choice, which allows commands and edits without asking. Host v0.1.406 or later adds restricted modes with a supporting app; see [Gemini permissions and updates](/docs/updates/#use-gemini-with-approvals).
 
 <span id="add-a-machine"></span>
 
