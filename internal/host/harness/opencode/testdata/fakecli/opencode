@@ -39,6 +39,8 @@ for line in sys.stdin:
         result = options()
     elif method == "session/prompt":
         assert selected["mode"] == agent
+        if os.environ.get("FAKE_OPENCODE_UNKNOWN"):
+            send({"method": "session/update", "params": {"sessionId": sid, "update": {"sessionUpdate": "future_update"}}})
         for line in (fixtures / "command-1.19.6.jsonl").read_text().splitlines():
             frame = json.loads(line)
             if "result" in frame:

@@ -216,5 +216,30 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "", "session_complete", session)
 	g.tool(cs, "archived", "sessions_list", map[string]any{"machine": r.hostID, "archived": true})
 	g.tool(cs, "unknown session", "session_read", map[string]any{"machine": r.hostID, "session": "ses_nope"})
+	// The receipt can race the first tool call. Read back the committed message
+	// independently of the turn's progress and verify its sender attribution.
+	note := mcptools.SessionSendInput{Machine: r.hostID, Session: helper.SessionID, From: "Build monitor", Text: "Check the build."}
+	receipt, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_send", Arguments: note})
+	must(t, err)
+	if receipt.IsError {
+		t.Fatalf("delivery: %+v", receipt.Content)
+	}
+	history, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_read", Arguments: mcptools.SessionReadInput{Machine: r.hostID, Session: helper.SessionID}})
+	must(t, err)
+	var delivered mcptools.SessionRead
+	raw, err = json.Marshal(history.StructuredContent)
+	must(t, err)
+	must(t, json.Unmarshal(raw, &delivered))
+	found := false
+	for _, entry := range delivered.Entries {
+		if entry.Kind == "user" && entry.Text == `<agent-message from="Build monitor" source="mcp">
+Check the build.
+</agent-message>` {
+			found = true
+		}
+	}
+	if delivered.Session.Harness != "opencode" || !found {
+		t.Fatalf("OpenCode did not receive the attributed message: %+v", delivered)
+	}
 	g.check("mcp.golden")
 }

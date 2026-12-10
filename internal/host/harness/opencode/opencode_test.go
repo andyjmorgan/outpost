@@ -13,7 +13,13 @@ import (
 )
 
 func TestCommandRecording(t *testing.T) {
-	a := &Adapter{Env: harnesstest.Env(t, "testdata/fakecli")}
+	unknown := make(chan string, 8)
+	a := &Adapter{
+		Env: harnesstest.Env(t, "testdata/fakecli", "FAKE_OPENCODE_UNKNOWN=1"),
+		OnUnknown: func(where string, raw json.RawMessage) {
+			unknown <- where
+		},
+	}
 	s := session.Session{Mode: session.ModeAsk, Cwd: t.TempDir()}
 	rt := harnesstest.Open(t, a, s)
 	s.NativeID = harnesstest.Next(t, rt).NativeSessionID
@@ -25,6 +31,14 @@ func TestCommandRecording(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+		select {
+		case where := <-unknown:
+			if where != "opencode update future_update" {
+				t.Fatalf("unexpected report: %s", where)
+			}
+		default:
+			t.Fatal("missing report for unknown OpenCode update")
+		}
 		if req.Kind != "command" || req.Title != "pwd" {
 			t.Fatalf("permission: %+v", req)
 		}
