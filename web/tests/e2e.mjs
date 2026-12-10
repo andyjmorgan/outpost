@@ -2242,7 +2242,7 @@ for (const engine of engines) {
       unknown: document.querySelectorAll('[data-shape="unknown"]').length,
       recordings: document.querySelectorAll('[data-recording]').length,
     }))
-    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
+    const wantShapes = ['work', 'user_message', 'assistant_message', 'reasoning', 'command', 'file_change', 'web_search', 'tool', 'plan', 'subagent', 'request', 'notice', 'compaction', 'goal', 'goal_end', 'conversation_reset', 'link', 'failure', 'turn', 'session-status']
     const wantKinds = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
     ok('the gallery draws every item type', wantShapes.every((x) => drawn.shapes.includes(x)), 'missing ' + wantShapes.filter((x) => !drawn.shapes.includes(x)))
     ok('the gallery draws every request kind', wantKinds.every((x) => drawn.kinds.includes(x)) && !drawn.kinds.includes('unknown'), 'drew ' + drawn.kinds)

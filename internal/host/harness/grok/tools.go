@@ -24,7 +24,7 @@ type call struct {
 	// notRun is why a call that failed never ran: "rejected" when the person declined it.
 	notRun  string
 	counted bool // among its sub-agent's tool calls
-	hidden  bool // not shown: the to-do list's own call, a search of the tool catalogue
+	hidden  bool // not shown: the to-do list's own call, a search of the tool catalogue, a goal's
 }
 
 // variants is the tool behind each rawInput.variant, for an update that does not name it.
@@ -160,6 +160,11 @@ func (f *flavour) tool(s *acp.State, calls map[string]*call, parent, id string, 
 	case "todo_write", "search_tool":
 		// The to-do list arrives as an ACP plan update as well, and that is what is shown. A
 		// search of the tool catalogue is Grok finding its own tools, not work for the person.
+		c.hidden = true
+
+	case "CreateGoal", "UpdateGoal":
+		// How the model sets its goal and says it is complete. They carry nothing: the goal's
+		// own notifications say what it is and how it stands, and that is what is shown.
 		c.hidden = true
 
 	case "spawn_subagent":

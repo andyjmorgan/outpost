@@ -610,6 +610,28 @@ private struct StepGallery: View {
         ("compaction · running", false, CanvasGallery.item(360, "compaction", [:], status: "running")),
         ("compaction · with sizes", false, CanvasGallery.item(361, "compaction", ["before": 167000, "after": 27445])),
         ("compaction · failed", false, CanvasGallery.item(362, "compaction", [:], status: "failed")),
+        ("goal · running", true, CanvasGallery.item(390, "goal", [
+            "objective": "Move session storage to SQLite, verified by go test ./internal/host/session/... passing", "status": "active",
+            "phase": "executing", "continuations": 2, "elapsedMs": 512000, "tokensUsed": 184220, "tokenBudget": 400000,
+            "deliverables": ["done": 2, "total": 4], "rounds": ["worked": 3, "verified": 1]], status: "running")),
+        ("goal · verifying", false, CanvasGallery.item(391, "goal", [
+            "objective": "Move session storage to SQLite, verified by go test ./internal/host/session/... passing", "status": "active",
+            "phase": "executing", "verifying": true, "continuations": 3, "elapsedMs": 2391000, "tokensUsed": 371900, "tokenBudget": 400000,
+            "deliverables": ["done": 4, "total": 4], "rounds": ["worked": 4, "verified": 1]], status: "running")),
+        ("goal · paused", false, CanvasGallery.item(392, "goal", [
+            "objective": "Check every 20 seconds whether ready.txt exists", "status": "user_paused", "phase": "idle",
+            "continuations": 2, "elapsedMs": 60986, "tokensUsed": 5732], status: "interrupted")),
+        ("goal end · paused", false, CanvasGallery.item(393, "goal_end", [
+            "end": "paused", "objective": "Check every 20 seconds whether ready.txt exists", "elapsedMs": 60986, "continuations": 2])),
+        ("goal · complete", false, CanvasGallery.item(394, "goal", [
+            "objective": "Move session storage to SQLite, verified by go test ./internal/host/session/... passing", "status": "complete",
+            "phase": "idle", "continuations": 3, "elapsedMs": 2460000, "tokensUsed": 379000, "tokenBudget": 400000,
+            "deliverables": ["done": 4, "total": 4], "rounds": ["worked": 4, "verified": 2]])),
+        ("goal end · complete", false, CanvasGallery.item(395, "goal_end", [
+            "end": "complete", "objective": "Move session storage to SQLite, verified by go test ./internal/host/session/... passing",
+            "elapsedMs": 2460000, "continuations": 3])),
+        ("goal end · cleared", false, CanvasGallery.item(396, "goal_end", [
+            "end": "cleared", "objective": "Check every 20 seconds whether ready.txt exists", "elapsedMs": 0, "continuations": 0])),
         ("unknown · from the adapter", false, CanvasGallery.item(370, "unknown", [
             "where": "notification something/new", "count": 8, "sample": #"{"method":"something/new","params":{"turn":3,"ok":true}}"#])),
     ]

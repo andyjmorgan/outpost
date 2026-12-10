@@ -88,6 +88,9 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 	case method == "_x.ai/session/interjection":
 		f.interjected(params)
 		return true
+	case method == "_x.ai/agent_host/goal":
+		f.goalState(s, params)
+		return true
 	case method != "_x.ai/session_notification":
 		return false
 	}
@@ -105,6 +108,8 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 		f.retry(s, p.Update)
 	case u.SessionUpdate == "memory_dream_completed":
 		f.dreamed(s, p.Update)
+	case u.SessionUpdate == "goal_updated":
+		f.goalProgress(s, p.Update)
 	case !quietKinds[u.SessionUpdate]:
 		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
 	}
@@ -226,6 +231,7 @@ func (f *flavour) gaveUp(s *acp.State, status string) {
 // as remote-turn-<id> when it says what it is running. It is the same kind of turn as one made
 // of a steered message (steer.go), and is kept under that name. wakeTurn is that name, or "" for
 // any other prompt id. What woke it may itself hold a "#", so the id is what follows the last.
+// A turn that goes on with a goal is named the same way (goalTurn).
 func wakeTurn(promptID string) string {
 	i := strings.LastIndex(promptID, "#")
 	if i < 0 || !(strings.HasPrefix(promptID, "task-completed-") || strings.HasPrefix(promptID, "subagent-completed-")) {
@@ -239,7 +245,7 @@ func ownTurn(promptID string) string {
 	if strings.HasPrefix(promptID, remoteTurn) {
 		return promptID
 	}
-	return wakeTurn(promptID)
+	return cmp.Or(wakeTurn(promptID), goalTurn(promptID))
 }
 
 func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
@@ -260,12 +266,15 @@ func (f *flavour) Update(s *acp.State, update, meta json.RawMessage) bool {
 	}
 	if id := ownTurn(m.PromptID); id != "" {
 		if wakeTurn(m.PromptID) != "" {
-			f.woke[id] = true
+			f.woke[id] = "work"
+		} else if goalTurn(m.PromptID) != "" {
+			f.woke[id] = "goal"
 		}
 		if !f.begin(s, id) {
 			return true // said after the turn was over: it is not the next turn's
 		}
 	}
+	f.showGoal(s) // what was said of the goal between turns
 	switch u.SessionUpdate {
 	case "user_message_chunk":
 		return true // the person's own message, echoed

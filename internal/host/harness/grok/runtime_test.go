@@ -531,3 +531,93 @@ func TestUsageSeat(t *testing.T) {
 		t.Fatal("two logins were merged")
 	}
 }
+
+// A goal is one item from the turn that sets it to the turn that completes it, kept up to date
+// by both of Grok's notifications, and each end of it is a divider where it stopped. The frames
+// are a recorded session's: set, a turn Grok added, paused, resumed, complete.
+func TestGoal(t *testing.T) {
+	rt := connect(t, fixture(t), session.Session{Mode: session.ModeFullAccess}) // any unknown shape fails the test
+	const objective = `"objective":"Check every 20 seconds whether ready.txt exists. The goal is met only when it exists."`
+	goal := func(status, rest string) string { return "goal " + status + ` {"continuations":` + rest + `}` }
+	var all []session.AdapterEvent
+	var states []string // every state the goal's item was reported in
+	turn := func(events []session.AdapterEvent, said string) {
+		t.Helper()
+		if e := end(t, events); e.Status != session.TurnCompleted {
+			t.Fatalf("turn end: %+v", e)
+		}
+		if got := harnesstest.Said(events); got != said {
+			t.Errorf("said %q, want %q", got, said)
+		}
+		all = append(all, events...)
+	}
+
+	// The turn that sets it, and then one Grok starts by itself to go on.
+	turn(harnesstest.Turn(t, rt, "/goal"), "I'll check for the file. Not there yet.")
+	turn(harnesstest.Rest(t, rt, true), "Still waiting.")
+	// Paused and resumed by the person, and the turn that completes it.
+	turn(harnesstest.Turn(t, rt, "/goal pause"), "")
+	turn(harnesstest.Turn(t, rt, "/goal resume"), "")
+	turn(harnesstest.Rest(t, rt, true), "ready.txt exists.")
+
+	order, last := items(all)
+	var goals, ends []string
+	for _, k := range order {
+		switch {
+		case strings.HasPrefix(last[k], "goal_end "):
+			ends = append(ends, last[k])
+		case strings.HasPrefix(last[k], "goal "):
+			goals = append(goals, k)
+		case strings.HasPrefix(last[k], "command "):
+		default:
+			// CreateGoal and UpdateGoal are not steps of their own.
+			t.Errorf("item %q: %s", k, last[k])
+		}
+	}
+	if len(goals) != 1 || !strings.HasPrefix(goals[0], "goal:") {
+		t.Fatalf("goal items: %q in %q", goals, order)
+	}
+	for _, e := range all {
+		if e.Item != nil && e.Item.Key == goals[0] {
+			states = append(states, e.Item.Type+" "+e.Item.Status+" "+strings.Replace(string(e.Item.Body), objective+",", "", 1))
+		}
+	}
+	wantStates := []string{
+		goal("running", `0,"elapsedMs":0,"status":"active","tokensUsed":0`),
+		goal("running", `0,"elapsedMs":174,"phase":"executing","status":"active","tokensUsed":0`),
+		goal("running", `0,"elapsedMs":174,"phase":"executing","status":"active","tokensUsed":1706`), // once: the repeat says nothing new
+		goal("running", `1,"elapsedMs":19483,"phase":"executing","status":"active","tokensUsed":2002`),
+		goal("running", `1,"elapsedMs":19483,"phase":"executing","status":"active","tokensUsed":3211`),
+		// goal_updated says which pause it is, and the notification after it does not take that away.
+		goal("interrupted", `1,"elapsedMs":60986,"phase":"idle","status":"user_paused","tokensUsed":5732`),
+		goal("interrupted", `2,"elapsedMs":60986,"phase":"idle","status":"user_paused","tokensUsed":5732`),
+		goal("running", `2,"elapsedMs":60990,"phase":"executing","status":"active","tokensUsed":5732`),
+		goal("running", `3,"elapsedMs":61011,"phase":"executing","status":"active","tokensUsed":5732`),
+		goal("completed", `3,"elapsedMs":90737,"phase":"idle","status":"complete","tokensUsed":8050`),
+	}
+	if !slices.Equal(states, wantStates) {
+		t.Errorf("the goal's states:\n got %s\nwant %s", strings.Join(states, "\n     "), strings.Join(wantStates, "\n     "))
+	}
+	wantEnds := []string{
+		`goal_end completed {"continuations":2,"elapsedMs":60986,"end":"paused",` + objective + `}`,
+		`goal_end completed {"continuations":3,"elapsedMs":90737,"end":"complete",` + objective + `}`,
+	}
+	if !slices.Equal(ends, wantEnds) {
+		t.Errorf("the goal's ends:\n got %q\nwant %q", ends, wantEnds)
+	}
+	// The session goes on after it.
+	if got := report(t, rt); !strings.Contains(got, "mode=default") {
+		t.Fatalf("the session did not go on: %s", got)
+	}
+}
+
+func TestGoalTurn(t *testing.T) {
+	for id, want := range map[string]string{
+		"notifications-goal-35056c7a-71d2-47a5-961b-159f9d7c10a2": "remote-turn-35056c7a-71d2-47a5-961b-159f9d7c10a2",
+		"notifications-goal-": "", "387a7f96-8aa8-46c8-aa43-ba4358e592f9": "", "": "",
+	} {
+		if got := ownTurn(id); got != want {
+			t.Errorf("ownTurn(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

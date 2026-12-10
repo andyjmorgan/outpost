@@ -110,6 +110,7 @@ extension OPIcon {
     static let squareTerminal = OPIcon.symbol("apple.terminal")
     static let sun = OPIcon.symbol("sun.max")
     static let tag = OPIcon.symbol("tag")
+    static let target = OPIcon.asset("lucide.target")
     static let textSearch = OPIcon.symbol("text.magnifyingglass")
     static let trash2 = OPIcon.symbol("trash")
     static let triangleAlert = OPIcon.symbol("exclamationmark.triangle")
