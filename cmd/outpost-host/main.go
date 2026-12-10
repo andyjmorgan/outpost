@@ -60,7 +60,7 @@ Usage:
   outpost-host update     install the newest release now and restart the service (--check: only look; --rollback: go back; --force: even while a session waits on you)
   outpost-host logs       the service's log (-f to follow)
   outpost-host unenrol    revoke the sign-in, remove the service and local state
-  outpost-host uninstall  remove the service only
+  outpost-host uninstall  remove the service and the installed binaries
   outpost-host version
 
 Environment: OUTPOST_CONTROL_PLANE, OUTPOST_ISSUER, OUTPOST_CONFIG_DIR (default ~/.config/outpost-host,
@@ -1110,12 +1110,40 @@ func printInstallNotes(stdout, stderr io.Writer, notes []string) {
 	}
 }
 
+// cmdUninstall removes the service and the binaries the installer and the updater left: the
+// agent, the previous one kept for a rollback, and a half-written update beside them.
 func cmdUninstall(_ []string) error {
-	notes, err := install.Uninstall(hostenv.Host().Home, install.Exec)
-	for _, n := range notes {
+	home := hostenv.Host().Home
+	paths := install.BinaryPaths(home, ownExecutables())
+	notes, err := install.Uninstall(home, install.Exec)
+	removed, rerr := install.RemoveBinaries(paths)
+	for _, n := range append(notes, removed...) {
 		fmt.Println(n)
 	}
-	return err
+	if err != nil {
+		if rerr != nil {
+			return fmt.Errorf("%w (%v)", err, rerr)
+		}
+		return err
+	}
+	return rerr
+}
+
+// ownExecutables is this process's program, and the file it points at when that program is a
+// symlink. Install records the target, so both names have to go.
+func ownExecutables() []string {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	if abs, err := filepath.Abs(exe); err == nil {
+		exe = abs
+	}
+	out := []string{exe}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != exe {
+		out = append(out, resolved)
+	}
+	return out
 }
 
 func cmdStatus(_ []string) error {

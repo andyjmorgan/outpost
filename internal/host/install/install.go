@@ -267,7 +267,9 @@ func noUserSystemd(out string, err error) bool {
 		strings.Contains(out, "System has not been booted with systemd")
 }
 
-// Uninstall stops the service and removes the unit. A missing unit is not an error.
+// Uninstall stops the service and removes the unit. A missing unit is not an error. The
+// installed binaries stay: the uninstall command deletes them afterwards, and unenrol keeps
+// them so the machine can be enrolled again.
 func Uninstall(home string, run Runner) ([]string, error) {
 	unit, _, err := Paths(home)
 	if err != nil {
