@@ -694,7 +694,7 @@ function SessionPage() {
             aria-label="Jump to the latest message"
             title="Jump to the latest message"
             onClick={toLatest}
-            className="absolute bottom-2 right-3 grid size-7 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
+            className="absolute bottom-2 right-3 grid size-7 cursor-pointer place-items-center rounded-lg border border-border bg-card text-muted-foreground shadow-lg hover:text-foreground"
           >
             <ArrowDown className="size-3.5" />
           </button>
@@ -728,7 +728,7 @@ function SessionPage() {
                     type="button"
                     aria-label={`Remove ${a.name}`}
                     onClick={() => unattach(new Set([a.id]))}
-                    className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                    className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-2.5" />
                   </button>

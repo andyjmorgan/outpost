@@ -1008,7 +1008,7 @@ export function NewSessionDialog({
                           aria-label={`Remove ${a.name}`}
                           disabled={busy}
                           onClick={() => unattach(new Set([a.id]))}
-                          className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+                          className="absolute -right-1 -top-1 grid size-4 cursor-pointer place-items-center rounded-md border border-border bg-card text-muted-foreground hover:text-foreground"
                         >
                           <X className="size-2.5" />
                         </button>
