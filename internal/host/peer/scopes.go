@@ -29,6 +29,7 @@ var methodScope = map[string]string{
 	// The session contract (docs/contract.md, section 5).
 	wire.MethodSessionsWatch:      ScopeView,
 	wire.MethodSessionsFolders:    ScopeView,
+	wire.MethodSessionsImportable: ScopeView,
 	wire.MethodShapesList:         ScopeView,
 	wire.MethodToolsCheck:         ScopeView,
 	wire.MethodHostMetricsHistory: ScopeView,

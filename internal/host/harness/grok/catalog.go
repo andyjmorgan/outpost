@@ -96,12 +96,7 @@ func authFile(env []string) string {
 	if p := hostenv.Get(env, "GROK_AUTH_PATH"); p != "" {
 		return p
 	}
-	home := hostenv.Get(env, "GROK_HOME")
-	if home == "" {
-		if dir := hostenv.HomeOf(env); dir != "" {
-			home = filepath.Join(dir, ".grok")
-		}
-	}
+	home := grokHome(env)
 	if home == "" {
 		return ""
 	}

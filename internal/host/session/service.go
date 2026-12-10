@@ -309,7 +309,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // CommandOps are every kind of command ExecuteAs carries out; any other is refused. Callers
 // that allow some kinds and not others (another machine's level) place each of these.
 var CommandOps = []string{
-	"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
+	"session.start", "session.import", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
 	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry", RemindCapability,
 }
@@ -337,6 +337,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	if cmd.Op == "session.start" {
 		return s.start(ctx, cmd, may)
+	}
+	if cmd.Op == "session.import" {
+		return s.importSession(ctx, cmd, may)
 	}
 	if cmd.SessionID == "" {
 		return 0, errf("invalid", "%s needs a session", cmd.Op)

@@ -1,0 +1,5 @@
+{"type":"user","cwd":"/home/u/gamma","gitBranch":"dev","timestamp":"2026-12-01T09:00:00.000Z","message":{"role":"user","content":"Write the deploy script"}}
+{"type":"assistant","cwd":"/home/u/gamma","gitBranch":"dev","timestamp":"2026-12-01T09:00:05.000Z","message":{"role":"assistant","model":"claude-sonnet","content":[{"type":"text","text":"Done."}]}}
+{"type":"ai-title","aiTitle":"First AI title"}
+{"type":"last-prompt","lastPrompt":"Write the deploy script"}
+{"type":"ai-title","aiTitle":"Deploy script ⑂"}

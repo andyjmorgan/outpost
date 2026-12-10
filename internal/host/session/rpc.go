@@ -52,6 +52,7 @@ func (s *Service) Register(r *rpc.Router) {
 		return wire.EmptyResult{}, nil
 	}), false)
 	s.registerFolders(r)
+	s.registerImport(r)
 	s.registerTidy(r)
 	subs := &subscriptions{subs: map[string]subscription{}}
 	if s.Prepare != nil {

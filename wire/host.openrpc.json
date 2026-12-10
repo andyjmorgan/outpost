@@ -733,6 +733,16 @@
       "errors": [{ "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "sessions.importable",
+      "summary": "One harness's conversations on this machine that Outpost did not start and that are closed, newest first: what session.import can pick up. Ones open in another process are only counted (live). A search filters by title or first prompt; a search that is a native id finds that conversation. limit defaults to 100, at most 500. The importable capability is this method.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SessionsImportableParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/SessionsImportableResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "session.subscribe",
       "summary": "One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.",
       "x-direction": "plane",
@@ -1975,6 +1985,43 @@
         "required": ["path", "lastUsed"],
         "additionalProperties": false
       },
+      "SessionsImportableParams": {
+        "type": "object",
+        "properties": {
+          "harness": { "type": "string", "description": "claude, codex, antigravity or grok. Required: one harness is listed at a time." },
+          "search": { "type": "string", "description": "Text in the title or first prompt, or a native id." },
+          "limit": { "type": "integer", "minimum": 0, "description": "Most sessions to return; 0 or absent for 100, at most 500." }
+        },
+        "required": ["harness"],
+        "additionalProperties": false
+      },
+      "SessionsImportableResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/ImportableSession" } },
+          "live": { "type": "integer", "description": "How many were left out because they are open in another process." }
+        },
+        "required": ["sessions", "live"],
+        "additionalProperties": false
+      },
+      "ImportableSession": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "A closed conversation a harness had outside Outpost.",
+        "properties": {
+          "nativeId": { "type": "string", "description": "The harness's own id for the conversation." },
+          "profile": { "type": "string", "description": "The subscription profile it belongs to; absent for the default." },
+          "title": { "type": "string", "description": "Its name, or its first prompt; empty when it has neither." },
+          "cwd": { "type": "string" },
+          "branch": { "type": "string" },
+          "model": { "type": "string" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "cwdMissing": { "type": "boolean", "description": "Its folder is not on this machine any more: it cannot be imported." }
+        },
+        "required": ["nativeId", "title", "cwd", "updatedAt", "cwdMissing"],
+        "additionalProperties": false
+      },
       "ClaudeSessionsResult": {
         "type": "object",
         "properties": { "sessions": { "type": "array", "items": { "$ref": "#/components/schemas/ClaudeSession" } } },
@@ -2565,9 +2612,9 @@
         "description": "Unknown fields are ignored.",
         "properties": {
           "id": { "type": "string", "description": "The client's id for the command (a UUID): its idempotency key." },
-          "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start, which names its session in args." },
-          "op": { "type": "string", "description": "session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
-          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
+          "sessionId": { "type": "string", "description": "The session acted on; absent only for session.start and session.import, which name their session in args." },
+          "op": { "type": "string", "description": "session.start, session.import, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422." },
+          "args": { "type": "object", "description": "By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?, nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable listed (the new session resumes it), or with fork makes a copy and leaves it as it is; 409 when it is open in another process or (without fork) already an Outpost session, 404 when there is no such conversation, 422 when its folder is gone. Like session.start it names its session in args. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped." }
         },
         "required": ["id", "op"]
       },
