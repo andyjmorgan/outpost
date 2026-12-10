@@ -113,6 +113,10 @@ func (u *updater) get(ctx context.Context, rawURL string) (*http.Response, error
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "outpost-desktop/"+u.current)
+	if rawURL == u.catalog {
+		// A manual check must revalidate the mutable latest catalog at caches, too.
+		req.Header.Set("Cache-Control", "no-cache")
+	}
 	resp, err := u.client.Do(req)
 	if err != nil {
 		return nil, err

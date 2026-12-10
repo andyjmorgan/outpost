@@ -108,7 +108,7 @@ func TestOpenResumeAndSignedOut(t *testing.T) {
 		t.Fatal("accepted another session's identity")
 	}
 	// A conversation with history that Grok cannot open is an error, in Grok's words.
-	if _, err := fixture(t, "FAKE_GROK_HELD=1").Open(t.Context(), s); err == nil || !strings.Contains(err.Error(), "open in another grok process") {
+	if _, err := fixture(t, "FAKE_GROK_HELD=1").Open(t.Context(), s); err == nil || !strings.HasSuffix(err.Error(), "This conversation is open in another Grok process.") {
 		t.Fatalf("held elsewhere: %v", err)
 	}
 	if _, err := fixture(t, "FAKE_GROK_LOST=1").Open(t.Context(), s); err == nil || !strings.Contains(err.Error(), "session not found") {

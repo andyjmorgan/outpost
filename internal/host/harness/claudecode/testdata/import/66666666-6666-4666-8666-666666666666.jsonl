@@ -1,0 +1,2 @@
+{"type":"user","isSidechain":true,"cwd":"/home/u/zeta","timestamp":"2026-12-01T06:00:00.000Z","message":{"role":"user","content":"agent task"}}
+{"type":"assistant","isSidechain":true,"cwd":"/home/u/zeta","timestamp":"2026-12-01T06:00:01.000Z","message":{"role":"assistant","model":"claude-haiku","content":[{"type":"text","text":"agent reply"}]}}

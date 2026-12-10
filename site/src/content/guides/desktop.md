@@ -42,7 +42,7 @@ Linux packages are unsigned and use GTK 4 and WebKitGTK 6.0.
 
 Open Outpost and sign in. The app opens your system browser for authentication, then returns you to the desktop window.
 
-While you finish in the browser, the app shows **Finish signing in in your browser**. If you close that tab, select your sign-in provider again. Use **Open again** if that button is shown.
+While you finish in the browser, the app shows **Finish signing in in your browser**. If you close that tab, select your sign-in provider again. Use **Reopen** if that button is shown.
 
 The app uses the same account and connected machines as the web console. If this computer already has an enrolled host, **Machines** marks it **This machine** and selects it first for a new session.
 
@@ -75,6 +75,8 @@ Select an alert to open its session, then review and answer the request. With de
 ## Update the app
 
 Outpost checks for a newer release every few hours. When there is one, the tray menu shows **Update to v0.1.N…** and you get one notification. Nothing installs until you choose to update. Outpost checks the release's signature first. On macOS it opens the new disk image: drag Outpost onto Applications. On Windows it runs the installer. A Linux AppImage replaces itself and restarts; a `.deb` or `.rpm` opens in your software installer. You can also install a newer package from the [desktop release list](https://github.com/andyjmorgan/outpost/releases?q=desktop).
+
+**Check for updates…** stays in the tray menu even while **Update to v0.1.N…** is shown. Both actions check the latest release again, as does choosing to download from an open confirmation, so an older offer does not make you update twice.
 
 Desktop releases use tags such as `desktop-v0.1.N`. GitHub’s **Latest** release is for host agents, so use the desktop list to find app updates.
 

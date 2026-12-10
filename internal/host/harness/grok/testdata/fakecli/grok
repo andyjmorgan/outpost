@@ -512,6 +512,33 @@ for line in sys.stdin:
         commands()
         send(id=id, result=result)
         send(method="_x.ai/mcp_initialized", params={"sessionId": sid})
+    elif method == "session/list":
+        # Not in Grok's order, and one entry no client may make a file name of.
+        assert p == {}, p
+        send(id=id, result={"sessions": [
+            {"sessionId": "older", "cwd": "/work/a", "title": "Fix the login page", "updatedAt": "2026-12-01T10:00:00.000+00:00",
+             "_meta": {"x.ai/session": {"kind": "build", "facets": {"branch": "login-fix", "cwd": "/work/a"}}}},
+            {"sessionId": "newer", "cwd": "/work/b", "updatedAt": "2026-12-09T10:00:00.5+00:00", "_meta": {"x.ai/session": {"kind": "build", "facets": {}}}},
+            {"sessionId": "../escape", "cwd": "/work/c", "title": "Bad", "updatedAt": "2026-12-10T10:00:00Z"},
+            {"sessionId": "middle", "cwd": "/work/c", "title": "Login tests", "updatedAt": "2026-12-05T10:00:00Z"}]})
+    elif method == "session/load":
+        assert p["cwd"] == "/work/a" and p["mcpServers"] == [], p
+        if p["sessionId"] != "older":
+            send(id=id, error={"code": -32600, "message": "Invalid request", "data": {
+                "code": "held_by_other_process", "heldBy": "other_window", "message": "session is open in another grok process (pid 98519)."}})
+            continue
+        replay = [("user_message_chunk", "Fix the ", 1796904190405), ("user_message_chunk", "login page", 1796904190406),
+                  ("agent_thought_chunk", "Thinking it over", 1796904190500), ("agent_message_chunk", "Looking at it.", 1796904190600),
+                  ("tool_call", None, 1796904190700), ("agent_message_chunk", "Fixed.", 1796904190800),
+                  ("user_message_chunk", "Thanks", 1796904191000), ("agent_message_chunk", "You're welcome.", 1796904191100)]
+        for kind, value, at in replay:
+            update = {"sessionUpdate": kind, "toolCallId": "t1", "title": "Edit"} if value is None else {"sessionUpdate": kind, "content": {"type": "text", "text": value}}
+            send(method="session/update", params={"sessionId": "older", "update": update, "_meta": {"isReplay": True, "agentTimestampMs": at}})
+        send(method="session/update", params={"sessionId": "other", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "not this one"}}})
+        send(id=id, result={"modes": {"currentModeId": "default"}, "configOptions": options()})
+    elif method == "session/close":
+        assert p["sessionId"] == "older", p
+        send(id=id, result={})
     elif method == "_x.ai/session/fork":
         assert set(p) == {"sourceSessionId", "sourceCwd", "newCwd"} and p["sourceCwd"] == p["newCwd"] and os.path.realpath(p["newCwd"]) == os.path.realpath(os.getcwd()), p
         if p["sourceSessionId"] == "gone":

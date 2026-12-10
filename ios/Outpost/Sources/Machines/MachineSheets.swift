@@ -120,6 +120,7 @@ struct ConfirmSheet: View {
     let title: String
     let message: String
     let action: String
+    var height: CGFloat = 160
     let perform: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
@@ -143,7 +144,7 @@ struct ConfirmSheet: View {
         }
         .padding(16)
         .background(c.background)
-        .presentationDetents([.height(160)])
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
     }
 }

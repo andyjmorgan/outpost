@@ -11,9 +11,11 @@ A named agent is a specialist you can keep working with. Give it a job such as p
 ## Create a named agent
 
 1. Open **Agents** and choose **Add**.
-2. Give the agent a name and a job. Select its home machine, coding CLI, model and permissions. A new agent starts in **Full access**, so its unattended runs don't stop at a prompt. If its machine doesn't offer that, it starts in the most permissive mode the machine offers. Your **Default permissions** apply to sessions, not agents.
+2. Give the agent a name and a job. Select its home machine, coding CLI, model and permissions.
 3. Write a **Standing prompt**. Describe its responsibilities, the project it should use and what a good result looks like.
 4. Save the agent. Open its conversation from **Agents** to try an assignment.
+
+A new agent defaults to **Full access**, or the most permissive mode its machine offers. Full access runs tools without approval; questions can still need your answer. Choose another permission mode if needed. Your **Default permissions** apply to ordinary sessions, not named agents. Existing agents keep their saved permissions.
 
 A named agent has a permanent conversation on its home machine. For example, a release reviewer could use this standing prompt.
 
@@ -23,9 +25,9 @@ To use Gemini, install and sign in to a [compatible Antigravity CLI](/docs/#prep
 
 Use **Agents → Add** to create a Gemini agent. Creating one through MCP also needs a service or local bridge that supports `harness: "antigravity"`; older versions accept only Claude Code and Codex.
 
-For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Create the agent from the web console or desktop app. Grok needs a supporting host and an enabled server; native iOS does not yet offer it.
+For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
 
-You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to follow the theme accent again. This setting does not recolor bitmap images.
+You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. This setting does not recolor bitmap images.
 
 ## Schedule an assignment
 
@@ -37,7 +39,7 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 ## See what will run
 
-Open **Triggers** in the web console or desktop app. **Schedules** lists named agents’ recurring assignments and next run times. **Pending wakes** lists their one-off follow-ups and messages. Open a schedule to edit it, or use a wake’s menu to **Cancel wake**. This page shows upcoming work, not a history of past runs.
+Open **Triggers** in the web console, desktop app or a supporting native iOS build. **Schedules** lists named agents’ recurring assignments and next run times. **Pending wakes** lists their one-off follow-ups and messages. Open a schedule to edit it, or use a wake’s menu to **Cancel wake**. This page shows upcoming work, not a history of past runs.
 
 | Choose | What happens |
 | --- | --- |

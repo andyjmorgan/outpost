@@ -422,6 +422,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `models.list { harness, profile? }` | Section 10. |
 | `usage.read { harness, profile? }` | Section 10. |
 | `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
+| `host.update` | Owner-only: install a newer signed release from the machine's configured source and restart after answering. `force: true` permits interrupting work and pending requests; otherwise a busy host refuses. Returns `{version, restarting}`; a lost connection without an answer leaves the outcome unknown. |
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
@@ -462,6 +463,7 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'session.archive' { archived? }       // archived: false un-archives
   | 'session.delete'  { ifCompletedBy? }   // refused (conflict) unless completed at or before this time
   | 'session.fork'    { sessionId, fromItemId?, title? }     // on the source session; "Forking" below
+  | 'session.import'  { sessionId, harness, profile?, nativeId, fork?, mode?, title? }  // no session; "Importing" below
   | 'turn.send'       { messageId, text, images?, delivery: 'auto' | 'steer' | 'queue' }
   | 'turn.interrupt'
   | 'message.send_now' { messageId }   // a queued message: into the running turn, or next if none runs
@@ -567,6 +569,31 @@ publishes the new session folder and records the first turn together.
   refused like the files methods refuse it. A refusal is `invalid` (422), or `forbidden`
   (403) for the state directory, with `data.reason` one of `folderMissing`, `notAFolder`,
   `folderUnreadable` or `protected`, and a message a client can show as it is.
+
+### Importing
+
+`sessions.importable { harness, search?, limit? }` lists one harness's conversations on the machine
+that Outpost did not start and that are closed, newest first. A client asks for one harness at a
+time, after the person picks it. Conversations open in another process are only counted (`live`);
+ones whose folder is gone come with `cwdMissing`. A search matches the title or first prompt, and a
+native id finds that conversation.
+
+`session.import` names its new session in args, as `session.start` does. Without `fork` the session
+takes the conversation over: its `nativeId` is the conversation's, and its agent resumes it. With
+`fork` it is a copy made at once (`forkedFrom` with an empty `sessionId`), and the original is left
+as it is. Either way the new session shows the conversation's last 200 messages (what each side
+said, not tool steps), after a notice saying where it came from. A conversation open in another
+process, or already an Outpost session (without `fork`), is refused with 409; a folder that is gone
+with 422. The host checks again when it imports; Codex and Grok also refuse a second writer
+themselves.
+
+How each harness finds its conversations and tells whether one is open: Claude Code reads
+`projects/*/*.jsonl` and `sessions/<pid>.json` (pid alive, start time matching) in its config
+folder; Codex asks the app-server (`thread/list`, leaving out Outpost's own threads by originator)
+and checks the lock on `thread-writer-locks/<id>.lock`; Gemini asks ACP `session/list` and looks
+for a process holding the conversation's database open; Grok asks ACP `session/list` and checks the
+lock on its session lease. History comes from the transcript, `thread/turns/list`, or ACP
+`session/load` in a short-lived process.
 
 ### Forking
 
@@ -800,10 +827,12 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
-**OpenCode** is off by default. With `OUTPOST_FEATURE_OPENCODE=true`, the server includes
+**OpenCode** is a per-account Labs option, off by default. When enabled for the account, the server includes
 `"opencode": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer
 OpenCode for new work. Hosted MCP includes it in `machines_list` and accepts it in `session_start`
-and `agent_create`. Local MCP reads the same switch from the host agent’s environment.
+and `agent_create`. Local MCP reads the effective account value in `directory.snapshot.openCode` (optional,
+absent is off). Changing the Labs option advances that owner’s directory revision. Connected hosts
+receive a new snapshot across relay processes. The server environment override takes precedence.
 Turning the switch off preserves access to existing conversations and named agents.
 Host inventory reports the installed CLI independently of these switches.
 

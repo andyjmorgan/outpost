@@ -77,6 +77,11 @@ const checkoutTest = process.env.OUTPOST_CHECKOUT_TEST
 // The new-session dialog's agent menu: the trigger shows the chosen agent; the menu lists those installed.
 const agentMenu = (page) => page.getByRole('button', { name: 'Agent', exact: true })
 const agentIs = (page, name) => agentMenu(page).filter({ hasText: name })
+// The default agent in Preferences: the same menu, by the name shown.
+const chooseDefaultAgent = async (page, name) => {
+  await page.getByRole('button', { name: 'Default agent', exact: true }).click()
+  await page.getByRole('menuitemradio', { name }).click()
+}
 const chooseAgent = async (page, name) => {
   await agentMenu(page).click()
   await page.getByRole('menuitemradio', { name }).click()
@@ -107,7 +112,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_OPENCODE: 'true', OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -1319,7 +1324,7 @@ for (const engine of engines) {
     const debugSwitch = page.getByRole('switch', { name: 'Show wire debug view' })
     ok('wire debug starts off', await debugSwitch.getAttribute('aria-checked') === 'false')
     await Promise.all([saved(), debugSwitch.click()])
-    await Promise.all([saved(), page.getByLabel('Default agent').selectOption({ label: 'Most headroom' })])
+    await Promise.all([saved(), chooseDefaultAgent(page, 'Most headroom')])
     await page.getByRole('link', { name: 'Activity' }).click()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await agentIs(page, 'Codex').waitFor()
@@ -1938,10 +1943,22 @@ for (const engine of engines) {
     const prefs = async (mode, agent) => {
       await account()
       await Promise.all([saved(), page.getByLabel('Default permissions').selectOption(mode)])
-      await Promise.all([saved(), page.getByLabel('Default agent').selectOption(agent)])
+      await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
-    await prefs('ask', 'codex')
+    const setOpenCodeLab = async (on) => {
+      const toggle = page.getByRole('switch', { name: 'OpenCode', exact: true })
+      await toggle.waitFor()
+      if (await toggle.isChecked() !== on) {
+        const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/features/options/opencode') && r.request().method() === 'PUT' && r.ok())
+        await toggle.click()
+        await saved
+      }
+    }
+    await account()
+    await setOpenCodeLab(true)
+    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-opencode-labs.png`) })
+    await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await agentIs(page, 'Codex').waitFor()
@@ -1950,7 +1967,7 @@ for (const engine of engines) {
     ok('the model last used with an agent is remembered', true)
     ok('a new session starts with the account\'s preferences', (await page.getByLabel('Permissions').inputValue()) === 'ask' && (await agentMenu(page).innerText()).includes('Codex'))
     await page.getByRole('button', { name: 'Cancel' }).click()
-    await prefs('full-access', 'claude')
+    await prefs('full-access', 'Claude Code')
 
     // Shape reporting is a choice. On, the outline of what the machine could not map is shared:
     // field names and types, and nothing that was said.
@@ -2092,6 +2109,19 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Files', exact: true }).waitFor()
 
     // The agents on the machine can be updated from here: the machine runs each one's own updater.
+    // The host update requires confirmation. This development host refuses replacing itself.
+    const hostUpdate = page.getByRole('button', { name: 'Update Outpost', exact: true })
+    await hostUpdate.click()
+    const updateDialog = page.getByRole('dialog', { name: 'Update Outpost?' })
+    await updateDialog.waitFor()
+    ok('host update explains the restart before acting', (await updateDialog.innerText()).includes('pending approvals, plans and forms are lost'))
+    await updateDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    ok('cancelling host update leaves its action ready', await hostUpdate.isEnabled())
+    await hostUpdate.click()
+    await updateDialog.getByRole('button', { name: 'Update', exact: true }).click()
+    await page.getByText('This is a development build; it cannot be replaced by a release', { exact: true }).waitFor()
+    ok('host update errors are shown and the action can be retried', await hostUpdate.isEnabled())
+
     await page.getByRole('button', { name: 'Update Codex' }).waitFor()
     ok('an update is offered only where a newer version is out', (await page.getByRole('button', { name: 'Update Codex' }).innerText()) === 'Update to 0.173.0' && (await page.getByRole('button', { name: 'Update Claude Code' }).count()) === 0)
     await page.getByRole('button', { name: 'Update Codex' }).click()
@@ -2962,14 +2992,10 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
 
-    // A rollout can be paused while people still have OpenCode conversations.
-    await page.route('**/api/v1/features', async route => {
-      const response = await route.fetch()
-      const flags = await response.json()
-      delete flags.opencode
-      await route.fulfill({ response, json: flags })
-    })
-    await page.reload()
+    const existingAgent = page.url()
+    await page.goto(base + '/preferences')
+    await setOpenCodeLab(false)
+    await page.goto(existingAgent)
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('an existing OpenCode agent stays accessible with the switch off', true)
     await page.goto(base + '/activity')

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, FolderOpen, MessageSquare, SquareTerminal } from 'lucide-react'
+import { ChevronLeft, Download, FolderOpen, MessageSquare, SquareTerminal } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { ListBar, ListCard, ListEmpty, ListHead, ListRows } from '../components/ListCard'
 import { Callout } from '../components/Callout'
@@ -19,6 +19,8 @@ import { useFeature } from '../features'
 import { useHost } from './useHost'
 import { useAwaitingSignIn } from '../auth'
 import { tilde } from '../lib'
+import { offersImport } from '../outpost/importable'
+import { ImportSessionDialog } from './ImportSessionDialog'
 
 const COLS = 'minmax(0,1.5fr) minmax(0,1.3fr) 120px 140px'
 
@@ -39,6 +41,7 @@ export function MachinePage() {
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [relay, setRelay] = useState<RelayHost | undefined>()
   const [browsing, setBrowsing] = useState(false)
+  const [importing, setImporting] = useState(false)
   useEffect(() => {
     // The name to show while the secure connection is still being set up.
     listRelayHosts().then(
@@ -59,6 +62,7 @@ export function MachinePage() {
   const canSteer = info?.scopes.includes('steer') ?? false
   const canTerminal = info?.scopes.includes('terminal') ?? false
   const actions = fileActions(useFeature('file_actions'), info?.scopes, info?.host?.capabilities)
+  const canImport = offersImport(useFeature('session_import'), info?.scopes, info?.host?.capabilities)
   const h = info?.host
   const title = relay || h?.hostname ? machineLabel(relay, h?.hostname) : 'Machine'
   // Renamed: the machine's own name stays in view underneath.
@@ -81,6 +85,11 @@ export function MachinePage() {
             <Button variant="outline" disabled={!conn} onClick={() => setBrowsing(true)}>
               <FolderOpen /> <span>Files</span>
             </Button>
+            {canImport && (
+              <Button variant="outline" aria-label="Import a session" title="Import a session" disabled={!conn} onClick={() => setImporting(true)}>
+                <Download aria-hidden="true" /> <span>Import</span>
+              </Button>
+            )}
           </>
         }
       />
@@ -139,6 +148,7 @@ export function MachinePage() {
       </ListCard>
       {conn && info && <Software key={hostId} conn={conn} info={info} />}
       <MachineDetails metrics={metrics} />
+      {importing && conn && info && <ImportSessionDialog hostId={hostId} conn={conn} info={info} machine={title} onClose={() => setImporting(false)} />}
       {browsing && conn && <FolderPanel conn={conn} home={h?.home ?? '/'} initial={h?.home ?? '/'} recent={[]} title={`Files on ${h ? title : 'this machine'}`} actions={actions} sessionFolders={sessions?.map((x) => x.cwd)} onClose={() => setBrowsing(false)} />}
     </>
   )

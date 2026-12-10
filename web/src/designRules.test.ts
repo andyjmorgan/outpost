@@ -15,6 +15,13 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('names the compact machine update action and confirms the restart', () => {
+    const software = sources['./machine/Software.tsx']
+    expect(software).toContain('aria-label="Update Outpost"')
+    expect(software).toContain('title="Update Outpost?" confirmLabel="Update"')
+    expect(software).toContain('pending approvals, plans and forms are lost')
+  })
+
   it('keeps a field at 13px on phones: no field has a larger size below md', () => {
     const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
       .filter(line => /\btext-base\b/.test(line) && /outline-none|<Input|<input|<textarea/.test(line))
@@ -53,6 +60,12 @@ describe('design rules', () => {
 
   it('leaves the focus ring to the base rule: no accent ring or outline on focus-visible', () => {
     expect(uses(/focus-visible:(ring|outline)-accent[\w/-]*/g)).toEqual([])
+  })
+
+  it('chooses an agent with AgentPick, not a plain select', () => {
+    expect(uses(/<(Pick|FilterPick)\b[^>]*label="([^"]* )?[Aa]gent"/g)).toEqual([])
+    const files = [...new Set(uses(/<AgentPick\b/g).map(use => use.split(':')[0]))].sort()
+    expect(files).toEqual(['./pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx'])
   })
 
   it('never turns a border sage on hover', () => {

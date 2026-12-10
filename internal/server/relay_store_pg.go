@@ -380,7 +380,7 @@ func (p *PostgresStore) DueAlerts(ctx context.Context, after time.Duration) ([]D
 	return due, rows.Err()
 }
 
-func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {
+func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, refreshDirectory bool, change func(json.RawMessage) (json.RawMessage, error)) error {
 	return p.withActiveAccount(ctx, owner, func(tx pgx.Tx) error {
 		// The account may have no row to lock yet, so lock its name.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('outpost-preferences:' || $1, 0))`, owner); err != nil {
@@ -396,6 +396,9 @@ func (p *PostgresStore) UpdatePreferences(ctx context.Context, owner string, cha
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO preferences (owner, doc) VALUES ($1, $2)
 			ON CONFLICT (owner) DO UPDATE SET doc = EXCLUDED.doc, updated_at = now()`, owner, []byte(doc))
+		if err == nil && refreshDirectory {
+			return bumpRevision(ctx, tx, owner)
+		}
 		return err
 	})
 }

@@ -7,6 +7,8 @@ const Protocol = 1
 
 // Method names.
 const (
+	// MethodHostUpdate: Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.
+	MethodHostUpdate = "host.update"
 	// MethodHostHello: First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.
 	MethodHostHello = "host.hello"
 	// MethodHostPing: Keep-alive on the device socket, every 15 s from the agent. The result is the pong. The agent answers one from the control plane too.
@@ -157,6 +159,8 @@ const (
 	MethodSessionsWatch = "sessions.watch"
 	// MethodSessionsFolders: The folders sessions have worked in on this machine, most recently used first, each once: the New session dialog's recent folders. From the session store (a session in a worktree of its own counts as its repository; named agents are left out) and the legacy registry. limit defaults to 10, at most 50.
 	MethodSessionsFolders = "sessions.folders"
+	// MethodSessionsImportable: One harness's conversations on this machine that Outpost did not start and that are closed, newest first: what session.import can pick up. Ones open in another process are only counted (live). A search filters by title or first prompt; a search that is a native id finds that conversation. limit defaults to 100, at most 500. The importable capability is this method.
+	MethodSessionsImportable = "sessions.importable"
 	// MethodSessionSubscribe: One session: a snapshot (newest window) or, when the gap since after is small (under 128 events and 1 MiB, within the retained tail), a replay of the events since. Live events follow as session.events; drop any seq already held.
 	MethodSessionSubscribe = "session.subscribe"
 	// MethodSubscriptionCancel: End a subscription. Only the connection that opened it can; the answer is the same either way. Reachable by the Outpost MCP key.
@@ -222,9 +226,7 @@ const (
 )
 
 // Reserved method names: planned, answered with -32601 by this agent version.
-const (
-	MethodHostUpdate = "host.update"
-)
+const ()
 
 // MethodInfo describes one method of the document.
 type MethodInfo struct {
@@ -235,6 +237,7 @@ type MethodInfo struct {
 
 // Methods lists every method of the document, in document order.
 var Methods = []MethodInfo{
+	{Name: MethodHostUpdate, Direction: "plane", Notification: false},
 	{Name: MethodHostHello, Direction: "agent", Notification: true},
 	{Name: MethodHostPing, Direction: "both", Notification: false},
 	{Name: MethodHostAuth, Direction: "agent", Notification: false},
@@ -310,6 +313,7 @@ var Methods = []MethodInfo{
 	{Name: MethodMachinesSet, Direction: "plane", Notification: false},
 	{Name: MethodSessionsWatch, Direction: "plane", Notification: false},
 	{Name: MethodSessionsFolders, Direction: "plane", Notification: false},
+	{Name: MethodSessionsImportable, Direction: "plane", Notification: false},
 	{Name: MethodSessionSubscribe, Direction: "plane", Notification: false},
 	{Name: MethodSubscriptionCancel, Direction: "plane", Notification: false},
 	{Name: MethodSessionPage, Direction: "plane", Notification: false},
@@ -344,6 +348,4 @@ var Methods = []MethodInfo{
 }
 
 // Reserved lists the reserved method names.
-var Reserved = []string{
-	MethodHostUpdate,
-}
+var Reserved = []string{}

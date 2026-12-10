@@ -137,6 +137,7 @@ final class MachineModel {
     var connected: Bool { state == .ready }
     var canSteer: Bool { connected && scopes.contains("steer") }
     var canUpdate: Bool { connected && scopes.contains("admin") }
+    var supportsHostUpdate: Bool { info?.host?.capabilities.contains("host.update") == true }
     var hostname: String? { info?.host?.hostname }
     var home: String? { info?.host?.home }
 
@@ -258,6 +259,29 @@ final class MachineModel {
                 toast(OPToast(id: "update-\(hostId)-\(tool)", kind: .error, title: "\(name) was not updated", description: message))
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 if let conn = try? await manager.connect(hostId) { await checkTools(conn) }
+            }
+        }
+    }
+
+    func updateHost() {
+        guard busy == nil, canUpdate, supportsHostUpdate else { return }
+        busy = "host"
+        Task {
+            defer { busy = nil }
+            do {
+                let conn = try await manager.connect(hostId)
+                let result = try await conn.call(HostMethods.hostUpdate, HostUpdateParams(force: true), timeout: .seconds(990))
+                toast(OPToast(id: "update-\(hostId)-host", kind: .success,
+                              title: result.restarting ? "Outpost \(result.version) installed" : "Outpost is up to date",
+                              description: result.restarting ? "The machine is restarting." : result.version))
+                if result.restarting {
+                    _ = await conn.waitForClose()
+                }
+            } catch let error as RpcError {
+                toast(OPToast(id: "update-\(hostId)-host", kind: .error, title: "Outpost was not updated", description: error.message))
+            } catch {
+                toast(OPToast(id: "update-\(hostId)-host", kind: .error, title: "Update outcome unknown",
+                              description: "Check the Outpost version when the machine reconnects."))
             }
         }
     }

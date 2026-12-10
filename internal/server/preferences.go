@@ -22,8 +22,9 @@ type PreferenceStore interface {
 	Preferences(ctx context.Context, owner string) (json.RawMessage, error)
 	SetPreferences(ctx context.Context, owner string, doc json.RawMessage) error
 	// UpdatePreferences is one read, change and write that no other change can come between,
-	// whichever server process each arrives at (relayStore).
-	UpdatePreferences(ctx context.Context, owner string, change func(old json.RawMessage) (json.RawMessage, error)) error
+	// whichever server process each arrives at. With refreshDirectory it also advances the owner’s
+	// directory revision and notifies the other relay processes in the same transaction.
+	UpdatePreferences(ctx context.Context, owner string, refreshDirectory bool, change func(old json.RawMessage) (json.RawMessage, error)) error
 }
 
 const maxPreferences = 16 << 10
@@ -138,8 +139,6 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	// One read, change and write, so two changes at once cannot take the same Outpost MCP
 	// revision.
 	refuse := func(text string) error { return &prefRefusal{http.StatusUnprocessableEntity, text} }
-	// Read the requested harness switch before updating preferences,
-	// not in the change, which holds the account's preferences (where its choices are kept).
 	requested, _ := patch["defaultHarness"].(string)
 	var gatedName string
 	switch requested {
@@ -148,8 +147,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	case FeatureOpenCode:
 		gatedName = "OpenCode"
 	}
-	disabled := gatedName != "" && !s.featureFor(r.Context(), owner, requested)
-	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
+	saved, ok := changePreferences(w, r, store, owner, false, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
 		for _, k := range []string{"mcpRevision", "sessionRetentionRevision"} {
@@ -167,7 +165,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// Only a change is refused: a client sending back the whole document it read is not.
-		if disabled && saved["defaultHarness"] != requested {
+		if gatedName != "" && saved["defaultHarness"] != requested && !resolveFeature(s.Features, featureChoices(saved), requested) {
 			return refuse(gatedName + " is not turned on for this account")
 		}
 		for k, v := range patch {
@@ -212,9 +210,9 @@ func (s *Server) preferenceStore(w http.ResponseWriter, r *http.Request) (Prefer
 // once, at any two server processes, cannot lose each other's keys. change alters what it is
 // given. When it returns an error nothing is written, and a *prefRefusal is the answer sent.
 // The result is what was saved, or false when the request has been answered instead.
-func changePreferences(w http.ResponseWriter, r *http.Request, store PreferenceStore, owner string, change func(saved map[string]any) error) (map[string]any, bool) {
+func changePreferences(w http.ResponseWriter, r *http.Request, store PreferenceStore, owner string, refreshDirectory bool, change func(saved map[string]any) error) (map[string]any, bool) {
 	var saved map[string]any
-	err := store.UpdatePreferences(r.Context(), owner, func(raw json.RawMessage) (json.RawMessage, error) {
+	err := store.UpdatePreferences(r.Context(), owner, refreshDirectory, func(raw json.RawMessage) (json.RawMessage, error) {
 		saved = map[string]any{}
 		if len(raw) > 0 {
 			if err := decodePreferences(raw, saved); err != nil {
@@ -264,7 +262,7 @@ func (m *MemoryStore) Preferences(_ context.Context, owner string) (json.RawMess
 }
 
 func (m *MemoryStore) SetPreferences(ctx context.Context, owner string, doc json.RawMessage) error {
-	return m.UpdatePreferences(ctx, owner, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
+	return m.UpdatePreferences(ctx, owner, false, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
 }
 
 func (p *PostgresStore) Preferences(ctx context.Context, owner string) (json.RawMessage, error) {
@@ -277,7 +275,7 @@ func (p *PostgresStore) Preferences(ctx context.Context, owner string) (json.Raw
 }
 
 func (p *PostgresStore) SetPreferences(ctx context.Context, owner string, doc json.RawMessage) error {
-	return p.UpdatePreferences(ctx, owner, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
+	return p.UpdatePreferences(ctx, owner, false, func(json.RawMessage) (json.RawMessage, error) { return doc, nil })
 }
 
 // getMCPAccess tells the MCP service, forwarding the person's own token, whether the account
@@ -309,7 +307,7 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if s.Features.On(FeatureGrok) {
 		out["grok"] = true
 	}
-	if s.Features.On(FeatureOpenCode) {
+	if resolveFeature(s.Features, featureChoices(saved), FeatureOpenCode) {
 		out["opencode"] = true
 	}
 	writeJSON(w, out)

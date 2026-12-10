@@ -15,9 +15,11 @@ Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Gr
 
 The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update` or `opencode upgrade`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. [Grok](/docs/grok/) and [OpenCode](/docs/opencode/) each need their server switch enabled. The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
 
 ## How automatic host updates work
+
+To update immediately, open **Machines**, select an online machine and choose **Update** beside **Outpost agent**. Confirm to install the release offered to that machine and restart it now, even while sessions are busy. Running work is interrupted, and pending approvals, plans and forms are lost. The page reports when no newer release is offered or an update fails. This requires owner access and a host that supports remote updates; older hosts need one update by hand first.
 
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
 
@@ -41,7 +43,7 @@ On older hosts, sending a slash command such as `/btw` during a running turn cou
 
 ## Use Gemini with approvals
 
-With host v0.1.406 or later and a supporting app, Gemini offers **Ask**, **Accept edits**, **Full access** and **Plan**. **Auto** also needs Antigravity CLI 1.5.4 or later. New sessions and named agents use your saved **Default permissions** when the host supports that choice. Full access runs tools without approval; choose it only when that is what you intend.
+With host v0.1.406 or later and a supporting app, Gemini offers **Ask**, **Accept edits**, **Full access** and **Plan**. **Auto** also needs Antigravity CLI 1.5.4 or later. Ordinary sessions use your saved **Default permissions** when the host supports that choice. New [named agents](/docs/agents/#create-a-named-agent) default to Full access where available. Full access runs tools without approval; choose it only when that is what you intend.
 
 The desktop app supports these choices from v0.1.406. Web and iOS clients need the corresponding update too. An older host may offer only Full access. It does not silently turn a restricted default into Full access; update the host and app to use approvals instead.
 
@@ -67,7 +69,7 @@ outpost-host update --force     # ... even while a session waits on you
 outpost-host update --rollback  # put back the version the last update replaced
 ```
 
-`outpost-host update` warns when a turn is running and will not restart while a session waits on you unless you add `--force`.
+`outpost-host update` warns when a turn or background task is running. It will not restart while a session waits on you unless you add `--force`. Finish background work before updating by hand; a restart stops those tasks.
 
 A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host puts the previous version back on its own and skips the failed version until a newer one is published. A network outage during probation can also cause this; the next release updates the host as usual.
 
@@ -76,3 +78,11 @@ To turn automatic updates off, install with `OUTPOST_UPDATE=off outpost-host ins
 ## Check the release keys
 
 On first install, compare the fingerprints in `outpost-host status` with the [published release keys](https://github.com/andyjmorgan/outpost#check-the-host-agents-release-keys).
+
+## Remove the host installation
+
+Run `outpost-host uninstall` on the machine to remove its service and installed binaries, including rollback and partial-update files. Host v0.1.490 or later performs this cleanup. It keeps the configuration directory; uninstalling is not account deletion.
+
+Run `outpost-host unenrol` to remove the local enrolment and sign-in credentials. It removes the service and tries to revoke the sign-in. It keeps the binaries, session history and machine’s encryption key.
+
+Unenrolling does not remove the machine’s row from Outpost. If the command reports that revocation failed, remove the machine under **Machines** to cut off its access.

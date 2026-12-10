@@ -667,9 +667,14 @@ function SessionPage() {
             <p data-testid="forked-from" className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-faint-foreground">
               <GitFork className="size-3 shrink-0" />
               <span className="shrink-0">Forked from</span>
-              <Link to={`/machines/${encodeURIComponent(hostId)}/sessions/${session.forkedFrom.sessionId}`} className="min-w-0 truncate text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-                {session.forkedFrom.title}
-              </Link>
+              {session.forkedFrom.sessionId ? (
+                <Link to={`/machines/${encodeURIComponent(hostId)}/sessions/${session.forkedFrom.sessionId}`} className="min-w-0 truncate text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                  {session.forkedFrom.title}
+                </Link>
+              ) : (
+                // Imported with Fork: the original is a conversation outside Outpost.
+                <span className="min-w-0 truncate text-muted-foreground">{session.forkedFrom.title}</span>
+              )}
             </p>
           )}
           <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} />

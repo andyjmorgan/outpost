@@ -563,6 +563,33 @@ func cmdRun(args []string) error {
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
+	var updated atomic.Bool
+	if updateFrom == "" {
+		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
+	}
+	first := update.DefaultFirst
+	if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_FIRST")); err == nil {
+		first = d // tests
+	}
+	updates := &hostUpdates{
+		ctx:       ctx,
+		automatic: autoUpdater(dir, bin, binErr, updateFrom, *noUpdate, dev.DeviceID, tokens),
+		loop:      update.Loop{First: first, Busy: func() update.Hold { return sessionsBusy(a) }},
+		restart:   func() { updated.Store(true); cancel() },
+		newManual: func() (*update.Updater, error) {
+			if binErr != nil {
+				return nil, binErr
+			}
+			src, err := update.FromEnv(os.Getenv, pick(updateFrom, config.DefaultControlPlane), dir, userAgent())
+			if err != nil {
+				return nil, err
+			}
+			identify(src, dev.DeviceID, tokens)
+			return &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Retry: true, Logf: log.Printf}, nil
+		},
+	}
+	updates.register(a.Router)
+	updates.start()
 	started.Store(a)
 	status := config.Status{PID: os.Getpid(), URL: target, Version: version}
 	// The agent's methods are served to paired clients over their encrypted channels. The
@@ -643,23 +670,6 @@ func cmdRun(args []string) error {
 	// Login links carry sign-in URLs, so they go to paired clients, never to the control plane.
 	a.SetNotifier(func(method string, params any) error { return peers.Notify(peer.ScopeSteer, method, params) })
 	log.Printf("outpost-host %s: device %s, connecting to %s", version, dev.DeviceID, target)
-	var updated atomic.Bool
-	if updateFrom == "" {
-		// On a dev hub there is no enrolment to follow: only a server named outright.
-		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
-	}
-	if u := autoUpdater(dir, bin, binErr, updateFrom, *noUpdate, dev.DeviceID, tokens); u != nil {
-		go func() {
-			first := update.DefaultFirst
-			if d, err := time.ParseDuration(os.Getenv("OUTPOST_UPDATE_FIRST")); err == nil {
-				first = d // tests
-			}
-			if u.Run(ctx, update.Loop{First: first, Busy: func() update.Hold { return sessionsBusy(a) }}) != nil {
-				updated.Store(true)
-				cancel()
-			}
-		}()
-	}
 	var refreshDone chan struct{}
 	if a.Sessions2 != nil {
 		refreshDone = make(chan struct{})
@@ -707,7 +717,7 @@ func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory
 		}
 		return false
 	}
-	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: featureOn("GROK"), OpenCode: featureOn("OPENCODE"),
+	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: featureOn("GROK"),
 		Enabled: func() bool {
 			on, _ := directory.Switches()
 			return on

@@ -75,6 +75,10 @@ The agents run on your machines while you leave the app closed. Keep those hosts
 
 An assignment should include the project, branch or commit, expected result and what the agent may change. The planner can use `session_send` for an existing agent or `session_start` for a fresh session. It reads progress and results with `session_read`.
 
+Messages from another Outpost session show the sender’s name and machine. Messages from an external MCP client are marked **MCP**. This helps you distinguish an agent’s handoff from your own instruction.
+
+For a local `session_send` handoff, the planner can set `reply: true` to request one outcome back. Without it, the recipient is told not to reply. Give the worker a clear completion condition, and use `session_read` to check progress when needed.
+
 Each worker has its own conversation and files. Agents do not automatically share full context or a working tree. Send the relevant brief and findings; use a pushed branch or commit when another machine needs the code. Give concurrent editors separate worktrees to avoid overwriting one another.
 
 For example, the builder returns a commit and test results. The planner passes that exact commit to the reviewer, then sends any corrections to the builder. The writer checks the finished change. Your planner returns the combined result, with unresolved work explicit.
@@ -91,7 +95,7 @@ Give specialists [scheduled assignments](/docs/agents/#schedule-an-assignment) f
 
 With the native iOS app and notifications enabled, ask an agent to [send you a push notification](/docs/ios/#use-native-app-notifications) when it needs attention. Open the alert to reach its conversation. Keep notification text free of private details.
 
-Hosts [update automatically from signed releases](/docs/updates/). Desktop app updates are currently manual. Neither changes what the agents may do: access settings and required approvals still apply.
+Hosts [update automatically from signed releases](/docs/updates/). The desktop app checks for updates and asks before installing one. Access settings and required approvals still apply after updates.
 
 ## Keep control of access
 

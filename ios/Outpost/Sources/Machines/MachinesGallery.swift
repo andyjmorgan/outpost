@@ -9,7 +9,7 @@ struct MachinesGallery: View {
     @Environment(\.op) private var c
 
     enum Sheet: String, Identifiable {
-        case add, rename, remove, trust
+        case add, rename, remove, trust, update
         var id: String { rawValue }
     }
 
@@ -41,6 +41,12 @@ struct MachinesGallery: View {
             SoftwareList(items: Self.software(latest: true), busy: nil, canUpdate: false) { _ in }
             label("software · up to date")
             SoftwareList(items: Self.software(latest: false), busy: nil, canUpdate: true) { _ in }
+            label("software · update Outpost")
+            SoftwareList(items: Self.software(latest: false), busy: nil, canUpdate: true, hostUpdate: { sheet = .update }) { _ in }
+            label("software · updating Outpost")
+            SoftwareList(items: Self.software(latest: false), busy: "host", canUpdate: true, hostUpdate: {}) { _ in }
+            label("software · Outpost view only")
+            SoftwareList(items: Self.software(latest: false), busy: nil, canUpdate: false, hostUpdate: {}) { _ in }
 
             label("storage · one nearly full")
             StorageList(disks: Self.disks)
@@ -74,6 +80,9 @@ struct MachinesGallery: View {
             case .remove: ConfirmSheet(title: "Remove pi-garage?", message: "It needs the install command to come back.", action: "Remove") {}
             case .trust: ConfirmSheet(title: "Connect with the new key?", message: "Only if you reinstalled the agent on this machine.",
                                       action: "Connect") {}
+            case .update: ConfirmSheet(title: "Update Outpost?",
+                                      message: "Install the offered release and restart now. Running work is interrupted; pending approvals, plans and forms are lost.",
+                                      action: "Update", height: 200) {}
             }
         }
     }
