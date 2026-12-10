@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 app="$PWD/bin/Outpost.app"
 framework="$app/Contents/Frameworks/Sparkle.framework"
 codesign --verify --deep --strict "$app"
-lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/outpost-desktop"
-lipo -verify_arch x86_64 arm64 "$framework/Sparkle"
+lipo "$app/Contents/MacOS/outpost-desktop" -verify_arch x86_64 arm64
+lipo "$framework/Sparkle" -verify_arch x86_64 arm64
 otool -L "$app/Contents/MacOS/outpost-desktop" | grep -F '@rpath/Sparkle.framework/'
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
