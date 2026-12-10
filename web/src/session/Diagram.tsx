@@ -196,8 +196,8 @@ export const Diagram = memo(function Diagram({ source }: { source: string }) {
         </p>
       )}
       {state.status === 'ready' && (
-        <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
-          {showSource ? 'Hide source' : 'Source'}
+        <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} aria-label={showSource ? 'Hide source' : 'Show source'} onClick={() => setShowSource((v) => !v)}>
+          Source
         </button>
       )}
       {big && state.status === 'ready' && (

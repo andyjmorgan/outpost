@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -652,9 +652,9 @@ function SessionPage() {
           <div ref={top} />
           {snap.hasMore && (
             <div className="flex justify-center">
-              <Button variant="ghost" size="sm" disabled={snap.loadingOlder} onClick={() => void view.older()}>
-                {snap.loadingOlder ? <LoaderCircle className="animate-spin" /> : null}
-                {snap.loadingOlder ? 'Loading earlier messages' : 'Show earlier messages'}
+              <Button variant="ghost" size="sm" disabled={snap.loadingOlder} aria-label={snap.loadingOlder ? 'Loading earlier messages' : 'Show earlier messages'} onClick={() => void view.older()}>
+                {snap.loadingOlder ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}
+                Earlier
               </Button>
             </div>
           )}

@@ -771,7 +771,7 @@ export function NewSessionDialog({
                       className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md py-0.5 pl-1 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {usable && <HarnessGlyph harness={harness.id} px={16} />}
-                      <span className="truncate">{harnessId && info ? harness.name : "Choose agent"}</span>
+                      <span className="truncate">{harnessId && info ? harness.name : "Choose"}</span>
                       <ChevronsUpDown className="size-3.5 shrink-0 text-faint-foreground" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="z-[70] min-w-52">
@@ -1104,9 +1104,9 @@ export function NewSessionDialog({
             ) : (
               <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
             )}
-            <Button variant="primary" type="submit" disabled={!canCreate}>
+            <Button variant="primary" type="submit" disabled={!canCreate} aria-label={fetchError && worktreeOn && usePublished ? "Retry fetch" : undefined}>
               {busy && <Loader2 className="animate-spin" />}
-              {fetchError && worktreeOn && usePublished ? "Retry fetch" : "Create"}
+              {fetchError && worktreeOn && usePublished ? "Retry" : "Create"}
             </Button>
           </DialogFooter>
         </form>

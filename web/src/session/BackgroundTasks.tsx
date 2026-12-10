@@ -198,8 +198,8 @@ export function TaskDetails({
     <section aria-label={`${task.title} details`} className={cn('flex min-h-0 min-w-0 flex-1 flex-col bg-card', className)} data-testid="task-detail" data-fetches={out.fetches}>
       <header className="shrink-0 border-b border-border px-4 py-4 @3xl:px-5">
         {onBack && (
-          <button type="button" onClick={onBack} className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @3xl:hidden">
-            <ArrowLeft className="size-3.5" /> All tasks
+          <button type="button" aria-label="All tasks" onClick={onBack} className="mb-4 flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground @3xl:hidden">
+            <ArrowLeft className="size-3.5" /> Tasks
           </button>
         )}
         <div className="flex items-start gap-3">
@@ -313,9 +313,9 @@ export function TaskDetails({
         </div>
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
           {running ? (
-            <Button variant="ghost" size="sm" aria-pressed={following} onClick={() => setFollowing(!following)} className={following ? 'text-info' : 'text-muted-foreground'}>
+            <Button variant="ghost" size="sm" aria-pressed={following} aria-label={following ? 'Following output' : 'Follow output'} onClick={() => setFollowing(!following)} className={following ? 'text-info' : 'text-muted-foreground'}>
               <ArrowDown className="size-3.5" />
-              {following ? 'Following output' : 'Follow output'}
+              Follow
             </Button>
           ) : (
             <span className="px-1 text-[11px] text-muted-foreground">{ended ? `Ended at ${ended.toLocaleTimeString()}` : 'Final result unavailable'}</span>

@@ -117,14 +117,15 @@ export function Agents({
       {!panel && <div role="tablist" aria-label="What is running beside the conversation" className="flex shrink-0 gap-1 border-b border-border px-3">
         {(
           [
-            ['agents', 'Sub-agents', totalAgents],
-            ['jobs', 'Background tasks', tasks.length],
+            ['agents', 'Sub-agents', 'Sub-agents', totalAgents],
+            ['jobs', 'Tasks', 'Background tasks', tasks.length],
           ] as const
-        ).map(([id, name, count]) => (
+        ).map(([id, name, full, count]) => (
           <button
             key={id}
             type="button"
             role="tab"
+            aria-label={`${full} ${count}`}
             aria-selected={shown === id}
             onClick={() => setOpen(id)}
             className={cn(

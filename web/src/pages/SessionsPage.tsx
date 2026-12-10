@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Funnel, MessageSquare, Server } from "lucide-react";
+import { Funnel, MessageSquare, Plus, Server } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ListCard, ListEmpty, RowGroup } from "../components/ListCard";
 import { Callout } from "../components/Callout";
@@ -78,11 +78,11 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       {machines && machines.total > 0 && machines.online === 0 && (
         <Callout tone="warning">
           Your machines are offline.{" "}
-          <Link
+          <Link aria-label="See machines"
             to="/machines"
             className="underline decoration-accent/60 underline-offset-[3px] hover:text-accent"
           >
-            See machines
+            Machines
           </Link>
         </Callout>
       )}
@@ -104,7 +104,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               icon={Funnel}
               title="No matching sessions"
               hint="Choose another machine or repository, or clear your filters."
-              action={<Button variant="outline" size="sm" onClick={() => setFilters(emptyActivityFilter())}>Clear filters</Button>}
+              action={<Button variant="outline" size="sm" aria-label="Clear filters" onClick={() => setFilters(emptyActivityFilter())}>Clear</Button>}
             />
           ) : noMachines ? (
             <ListEmpty
@@ -112,12 +112,12 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               title="Add a machine to get started"
               hint="Sessions run on your own computers. Add one and it shows up here."
               action={
-                <Button
+                <Button aria-label="Add a machine"
                   variant="outline"
                   size="sm"
                   onClick={() => navigate("/machines")}
                 >
-                  Add a machine
+                  <Plus />Add
                 </Button>
               }
             />

@@ -224,7 +224,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
           <DialogFooter>
             {onDelete && <Button variant="danger" className="mr-auto" disabled={saving} onClick={onDelete}>Delete agent</Button>}
             <Button variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid || saving}>{saving ? 'Saving…' : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : 'Add'}</Button>
+            <Button type="submit" variant="primary" disabled={!valid || saving} aria-label={saving ? undefined : scheduleOnly ? 'Save schedule' : editing ? 'Save changes' : undefined}>{saving ? 'Saving…' : scheduleOnly || editing ? 'Save' : 'Add'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

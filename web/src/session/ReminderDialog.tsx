@@ -59,7 +59,7 @@ export function ReminderDialog({ title, initial, onSet, onClose }: {
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid}>Set reminder</Button>
+            <Button type="submit" variant="primary" disabled={!valid} aria-label="Set reminder">Set</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Copy, Pencil, Server, Trash2, X } from 'lucide-react'
+import { Check, Copy, Download, Pencil, Plus, Server, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageAddButton, PageHeader } from '../components/PageHeader'
 import { ListCard, ListEmpty, PageRow, PageRows, RowColumn, RowMenu } from '../components/ListCard'
@@ -120,14 +120,14 @@ export function MachinesPage() {
             hint={rows ? (local === 'absent' && isDesktop ? 'Outpost can run agents here, as your user. Or add a different computer.' : local === 'stopped' ? 'It is installed, and it is not running.' : 'One command on the computer you want to reach. It appears here as soon as it is done.') : undefined}
             action={rows && (local === 'absent' && isDesktop ? (
               <span className="flex flex-col items-center gap-2">
-                <Button variant="primary" size="sm" onClick={() => askLocalHost()}>Install on this computer</Button>
-                <Button variant="outline" size="sm" onClick={() => setAdding(true)}>Add another computer</Button>
+                <Button variant="primary" size="sm" aria-label="Install on this computer" onClick={() => askLocalHost()}><Download />Install</Button>
+                <Button variant="outline" size="sm" aria-label="Add another computer" onClick={() => setAdding(true)}><Plus />Add</Button>
               </span>
             ) : local === 'stopped' ? (
               <Button variant="primary" size="sm" onClick={() => askLocalHost()}>Start</Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-                Show me how
+              <Button variant="outline" size="sm" aria-label="Show me how" onClick={() => setAdding(true)}>
+                <Plus />Add
               </Button>
             ))}
           />

@@ -173,8 +173,8 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
         <img src={url} alt="A drawing in the reply" decoding="sync" className="mx-auto max-h-96 max-w-full" />
       </button>
       {showSource && <CodeBlock language="svg" source={source} />}
-      <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
-        {showSource ? 'Hide source' : 'Source'}
+      <button type="button" className="mt-1 cursor-pointer text-[11px] text-muted-foreground hover:text-foreground" aria-pressed={showSource} aria-label={showSource ? 'Hide source' : 'Show source'} onClick={() => setShowSource((v) => !v)}>
+        Source
       </button>
       {big && (
         <button type="button" onClick={() => setBig(false)} aria-label="Close the drawing" className="fixed inset-0 z-50 grid cursor-zoom-out place-items-center bg-background/95 p-4">
@@ -944,8 +944,8 @@ function LoginLink({ body: b, ctx }: { body: any; ctx: Ctx }) {
             <a href={link.href} target="_blank" rel="noreferrer">Open</a>
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
-          Copy link
+        <Button size="iconSm" variant="outline" aria-label="Copy link" title="Copy link" onClick={() => void navigator.clipboard?.writeText(link?.href ?? url)}>
+          <Copy />
         </Button>
       </div>
       {port !== null && ctx.loopback && (
@@ -1132,7 +1132,7 @@ export function RequestControl({
         <Icon className="size-3.5 shrink-0 text-faint-foreground" />
         <span className="shrink-0 font-semibold">{what}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{answers || (isQuestion && r.resolution?.feedback) || visibleText(str(d.command || d.paths?.[0] || '')) || r.title}</span>
-        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" className="shrink-0 text-accent underline">Reopen link</a>}
+        {webLink && !webLink.hasCredentials && r.resolution?.decision === 'accept' && <a href={webLink.href} target="_blank" rel="noreferrer" aria-label="Reopen link" className="shrink-0 text-accent underline">Reopen</a>}
         {r.resolution?.by && r.resolution.by !== 'user' && <span className="shrink-0 text-faint-foreground">by the {r.resolution.by === 'host' ? 'machine' : 'agent'}</span>}
       </div>
     )
@@ -1444,10 +1444,11 @@ export function RequestControl({
                 className={cn('max-sm:flex-1', keys && (o === yes || o === no) && KEY_HINT)}
                 data-key={keys ? (o === yes ? 'Y' : o === no ? 'N' : undefined) : undefined}
                 title={o.warning}
+                aria-label={positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : undefined}
                 disabled={!canSteer || sent || (positive && !canAccept) || (!negative && (!armed || !read))}
                 onClick={() => click(o.decision)}
               >
-                {positive && isURLRequest ? 'I’m done, continue' : positive && tabbed ? 'Submit answers' : o.label}
+                {positive && isURLRequest ? 'Continue' : positive && tabbed ? 'Submit' : o.label}
               </Button>
             )
           })}

@@ -329,12 +329,12 @@ export function FolderPanel({
                 <Button variant="outline" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button
+                <Button aria-label="Use this folder"
                   variant="primary"
                   disabled={!chosen.startsWith("/")}
                   onClick={() => onChoose(chosen)}
                 >
-                  Use this folder
+                  Choose
                 </Button>
               </>
             )}
