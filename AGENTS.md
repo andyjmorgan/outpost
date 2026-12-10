@@ -366,8 +366,8 @@ descriptions are the reference for what each tool takes.
 
 The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses `opencode
 --version`; software updates use `opencode upgrade`. For the live tests, put a build of
-`outpost-host` on PATH and run `OUTPOST_LIVE_OPENCODE=1 go test -count=1 ./internal/host/agent
--run TestLiveOpenCode`. The two smoke tests use a free model, temporary projects and a guarded
+`outpost-host` on PATH and run `OUTPOST_LIVE_OPENCODE=1 go test -count=1 -run TestLiveOpenCode
+./internal/host/agent ./internal/host/harness/opencode`. The smoke tests use a free model, temporary projects and a guarded
 local MCP socket. Record protocol fixtures from the real CLI and omit provider secrets,
 reasoning and identifying session content.
 
