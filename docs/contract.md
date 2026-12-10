@@ -63,8 +63,11 @@ selects the harness default. Omitted settings keep their current values on edit.
 The optional `iconColor` field accepts a six-digit hex color such as `#538ecd` for the
 agent’s initial or SVG artwork. Omitting it preserves the saved color on edit. Sending
 an empty string restores the theme accent.
-The browser generates the ID once at creation and offers the account's default permissions.
-The host starts the chat in the user's home directory, using Ask when no mode was supplied.
+The browser generates the ID once at creation. A new agent starts in full access, or the most
+permissive mode the machine offers for its harness, until the person picks one. The account's
+Default permissions apply to sessions, not agents.
+The host starts the chat in the user's home directory. With no mode supplied, `saveProfile` keeps
+the agent's current mode; a new agent gets Ask.
 It returns the session, including
 `agent: { job, iconUrl, iconColor?, favoritedAt?, favoriteCleared?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
@@ -98,8 +101,12 @@ permanent chat, profile document and pending wakes commit away in one SQLite tra
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
 `agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt: it reads named agents only, an edit must carry the revision it read, and any name, job, icon, harness, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
-a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` from a
-key with steer access. The host derives the permanent ID from the authenticated caller and the
+a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` and `mode` from a
+key with steer access. `full-access` needs the terminal scope (403 without it). With no `mode`, a
+new agent starts in full access when the caller holds the terminal scope, otherwise in the most
+permissive mode the machine offers for the harness (the order of `permissionModes` in
+`host.hello`; every mode for Claude Code and Codex). Hosts before this choice start it in Ask. A
+repeat finds the agent as it is and never changes its mode. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses
 existing IDs and revisions. The agent starts idle and has no delegated credentials of its own.
 
