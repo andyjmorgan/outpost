@@ -312,7 +312,9 @@ jobs:
     # The client against the real server and agent: for a change to either side.
     needs: web
     if: needs.web.result == 'success'
-    runs-on: ubuntu-latest
+    # Playwright's system dependencies are available on 24.04; the 26.04 runner image
+    # currently lacks several font packages required by install --with-deps.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
