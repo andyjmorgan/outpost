@@ -12,14 +12,20 @@ For example, finish a Codex turn in your workstation’s terminal and close that
 
 ## Choose a closed conversation
 
+Close the CLI conversation on its host before importing it.
+
 1. In the web console or desktop app, open **Preferences → Labs** and turn on **Import sessions**.
 2. Under **Machines**, open the host where the CLI conversation took place and choose **Import**.
 3. Choose the coding tool under **Harness**. Search by title, or paste its native conversation ID.
 4. Select a conversation and check its working folder. Choose **Import** to continue it in Outpost.
 
-Import supports Claude Code, Codex, Gemini through Antigravity CLI, and Grok. OpenCode has no importer yet. You need steering access, host v0.1.507 or later, and a supporting web or desktop client. Native iOS does not yet offer the import dialog.
+Import supports Claude Code, Codex, Gemini through Antigravity CLI, and Grok. Gemini imports need a Mac or Linux host; they are unavailable on Windows hosts. OpenCode has no importer yet.
 
-Outpost lists closed conversations from the host user’s CLI history. Conversations still open elsewhere are hidden, and sessions already managed by Outpost are excluded. If a row says **Folder gone**, restore its original working folder before importing.
+You need steering access, host v0.1.507 or later, and a supporting web or desktop client. Native iOS does not yet offer the import dialog.
+
+Outpost lists conversations from the host user’s CLI history. It hides those it can detect as still open elsewhere, and excludes sessions already managed by Outpost. On Windows, an open Codex or Grok conversation can still appear; close it in the CLI first.
+
+If a row says **Folder gone**, restore its original working folder before importing.
 
 ## Resume or fork
 
