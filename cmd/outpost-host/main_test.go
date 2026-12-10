@@ -50,7 +50,7 @@ func TestConfigWireLog(t *testing.T) {
 func TestStablePromptURL(t *testing.T) {
 	for socket, want := range map[string]string{
 		"wss://outpost.test/team/api/v1/hosts/connect?ticket=ignore": "https://outpost.test/team/api/v1/agents/stable-prompt",
-		"ws://127.0.0.1:8080/ws":                                     "http://127.0.0.1:8080/api/v1/agents/stable-prompt",
+		"ws://127.0.0.1:8080/ws": "http://127.0.0.1:8080/api/v1/agents/stable-prompt",
 	} {
 		got, err := stablePromptURL(socket)
 		if err != nil || got != want {
@@ -66,6 +66,10 @@ func TestRestartCheck(t *testing.T) {
 	}
 	if err := restartCheck(update.Hold{Turns: 2}, false, &warn); err != nil || !strings.Contains(warn.String(), "2 turns running") {
 		t.Fatalf("running turns only warn: %v, %q", err, warn.String())
+	}
+	warn.Reset()
+	if err := restartCheck(update.Hold{Background: 1}, false, &warn); err != nil || !strings.Contains(warn.String(), "background tasks are stopped") {
+		t.Fatalf("background tasks only warn: %v, %q", err, warn.String())
 	}
 	warn.Reset()
 	err := restartCheck(update.Hold{NeedYou: 1}, false, &warn)

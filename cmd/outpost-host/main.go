@@ -880,12 +880,16 @@ func sessionsBusy(a *agent.Agent) update.Hold {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	turns, needYou, err := a.Sessions2.Busy(ctx)
+	busy, err := a.Sessions2.Busy(ctx)
 	if err != nil {
 		log.Printf("update: reading the sessions: %v", err)
 		return update.Hold{Turns: 1}
 	}
-	return update.Hold{Turns: turns, NeedYou: needYou}
+	return hold(busy)
+}
+
+func hold(a session.Activity) update.Hold {
+	return update.Hold{Turns: a.Turns, NeedYou: a.NeedYou, Background: a.Background}
 }
 
 func cmdUpdate(args []string) error {
@@ -1006,12 +1010,12 @@ func restartAllowed(dir string, noRestart, force bool) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	turns, needYou, err := session.BusyIn(ctx, filepath.Join(dir, "sessions.db"))
+	busy, err := session.BusyIn(ctx, filepath.Join(dir, "sessions.db"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: cannot tell what the restart would interrupt: %v\n", err)
 		return nil
 	}
-	return restartCheck(update.Hold{Turns: turns, NeedYou: needYou}, force, os.Stderr)
+	return restartCheck(hold(busy), force, os.Stderr)
 }
 
 // runningAgent is what the running agent says about itself, or nil when none is running.
@@ -1035,6 +1039,9 @@ func restartCheck(h update.Hold, force bool, warn io.Writer) error {
 	fmt.Fprintf(warn, "warning: restarting although %s; ", h)
 	if h.NeedYou > 0 {
 		fmt.Fprint(warn, "requests the agent can no longer take are marked as interrupted, and ")
+	}
+	if h.Background > 0 {
+		fmt.Fprint(warn, "background tasks are stopped, and ")
 	}
 	fmt.Fprintln(warn, "a turn cut short is picked up again where the agent can resume it.")
 	return nil

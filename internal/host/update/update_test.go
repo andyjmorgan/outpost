@@ -394,6 +394,65 @@ func TestRunWaitsForTurnsUpToTheCap(t *testing.T) {
 	}
 }
 
+// A background shell or sub-agent holds an update back like a running turn, even with no turn
+// running: a restart would stop it mid-work.
+func TestRunWaitsForBackgroundTasks(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var asked atomic.Int32
+	var seen atomic.Value
+	busy := func() Hold {
+		if st, err := LoadState(u.StateDir); err == nil && st.Waiting != "" {
+			seen.Store(st.Waiting)
+		}
+		if asked.Add(1) < 4 {
+			if f.download.Load() != 0 {
+				t.Error("downloaded while a background task was running")
+			}
+			return Hold{Background: 2}
+		}
+		return Hold{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, Poll: 5 * time.Millisecond})
+	if rel == nil || f.installed() != "new agent v0.1.8" {
+		t.Fatalf("Run = %+v, binary %q", rel, f.installed())
+	}
+	if asked.Load() < 4 {
+		t.Errorf("went ahead after asking %d times, with background tasks still running", asked.Load())
+	}
+	if got, _ := seen.Load().(string); got != "2 background tasks running" {
+		t.Errorf("update.json said it was waiting on %q", got)
+	}
+}
+
+// A background task that never ends holds an update back only up to MaxWait, and the log says
+// the update went ahead anyway.
+func TestRunWaitsForBackgroundTasksUpToTheCap(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var logged strings.Builder
+	var mu sync.Mutex
+	u.Logf = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(&logged, format+"\n", args...)
+	}
+	busy := func() Hold { return Hold{Background: 1} }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: 20 * time.Millisecond, Poll: 2 * time.Millisecond})
+	if rel == nil || f.installed() != "new agent v0.1.8" {
+		t.Fatalf("Run = %+v, binary %q", rel, f.installed())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(logged.String(), "installing v0.1.8 although 1 background task running: waited 20ms") {
+		t.Errorf("log does not say the cap was hit:\n%s", logged.String())
+	}
+}
+
 // A request opened while the release downloaded still holds the restart back.
 func TestRunChecksAgainAfterInstalling(t *testing.T) {
 	f := newFixture(t, "v0.1.8")
@@ -418,11 +477,13 @@ func TestRunChecksAgainAfterInstalling(t *testing.T) {
 
 func TestHoldSaysWhatIsHeldUp(t *testing.T) {
 	for h, want := range map[Hold]string{
-		{}:                     "",
-		{NeedYou: 1}:           "1 session needs you",
-		{NeedYou: 2}:           "2 sessions need you",
-		{Turns: 1}:             "1 turn running",
-		{Turns: 2, NeedYou: 1}: "1 session needs you and 2 turns running",
+		{}:                        "",
+		{NeedYou: 1}:              "1 session needs you",
+		{NeedYou: 2}:              "2 sessions need you",
+		{Turns: 1}:                "1 turn running",
+		{Turns: 2, NeedYou: 1}:    "1 session needs you and 2 turns running",
+		{Background: 1}:           "1 background task running",
+		{Turns: 1, Background: 3}: "1 turn running and 3 background tasks running",
 	} {
 		if got := h.String(); got != want {
 			t.Errorf("%+v = %q, want %q", h, got, want)

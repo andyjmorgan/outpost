@@ -21,7 +21,7 @@ If Gemini or Grok is missing from this list, update the Outpost host and client.
 
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
 
-A pending approval or other request for your input holds the restart until you answer. An active turn can delay the restart for up to 12 hours. Development builds skip automatic updates.
+A pending approval or other request for your input holds the restart until you answer. An active turn or a background task, such as a background shell or subagent, can delay the restart for up to 12 hours. Development builds skip automatic updates.
 
 The server operator chooses the host release offered to machines and can pin a machine to a specific release. A newer GitHub release may therefore differ from the version your host is offered. Hosts do not automatically install an older or equal version. Operators can follow the repository’s [host release procedure](https://github.com/andyjmorgan/outpost/blob/main/AGENTS.md#shipping-an-agent).
 

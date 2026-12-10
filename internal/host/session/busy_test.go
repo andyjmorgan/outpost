@@ -24,14 +24,14 @@ func TestEveryRequestKindHoldsARestart(t *testing.T) {
 			rt := r.runtimeOf(r.fake, id)
 			rt.events <- AdapterEvent{Kind: EventTurnStarted}
 			r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
-			if turns, needYou, _ := r.svc.Busy(r.ctx); turns != 1 || needYou != 0 {
-				t.Fatalf("a running turn counts as %d turns, %d needing you", turns, needYou)
+			if a, _ := r.svc.Busy(r.ctx); a.Turns != 1 || a.NeedYou != 0 {
+				t.Fatalf("a running turn counts as %+v", a)
 			}
 			rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "n-1", Kind: kind, Title: "Wait for me",
 				Options: []Option{{Decision: "accept", Label: "Yes"}}}}
 			r.until(id, "waiting", func(s *Session) bool { return s.Status == StatusWaiting })
-			if turns, needYou, _ := r.svc.Busy(r.ctx); turns != 0 || needYou != 1 {
-				t.Fatalf("a %s counts as %d turns, %d needing you", kind, turns, needYou)
+			if a, _ := r.svc.Busy(r.ctx); a.Turns != 0 || a.NeedYou != 1 {
+				t.Fatalf("a %s counts as %+v", kind, a)
 			}
 		})
 	}
@@ -48,16 +48,32 @@ func TestBusyCountsEachSessionOnce(t *testing.T) {
 		// A request left open on a session whose turn is over (a question after a restart).
 		{Status: StatusIdle, PendingRequest: ref},
 	}
-	if turns, needYou := Busy(sessions); turns != 2 || needYou != 2 {
-		t.Fatalf("Busy = %d turns, %d needing you; want 2, 2", turns, needYou)
+	if a := Busy(sessions); a != (Activity{Turns: 2, NeedYou: 2}) {
+		t.Fatalf("Busy = %+v; want 2 turns, 2 needing you", a)
+	}
+}
+
+// A background shell or sub-agent holds a restart back even when its session is idle, and
+// counts beside a turn when one runs too.
+func TestBusyCountsBackgroundTasks(t *testing.T) {
+	two := []BackgroundTask{{ID: "sh-1", Status: TaskRunning}, {ID: "agent-1", Status: TaskRunning}}
+	if a := Busy([]*Session{{Status: StatusIdle, BackgroundTasks: two}}); a != (Activity{Background: 2}) {
+		t.Fatalf("an idle session with background tasks = %+v", a)
+	}
+	sessions := []*Session{
+		{Status: StatusRunning, BackgroundTasks: two[:1]},
+		{Status: StatusIdle, BackgroundTasks: []BackgroundTask{}},
+	}
+	if a := Busy(sessions); a != (Activity{Turns: 1, Background: 1}) {
+		t.Fatalf("Busy = %+v", a)
 	}
 }
 
 // `outpost-host update` reads the store the running agent keeps open.
 func TestBusyInReadsTheStore(t *testing.T) {
 	ctx := context.Background()
-	if turns, needYou, err := BusyIn(ctx, filepath.Join(t.TempDir(), "none.db")); err != nil || turns != 0 || needYou != 0 {
-		t.Fatalf("no store: %d, %d, %v", turns, needYou, err)
+	if a, err := BusyIn(ctx, filepath.Join(t.TempDir(), "none.db")); err != nil || a != (Activity{}) {
+		t.Fatalf("no store: %+v, %v", a, err)
 	}
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	st, err := Open(path)
@@ -70,10 +86,12 @@ func TestBusyInReadsTheStore(t *testing.T) {
 		&Session{ID: "ses_a", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusWaiting, PendingRequest: &PendingRef{ID: "req", Kind: "plan"},
 			BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now},
 		&Session{ID: "ses_b", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusRunning, BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now},
+		&Session{ID: "ses_c", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusIdle,
+			BackgroundTasks: []BackgroundTask{{ID: "sh-1", Status: TaskRunning}}, CreatedAt: now, UpdatedAt: now},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if turns, needYou, err := BusyIn(ctx, path); err != nil || turns != 1 || needYou != 1 {
-		t.Fatalf("BusyIn = %d turns, %d needing you, %v", turns, needYou, err)
+	if a, err := BusyIn(ctx, path); err != nil || a != (Activity{Turns: 1, NeedYou: 1, Background: 1}) {
+		t.Fatalf("BusyIn = %+v, %v", a, err)
 	}
 }
