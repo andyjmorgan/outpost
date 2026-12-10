@@ -826,10 +826,12 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
-**OpenCode** is off by default. With `OUTPOST_FEATURE_OPENCODE=true`, the server includes
+**OpenCode** is a per-account Labs option, off by default. When enabled for the account, the server includes
 `"opencode": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer
 OpenCode for new work. Hosted MCP includes it in `machines_list` and accepts it in `session_start`
-and `agent_create`. Local MCP reads the same switch from the host agent’s environment.
+and `agent_create`. Local MCP reads the effective account value in `directory.snapshot.openCode` (optional,
+absent is off). Changing the Labs option advances that owner’s directory revision. Connected hosts
+receive a new snapshot across relay processes. The server environment override takes precedence.
 Turning the switch off preserves access to existing conversations and named agents.
 Host inventory reports the installed CLI independently of these switches.
 

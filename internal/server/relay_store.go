@@ -153,7 +153,7 @@ type relayStore interface {
 
 	// UpdatePreferences reads owner's preferences, has change make the new document, and
 	// stores it, as one step no other change to them can come between.
-	UpdatePreferences(ctx context.Context, owner string, change func(old json.RawMessage) (json.RawMessage, error)) error
+	UpdatePreferences(ctx context.Context, owner string, refreshDirectory bool, change func(old json.RawMessage) (json.RawMessage, error)) error
 
 	// Subscribe calls fn with each event until ctx ends. Tell sends one to every process.
 	Subscribe(ctx context.Context, fn func(Event))
@@ -547,7 +547,7 @@ func (m *MemoryStore) DueAlerts(_ context.Context, after time.Duration) ([]DueAl
 	return due, nil
 }
 
-func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, change func(json.RawMessage) (json.RawMessage, error)) error {
+func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, refreshDirectory bool, change func(json.RawMessage) (json.RawMessage, error)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.accountDeleted(owner) {
@@ -561,5 +561,8 @@ func (m *MemoryStore) UpdatePreferences(_ context.Context, owner string, change 
 		m.prefs = map[string]json.RawMessage{}
 	}
 	m.prefs[owner] = doc
+	if refreshDirectory {
+		m.bump(owner)
+	}
 	return nil
 }

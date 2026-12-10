@@ -397,6 +397,33 @@ func TestTheSocketIsPerStateDirectory(t *testing.T) {
 	}
 }
 
+// A client already connected to local MCP sees each new account choice, including the
+// default when it connects to an older server with no OpenCode field.
+func TestLocalMCPOpenCodeUsesAccountChoice(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
+		return wire.HostHelloParams{Opencode: &wire.ToolVersion{Version: "1.19.6", PermissionModes: []wire.SessionMode{wire.SessionModeAsk}}}
+	}})
+	cs := connect(t, path)
+	for _, on := range []*bool{nil, wire.Ptr(true), wire.Ptr(false), wire.Ptr(true), nil} {
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", OpenCode: on, LocalMCP: true}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
+		if err != nil || res.IsError {
+			t.Fatalf("machines: %v %+v", err, res)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var out mcptools.Machines
+		if err := json.Unmarshal(raw, &out); err != nil || len(out.Machines) != 1 {
+			t.Fatalf("machines: %s", raw)
+		}
+		if slices.Contains(out.Machines[0].Harnesses, "opencode") != (on != nil && *on) {
+			t.Fatalf("discovery: %s", raw)
+		}
+	}
+}
+
 // Turning the switch off stops tool calls on connections already open.
 func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	var on atomic.Bool

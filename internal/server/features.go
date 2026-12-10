@@ -82,6 +82,7 @@ type FeatureDef struct {
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
+	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	"file_actions": {PerUser: true, Label: "File actions",
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
 	"session_import": {PerUser: true, Label: "Import sessions",
@@ -257,7 +258,7 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `the body must be {"on": true, false or null}`, http.StatusBadRequest)
 		return
 	}
-	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
+	saved, ok := changePreferences(w, r, store, owner, name == FeatureOpenCode, func(saved map[string]any) error {
 		m, _ := saved[featuresPreference].(map[string]any)
 		if m == nil {
 			m = map[string]any{}
@@ -282,6 +283,9 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 	})
 	if !ok {
 		return
+	}
+	if name == FeatureOpenCode {
+		s.directoryChanged(owner)
 	}
 	writeJSON(w, map[string]any{"features": featureOptions(s.Features, featureChoices(saved))})
 }

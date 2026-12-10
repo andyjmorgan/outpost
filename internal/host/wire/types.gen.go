@@ -930,6 +930,8 @@ type DirectorySnapshotParams struct {
 	Owner string `json:"owner"`
 	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
 	Revision int64 `json:"revision"`
+	// Offer OpenCode for new work in local MCP for this account. Absent is off.
+	OpenCode *bool `json:"openCode,omitempty"`
 	// Named agents may use the on-device Outpost MCP server (the server's kill switch).
 	LocalMCP bool `json:"localMcp"`
 	// Machines may reach each other directly (the server's kill switch).

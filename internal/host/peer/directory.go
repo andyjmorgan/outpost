@@ -43,6 +43,7 @@ type directoryState struct {
 	Owner         string    `json:"owner"`
 	DeviceID      string    `json:"deviceId"`
 	Revision      int64     `json:"revision"`
+	OpenCode      bool      `json:"openCode,omitempty"`
 	LocalMCP      bool      `json:"localMcp"`
 	SiblingAccess bool      `json:"siblingAccess"`
 	Siblings      []Sibling `json:"siblings"`
@@ -171,6 +172,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
+		OpenCode:      p.OpenCode != nil && *p.OpenCode,
 		SiblingAccess: p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
 	for _, s := range p.Siblings {
@@ -297,6 +299,13 @@ func (d *Directory) Switches() (localMCP, siblingAccess bool) {
 		return false, false
 	}
 	return d.st.LocalMCP, d.st.SiblingAccess
+}
+
+// OpenCodeEnabled reports the account's Labs setting from the current connection.
+func (d *Directory) OpenCodeEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.OpenCode
 }
 
 // Revision is the last applied snapshot's revision (0 before one).

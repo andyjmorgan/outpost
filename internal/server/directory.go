@@ -319,11 +319,15 @@ func (s *Server) pushOnce(owner string) error {
 		}
 	}
 	s.mu.Unlock()
+	if len(targets) == 0 {
+		return nil
+	}
+	openCode := s.featureFor(ctx, owner, FeatureOpenCode)
 	var wg sync.WaitGroup
 	for _, h := range targets {
 		wg.Go(func() {
 			// Full state every time: a machine left out has been removed.
-			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices)) == nil {
+			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode)) == nil {
 				h.snapshotRev.Store(rev)
 				h.snapshotSent.Store(true)
 			}
@@ -335,9 +339,9 @@ func (s *Server) pushOnce(owner string) error {
 
 // snapshotFor is the directory as the machine self sees it: every other machine of the owner
 // with a proven key.
-func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device) wire.DirectorySnapshotParams {
+func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode bool) wire.DirectorySnapshotParams {
 	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
-		Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
+		OpenCode: wire.Ptr(openCode), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
 	for _, d := range devices {
 		if d.ID == self || len(d.NoisePub) != 32 {
 			continue

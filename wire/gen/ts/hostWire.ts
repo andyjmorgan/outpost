@@ -1221,6 +1221,10 @@ export interface DirectorySnapshotParams {
      */
     localMcp: boolean;
     /**
+     * Offer OpenCode for new work in local MCP for this account. Absent is off.
+     */
+    openCode?: boolean;
+    /**
      * The account; an agent enrolled to another refuses the snapshot.
      */
     owner: string;

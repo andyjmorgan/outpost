@@ -4993,6 +4993,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var owner: String
     /// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
     public var revision: Int
+    /// Offer OpenCode for new work in local MCP for this account. Absent is off.
+    public var openCode: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
     public var localMcp: Bool
     /// Machines may reach each other directly (the server's kill switch).
@@ -5005,15 +5007,17 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case owner
         case revision
+        case openCode
         case localMcp
         case siblingAccess
         case relay
         case siblings
     }
 
-    public init(owner: String, revision: Int, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
+        self.openCode = openCode
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
         self.relay = relay
@@ -5024,6 +5028,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
+        self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
         self.relay = try c.decodeIfPresent(Bool.self, forKey: .relay)
@@ -5034,6 +5039,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
         try c.encodeIfPresent(relay, forKey: .relay)

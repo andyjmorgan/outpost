@@ -707,7 +707,7 @@ func listenLocalMCP(dir string, binErr error, deviceID, webURL string, directory
 		}
 		return false
 	}
-	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: featureOn("GROK"), OpenCode: featureOn("OPENCODE"),
+	srv := &localmcp.Server{DeviceID: deviceID, WebURL: webOrigin(webURL), Version: version, Logf: log.Printf, Grok: featureOn("GROK"),
 		Enabled: func() bool {
 			on, _ := directory.Switches()
 			return on

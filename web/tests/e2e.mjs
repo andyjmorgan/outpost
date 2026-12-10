@@ -112,7 +112,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_OPENCODE: 'true', OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -1946,6 +1946,18 @@ for (const engine of engines) {
       await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
+    const setOpenCodeLab = async (on) => {
+      const toggle = page.getByRole('switch', { name: 'OpenCode', exact: true })
+      await toggle.waitFor()
+      if (await toggle.isChecked() !== on) {
+        const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/features/options/opencode') && r.request().method() === 'PUT' && r.ok())
+        await toggle.click()
+        await saved
+      }
+    }
+    await account()
+    await setOpenCodeLab(true)
+    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-opencode-labs.png`) })
     await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
@@ -2967,14 +2979,10 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
 
-    // A rollout can be paused while people still have OpenCode conversations.
-    await page.route('**/api/v1/features', async route => {
-      const response = await route.fetch()
-      const flags = await response.json()
-      delete flags.opencode
-      await route.fulfill({ response, json: flags })
-    })
-    await page.reload()
+    const existingAgent = page.url()
+    await page.goto(base + '/preferences')
+    await setOpenCodeLab(false)
+    await page.goto(existingAgent)
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('an existing OpenCode agent stays accessible with the switch off', true)
     await page.goto(base + '/activity')
