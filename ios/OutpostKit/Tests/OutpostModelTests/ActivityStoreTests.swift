@@ -9,6 +9,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
     private let lock = NSLock()
     var sessions: [Session]
     var scopes = ["view", "steer", "files", "terminal", "admin"]
+    var openCode: ToolVersion?
     var capabilities = ["agents.saveProfile", "agents.delete", "agents.getSchedule"]
     private var reason: CloseReason?
     private var closeWaiters: [CheckedContinuation<CloseReason, Never>] = []
@@ -26,7 +27,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
             return try encode(HostInfoResult(hostId: hostId, clientId: "c", scopes: scopes, host: HostHelloParams(
                 deviceId: "d", instanceId: "i", startedAt: "2026-12-01T00:00:00Z", hostname: "studio-\(hostId)",
                 os: "darwin", arch: "arm64", user: "dev", home: "/Users/dev", agentVersion: "dev", protocol: 1,
-                capabilities: capabilities)))
+                capabilities: capabilities, opencode: openCode)))
         case "sessions.watch":
             return try encode(SessionsWatchResult(sub: "w-\(hostId)", seq: 10, sessions: sessions))
         default:
@@ -113,6 +114,18 @@ func session(_ id: String, status: String, updated: String, title: String? = nil
 
 @MainActor
 struct ActivityStoreTests {
+    @Test func openCodeModesFollowMachineInventory() async {
+        let installed = FakeMachine(hostId: "a", sessions: [])
+        installed.openCode = ToolVersion(version: "1.19.6", permissionModes: [.ask, .acceptEdits, .auto, .fullAccess])
+        let old = FakeMachine(hostId: "b", sessions: [])
+        old.openCode = ToolVersion(version: "1.0")
+        let store = ActivityStore(backend: FakeBackend([installed, old]))
+        await store.load()
+        await until { store.hosts.count == 2 }
+        #expect(store.hosts.first { $0.hostId == "a" }?.openCodeModes == [.ask, .acceptEdits, .auto, .fullAccess])
+        #expect(store.hosts.first { $0.hostId == "b" }?.openCodeModes == nil)
+    }
+
     @Test func liveRowsKeepTheirPlacesAsTheyWork() async {
         let a = FakeMachine(hostId: "a", sessions: [
             session("old", status: "running", updated: "2026-12-01T12:00:00Z", created: "2026-12-01T01:00:00Z"),

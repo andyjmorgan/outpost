@@ -29,7 +29,7 @@ const SERVER: Record<string, { label: string; tone: string }> = {
 }
 
 // The agents driven over ACP: they are given Outpost's tool servers and say nothing of their state.
-const ACP = new Set(['antigravity', 'grok'])
+const ACP = new Set(['antigravity', 'grok', 'opencode'])
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (

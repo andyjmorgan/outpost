@@ -86,3 +86,12 @@ describe('agentFor', () => {
     expect(agentFor('grok', 'lowest-usage', both)).toBe('lowest-usage')
   })
 })
+describe('OpenCode sessions', () => {
+  it('requires an installed CLI with advertised permission modes', () => {
+    const choices = (permissionModes?: ('ask' | 'auto')[]) => harnessesOf({
+      host: { opencode: { version: '1.19.6', permissionModes } }, scopes: [],
+    } as unknown as HostInfo, false)
+    expect(choices().some(h => h.id === 'opencode')).toBe(false)
+    expect(choices(['ask', 'auto']).find(h => h.id === 'opencode')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
+  })
+})

@@ -99,6 +99,7 @@ final class UsageStore {
             case .claude: info.host?.claude
             case .codex: info.host?.codex
             case .gemini: info.host?.antigravity
+            case .opencode: info.host?.opencode
             }
             guard let tool, !tool.version.isEmpty else { continue }
             let profiles: [String?] = [nil] + (harness == .gemini ? [] : (tool.profiles ?? []).map { Optional($0) })

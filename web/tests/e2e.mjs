@@ -54,13 +54,13 @@ git('commit', '-q', '-m', 'first')
 // A stand-in for the registry the machine asks for the newest version of each agent: a newer
 // Codex and Gemini releases are out, Claude Code is current.
 const registry = createHttp((req, res) => {
-  const versions = { '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
+  const versions = { '/opencode-ai/latest': '1.19.7', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
   const version = /^\/manifests\/(linux|darwin)_(amd64|arm64)(_musl)?\.json$/.test(req.url) ? '1.5.25' : versions[req.url]
   if (!version) return res.writeHead(404).end()
   res.end(JSON.stringify({ version }))
 }).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_OPENCODE_VERSION_FILE: join(home, 'opencode-version'), FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:${join(root, 'internal/host/harness/opencode/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -200,12 +200,22 @@ for (const engine of engines) {
     console.log(`  ${allowed ? 'SKIP' : 'FAIL'} ${engine.padEnd(9)} could not start: ${e.message.split('\n').find((l) => l.includes('error while loading')) ?? e.message.split('\n')[0]}`)
     continue
   }
+  if (existsSync(env.FAKE_OPENCODE_VERSION_FILE)) unlinkSync(env.FAKE_OPENCODE_VERSION_FILE)
   if (existsSync(env.FAKE_AGY_VERSION_FILE)) unlinkSync(env.FAKE_AGY_VERSION_FILE)
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
+  const openCodeShots = async (name) => {
+    if (!shots) return
+    const wasDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
+      await shot(`opencode-${name}-${theme}`, { animations: 'disabled' })
+    }
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), wasDark)
+  }
   try {
     if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
     if (checkoutTest) {
@@ -2087,6 +2097,14 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Update Codex' }).click()
     await page.getByText('Codex is up to date').waitFor()
     ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
+    const openCodeUpdate = page.getByRole('button', { name: 'Update OpenCode' })
+    await openCodeUpdate.waitFor()
+    await openCodeShots('machines')
+    await openCodeUpdate.click()
+    await page.getByText('OpenCode updated to 1.19.7').waitFor()
+    await page.reload()
+    await page.getByTestId('version-opencode').filter({ hasText: '1.19.7' }).waitFor()
+    ok('Machines updates OpenCode with its native updater and retains the new version', true)
     const geminiVersion = page.getByTestId('version-antigravity')
     const geminiUpdate = page.getByRole('button', { name: 'Update Gemini' })
     await geminiUpdate.waitFor()
@@ -2916,6 +2934,33 @@ for (const engine of engines) {
     await page.getByTestId('session-status-line').getByRole('button', { name: 'Session details' }).click()
     await page.getByTestId('mcp-servers').getByText('outpost-local', { exact: true }).waitFor()
     ok('Gemini details show the local server the host configured', await page.getByTestId('mcp-servers').getByText('Configured', { exact: true }).first().isVisible())
+
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await chooseAgent(page, 'OpenCode')
+    await permission.selectOption('ask')
+    await page.getByLabel('First prompt').fill('Run pwd')
+    await openCodeShots('new-session')
+    await createSession.click()
+    const allowOnce = page.getByRole('button', { name: 'Allow once', exact: true })
+    await allowOnce.waitFor()
+    await openCodeShots('approval')
+    await allowOnce.click()
+    await page.getByText('done', { exact: true }).last().waitFor()
+    await page.getByPlaceholder('Message OpenCode…').waitFor()
+    ok('a mobile OpenCode session displays its approval and streams the completed reply', true)
+
+    await page.goto(base + '/agents')
+    await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
+    await agentDialog.getByRole('combobox', { name: 'Harness' }).selectOption('opencode')
+    await agentDialog.getByLabel('Name', { exact: true }).fill('OpenCode reviewer')
+    await agentDialog.getByLabel('Job', { exact: true }).fill('Review proposed changes')
+    await agentDialog.getByLabel('Standing prompt').fill('Review the assigned files.')
+    await agentPerm.selectOption('plan')
+    await openCodeShots('agent')
+    await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
+    ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

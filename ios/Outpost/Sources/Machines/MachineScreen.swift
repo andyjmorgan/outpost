@@ -213,6 +213,7 @@ struct MachineDetail: View {
         if let v = model.version("claude") { items.append(SoftwareItem(kind: .claude, version: v, latest: model.newer["claude"])) }
         if let v = model.version("codex") { items.append(SoftwareItem(kind: .codex, version: v, latest: model.newer["codex"])) }
         if let v = model.version("antigravity") { items.append(SoftwareItem(kind: .gemini, version: v, latest: model.newer["antigravity"])) }
+        if let v = model.version("opencode") { items.append(SoftwareItem(kind: .opencode, version: v, latest: model.newer["opencode"])) }
         if let v = model.info?.host?.agentVersion, !v.isEmpty { items.append(SoftwareItem(kind: .agent, version: v)) }
         return items
     }

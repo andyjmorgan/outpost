@@ -93,6 +93,13 @@ export function harnessesOf(info: HostInfo | null, grok: boolean): Harness[] {
       installed: true, supported: true, modes: modesForHarness("antigravity", google?.permissionModes),
     });
   }
+  const openCode = info?.host.opencode;
+  if (openCode?.version && openCode.permissionModes?.length) {
+    agents.push({
+      id: "opencode", name: "OpenCode", version: clean(openCode.version),
+      installed: true, supported: true, modes: modesForHarness("opencode", openCode.permissionModes),
+    });
+  }
   const xai = info?.host.grok;
   if (grok && supportsGrok(info?.host)) {
     agents.push({

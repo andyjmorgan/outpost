@@ -21,12 +21,14 @@ final class NewSessionModel {
     enum Harness: String, CaseIterable, Identifiable {
         case claude, codex
         case gemini = "antigravity"
+        case opencode
         var id: String { rawValue }
         var name: String {
             switch self {
             case .claude: "Claude Code"
             case .codex: "Codex"
             case .gemini: "Gemini"
+            case .opencode: "OpenCode"
             }
         }
         var mark: String {
@@ -34,6 +36,7 @@ final class NewSessionModel {
             case .claude: "HarnessClaude"
             case .codex: "HarnessCodex"
             case .gemini: "HarnessGemini"
+            case .opencode: "HarnessOpenCode"
             }
         }
     }
@@ -233,13 +236,14 @@ final class NewSessionModel {
         case .claude: info?.claude
         case .codex: info?.codex
         case .gemini: info?.antigravity
+        case .opencode: info?.opencode
         }
     }
 
     /// Gemini is offered when the machine advertises ACP permission modes for Antigravity.
     func installed(_ h: Harness) -> Bool {
         guard let tool = tool(h) else { return false }
-        return h != .gemini || !(tool.permissionModes ?? []).isEmpty
+        return (h != .gemini && h != .opencode) || !(tool.permissionModes ?? []).isEmpty
     }
 
     var candidates: [Harness] { Harness.allCases.filter(installed) }
@@ -340,6 +344,7 @@ final class NewSessionModel {
             switch h {
             case .claude: ["five_hour", "seven_day"].contains(limit.id)
             case .codex: true
+            case .opencode: false
             case .gemini: limit.id.hasPrefix("gemini-")
             }
         }

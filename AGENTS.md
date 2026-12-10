@@ -362,6 +362,15 @@ descriptions are the reference for what each tool takes.
 - Server kill switches: `OUTPOST_LOCAL_MCP=off` and `OUTPOST_SIBLING_ACCESS=off`. A self-hosted
   machine points at its own service with `OUTPOST_MCP_URL`.
 
+## OpenCode
+
+The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses `opencode
+--version`; software updates use `opencode upgrade`. For the live tests, put a build of
+`outpost-host` on PATH and run `OUTPOST_LIVE_OPENCODE=1 go test -count=1 ./internal/host/agent
+-run TestLiveOpenCode`. The two smoke tests use a free model, temporary projects and a guarded
+local MCP socket. Record protocol fixtures from the real CLI and omit provider secrets,
+reasoning and identifying session content.
+
 ## iOS app
 
 `ios/` is a native SwiftUI app (iOS 18) generated from `ios/project.yml` with xcodegen; the
