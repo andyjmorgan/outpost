@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -46,5 +47,23 @@ func TestValidSessionID(t *testing.T) {
 		if ValidSessionID(id) != want {
 			t.Errorf("%q: want %v", id, want)
 		}
+	}
+}
+
+func TestHistoryKeepsOnlyTheNewestWhileReplaying(t *testing.T) {
+	h := History{Keep: 3}
+	for i := range 100 {
+		kind := "user_message_chunk"
+		if i%2 == 1 {
+			kind = "agent_message_chunk"
+		}
+		h.Update("s", json.RawMessage(fmt.Sprintf(`{"sessionId":"s","update":{"sessionUpdate":%q,"content":{"type":"text","text":"m%d"}}}`, kind, i)))
+		if len(h.msgs) > 2*3+2 {
+			t.Fatalf("held %d messages", len(h.msgs))
+		}
+	}
+	got := h.Last(3)
+	if len(got) != 3 || got[0].Text != "m97" || got[2].Text != "m99" {
+		t.Fatalf("%+v", got)
 	}
 }

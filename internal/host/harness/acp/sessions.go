@@ -101,7 +101,7 @@ func (s *Sessions) ImportHistory(ctx context.Context, imp session.Importable, li
 			return nil, err
 		}
 	}
-	var h History
+	h := History{Keep: limit + importKeepSlack}
 	err = p.Call("session/load", Object{"sessionId": imp.NativeID, "cwd": imp.Cwd, "mcpServers": []any{}}, nil, func(method string, params json.RawMessage) {
 		if method == "session/update" {
 			h.Update(imp.NativeID, params)
@@ -229,6 +229,9 @@ func ValidSessionID(id string) bool {
 // History is a conversation as session/load replays it: one message per change of speaker.
 type History struct {
 	msgs []session.ImportedMessage
+	// Keep bounds what is held while a long conversation replays: past twice this many
+	// messages, all but the newest Keep (and the one being added to) are let go. 0 keeps all.
+	Keep int
 	// gap: something other than text came since the last chunk (a tool call, the reasoning), so
 	// more text from the same speaker starts a new paragraph.
 	gap bool
@@ -276,12 +279,18 @@ func (h *History) Update(sid string, params json.RawMessage) {
 			m.At = time.UnixMilli(p.Meta.At).UTC()
 		}
 		h.msgs = append(h.msgs, m)
+		if h.Keep > 0 && len(h.msgs) > 2*h.Keep+2 {
+			h.msgs = append(h.msgs[:0], h.msgs[len(h.msgs)-h.Keep-1:]...)
+		}
 	}
 	h.gap = false
 }
 
 // Last is the last limit messages with something in them, oldest first; all of them when limit
 // is not above 0.
+// importKeepSlack allows for messages that turn out empty and are dropped by Last.
+const importKeepSlack = 50
+
 func (h *History) Last(limit int) []session.ImportedMessage {
 	var out []session.ImportedMessage
 	for _, m := range h.msgs {
