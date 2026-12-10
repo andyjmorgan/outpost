@@ -9,6 +9,8 @@ import (
 	"maps"
 	"net/http"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Preferences belong to the account, so they follow a person to every device
@@ -56,8 +58,10 @@ func validPreference(key string, v any) bool {
 		s, _ := v.(string)
 		return s == "ask" || s == "accept-edits" || s == "auto" || s == "full-access"
 	case "defaultHarness":
+		// Any harness a session can run, or the one with the most headroom on the machine. A
+		// default the chosen machine lacks gives way to the most headroom there (docs/contract.md).
 		s, _ := v.(string)
-		return s == "claude" || s == "codex" || s == "lowest-usage"
+		return s == "lowest-usage" || wire.Harness(s).Known()
 	case "followUp":
 		s, _ := v.(string)
 		return s == "steer" || s == "queue"
@@ -134,6 +138,9 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	// One read, change and write, so two changes at once cannot take the same Outpost MCP
 	// revision.
 	refuse := func(text string) error { return &prefRefusal{http.StatusUnprocessableEntity, text} }
+	// Grok is offered as the default agent only to someone the grok switch is on for. Read here,
+	// not in the change, which holds the account's preferences (where its choices are kept).
+	grokOff := patch["defaultHarness"] == string(wire.HarnessGrok) && !s.featureFor(r.Context(), owner, FeatureGrok)
 	saved, ok := changePreferences(w, r, store, owner, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
@@ -150,6 +157,10 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			if _, ok := patch[k]; ok {
 				mcpChanged = true
 			}
+		}
+		// Only a change is refused: a client sending back the whole document it read is not.
+		if grokOff && saved["defaultHarness"] != string(wire.HarnessGrok) {
+			return refuse("Grok is not turned on for this account")
 		}
 		for k, v := range patch {
 			if v == nil {

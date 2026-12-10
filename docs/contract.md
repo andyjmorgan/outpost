@@ -1272,7 +1272,7 @@ Preferences {
   quiet: boolean                                                 // default: true; folds a turn's steps and thinking into one run line
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
-  defaultHarness?: 'claude' | 'codex' | 'lowest-usage'
+  defaultHarness?: Harness | 'lowest-usage'                      // Harness: 'claude' | 'codex' | 'antigravity' | 'grok'
   defaultModel?: { claude?: string, codex?: string, antigravity?: string }
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
@@ -1295,6 +1295,16 @@ turn ends).
 
 `defaultMode` is what the New session dialog starts on. The default is full access (YOLO): the user
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
+
+`defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
+anything else (422). `grok` is accepted only from an account the `grok` switch is on for, unless it
+is already the saved value. Clients offer the harnesses they can start, Grok only with its switch
+on.
+
+The New session dialog starts with the default agent when the chosen machine has it. When it does
+not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the
+dialog behaves as for `lowest-usage` among the agents the machine has. An agent picked in the
+dialog falls back the same way when another machine is chosen.
 
 With `lowest-usage`, the New session dialog compares installed agents on the chosen machine.
 It compares the fullest account-wide window for each Claude and Codex sign-in with the fullest native

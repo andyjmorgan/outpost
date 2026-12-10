@@ -10,12 +10,13 @@ import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
 import { confirmShapes, getPreferences, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
-import { connect, listRelayHosts } from '../outpost/hosts'
+import { connect, listRelayHosts, offeredHarnesses } from '../outpost/hosts'
+import { harnessName } from '../components/HarnessIcon'
 import { applyTidy, RETENTION_DAYS, tidyOf } from '../outpost/tidy'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
-import { Feature, featureOptions, setFeatureOption, type FeatureOption } from '../features'
+import { Feature, featureOptions, setFeatureOption, useFeature, type FeatureOption } from '../features'
 import { allowDesktopNotices, isDesktop } from '../desktop'
 import { desktopNoticesOn, setDesktopNotices } from '../session/desktopNotice'
 
@@ -35,11 +36,21 @@ async function applyRetentionEverywhere() {
   await Promise.allSettled(hosts.filter((h) => h.online).map(async (h) => applyTidy(await connect(h.hostId), want)))
 }
 
-const AGENTS: [NonNullable<Preferences['defaultHarness']>, string][] = [
-  ['claude', 'Claude Code'],
-  ['codex', 'Codex'],
-  ['lowest-usage', 'Most headroom'],
-]
+type DefaultAgent = NonNullable<Preferences['defaultHarness']>
+
+/** What the default agent may be: every harness offered for new work, then the most headroom. */
+export function agentOptions(grok: boolean): [DefaultAgent, string][] {
+  return [...offeredHarnesses(grok).map((h): [DefaultAgent, string] => [h, harnessName(h)]), ['lowest-usage', 'Most headroom']]
+}
+
+/**
+ * The default agent as shown: what was saved, or nothing saved is Claude Code. One no longer
+ * offered (Grok with its switch off) shows as the most headroom, which is what new sessions get.
+ */
+export function shownAgent(saved: Preferences['defaultHarness'], options: [DefaultAgent, string][]): DefaultAgent {
+  const agent = saved ?? 'claude'
+  return options.some(([id]) => id === agent) ? agent : 'lowest-usage'
+}
 
 function Toggle({ on, onChange, title, hint }: { on: boolean; onChange: (on: boolean) => void; title: string; hint?: string }) {
   return (
@@ -175,6 +186,9 @@ export function PreferencesPage() {
   }
   const account = me()
   const prefs = usePreferences()
+  const grokOffered = useFeature('grok')
+  const agents = agentOptions(grokOffered)
+  const agent = shownAgent(prefs.defaultHarness, agents)
   const mode = useTheme()
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))
   // A link from a refusal (/preferences#device-security) opens at that setting, once its
@@ -243,8 +257,8 @@ export function PreferencesPage() {
           <Row label="Permissions">
             <Pick label="Default permissions" value={prefs.defaultMode} onChange={(v) => save({ defaultMode: v as Preferences['defaultMode'] })} options={MODES} />
           </Row>
-          <Row label="Agent" hint={prefs.defaultHarness === 'lowest-usage' && 'Optimize subscription usage.'}>
-            <Pick label="Default agent" value={prefs.defaultHarness ?? 'claude'} onChange={(v) => save({ defaultHarness: v as Preferences['defaultHarness'] })} options={AGENTS} />
+          <Row label="Agent" hint={agent === 'lowest-usage' && 'Optimize subscription usage.'}>
+            <Pick label="Default agent" value={agent} onChange={(v) => save({ defaultHarness: v as DefaultAgent })} options={agents} />
           </Row>
         </div>
       </FormSection>

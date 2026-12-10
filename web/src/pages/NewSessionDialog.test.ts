@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GITHUB_CAPABILITY } from '../outpost/github'
 import type { HostInfo } from '../outpost/hosts'
-import { canOfferGitHub, defaultSessionBranch, harnessesOf, validBranch, worktreePath } from './NewSessionDialog'
+import { agentFor, canOfferGitHub, defaultSessionBranch, harnessesOf, validBranch, worktreePath } from './NewSessionDialog'
 
 describe('NewSessionDialog branch defaults', () => {
   it('uses an agent-neutral outpost/ prefix and places the leaf in .claude/worktrees', () => {
@@ -55,5 +55,34 @@ describe('harnessesOf', () => {
     expect(ids(machine({ version: '2.0.3' }), true)).toEqual(['claude', 'codex'])
     expect(ids(machine(), true)).toEqual(['claude', 'codex'])
     expect(ids(null, true)).toEqual(['claude', 'codex'])
+  })
+})
+
+describe('agentFor', () => {
+  const both = ['claude', 'codex'] as const
+  const all = ['claude', 'codex', 'antigravity', 'grok'] as const
+
+  it('starts with the default agent where the machine offers it, Claude Code when there is none', () => {
+    expect(agentFor(undefined, 'antigravity', all)).toBe('antigravity')
+    expect(agentFor(undefined, 'grok', all)).toBe('grok')
+    expect(agentFor(undefined, 'codex', both)).toBe('codex')
+    expect(agentFor(undefined, undefined, both)).toBe('claude')
+    expect(agentFor(undefined, 'lowest-usage', both)).toBe('lowest-usage')
+  })
+
+  it('takes the most headroom on a machine without the default agent', () => {
+    expect(agentFor(undefined, 'antigravity', both)).toBe('lowest-usage')
+    expect(agentFor(undefined, 'grok', both)).toBe('lowest-usage')
+    expect(agentFor(undefined, 'codex', ['claude'])).toBe('lowest-usage')
+    expect(agentFor(undefined, undefined, ['codex'])).toBe('lowest-usage')
+    // Before the machine answers, or with nothing installed, there is nothing to choose.
+    expect(agentFor(undefined, 'antigravity', [])).toBe('lowest-usage')
+  })
+
+  it('keeps a pick the machine offers, and otherwise falls back as the default would', () => {
+    expect(agentFor('codex', 'antigravity', both)).toBe('codex')
+    expect(agentFor('antigravity', 'codex', both)).toBe('codex')
+    expect(agentFor('grok', 'antigravity', both)).toBe('lowest-usage')
+    expect(agentFor('grok', 'lowest-usage', both)).toBe('lowest-usage')
   })
 })
