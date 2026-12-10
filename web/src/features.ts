@@ -13,7 +13,7 @@ import { api, hasSession } from './auth'
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
 // file_actions: rename, delete, upload and download in a machine's file browser (Labs).
-export type FeatureName = 'file_actions' | 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
+export type FeatureName = 'file_actions' | 'github' | 'grok' | 'opencode' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

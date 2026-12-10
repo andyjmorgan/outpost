@@ -15,10 +15,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/andyjmorgan/outpost/internal/host/agent"
+	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
+	"github.com/andyjmorgan/outpost/internal/server"
 )
 
 // goldenDuration is a run-dependent "in N minutes" phrase some answers carry.
@@ -67,7 +70,9 @@ func TestMCPGolden(t *testing.T) {
 	cli, err := filepath.Abs("../host/harness/opencode/testdata/fakecli/opencode")
 	must(t, err)
 	must(t, os.Symlink(cli, filepath.Join(fakeBin, "opencode")))
-	r := start(t)
+	r := start(t, func(_ *agent.Agent, _ *conn.Client, srv *server.Server) {
+		srv.Features = server.Features{server.FeatureOpenCode: true}
+	})
 	g := newGolden(t, r)
 	browser := r.signIn()
 	keys, err := mcpserver.NewKeys(make([]byte, 32))

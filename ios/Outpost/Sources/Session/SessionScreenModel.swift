@@ -40,7 +40,7 @@ final class SessionScreenModel {
     private(set) var capabilities: Set<String> = []
     private(set) var antigravityModes: [SessionMode]?
     private(set) var grokModes: [SessionMode]?
-    private(set) var opencodeModes: [SessionMode]?
+    private(set) var openCodeModes: [SessionMode]?
     private(set) var answering: Set<String> = []
     var error: String?
     var commit: CommitRef?
@@ -115,7 +115,7 @@ final class SessionScreenModel {
         switch harness {
         case "antigravity": antigravityModes
         case "grok": grokModes
-        case "opencode": opencodeModes
+        case "opencode": openCodeModes
         default: nil
         }
     }
@@ -189,7 +189,7 @@ final class SessionScreenModel {
             capabilities = Set(info.host?.capabilities ?? [])
             antigravityModes = info.host?.antigravity?.permissionModes
             grokModes = info.host?.grok?.permissionModes
-            opencodeModes = info.host?.opencode?.permissionModes
+            openCodeModes = info.host?.opencode?.permissionModes
             attached = conn
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))

@@ -19,7 +19,7 @@ struct PreferencesScreen: View {
     }
 
     var body: some View {
-        PreferencesContent(preferences: app.preferences, mcp: mcp, toasts: app.toasts,
+        PreferencesContent(preferences: app.preferences, mcp: mcp, toasts: app.toasts, openCodeOn: app.transport.openCodeOn,
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
@@ -74,6 +74,7 @@ struct PreferencesContent<Developer: View>: View {
     let preferences: AccountPreferences
     let mcp: MCPAccess
     let toasts: ToastCenter
+    var openCodeOn = false
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
     var account: AnyView?
     var integrations: AnyView?
@@ -100,9 +101,10 @@ struct PreferencesContent<Developer: View>: View {
                     PickRow(label: "Permissions", selection: binding(\.defaultMode, key: "defaultMode") { .string($0) },
                             options: PreferenceOptions.modes, tint: preferences.defaultMode == "full-access" ? c.danger : nil)
                     let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
-                    let shown = PreferenceOptions.shownAgent(preferences.defaultHarness)
+                    let options = PreferenceOptions.agents(openCodeOn: openCodeOn)
+                    let shown = PreferenceOptions.shownAgent(preferences.defaultHarness, options: options)
                     PickRow(label: "Agent", hint: shown == "lowest-usage" ? "Optimize subscription usage." : nil,
-                            selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: PreferenceOptions.agents)
+                            selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: options)
                 }
             }
             OPFormSection(title: "Conversations") {
@@ -156,12 +158,14 @@ enum PreferenceOptions {
     static let modes = [("full-access", "Full access"), ("auto", "Auto"), ("accept-edits", "Accept edits"), ("ask", "Ask")]
     /// Every agent this app can start, then the most headroom. Harness is the one list: a harness
     /// added there is offered here too.
-    static let agents: [(String, String)] = Harness.allCases.map { ($0.rawValue, $0.displayName) } + [("lowest-usage", "Most headroom")]
+    static func agents(openCodeOn: Bool) -> [(String, String)] {
+        Harness.allCases.filter { $0 != .opencode || openCodeOn }.map { ($0.rawValue, $0.displayName) } + [("lowest-usage", "Most headroom")]
+    }
 
     /// The default agent as shown. One this app cannot start (Grok, saved on the web) shows as
     /// the most headroom, which is what a new session here gets.
-    static func shownAgent(_ saved: String) -> String {
-        agents.contains { $0.0 == saved } ? saved : "lowest-usage"
+    static func shownAgent(_ saved: String, options: [(String, String)]) -> String {
+        options.contains { $0.0 == saved } ? saved : "lowest-usage"
     }
 }
 

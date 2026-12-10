@@ -117,6 +117,7 @@ final class AppModel {
     }
 
     func refreshFeatures() async {
+        await transport.refreshHarnessFeatures()
         if let features = try? await transport.relay.features() { grok = features["grok"] == true }
     }
 

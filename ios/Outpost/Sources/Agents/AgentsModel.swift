@@ -10,6 +10,7 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     var geminiModes: [SessionMode]? = nil
     var grok = false
     var grokModes: [SessionMode]? = nil
+    var openCodeModes: [SessionMode]? = nil
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -100,6 +101,7 @@ struct AgentListItem: Identifiable, Hashable {
     var geminiModes: [SessionMode]? = nil
     var grok = false
     var grokModes: [SessionMode]? = nil
+    var openCodeModes: [SessionMode]? = nil
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -138,6 +140,7 @@ struct AgentListItem: Identifiable, Hashable {
         geminiModes = host?.geminiModes
         grok = host?.grok ?? false
         grokModes = host?.grokModes
+        openCodeModes = host?.openCodeModes
     }
 }
 
@@ -249,7 +252,7 @@ final class AgentEditorModel: Identifiable {
         id = item.sessionId
         creating = false
         machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
-                                  grok: item.grok, grokModes: item.grokModes)]
+                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -286,7 +289,10 @@ final class AgentEditorModel: Identifiable {
 
     private var offersGrok: Bool { machine?.grok == true }
 
-    var harnesses: [String] { ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + (offersGrok ? ["grok"] : []) }
+    var harnesses: [String] {
+        ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + (offersGrok ? ["grok"] : [])
+            + ((machine?.openCodeModes?.isEmpty == false) ? ["opencode"] : [])
+    }
 
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
@@ -305,7 +311,7 @@ final class AgentEditorModel: Identifiable {
 
     private var offeredPermissions: [PermissionMode] {
         PermissionMode.allCases.filter {
-            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
+            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .opencode ? machine?.openCodeModes : harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
         }
     }
 

@@ -213,7 +213,8 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		{"empty prompt", func(i *mcptools.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
 		{"bad permissions", func(i *mcptools.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
 		{"no such agent", func(i *mcptools.SessionStartInput) { i.Agent = "gemini" }, "claude, codex, antigravity, grok or opencode"},
-		// The server's Grok switch is off here.
+		// Both optional harnesses are disabled.
+		{"opencode switched off", func(i *mcptools.SessionStartInput) { i.Agent = "opencode" }, "OpenCode is not turned on"},
 		{"grok switched off", func(i *mcptools.SessionStartInput) { i.Agent = "grok" }, "Grok is not turned on"},
 		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
@@ -226,6 +227,9 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 				t.Fatalf("got %q, want %q", msg, tc.want)
 			}
 		})
+	}
+	if msg := toolError(t, r.ctx, cs, "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Helper", Job: "Tests", Harness: "opencode", Prompt: "Test"}); !strings.Contains(msg, "OpenCode is not turned on") {
+		t.Fatal(msg)
 	}
 	if sessions := callTool[mcptools.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{}); len(sessions.Sessions) != 0 {
 		t.Fatal("invalid options started a session")

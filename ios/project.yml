@@ -46,3 +46,21 @@ targets:
         Debug:
           INFOPLIST_FILE: Outpost/Debug-Info.plist
           GENERATE_INFOPLIST_FILE: YES
+  OutpostTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [OutpostTests]
+    dependencies:
+      - target: Outpost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+schemes:
+  Outpost:
+    build:
+      targets:
+        Outpost: all
+    test:
+      targets: [OutpostTests]

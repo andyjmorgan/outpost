@@ -22,6 +22,7 @@ final class NewSessionModel {
         case claude, codex
         case gemini = "antigravity"
         case grok
+        case opencode
         var id: String { rawValue }
         var name: String {
             switch self {
@@ -29,6 +30,7 @@ final class NewSessionModel {
             case .codex: "Codex"
             case .gemini: "Gemini"
             case .grok: "Grok"
+            case .opencode: "OpenCode"
             }
         }
         var mark: String {
@@ -37,6 +39,7 @@ final class NewSessionModel {
             case .codex: "HarnessCodex"
             case .gemini: "HarnessGemini"
             case .grok: "HarnessGrok"
+            case .opencode: "HarnessOpenCode"
             }
         }
     }
@@ -237,12 +240,17 @@ final class NewSessionModel {
         case .codex: info?.codex
         case .gemini: info?.antigravity
         case .grok: app.grok ? info?.grok : nil
+        case .opencode: info?.opencode
         }
     }
 
-    /// Gemini and Grok are offered when the machine advertises permission modes for them.
+    var offeredHarnesses: [Harness] {
+        Harness.allCases.filter { $0 != .opencode || app.transport.openCodeOn }
+    }
+
+    /// Gemini, Grok and OpenCode are offered when the machine advertises permission modes for them.
     func installed(_ h: Harness) -> Bool {
-        guard let tool = tool(h) else { return false }
+        guard offeredHarnesses.contains(h), let tool = tool(h) else { return false }
         return h == .claude || h == .codex || !(tool.permissionModes ?? []).isEmpty
     }
 
@@ -286,7 +294,7 @@ final class NewSessionModel {
     }
 
     private var selection: Choice? {
-        if let picked { return picked }
+        if let picked, installed(picked.harness) { return picked }
         guard preferencesLoaded else { return nil }
         if let preferred { return Choice(harness: preferred) }
         let available = choices
@@ -344,6 +352,7 @@ final class NewSessionModel {
             switch h {
             case .claude: ["five_hour", "seven_day"].contains(limit.id)
             case .codex: true
+            case .opencode: false
             case .gemini: limit.id.hasPrefix("gemini-")
             case .grok: true
             }
@@ -540,7 +549,7 @@ final class NewSessionModel {
     var locked: Bool { busy || unanswered != nil }
 
     var canCreate: Bool {
-        if unanswered != nil { return !busy }
+        if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) }
         let place = fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
             : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
