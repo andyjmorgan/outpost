@@ -163,10 +163,18 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"and accept_session lets it do the like for the rest of the session without asking. So answer only as the user has told you to, for this request; " +
 			"show them what is asked (session_read's waitingOn) and ask when they have not said. Declining is always safe. " +
 			"The answer is recorded as given through this connection, not by the user directly. The first answer wins: if someone answered already, you are told what was decided."}, s.sessionAnswer)
-	tool(s, srv, place, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
-		Description: "Send a coding session a message, as the user would type it: the next instruction, or a correction while it works. Needs steer access. " +
-			"The agent acts on it on the user's machine with whatever permissions the session has, so send what the user asked you to say. " +
-			"While the session is working the message is queued, or steers the turn under way where the agent supports that."}, s.sessionSend)
+	if place == Device {
+		tool(s, srv, place, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
+			Description: "Send a coding session a message from this session. Outpost delivers it as an agent-message naming this session, so the recipient can tell it from the user. " +
+				"Set reply to ask for one outcome back, sent later with session_send to the machine and session on the block. Leave reply unset and the recipient does not answer. Needs steer access. " +
+				"While the session is working the message is queued, or steers the turn under way where the agent supports that."}, s.deviceSessionSend)
+	} else {
+		tool(s, srv, place, &mcp.Tool{Name: "session_send", Title: "Send a session a message", Annotations: acts(false),
+			Description: "Send a coding session a message. Outpost delivers it as an agent-message from MCP, so the recipient can tell it from the user. " +
+				"Pass from to name the caller. A reply is not supported. Needs steer access. " +
+				"The agent acts on it on the user's machine with whatever permissions the session has, so send what the user asked you to say. " +
+				"While the session is working the message is queued, or steers the turn under way where the agent supports that."}, s.sessionSend)
+	}
 	tool(s, srv, place, &mcp.Tool{Name: "session_stop", Title: "Stop a session's turn", Annotations: acts(false),
 		Description: "Stop what a session is doing now, as the Stop button does. Needs steer access. The session stays, with everything done so far; nothing is undone."}, s.sessionStop)
 	tool(s, srv, place, &mcp.Tool{Name: "session_complete", Title: "Mark a session complete", Annotations: acts(false),
@@ -805,18 +813,70 @@ func (s *Tools) sessionAnswer(ctx context.Context, req *mcp.CallToolRequest, in 
 		"requestId": in.Request, "decision": in.Decision, "answers": in.Answers, "feedback": in.Note, "via": s.Via})
 }
 
-// SessionSendInput is session_send's request.
+// SessionSendInput is session_send on the public MCP service. A reply is not accepted there.
 type SessionSendInput struct {
 	Machine string `json:"machine" jsonschema:"the machine id (or name) the session is on"`
 	Session string `json:"session" jsonschema:"the session id"`
-	Text    string `json:"text" jsonschema:"the message, in the user's words"`
+	Text    string `json:"text" jsonschema:"the message"`
+	From    string `json:"from,omitempty" jsonschema:"optional name of the caller, shown with the message"`
+}
+
+// deviceSessionSendInput is session_send on outpost-local, where the caller is this session.
+type deviceSessionSendInput struct {
+	Machine string `json:"machine" jsonschema:"the machine id (or name) the session is on"`
+	Session string `json:"session" jsonschema:"the session id"`
+	Text    string `json:"text" jsonschema:"the message"`
+	Reply   bool   `json:"reply,omitempty" jsonschema:"ask for one outcome back; otherwise the recipient does not answer"`
 }
 
 func (s *Tools) sessionSend(ctx context.Context, req *mcp.CallToolRequest, in SessionSendInput) (*mcp.CallToolResult, SessionRead, error) {
 	if strings.TrimSpace(in.Text) == "" {
 		return nil, SessionRead{}, errors.New("a message needs text")
 	}
-	return s.steer(ctx, req, in.Machine, in.Session, "turn.send", map[string]any{"messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12)), "text": in.Text})
+	text := agentMessage(agentNote{From: cleanName(in.From), Source: "mcp"}, in.Text)
+	return s.steer(ctx, req, in.Machine, in.Session, "turn.send", map[string]any{"messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12)), "text": text})
+}
+
+func (s *Tools) deviceSessionSend(ctx context.Context, req *mcp.CallToolRequest, in deviceSessionSendInput) (*mcp.CallToolResult, SessionRead, error) {
+	if strings.TrimSpace(in.Text) == "" {
+		return nil, SessionRead{}, errors.New("a message needs text")
+	}
+	text := in.Text
+	if u, err := s.b.Caller(req); err == nil {
+		if from, machine, session, ok := s.localSender(ctx, u); ok {
+			text = agentMessage(agentNote{From: from, Session: session, Machine: machine, Reply: in.Reply}, in.Text)
+		}
+	}
+	return s.steer(ctx, req, in.Machine, in.Session, "turn.send", map[string]any{"messageId": "msg-mcp-" + hex.EncodeToString(randomBytes(12)), "text": text})
+}
+
+// localSender is the attributed outpost-local session, when this call has one. The name is that
+// session's title. A lookup that fails still returns the session and machine, so the message
+// can name where a reply goes.
+func (s *Tools) localSender(ctx context.Context, u Caller) (from, machine, session string, ok bool) {
+	if s.LocalTarget == nil {
+		return
+	}
+	id, session, ok := s.LocalTarget()
+	if !ok || id == "" || session == "" {
+		return "", "", "", false
+	}
+	machine = id
+	ctx, cancel := context.WithTimeout(ctx, perHost)
+	defer cancel()
+	c, h, _, err := s.reachGated(ctx, u, id)
+	if h.Name != "" {
+		machine = h.Name
+	}
+	if c == nil || err != nil {
+		return "", machine, session, true
+	}
+	defer c.Close()
+	var recent wire.SessionRecent
+	if err := c.Call(ctx, wire.MethodSessionRecent, wire.SessionRecentParams{SessionID: session, Limit: wire.Ptr(int64(1))}, &recent); err != nil {
+		return "", machine, session, true
+	}
+	return cleanName(wire.Val(recent.Session.Title, "")), machine, session, true
 }
 
 // SessionStopInput is session_stop's request.

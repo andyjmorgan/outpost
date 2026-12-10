@@ -88,9 +88,11 @@ sequenceDiagram
 const SHAPES: { title: string; note: string; items: Item[] }[] = [
   {
     title: 'Your messages',
-    note: 'user_message: sent, sent while a turn was running, queued behind one, and with images.',
+    note: 'user_message: sent, sent while a turn was running, queued behind one, with images, from another agent, and from MCP.',
     items: [
       item('user_message', 'completed', { text: 'Why does the handshake fail on Safari?', images: [], intent: 'turn' }),
+      item('user_message', 'completed', { text: '<agent-message from="DevOps" session="ses_0194a7c2e81b" machine="studio-mac" reply="yes">\n0.9.4 is green on attic. The console notes are the only thing left.\n</agent-message>', images: [], intent: 'turn' }),
+      item('user_message', 'completed', { text: '<agent-message from="Claude" source="mcp">\nHold the public site until the notes mention the wake block.\n</agent-message>', images: [], intent: 'turn' }),
       item('user_message', 'completed', { text: 'Also check the keystore while you are in there.', images: [], intent: 'steer' }),
       item('user_message', 'completed', { text: 'Then run the tests.', images: [], intent: 'queued' }),
       item('user_message', 'completed', { text: 'This is what I see.', images: ['a', 'b'], intent: 'turn' }),
