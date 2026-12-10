@@ -28,7 +28,7 @@ func lsof(path string, lockOnly bool) (bool, error) {
 	if err != nil {
 		return false, ErrUnsupported
 	}
-	out, err := exec.Command(bin, "-F", "pl", "--", path).Output()
+	out, err := exec.Command(bin, "-F", "pfl", "--", path).Output()
 	if err != nil {
 		// lsof exits 1 when nothing has the file open.
 		var exit *exec.ExitError

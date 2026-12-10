@@ -15,7 +15,7 @@ import { chatPath, refusal } from '../outpost/sessions'
 import { cn, relativeTime, tilde } from '../lib'
 import { harnessesOf } from './NewSessionDialog'
 import { resolveMode } from '../session/modes'
-import { usePreferences } from '../preferences'
+import { loadPreferences, usePreferences } from '../preferences'
 
 /** Picks a closed conversation a harness had on this machine and imports or forks it. */
 export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
@@ -30,6 +30,16 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
   const choices = useMemo(() => harnessesOf(info, grok).filter((h) => h.installed && h.supported), [info, grok])
   const offered = useMemo(() => choices.map((h) => h.id), [choices])
   const { defaultMode } = usePreferences()
+  // The saved default permissions must be in before anything is imported: until then the
+  // default is full access, more than the account may have chosen.
+  const [preferencesReady, setPreferencesReady] = useState(false)
+  useEffect(() => {
+    let current = true
+    void loadPreferences().then(() => current && setPreferencesReady(true))
+    return () => {
+      current = false
+    }
+  }, [])
   // An unanswered import, kept so trying again repeats it under the same ids.
   const attempt = useRef<ImportAttempt>(undefined)
   const [list, setList] = useState<ImportableList>({ search: '', loading: false })
@@ -48,7 +58,7 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
   const harness = list.harness
 
   const run = async (fork: boolean) => {
-    if (!chosen || !harness || busy) return
+    if (!chosen || !harness || busy || !preferencesReady) return
     setBusy(fork ? 'fork' : 'import')
     setError(undefined)
     // The account's default permissions, as New session uses them: never more than asked for.
@@ -116,11 +126,11 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
           <Button variant="outline" disabled={!!busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="secondary" disabled={!chosen || !!busy} onClick={() => void run(true)}>
+          <Button variant="secondary" disabled={!chosen || !!busy || !preferencesReady} onClick={() => void run(true)}>
             {busy === 'fork' && <LoaderCircle className="animate-spin" />}
             Fork
           </Button>
-          <Button variant="primary" disabled={!chosen || !!busy} onClick={() => void run(false)}>
+          <Button variant="primary" disabled={!chosen || !!busy || !preferencesReady} onClick={() => void run(false)}>
             {busy === 'import' && <LoaderCircle className="animate-spin" />}
             Import
           </Button>
