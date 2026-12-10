@@ -355,6 +355,18 @@ type FilesRemoveResult struct {
 	Path    string `json:"path"`
 }
 
+type FilesRenameParams struct {
+	AllowOutsideHome *bool `json:"allowOutsideHome,omitempty"`
+	// The new name: one name, without a folder.
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type FilesRenameResult struct {
+	Path string `json:"path"`
+	To   string `json:"to"`
+}
+
 type FilesRealpathResult struct {
 	Exists bool   `json:"exists"`
 	Path   string `json:"path"`

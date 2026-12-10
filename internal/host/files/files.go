@@ -42,6 +42,7 @@ func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodFilesWrite, rpc.Typed(s.Write), false)
 	r.Handle(wire.MethodFilesMkdir, rpc.Typed(s.Mkdir), false)
 	r.Handle(wire.MethodFilesRemove, rpc.Typed(s.Remove), false)
+	r.Handle(wire.MethodFilesRename, rpc.Typed(s.Rename), false)
 	r.Handle(wire.MethodFilesRealpath, rpc.Typed(s.Realpath), false)
 	r.Handle(wire.MethodFilesPull, rpc.Typed(s.Pull), false)
 	r.Handle(wire.MethodFilesPush, rpc.Typed(s.Push), false)
@@ -253,6 +254,49 @@ func (s *Service) Remove(_ *rpc.Call, p *wire.FilesRemoveParams) (wire.FilesRemo
 	return wire.FilesRemoveResult{Path: path, Existed: true}, nil
 }
 
+// Rename answers files.rename: give a file or folder a new name in the same folder. An existing
+// name is refused rather than replaced (os.Rename would replace a file on Windows and Unix alike).
+func (s *Service) Rename(_ *rpc.Call, p *wire.FilesRenameParams) (wire.FilesRenameResult, error) {
+	path, err := s.path(p.Path, p.AllowOutsideHome)
+	if err != nil {
+		return wire.FilesRenameResult{}, err
+	}
+	name := p.Name
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		return wire.FilesRenameResult{}, wire.Errorf(wire.CodeBadParams, "a new name is one name, without a folder: %q", name)
+	}
+	dir := filepath.Dir(path)
+	if path == s.Fence.Home || path == "/" || path == dir {
+		return wire.FilesRenameResult{}, wire.Errorf(wire.CodeBadParams, "refusing to rename %s", path)
+	}
+	// Renaming a folder that holds the agent's state directory would move that too.
+	if err := s.Fence.Encloses(path); err != nil {
+		return wire.FilesRenameResult{}, err
+	}
+	to, err := s.path(filepath.Join(dir, name), p.AllowOutsideHome)
+	if err != nil {
+		return wire.FilesRenameResult{}, err
+	}
+	if _, err := os.Lstat(path); err != nil {
+		return wire.FilesRenameResult{}, osError(err, path)
+	}
+	if to == path {
+		return wire.FilesRenameResult{Path: path, To: to}, nil
+	}
+	// A name differing only in case is the same entry on a case-insensitive disk: rename it.
+	if st, err := os.Lstat(to); err == nil {
+		if from, _ := os.Lstat(path); from == nil || !os.SameFile(st, from) {
+			return wire.FilesRenameResult{}, wire.Errorf(wire.CodeConflict, "already exists: %s", to)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return wire.FilesRenameResult{}, osError(err, to)
+	}
+	if err := os.Rename(path, to); err != nil {
+		return wire.FilesRenameResult{}, osError(err, path)
+	}
+	return wire.FilesRenameResult{Path: path, To: to}, nil
+}
+
 // Realpath answers files.realpath; a missing path resolves as far as it exists.
 func (s *Service) Realpath(_ *rpc.Call, p *wire.FilesPathParams) (wire.FilesRealpathResult, error) {
 	path, err := s.path(p.Path, p.AllowOutsideHome)
@@ -271,6 +315,10 @@ func (s *Service) Pull(c *rpc.Call, p *wire.FilesPullParams) (wire.FilesPullResu
 	path, err := s.path(p.Path, p.AllowOutsideHome)
 	if err != nil {
 		return wire.FilesPullResult{}, err
+	}
+	// Only an ordinary file is pulled. Opening a pipe or a device can block for ever, or never end.
+	if st, err := os.Stat(path); err == nil && !st.IsDir() && !st.Mode().IsRegular() {
+		return wire.FilesPullResult{}, wire.Errorf(wire.CodeBadParams, "not an ordinary file: %s", path)
 	}
 	f, err := os.Open(path)
 	if err != nil {

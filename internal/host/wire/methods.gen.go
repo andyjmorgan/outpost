@@ -53,6 +53,8 @@ const (
 	MethodFilesMkdir = "files.mkdir"
 	// MethodFilesRemove: Remove a file, or a directory (recursive: true for a non-empty one). The home directory itself is refused.
 	MethodFilesRemove = "files.remove"
+	// MethodFilesRename: Give a file or folder a new name in the same folder. An existing name is refused (409), never replaced. The home directory itself is refused.
+	MethodFilesRename = "files.rename"
 	// MethodFilesRealpath: The canonical path (symlinks resolved).
 	MethodFilesRealpath = "files.realpath"
 	// MethodFilesPull: Stream a file to the client on a new channel; the result carries its size and sha256 (computed before streaming).
@@ -256,6 +258,7 @@ var Methods = []MethodInfo{
 	{Name: MethodFilesWrite, Direction: "plane", Notification: false},
 	{Name: MethodFilesMkdir, Direction: "plane", Notification: false},
 	{Name: MethodFilesRemove, Direction: "plane", Notification: false},
+	{Name: MethodFilesRename, Direction: "plane", Notification: false},
 	{Name: MethodFilesRealpath, Direction: "plane", Notification: false},
 	{Name: MethodFilesPull, Direction: "plane", Notification: false},
 	{Name: MethodFilesPush, Direction: "plane", Notification: false},

@@ -2248,6 +2248,66 @@ public struct FilesRemoveResult: Codable, Hashable, Sendable {
     }
 }
 
+public struct FilesRenameParams: Codable, Hashable, Sendable {
+    public var path: String
+    /// The new name: one name, without a folder.
+    public var name: String
+    public var allowOutsideHome: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case path
+        case name
+        case allowOutsideHome
+    }
+
+    public init(path: String, name: String, allowOutsideHome: Bool? = nil) {
+        self.path = path
+        self.name = name
+        self.allowOutsideHome = allowOutsideHome
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.path = try c.decode(String.self, forKey: .path)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.allowOutsideHome = try c.decodeIfPresent(Bool.self, forKey: .allowOutsideHome)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(path, forKey: .path)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(allowOutsideHome, forKey: .allowOutsideHome)
+    }
+}
+
+public struct FilesRenameResult: Codable, Hashable, Sendable {
+    public var path: String
+    public var to: String
+
+    enum CodingKeys: String, CodingKey {
+        case path
+        case to
+    }
+
+    public init(path: String, to: String) {
+        self.path = path
+        self.to = to
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.path = try c.decode(String.self, forKey: .path)
+        self.to = try c.decode(String.self, forKey: .to)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(path, forKey: .path)
+        try c.encode(to, forKey: .to)
+    }
+}
+
 public struct FilesRealpathResult: Codable, Hashable, Sendable {
     public var path: String
     public var exists: Bool

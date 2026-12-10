@@ -233,6 +233,16 @@
       "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "files.rename",
+      "summary": "Give a file or folder a new name in the same folder. An existing name is refused (409), never replaced. The home directory itself is refused.",
+      "x-direction": "plane",
+      "x-scope": "files",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/FilesRenameParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/FilesRenameResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "files.realpath",
       "summary": "The canonical path (symlinks resolved).",
       "x-direction": "plane",
@@ -1555,6 +1565,25 @@
           "existed": { "type": "boolean" }
         },
         "required": ["path", "existed"],
+        "additionalProperties": false
+      },
+      "FilesRenameParams": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string", "description": "The new name: one name, without a folder." },
+          "allowOutsideHome": { "type": "boolean" }
+        },
+        "required": ["path", "name"],
+        "additionalProperties": false
+      },
+      "FilesRenameResult": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "to": { "type": "string" }
+        },
+        "required": ["path", "to"],
         "additionalProperties": false
       },
       "FilesRealpathResult": {

@@ -35,6 +35,20 @@ export async function openExternal(url: string): Promise<void> {
   if (!res.ok) throw new Error(`the app answered ${res.status}`)
 }
 
+/**
+ * Saves a file through the app's own save dialog: the web view saves no downloads of its own
+ * on macOS. Resolves false when the person cancelled.
+ */
+export async function saveFile(name: string, bytes: Uint8Array): Promise<boolean> {
+  const res = await fetch(`/desktop/save?name=${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: { ...HEADER, 'Content-Type': 'application/octet-stream' },
+    body: bytes as BodyInit,
+  })
+  if (!res.ok) throw new Error((await res.text()).trim() || `the app answered ${res.status}`)
+  return ((await res.json()) as { saved: boolean }).saved
+}
+
 /** Opens a web page a link points at in the system browser. */
 export async function openLink(url: string): Promise<void> {
   const res = await fetch('/desktop/open-link', {

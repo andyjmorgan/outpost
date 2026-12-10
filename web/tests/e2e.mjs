@@ -107,7 +107,7 @@ const procs = [
   spawn(join(root, 'bin/outpost-web'), ['--addr', `127.0.0.1:${webPort}`, '--web', join(root, 'web/dist')], { stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' }),
 ]
 function startServer() {
-  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
+  return spawn(join(root, 'bin/outpost'), ['--dev', '--addr', `127.0.0.1:${port}`], { env: { ...process.env, OUTPOST_FEATURE_MACHINE_LEVELS: 'true', OUTPOST_FEATURE_FILE_ACTIONS: 'true' }, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
 }
 await new Promise((r) => setTimeout(r, 400))
 const startAgent = () => spawn(join(root, 'bin/outpost-host'), ['run', '--insecure-no-auth', '--hub', `ws://127.0.0.1:${port}/api/v1/hosts/connect`, '--no-login-env'], { env, stdio: process.env.E2E_LOGS ? 'inherit' : 'ignore' })
@@ -2116,6 +2116,49 @@ for (const engine of engines) {
     await page.getByRole('treeitem', { name: 'package.json', exact: true }).click()
     await page.locator('[data-testid="file-preview"][data-view="json"]').waitFor()
     ok('a JSON file is shown as a tree', /name:\s*"demo"/.test(await page.getByTestId('file-preview').innerText()) && (await page.getByTestId('file-preview').locator('details').count()) >= 2)
+
+    // Upload, download, rename and delete, in a folder of their own (file_actions is on).
+    const filesBox = join(home, 'files-e2e')
+    mkdirSync(join(filesBox, 'sub'), { recursive: true })
+    writeFileSync(join(filesBox, 'keep.txt'), 'old')
+    writeFileSync(join(filesBox, 'sub', 'inner.txt'), 'x')
+    const until = async (check, what) => {
+      for (let i = 0; i < 100 && !check(); i++) await page.waitForTimeout(100)
+      if (!check()) throw new Error(`timed out waiting for ${what}`)
+    }
+    await page.locator('button:has-text("package.json")').first().click()
+    await page.getByLabel('Folder path').fill(filesBox)
+    await page.getByRole('treeitem', { name: 'keep.txt', exact: true }).waitFor()
+    // Larger than the 1 MiB window, so it has to wait for the machine's acknowledgements.
+    const big = randomBytes(1536 * 1024 + 7)
+    await page.getByTestId('upload-input').setInputFiles({ name: 'up.bin', mimeType: 'application/octet-stream', buffer: big })
+    await until(() => existsSync(join(filesBox, 'up.bin')) && readFileSync(join(filesBox, 'up.bin')).equals(big), 'the upload')
+    await page.getByRole('treeitem', { name: 'up.bin', exact: true }).waitFor()
+    ok('a file uploaded to a folder arrives whole', readFileSync(join(filesBox, 'up.bin')).equals(big))
+    await page.getByTestId('upload-input').setInputFiles({ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('new') })
+    await page.getByRole('dialog', { name: 'Replace keep.txt?' }).getByRole('button', { name: 'Replace' }).click()
+    await until(() => readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new', 'the replacement')
+    ok('uploading onto a name asks, then replaces', readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new')
+    await page.getByRole('button', { name: 'More for up.bin' }).click()
+    const [fetched] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download' }).click()])
+    ok('a file downloads whole, under its own name', fetched.suggestedFilename() === 'up.bin' && readFileSync(await fetched.path()).equals(big))
+    await page.getByRole('button', { name: 'More for keep.txt' }).click()
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    await page.getByLabel('New name').fill('up.bin')
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('dialog').getByText('already exists').waitFor()
+    ok('renaming onto an existing name is refused and keeps both', readFileSync(join(filesBox, 'keep.txt'), 'utf8') === 'new' && readFileSync(join(filesBox, 'up.bin')).equals(big))
+    await page.getByLabel('New name').fill('kept.txt')
+    await page.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('treeitem', { name: 'kept.txt', exact: true }).waitFor()
+    ok('a file takes a new name', existsSync(join(filesBox, 'kept.txt')) && !existsSync(join(filesBox, 'keep.txt')))
+    await page.getByRole('button', { name: 'More for sub' }).click()
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    const confirmDelete = page.getByRole('dialog', { name: 'Delete sub?' })
+    await confirmDelete.getByText('1 item at the top level').waitFor()
+    await confirmDelete.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('treeitem', { name: 'sub', exact: true }).waitFor({ state: 'detached' })
+    ok('a folder and what it holds are deleted after a confirmation', !existsSync(join(filesBox, 'sub')))
     await page.getByRole('button', { name: 'Close' }).first().click()
 
     // Five subscriptions share four slots. Every seat remains reachable via overflow.

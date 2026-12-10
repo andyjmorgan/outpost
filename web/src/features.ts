@@ -12,7 +12,8 @@ import { api, hasSession } from './auth'
 // already run Grok are shown either way.
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-export type FeatureName = 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
+// file_actions: rename, delete, upload and download in a machine's file browser (Labs).
+export type FeatureName = 'file_actions' | 'github' | 'grok' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

@@ -78,7 +78,10 @@ type FeatureDef struct {
 //
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
-var featureDefs = map[string]FeatureDef{}
+var featureDefs = map[string]FeatureDef{
+	"file_actions": {PerUser: true, Label: "File actions",
+		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
+}
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
 func FeaturesFromEnv(environ []string) Features {

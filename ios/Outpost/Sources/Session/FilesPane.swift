@@ -10,12 +10,14 @@ struct FilesSheet: View {
     var inline = false
     var stamp = 0
     var title = "Files"
+    /// Rename and delete, where this machine and browser allow them.
+    var ops = FileOps()
     @State private var file: String?
 
     var body: some View {
         if inline {
             ZStack {
-                FilesBrowser(start: start, home: home, list: list, openFile: { file = $0 }, stamp: stamp)
+                FilesBrowser(start: start, home: home, list: list, openFile: { file = $0 }, stamp: stamp, ops: ops)
                     .opacity(file == nil ? 1 : 0)
                     .allowsHitTesting(file == nil)
                     .accessibilityHidden(file != nil)
@@ -26,7 +28,7 @@ struct FilesSheet: View {
             }
         } else {
             NavigationStack {
-                FilesBrowser(start: start, home: home, list: list)
+                FilesBrowser(start: start, home: home, list: list, ops: ops)
                     .navigationTitle(title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -46,12 +48,31 @@ struct FileRef: Hashable {
     let path: String
 }
 
+/// Rename and delete in the Files browser. Each is nil where it is not offered
+/// (FileActionsAllowed). Deleting is permanent: the machine has no trash.
+struct FileOps {
+    var rename: ((_ path: String, _ name: String) async throws -> Void)?
+    var remove: ((_ path: String, _ isDir: Bool) async throws -> Void)?
+    /// Folders sessions work in, to warn before removing or renaming one.
+    var sessionFolders: [String] = []
+}
+
+struct FileTarget: Identifiable {
+    let path: String
+    let name: String
+    let isDir: Bool
+    var id: String { path }
+}
+
 struct FilesBrowser: View {
     let start: String
     let home: String?
     let list: (String) async throws -> [FileEntry]
     var openFile: ((String) -> Void)?
     var stamp = 0
+    var ops = FileOps()
+    @State private var renaming: FileTarget?
+    @State private var deleting: FileTarget?
     @State private var root = ""
     @State private var field = ""
     @State private var selected = ""
@@ -81,6 +102,20 @@ struct FilesBrowser: View {
         }
         .task(id: root) { await load(root) }
         .onChange(of: stamp) { _, _ in Task { await reload() } }
+        .sheet(item: $renaming) { target in
+            FileRenameSheet(target: target,
+                            holdsSession: FileActionsAllowed.holdsSession(target.path, folders: ops.sessionFolders)) { name in
+                try await ops.rename?(target.path, name)
+                await changed(target.path, to: PathText.join(PathText.parent(target.path), name))
+            }
+        }
+        .sheet(item: $deleting) { target in
+            FileDeleteSheet(target: target,
+                            holdsSession: FileActionsAllowed.holdsSession(target.path, folders: ops.sessionFolders)) {
+                try await ops.remove?(target.path, target.isDir)
+                await changed(target.path, to: nil)
+            }
+        }
         .accessibilityLabel("Files under \(root)")
     }
 
@@ -151,16 +186,40 @@ struct FilesBrowser: View {
         if entry.isDir {
             Button { toggle(entry) } label: { label }
                 .buttonStyle(.plain)
-                .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path } }
+                .contextMenu { menu(entry) }
         } else if let openFile {
             Button { selected = entry.path; openFile(entry.path) } label: { label }
                 .buttonStyle(.plain)
-                .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path } }
+                .contextMenu { menu(entry) }
         } else {
             NavigationLink(value: FileRef(path: entry.path)) { label }
                 .buttonStyle(.plain)
-                .contextMenu { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path } }
+                .contextMenu { menu(entry) }
         }
+    }
+
+    @ViewBuilder private func menu(_ entry: FileEntry) -> some View {
+        Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.path }
+        if ops.rename != nil {
+            Button("Rename…", systemImage: "pencil") {
+                renaming = FileTarget(path: entry.path, name: entry.name, isDir: entry.isDir)
+            }
+        }
+        if ops.remove != nil {
+            Button("Delete…", systemImage: "trash", role: .destructive) {
+                deleting = FileTarget(path: entry.path, name: entry.name, isDir: entry.isDir)
+            }
+        }
+    }
+
+    /// A path was renamed (to) or removed (nil): read its folder again and forget it was open.
+    private func changed(_ path: String, to: String?) async {
+        let gone = { (p: String) in p == path || PathText.contains(path, p) }
+        open = Set(open.filter { !gone($0) })
+        children = children.filter { !gone($0.key) }
+        if gone(selected) { selected = to ?? PathText.parent(path) }
+        if gone(root) { reroot(to ?? PathText.parent(path)) }
+        await load(PathText.parent(path), force: true)
     }
 
     private func toggle(_ entry: FileEntry) {
@@ -428,5 +487,120 @@ struct FileContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(c.code)
+    }
+}
+
+/// Asks for a new name, in the same folder. An existing name is refused by the machine.
+struct FileRenameSheet: View {
+    let target: FileTarget
+    let holdsSession: Bool
+    let perform: (String) async throws -> Void
+    @State private var name = ""
+    @State private var busy = false
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.op) private var c
+
+    private var clean: String { name.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Rename \(target.isDir ? "folder" : "file")").opFont(.bodyStrong).foregroundStyle(c.foreground)
+            TextField("", text: $name, prompt: Text("New name").foregroundStyle(c.faintForeground))
+                .opFont(.mono).foregroundStyle(c.foreground)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.done).onSubmit(submit)
+                .accessibilityLabel("New name")
+                .padding(8)
+                .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
+            if holdsSession {
+                Text("A session works in this folder. Renaming it moves the folder out from under the session.")
+                    .opFont(.footnote).foregroundStyle(c.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error {
+                Text(error).opFont(.footnote).foregroundStyle(c.danger).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction)
+                Button(busy ? "Working…" : "Rename", action: submit)
+                    .opStyle(.accentOutline, size: .small)
+                    .disabled(busy || clean.isEmpty || clean.contains("/") || clean == target.name)
+            }
+            .padding(.top, 4)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(c.background)
+        .presentationDetents([.height(holdsSession || error != nil ? 260 : 200)])
+        .presentationDragIndicator(.visible)
+        .onAppear { name = target.name }
+    }
+
+    private func submit() {
+        guard !busy, !clean.isEmpty, clean != target.name else { return }
+        busy = true
+        error = nil
+        Task {
+            do {
+                try await perform(clean)
+                dismiss()
+            } catch {
+                self.error = SessionScreenModel.describe(error)
+            }
+            busy = false
+        }
+    }
+}
+
+/// Confirms a delete. It is permanent: the machine has no trash.
+struct FileDeleteSheet: View {
+    let target: FileTarget
+    let holdsSession: Bool
+    let perform: () async throws -> Void
+    @State private var busy = false
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Delete \(target.name)?").opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(2)
+            Text(target.isDir
+                 ? "This deletes the folder and everything in it from the machine for good. There is no trash."
+                 : "This deletes the file from the machine for good. There is no trash.")
+                .opFont(.footnote).foregroundStyle(c.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            if holdsSession {
+                Text("A session works in this folder.").opFont(.footnote).foregroundStyle(c.warning)
+            }
+            if let error {
+                Text(error).opFont(.footnote).foregroundStyle(c.danger).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction)
+                Button(busy ? "Working…" : "Delete") {
+                    busy = true
+                    error = nil
+                    Task {
+                        do {
+                            try await perform()
+                            dismiss()
+                        } catch {
+                            self.error = SessionScreenModel.describe(error)
+                        }
+                        busy = false
+                    }
+                }
+                .opStyle(.dangerOutline, size: .small)
+                .disabled(busy)
+            }
+            .padding(.top, 8)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(c.background)
+        .presentationDetents([.height(holdsSession || error != nil ? 220 : 180)])
+        .presentationDragIndicator(.visible)
     }
 }

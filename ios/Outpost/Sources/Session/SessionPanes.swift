@@ -92,6 +92,16 @@ final class SessionPanes {
         return try await conn.call(HostMethods.filesList, FilesListParams(path: path, includeDotNames: true, allowOutsideHome: true)).entries
     }
 
+    func rename(_ path: String, to name: String) async throws {
+        let conn = try await channel()
+        _ = try await conn.call(HostMethods.filesRename, FilesRenameParams(path: path, name: name, allowOutsideHome: true))
+    }
+
+    func remove(_ path: String, recursive: Bool) async throws {
+        let conn = try await channel()
+        _ = try await conn.call(HostMethods.filesRemove, FilesRemoveParams(path: path, recursive: recursive, allowOutsideHome: true))
+    }
+
     func inspect(ifRunning: Bool) async throws -> SessionDetails {
         let conn = try await channel()
         return try await conn.call(HostMethods.sessionInspect, SessionInspectParams(sessionId: sessionId, ifRunning: ifRunning),

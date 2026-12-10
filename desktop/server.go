@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type shell interface {
 	Withdraw(id string)
 	// Attention marks the tray icon while waiting sessions need the person, and clears it at 0.
 	Attention(waiting int)
+	// SaveFile asks where to save a file, suggesting name, and returns the path chosen, or ""
+	// when the person cancelled.
+	SaveFile(name string) (string, error)
 }
 
 const (
@@ -221,6 +225,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.notify(w, r)
 		case "/desktop/attention":
 			s.attention(w, r)
+		case "/desktop/save":
+			s.save(w, r)
 		case "/desktop/local-host":
 			s.localHost(w, r)
 		default:
@@ -316,6 +322,58 @@ func (s *server) attention(w http.ResponseWriter, r *http.Request) {
 	}
 	s.shell.Attention(*body.Waiting)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxSave is the largest file the page may save through the app: the apps move files of at
+// most 64 MiB (web/src/outpost/fileTransfer.ts).
+const maxSave = 64 << 20
+
+// save writes a file the page downloaded from a machine to where the person chooses
+// (POST ?name=, the bytes as the body). The web view saves no downloads of its own on macOS.
+// The answer is {"saved": false} when they cancelled.
+func (s *server) save(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := saveName(r.URL.Query().Get("name"))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSave))
+	if err != nil {
+		http.Error(w, "the file is too large or did not arrive", http.StatusRequestEntityTooLarge)
+		return
+	}
+	path, err := s.shell.SaveFile(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if path == "" {
+		writeJSON(w, map[string]bool{"saved": false})
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]bool{"saved": true})
+}
+
+// saveName is the name to suggest: the last part of what the page sent, never a path.
+func saveName(name string) string {
+	name = strings.TrimSpace(name[strings.LastIndexAny(name, `/\`)+1:])
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"|?*`, r) {
+			return '-'
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." {
+		return "download"
+	}
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	return name
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -35,6 +35,8 @@ import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
+import { fileActions } from './FileActions'
+import { useFeature } from '../features'
 import { CommandField } from '../session/CommandField'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
@@ -113,6 +115,7 @@ function SessionPage() {
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
   const conn = host.status === 'ready' ? host.conn : undefined
   const machine = host.status === 'ready' ? host.info.host : undefined
+  const fileOps = fileActions(useFeature('file_actions'), host.status === 'ready' ? host.info.scopes : undefined, machine?.capabilities)
   const home = machine?.home ?? ''
   useEffect(() => {
     if (conn) view.attach(conn)
@@ -814,7 +817,7 @@ function SessionPage() {
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
-            : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => {}} /> : null)
+            : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => {}} /> : null)
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
             : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
@@ -830,7 +833,7 @@ function SessionPage() {
       {!desktop && changes === true && conn && session && git && <ChangesPanel conn={conn} cwd={session.cwd} git={git} onClose={() => setChanges(false)} />}
       {/* A commit a git step made opens over either layout. */}
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
-      {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" onClose={() => setFiles(false)} />}
+      {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => setFiles(false)} />}
       {!desktop && sheet && session && <SessionSheet key={session.reloadedAt} conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>

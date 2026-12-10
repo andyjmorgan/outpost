@@ -164,6 +164,26 @@ public struct FileText: Equatable, Sendable {
     }
 }
 
+/// Which file changes the Files browser offers on a machine: only with the `file_actions` switch,
+/// the `files` scope, and the machine answering the method (older agents have no files.rename).
+public struct FileActionsAllowed: Equatable, Sendable {
+    public var rename: Bool
+    public var remove: Bool
+
+    public init(on: Bool, scopes: Set<String>, capabilities: Set<String>) {
+        let files = on && scopes.contains("files")
+        rename = files && capabilities.contains("files.rename")
+        remove = files && capabilities.contains("files.remove")
+    }
+
+    /// Whether removing or renaming path would pull a session's folder out from under it.
+    public static func holdsSession(_ path: String, folders: [String]) -> Bool {
+        var p = path
+        while p.count > 1, p.hasSuffix("/") { p.removeLast() }
+        return folders.contains { $0 == p || $0.hasPrefix(p + "/") }
+    }
+}
+
 public enum PatchText {
     public static let maxBytes = 400_000
 

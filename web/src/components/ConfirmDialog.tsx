@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter } from '../ui/components/dialog'
 import { Button } from '../ui/components/button'
 import { Callout } from './Callout'
-import { useArmed } from '../lib'
+import { cn, useArmed } from '../lib'
 
 /** A yes/no dialog for destructive actions. The confirm button is tinted danger. */
 export function ConfirmDialog({
@@ -16,6 +16,7 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
   children,
+  className,
 }: {
   open: boolean
   title: string
@@ -27,13 +28,15 @@ export function ConfirmDialog({
   onCancel: () => void
   onConfirm: () => void
   children?: ReactNode
+  /** Added to the dialog's box: z-[70] to show it over a side sheet (z-[60]). */
+  className?: string
 }) {
   // The confirm button takes no press for a moment after the dialog opens: a second tap on
   // whatever opened it must not land on it.
   const armed = useArmed(open)
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onCancel() }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className={cn('max-w-md', className)}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

@@ -28,6 +28,8 @@ type fakeShell struct {
 	notices    []notice
 	withdrawn  []string
 	notifyFail error
+	saveTo     string
+	saveAsked  []string
 }
 
 func (f *fakeShell) Window() windowState {
@@ -63,6 +65,13 @@ func (f *fakeShell) Attention(waiting int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.waiting = append(f.waiting, waiting)
+}
+
+func (f *fakeShell) SaveFile(name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saveAsked = append(f.saveAsked, name)
+	return f.saveTo, nil
 }
 
 func (f *fakeShell) Navigate(p string) {

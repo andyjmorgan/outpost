@@ -313,6 +313,7 @@ it('sends a stream no further than 1 MiB past what the machine acknowledged', ()
   const sent: { offset: number; size: number }[] = []
   Object.assign(conn, {
     outbound: new Map(),
+    ackWatchers: new Map(),
     listeners: new Map(),
     pending: new Map(),
     notify: (_: string, p: { offset: number; data: string }) => sent.push({ offset: p.offset, size: atob(p.data).length }),
@@ -331,4 +332,32 @@ it('sends a stream no further than 1 MiB past what the machine acknowledged', ()
   dispatch({ method: 'stream.ack', params: { channel: 7, offset: 100 + total } })
   expect(inFlight()).toBe(total + 3)
   expect(sent.map((s) => s.offset)).toEqual(sent.map((_, i) => 100 + i * 64 * 1024))
+})
+
+// A file sent to the machine ends with stream.eof, which must not overtake data the window is
+// still holding back, or the machine would see a short file.
+it('ends a stream only after the data held back by the window has gone', () => {
+  const conn = Object.create(HostConnection.prototype) as HostConnection
+  const sent: { method: string; offset: number }[] = []
+  const acked: number[] = []
+  Object.assign(conn, {
+    outbound: new Map(),
+    ackWatchers: new Map(),
+    listeners: new Map(),
+    pending: new Map(),
+    notify: (method: string, p: { offset: number }) => sent.push({ method, offset: p.offset }),
+  })
+  const dispatch = (m: unknown) => (conn as unknown as { dispatch(m: unknown): void }).dispatch(m)
+  const total = 2 * 1024 * 1024
+  conn.onStreamAck(4, (a) => acked.push(a))
+  conn.writeStream(4, 0, new Uint8Array(total))
+  conn.endStream(4, total)
+  expect(sent.some((s) => s.method === 'stream.eof')).toBe(false)
+  dispatch({ method: 'stream.ack', params: { channel: 4, offset: 1024 * 1024 } })
+  expect(sent.at(-1)).toEqual({ method: 'stream.eof', offset: total })
+  expect(sent.filter((s) => s.method === 'stream.eof')).toHaveLength(1)
+  expect(acked).toEqual([1024 * 1024])
+  // An empty file is just the eof.
+  conn.endStream(6, 0)
+  expect(sent.at(-1)).toEqual({ method: 'stream.eof', offset: 0 })
 })
