@@ -3,7 +3,8 @@ import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { HarnessIcon, harnessName, type Harness } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
-import type { HostConnection } from '../outpost/connection'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { RpcError, type HostConnection } from '../outpost/connection'
 import { offeredHarnesses, type HostInfo } from '../outpost/hosts'
 import { useFeature } from '../features'
 
@@ -16,6 +17,7 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
   const grok = useFeature('grok')
   const openCode = useFeature('opencode')
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
   const [versions, setVersions] = useState<Record<string, string>>({})
   // What the machine found when it looked for newer versions. Update is only offered for one
   // that has a newer version out.
@@ -47,6 +49,23 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
     setBusy(null)
     void check()
   }
+  const updateHost = async () => {
+    setConfirmHostUpdate(false)
+    setBusy('host')
+    try {
+      const result = await conn.call('host.update', { force: true }, 990000)
+      if (result.restarting) {
+        toast.success(`Outpost ${result.version} installed`, { description: 'The machine is restarting.' })
+        // Keep the action disabled until the machine reconnects with fresh host.info.
+        return
+      }
+      toast.success('Outpost is up to date', { description: result.version })
+    } catch (e) {
+      if (e instanceof RpcError) toast.error('Outpost was not updated', { description: e.message })
+      else toast.error('Update outcome unknown', { description: 'Check the Outpost version when the machine reconnects.' })
+    }
+    setBusy(null)
+  }
   const tools = offeredHarnesses(grok, openCode).filter((t) => versions[t] || info.host[t]?.version)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
@@ -74,9 +93,18 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
             </span>
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium">Outpost agent</span>
             <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">{info.host.agentVersion}</span>
+            {info.host.capabilities?.includes('host.update') && (
+              <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null}
+                onClick={() => setConfirmHostUpdate(true)} aria-label="Update Outpost" title="Update Outpost">
+                {busy === 'host' ? <LoaderCircle className="animate-spin" /> : 'Update'}
+              </Button>
+            )}
           </li>
         )}
       </ul>
+      <ConfirmDialog open={confirmHostUpdate} title="Update Outpost?" confirmLabel="Update"
+        description="Install the release offered to this machine and restart now. Running work is interrupted; pending approvals, plans and forms are lost."
+        onCancel={() => setConfirmHostUpdate(false)} onConfirm={() => void updateHost()} />
     </section>
   )
 }

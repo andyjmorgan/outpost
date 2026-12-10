@@ -19,6 +19,8 @@ If Gemini, Grok or OpenCode is missing from this list, update the Outpost host a
 
 ## How automatic host updates work
 
+To update immediately, open **Machines**, select an online machine and choose **Update** beside **Outpost agent**. Confirm to install the release offered to that machine and restart it now, even while sessions are busy. Running work is interrupted, and pending approvals, plans and forms are lost. The page reports when no newer release is offered or an update fails. This requires owner access and a host that supports remote updates; older hosts need one update by hand first.
+
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
 
 A pending approval or other request for your input holds the restart until you answer. An active turn or a background task, such as a background shell or subagent, can delay the restart for up to 12 hours. Development builds skip automatic updates.

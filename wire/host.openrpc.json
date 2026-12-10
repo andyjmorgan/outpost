@@ -12,10 +12,18 @@
     "processRingBytes": 16777216,
     "messageBytes": 33554432
   },
-  "x-reserved-methods": [
-    "host.update"
-  ],
+  "x-reserved-methods": [],
   "methods": [
+    {
+      "name": "host.update",
+      "summary": "Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/HostUpdateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/HostUpdateResult" } },
+      "errors": [{ "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
+    },
     {
       "name": "host.hello",
       "summary": "First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.",
@@ -1099,6 +1107,20 @@
         },
         "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
         "additionalProperties": false
+      },
+      "HostUpdateParams": {
+        "type": "object",
+        "properties": {
+          "force": { "type": "boolean", "description": "Restart even with running turns, background tasks or pending requests. Defaults to false." }
+        }
+      },
+      "HostUpdateResult": {
+        "type": "object",
+        "required": ["version", "restarting"],
+        "properties": {
+          "version": { "type": "string", "description": "The installed version if restarting, otherwise the running version." },
+          "restarting": { "type": "boolean" }
+        }
       },
       "HostPingParams": {
         "type": "object",

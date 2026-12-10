@@ -7,6 +7,8 @@ const Protocol = 1
 
 // Method names.
 const (
+	// MethodHostUpdate: Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.
+	MethodHostUpdate = "host.update"
 	// MethodHostHello: First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.
 	MethodHostHello = "host.hello"
 	// MethodHostPing: Keep-alive on the device socket, every 15 s from the agent. The result is the pong. The agent answers one from the control plane too.
@@ -224,9 +226,7 @@ const (
 )
 
 // Reserved method names: planned, answered with -32601 by this agent version.
-const (
-	MethodHostUpdate = "host.update"
-)
+const ()
 
 // MethodInfo describes one method of the document.
 type MethodInfo struct {
@@ -237,6 +237,7 @@ type MethodInfo struct {
 
 // Methods lists every method of the document, in document order.
 var Methods = []MethodInfo{
+	{Name: MethodHostUpdate, Direction: "plane", Notification: false},
 	{Name: MethodHostHello, Direction: "agent", Notification: true},
 	{Name: MethodHostPing, Direction: "both", Notification: false},
 	{Name: MethodHostAuth, Direction: "agent", Notification: false},
@@ -347,6 +348,4 @@ var Methods = []MethodInfo{
 }
 
 // Reserved lists the reserved method names.
-var Reserved = []string{
-	MethodHostUpdate,
-}
+var Reserved = []string{}

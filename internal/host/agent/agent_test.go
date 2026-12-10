@@ -134,13 +134,13 @@ func TestHelloAndPing(t *testing.T) {
 	if pong.At == "" {
 		t.Fatal("empty pong")
 	}
-	// Reserved and unknown methods are -32601.
+	// Unavailable and unknown methods are -32601.
 	if wire.Val(hello.Codex, wire.ToolVersion{}).Version != "0.99.1" || wire.Val(hello.Claude, wire.ToolVersion{}).Version != "2.1.300" {
 		t.Fatalf("tool versions in hello: codex %+v claude %+v", hello.Codex, hello.Claude)
 	}
 	err = r.host.Call(r.ctx, wire.MethodHostUpdate, map[string]any{"version": "x"}, nil)
 	var we *wire.Error
-	if !errors.As(err, &we) || we.Code != wire.CodeMethodNotFound || !strings.Contains(we.Message, "not implemented") {
+	if !errors.As(err, &we) || we.Code != wire.CodeMethodNotFound {
 		t.Fatalf("host.update: %v", err)
 	}
 	err = r.host.Call(r.ctx, "nope.nothing", nil, nil)

@@ -40,6 +40,13 @@ func TestToolsUpdateNeedsAdmin(t *testing.T) {
 	}
 }
 
+func TestHostUpdateIsOwnerOnly(t *testing.T) {
+	if ScopeFor(wire.MethodHostUpdate) != ScopeAdmin || GrantMethods[wire.MethodHostUpdate] ||
+		SiblingAllows("steer", wire.MethodHostUpdate, "") {
+		t.Fatal("host.update must be restricted to the owner's admin key")
+	}
+}
+
 // The table guards calls a client makes. A notification only the agent sends is never one.
 func TestScopeTableHoldsNoAgentNotifications(t *testing.T) {
 	for _, m := range wire.Methods {

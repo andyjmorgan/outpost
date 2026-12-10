@@ -15,6 +15,13 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('names the compact machine update action and confirms the restart', () => {
+    const software = sources['./machine/Software.tsx']
+    expect(software).toContain('aria-label="Update Outpost"')
+    expect(software).toContain('title="Update Outpost?" confirmLabel="Update"')
+    expect(software).toContain('pending approvals, plans and forms are lost')
+  })
+
   it('keeps a field at 13px on phones: no field has a larger size below md', () => {
     const lines = Object.entries(sources).flatMap(([file, text]) => text.split('\n')
       .filter(line => /\btext-base\b/.test(line) && /outline-none|<Input|<input|<textarea/.test(line))

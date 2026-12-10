@@ -8,6 +8,17 @@ type GithubListResult map[string]interface{}
 
 type EmptyResult map[string]interface{}
 
+type HostUpdateParams struct {
+	// Restart even with running turns, background tasks or pending requests. Defaults to false.
+	Force *bool `json:"force,omitempty"`
+}
+
+type HostUpdateResult struct {
+	Restarting bool `json:"restarting"`
+	// The installed version if restarting, otherwise the running version.
+	Version string `json:"version"`
+}
+
 type HostPingParams struct {
 	At string `json:"at"`
 }

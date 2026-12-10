@@ -42,7 +42,8 @@ struct SoftwareItem: Identifiable {
         case .gemini: "antigravity"
         case .grok: "grok"
         case .opencode: "opencode"
-        case .claude, .agent: "claude"
+        case .claude: "claude"
+        case .agent: "host"
         }
     }
 
@@ -62,6 +63,7 @@ struct SoftwareList: View {
     let items: [SoftwareItem]
     let busy: String?
     let canUpdate: Bool
+    var hostUpdate: (() -> Void)? = nil
     let update: (String) -> Void
     @Environment(\.op) private var c
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -75,7 +77,7 @@ struct SoftwareList: View {
     }
 
     private func row(_ item: SoftwareItem) -> some View {
-        let updating = item.kind != .agent && busy == item.tool
+        let updating = busy == item.tool
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
@@ -93,8 +95,10 @@ struct SoftwareList: View {
             }
             .opFont(.monoCode).foregroundStyle(c.mutedForeground).lineLimit(stacked ? nil : 1).fixedSize(horizontal: !stacked, vertical: false)
             .textSelection(.enabled)
-            if item.kind != .agent, item.latest != nil || updating {
-                Button { update(item.tool) } label: {
+            if item.kind == .agent ? hostUpdate != nil : item.latest != nil || updating {
+                Button {
+                    if item.kind == .agent { hostUpdate?() } else { update(item.tool) }
+                } label: {
                     if updating {
                         ProgressView().controlSize(.mini).tint(c.accent).frame(width: 30)
                     } else {

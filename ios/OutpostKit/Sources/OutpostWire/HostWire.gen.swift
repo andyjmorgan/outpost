@@ -534,6 +534,57 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct HostUpdateParams: Codable, Hashable, Sendable {
+    /// Restart even with running turns, background tasks or pending requests. Defaults to false.
+    public var force: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case force
+    }
+
+    public init(force: Bool? = nil) {
+        self.force = force
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.force = try c.decodeIfPresent(Bool.self, forKey: .force)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(force, forKey: .force)
+    }
+}
+
+public struct HostUpdateResult: Codable, Hashable, Sendable {
+    /// The installed version if restarting, otherwise the running version.
+    public var version: String
+    public var restarting: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case restarting
+    }
+
+    public init(version: String, restarting: Bool) {
+        self.version = version
+        self.restarting = restarting
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.version = try c.decode(String.self, forKey: .version)
+        self.restarting = try c.decode(Bool.self, forKey: .restarting)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(restarting, forKey: .restarting)
+    }
+}
+
 public struct HostPingParams: Codable, Hashable, Sendable {
     public var at: String
 
@@ -3721,6 +3772,131 @@ public struct FolderUse: Codable, Hashable, Sendable {
     }
 }
 
+public struct SessionsImportableParams: Codable, Hashable, Sendable {
+    /// claude, codex, antigravity or grok. Required: one harness is listed at a time.
+    public var harness: String
+    /// Text in the title or first prompt, or a native id.
+    public var search: String?
+    /// Most sessions to return; 0 or absent for 100, at most 500.
+    public var limit: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case harness
+        case search
+        case limit
+    }
+
+    public init(harness: String, search: String? = nil, limit: Int? = nil) {
+        self.harness = harness
+        self.search = search
+        self.limit = limit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.harness = try c.decode(String.self, forKey: .harness)
+        self.search = try c.decodeIfPresent(String.self, forKey: .search)
+        self.limit = try c.decodeIfPresent(Int.self, forKey: .limit)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(harness, forKey: .harness)
+        try c.encodeIfPresent(search, forKey: .search)
+        try c.encodeIfPresent(limit, forKey: .limit)
+    }
+}
+
+public struct SessionsImportableResult: Codable, Hashable, Sendable {
+    public var sessions: [ImportableSession]
+    /// How many were left out because they are open in another process.
+    public var live: Int
+
+    enum CodingKeys: String, CodingKey {
+        case sessions
+        case live
+    }
+
+    public init(sessions: [ImportableSession], live: Int) {
+        self.sessions = sessions
+        self.live = live
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessions = try c.decodeLossyArray(ImportableSession.self, forKey: .sessions) ?? []
+        self.live = try c.decode(Int.self, forKey: .live)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessions, forKey: .sessions)
+        try c.encode(live, forKey: .live)
+    }
+}
+
+/// A closed conversation a harness had outside Outpost.
+public struct ImportableSession: Codable, Hashable, Sendable {
+    /// The harness's own id for the conversation.
+    public var nativeId: String
+    /// The subscription profile it belongs to; absent for the default.
+    public var profile: String?
+    /// Its name, or its first prompt; empty when it has neither.
+    public var title: String
+    public var cwd: String
+    public var branch: String?
+    public var model: String?
+    public var updatedAt: String
+    /// Its folder is not on this machine any more: it cannot be imported.
+    public var cwdMissing: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case nativeId
+        case profile
+        case title
+        case cwd
+        case branch
+        case model
+        case updatedAt
+        case cwdMissing
+    }
+
+    public init(nativeId: String, profile: String? = nil, title: String, cwd: String, branch: String? = nil, model: String? = nil, updatedAt: String, cwdMissing: Bool) {
+        self.nativeId = nativeId
+        self.profile = profile
+        self.title = title
+        self.cwd = cwd
+        self.branch = branch
+        self.model = model
+        self.updatedAt = updatedAt
+        self.cwdMissing = cwdMissing
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.nativeId = try c.decode(String.self, forKey: .nativeId)
+        self.profile = try c.decodeIfPresent(String.self, forKey: .profile)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.cwd = try c.decode(String.self, forKey: .cwd)
+        self.branch = try c.decodeIfPresent(String.self, forKey: .branch)
+        self.model = try c.decodeIfPresent(String.self, forKey: .model)
+        self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
+        self.cwdMissing = try c.decode(Bool.self, forKey: .cwdMissing)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(nativeId, forKey: .nativeId)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encode(title, forKey: .title)
+        try c.encode(cwd, forKey: .cwd)
+        try c.encodeIfPresent(branch, forKey: .branch)
+        try c.encodeIfPresent(model, forKey: .model)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(cwdMissing, forKey: .cwdMissing)
+    }
+}
+
 public struct ClaudeSessionsResult: Codable, Hashable, Sendable {
     public var sessions: [ClaudeSession]
 
@@ -5936,11 +6112,11 @@ public struct CommandResult: Codable, Hashable, Sendable {
 public struct Command: Codable, Hashable, Sendable {
     /// The client's id for the command (a UUID): its idempotency key.
     public var id: String
-    /// The session acted on; absent only for session.start, which names its session in args.
+    /// The session acted on; absent only for session.start and session.import, which name their session in args.
     public var sessionId: String?
-    /// session.start, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+    /// session.start, session.import, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?, nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable listed (the new session resumes it), or with fork makes a copy and leaves it as it is; 409 when it is open in another process or (without fork) already an Outpost session, 404 when there is no such conversation, 422 when its folder is gone. Like session.start it names its session in args. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
