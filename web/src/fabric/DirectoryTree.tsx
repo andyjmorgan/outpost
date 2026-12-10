@@ -134,7 +134,7 @@ export function DirectoryTree({
             className={cn(
               'flex w-full min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md py-0.5 pr-2 text-left text-xs transition max-md:gap-1.5 max-md:py-1.5 max-md:text-[13px]',
               isSelected
-                ? 'bg-accent/15 text-[var(--foreground)]'
+                ? 'bg-accent-subtle text-[var(--foreground)]'
                 : 'text-[var(--muted-foreground)] hover:bg-[var(--elevated)] hover:text-[var(--foreground)]',
             )}
             title={full}

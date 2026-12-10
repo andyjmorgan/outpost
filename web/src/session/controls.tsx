@@ -548,7 +548,7 @@ export function Diff({ text, whole, className }: { text: string; whole?: 'added'
               {r.text}
             </div>
           )
-        const strong = r.kind === 'added' ? 'rounded-[2px] bg-success/30' : 'rounded-[2px] bg-danger/30'
+        const strong = r.kind === 'added' ? 'rounded-md bg-success/30' : 'rounded-md bg-danger/30'
         return (
           <div key={i} className={cn('flex border-l-2 pr-2.5', ROW_TONE[r.kind], !gutter && 'pl-2')}>
             {gutter && (

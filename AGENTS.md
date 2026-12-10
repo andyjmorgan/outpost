@@ -26,15 +26,20 @@ changes. A change to `ci.yml` runs everything.
 
 ## Design system
 
-The interface follows the Outpost design system: one look, Boring light and Boring dark.
-[docs/design-system/](docs/design-system/README.md) is a text copy of it (the rules, the tokens
-and a note per component), exported on 2026-12-09. The design system itself is the source.
+The interface has one look, in Boring light and Boring dark.
+[docs/design-system/](docs/design-system/README.md) is the standard: the rules, the tokens and a
+note per component. It is a text copy of the design system the owner keeps as a Claude artifact,
+exported on 2026-12-09 and kept current by hand since.
 
-- Where the design system is ahead of the code, it is the target. New and changed interface
-  follows it, on the web and on iOS.
+- New and changed interface follows it, on the web and on iOS. Where it is ahead of the code, it
+  is the target.
+- A design decision is the owner's. Show it as a picture in both themes before asking.
+- Write a decision into `docs/design-system/` in the change that makes it, list it under "Ahead
+  of the design system" in the README there, and add a check to `web/src/designRules.test.ts`
+  where a search can check it. Make no other edits to the copy; a new export replaces it, and must
+  carry everything on that list.
 - On the web, style through the existing Tailwind utilities and tokens. Don't add hex values or
   new CSS variables.
-- Don't edit the copy by hand. Replace it from a new export when the design system changes.
 
 ## Feature switches
 

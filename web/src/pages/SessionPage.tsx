@@ -744,7 +744,7 @@ function SessionPage() {
               <span className="min-w-0 truncate">
                 {[modelName, effortLabel(session.effort)].filter(Boolean).join(' · ')}
                 {(modelName || session.effort) && ' · '}
-                <span className={cn(modeOf(session).yolo && 'text-danger/80')}>{modeOf(session).label}</span>
+                <span className={cn(modeOf(session).yolo && 'text-danger')}>{modeOf(session).label}</span>
               </span>
               {context !== null && (
                 <button type="button" onClick={() => (desktop ? side.show('details') : setSheet(true))} aria-label="Session details" className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-md font-mono hover:text-muted-foreground" title={`${usage!.used.toLocaleString()} of ${usage!.window.toLocaleString()} tokens of context used`}>

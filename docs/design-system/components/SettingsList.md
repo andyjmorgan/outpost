@@ -8,10 +8,10 @@ Use it for every form that sets preferences or options. A field gets a box of it
 
 ## What you provide
 
-- A group wrapper: a `card` surface with a `border`, `radius-xl` corners and a hairline between rows.
-- `Row`: `label`, optional `hint` (one sentence, shown under the row in `hint`), and the value as children.
+- The group around the rows. It is not a component: give a `div` the classes `divide-y divide-border rounded-xl border border-border bg-card` (a `card` surface, a `border`, `radius-xl` corners and a hairline between rows). Inside a dialog, which is already on `card`, leave out `bg-card`.
+- `Row`: `label` (13px, `muted-foreground`), optional `hint` (one sentence, shown under the row in `hint`), and the value as children, right-aligned.
 - `Pick`: a boxless native select. `label` (for screen readers), `value`, `onChange`, `options` as `[id, text]` pairs, and `disabled`, `danger` or `mono`.
-- `FilterPick`: the same props. Past 8 options it opens a menu with a filter box.
+- `FilterPick`: the same props. Past 8 options it opens a menu with a filter box; the chosen option has an `accent-subtle` fill and a tick.
 - `Switch`: `label`, `on`, `onChange`, `disabled`. 32 by 18px; `accent` when on, `border-strong` when off.
 - `plain`: the class for a right-aligned boxless text input in a row.
 

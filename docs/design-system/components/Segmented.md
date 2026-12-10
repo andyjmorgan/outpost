@@ -1,6 +1,6 @@
 # Segmented
 
-A choice of one from a few, shown side by side. Source: `web/src/ui/components/segmented.tsx`. Added to this copy on 2026-12-10, ahead of the design system.
+A choice of one from a few, shown side by side. Source: `web/src/ui/components/segmented.tsx`.
 
 ## When to use
 
@@ -13,7 +13,7 @@ Use it for two to four short options where seeing them all at once helps: Change
 
 ## Appearance
 
-A `background` strip with a `border` hairline, `radius-lg` corners and 2px padding. Each segment is 12px text at weight 500 in `muted-foreground` with `radius-md` corners. The chosen segment has an `elevated` fill, a `border-strong` hairline and `foreground` text. The default size is 32px tall, and 44px below 768px. `sm` is 24px tall with 11px text, for a panel's header.
+A `background` strip with a `border` hairline, `radius-lg` corners and 2px padding. Each segment is 12px text at weight 500 in `muted-foreground` with `radius-md` corners. The chosen segment has an `elevated` fill, a `border-strong` hairline and `foreground` text. The default strip is 32px tall, and 44px below 768px. `sm` is 24px tall at every width with 11px text, for a panel's header.
 
 ## Do and don't
 
