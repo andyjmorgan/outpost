@@ -42,7 +42,7 @@ Linux packages are unsigned and use GTK 4 and WebKitGTK 6.0.
 
 Open Outpost and sign in. The app opens your system browser for authentication, then returns you to the desktop window.
 
-While you finish in the browser, the app shows **Finish signing in in your browser**. If you close that tab, select your sign-in provider again. Use **Open again** if that button is shown.
+While you finish in the browser, the app shows **Finish signing in in your browser**. If you close that tab, select your sign-in provider again. Use **Reopen** if that button is shown.
 
 The app uses the same account and connected machines as the web console. If this computer already has an enrolled host, **Machines** marks it **This machine** and selects it first for a new session.
 

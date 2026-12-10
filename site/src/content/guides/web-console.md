@@ -89,3 +89,15 @@ Claude Code and Gemini supply their command lists through their CLIs. Codex offe
 After changing MCP servers, skills or plugins, open the session menu and choose **Reload harness**. This restarts the coding CLI while keeping the conversation, settings and draft. First finish or stop the active turn and background work, and answer or dismiss pending requests.
 
 When the web console shows **Outpost was updated**, choose **Reload** to load the new web app. That reload refreshes the browser page; it does not reload the coding CLI.
+
+## Try an optional feature
+
+Open **Preferences → Labs** to choose optional features for your account. Your choices follow you across devices; each feature still needs a supporting host and app.
+
+Use the guide for the task you want to try:
+
+- [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
+- [File actions](/docs/files/) to transfer, rename or delete files on a host
+- [Import sessions](/docs/import-sessions/) to continue a closed CLI conversation in Outpost
+
+A server operator can set an option for everyone. In that case its switch is absent from Labs.

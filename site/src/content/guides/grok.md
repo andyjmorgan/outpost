@@ -3,10 +3,10 @@ title: Work with Grok
 nav: Grok
 group: Work with agents
 order: 4.05
-description: Connect Grok CLI, choose permissions and follow its work from the web console or desktop app.
+description: Connect Grok CLI, choose permissions and follow its work from Outpost.
 ---
 
-Use Grok from the web console or desktop app alongside your other coding agents. It runs on your host, using that machine’s Grok sign-in and project files.
+Use Grok alongside your other coding agents. It runs on your host, using that machine’s Grok sign-in and project files.
 
 For example, ask Grok to review a proposed database change, then have a Codex agent test the migration in a separate worktree. Give each a clear assignment and decide what to ship after comparing their findings. See [working with an agent team](/docs/teamwork/).
 
@@ -19,7 +19,7 @@ For example, ask Grok to review a proposed database change, then have a Codex ag
 
 Use host v0.1.438 or later for the background-task and fork support described here. Keep the desktop app updated too. If Grok is missing, check its installed version, the host’s sign-in and the [host update status](/docs/updates/).
 
-The hosted service enables Grok. A self-hosted server must enable `OUTPOST_FEATURE_GROK`; a supporting MCP service reads that setting from the server. Native iOS does not yet offer Grok. On iPhone or iPad, use the web console.
+The hosted service enables Grok. A self-hosted server must enable `OUTPOST_FEATURE_GROK`; a supporting MCP service reads that setting from the server. Use the web console, desktop app or a native iOS build that offers Grok. On an older iOS build, use the web console instead.
 
 ## Choose a model and permissions
 
@@ -30,6 +30,10 @@ Grok supports **Ask**, **Accept edits**, **Auto**, **Full access** and **Plan**.
 Switching into or out of Accept edits or Auto needs a coding-process restart. Outpost waits until the turn and background work finish before replacing that process. The conversation remains.
 
 In Plan, read the proposal and choose **Approve**, **Keep planning** with feedback, or **Abandon the plan**. Questions and supported MCP forms appear in the conversation. MCP requests to open a URL are not yet supported for Grok; Outpost cancels them and shows a notice.
+
+## Follow a goal
+
+When Grok works toward a goal, one step shows its objective and current state. Expand it to see the counts the CLI reports. **Goal complete**, **Goal paused** and **Goal cleared** mark changes in the conversation. These are Grok’s reports; check the result and supporting tests before treating the work as verified.
 
 ## Follow background work
 

@@ -30,7 +30,7 @@ Changing a level closes that machine’s open channels. Its next call uses the n
 ## Connect an external agent
 
 1. From a browser your machine already trusts, open **Preferences**, then **Outpost MCP**. Turn on **Allow MCP** and **Allow steering**. Check that the online machine has applied the setting.
-2. Add Outpost as a remote MCP connection in ChatGPT, Claude or another supported client. Use the hosted endpoint below and sign in with the same Outpost account.
+2. Copy the MCP URL shown in Preferences while **Allow MCP** is on. Add it as a remote MCP connection in your client and sign in with the same Outpost account.
 3. Ask the agent to list your Agent Outpost machines and recent project folders. Pick an online machine with a supported coding CLI installed and signed in.
 
 ```text
@@ -69,7 +69,7 @@ The coding CLIs use the account signed in on each selected host and consume its 
 
 ## Choose what external agents can do
 
-**Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. A delegated session starts in **Ask** mode by default.
+**Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. `session_start` defaults to **Ask**. Creating a named agent with `agent_create` defaults to **Full access** where allowed; specify `permissions` to choose another mode.
 
 **Allow steering** includes starting sessions in full access, which run commands and edit files without asking. To stop new assignments while keeping read access, turn off **Allow steering**.
 
