@@ -256,6 +256,12 @@ best it can and never fails on it.
   replaced by the image itself. Failed, `failure` says why.
 - `user_message.intent` is what the message was when it was sent. It stays `queued` after its turn
   has started; the turn's status says where it is.
+- A `session_send` from an attributed local session, or from the public MCP service, is delivered
+  as one `agent-message` block and nothing else. The tag carries `from` (a name), and for a local
+  session `session` and `machine` (the reply address). `reply="yes"` is set only when that session
+  asked for one outcome back. Public MCP sets `source="mcp"`, may set `from`, and never sets
+  `reply`. The text is inside the tag. A client that recognises the block draws it as a message
+  from that caller. Any other `user_message` is the person.
 
 Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
 

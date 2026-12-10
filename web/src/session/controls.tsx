@@ -23,6 +23,7 @@ import {
   ImageIcon,
   Info,
   KeyRound,
+  Bot,
   Brain,
   ListChecks,
   LoaderCircle,
@@ -49,6 +50,8 @@ import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { PulseDots } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
+import { parseAgentMessage } from './agentMessage'
+import { McpMark } from './McpMark'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
 
 const REQUEST_KINDS: readonly string[] = ['command', 'file_change', 'tool', 'question', 'elicitation', 'plan']
@@ -616,7 +619,39 @@ export function sameRow(a: { item: Item; ctx: Ctx }, b: { item: Item; ctx: Ctx }
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
-    case 'user_message':
+    case 'user_message': {
+      const agent = parseAgentMessage(str(b.text))
+      if (agent) {
+        const mcp = agent.source === 'mcp'
+        const title = agent.from || (mcp ? 'MCP' : 'Agent')
+        return (
+          <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
+            <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
+              <div className="flex items-center gap-2 text-xs leading-4 text-muted-foreground">
+                {mcp ? <McpMark className="size-4 shrink-0" /> : <Bot className="size-4 shrink-0" />}
+                <span className="font-medium text-foreground">{title}</span>
+                {mcp && agent.from ? <span>MCP</span> : null}
+                {agent.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
+              </div>
+              {(agent.session || agent.machine) && (
+                <div className="truncate pl-6 font-mono text-[11.5px] leading-4 text-muted-foreground">{[agent.session, agent.machine].filter(Boolean).join(' · ')}</div>
+              )}
+              {agent.body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{agent.body}</LinkedText></div> : null}
+            </div>
+            <MessageMeta
+              text={agent.body}
+              at={item.startedAt}
+              note={b.intent === 'queued' ? 'Queued' : b.intent === 'mail' ? 'Queued for agent' : undefined}
+              queued={
+                ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
+                  ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }
+                  : undefined
+              }
+              end
+            />
+          </div>
+        )
+      }
       return (
         <div data-shape="user_message" data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
           <UserBubble>{str(b.text)}</UserBubble>
@@ -640,6 +675,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
           />
         </div>
       )
+    }
     case 'assistant_message':
       return (
         <div data-shape="assistant_message" data-status={item.status}>

@@ -253,6 +253,81 @@ struct UserMessageView: View {
     }
 
     var body: some View {
+        if let agent = AgentMessage.parse(item.text("text") ?? "") {
+            agentRow(agent)
+        } else {
+            personRow
+        }
+    }
+
+    /// A session_send block on the incoming side, named so it is not the person.
+    @ViewBuilder private func agentRow(_ agent: AgentMessage) -> some View {
+        let queued = model.view.state.turns[item.turnId]?.status == "queued"
+        let address = [agent.session, agent.machine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let spoken = "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)"
+        VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    (agent.mcp ? OPIcon.mcp : OPIcon.bot).view(size: 16).foregroundStyle(c.mutedForeground)
+                    Text(agent.title).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+                    if agent.mcp, let from = agent.from, !from.isEmpty {
+                        Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    }
+                    if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
+                }
+                if !address.isEmpty {
+                    Text(verbatim: address)
+                        .opFont(.monoCode)
+                        .foregroundStyle(c.mutedForeground)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 24)
+                }
+                if !agent.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(verbatim: agent.body)
+                        .opFont(.prose)
+                        .foregroundStyle(c.foreground)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
+            .opBorder(c.border, radius: OPRadius.md)
+            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
+            HStack(spacing: 8) {
+                if queued { Text("Queued").opFont(.caption2).foregroundStyle(c.faintForeground) }
+                if canManageQueued {
+                    Menu { queuedActions } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 11)).foregroundStyle(c.faintForeground)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle().inset(by: -14))
+                    }
+                    .menuActionDismissBehavior(.automatic)
+                    .accessibilityLabel("Queued message actions")
+                }
+                MessageMeta(item: item, model: model, copyText: agent.body)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .contextMenu {
+            if canManageQueued { queuedActions }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = agent.body }
+            ShareLink(item: agent.body)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(queued ? "Queued \(spoken)" : spoken)
+        .accessibilityActions {
+            if canManageQueued {
+                Button("Send now") { Task { await model.sendNow(item.id) } }
+                Button("Remove") { Task { await model.removeQueued(item.id) } }
+            }
+        }
+    }
+
+    @ViewBuilder private var personRow: some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         VStack(alignment: .trailing, spacing: 4) {
             if case .array(let images)? = item.body["images"], !images.isEmpty {
@@ -1902,6 +1977,8 @@ struct MessageMeta: View {
     let item: SessionItem
     let model: SessionScreenModel
     var onFork: (() -> Void)?
+    /// When set, Copy uses this text. An agent-message row copies the body, not the tags.
+    var copyText: String? = nil
     @State private var copied = false
     @Environment(\.op) private var c
 
@@ -1911,7 +1988,7 @@ struct MessageMeta: View {
         HStack(spacing: 8) {
             glyph(copied ? .check : .symbol("doc.on.doc"), tint: copied ? c.success : c.faintForeground,
                   label: copied ? "Copied" : "Copy the message") {
-                UIPasteboard.general.string = item.text("text") ?? ""
+                UIPasteboard.general.string = copyText ?? item.text("text") ?? ""
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 UIAccessibility.post(notification: .announcement, argument: "Copied")
                 copied = true
