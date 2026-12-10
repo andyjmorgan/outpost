@@ -2455,8 +2455,10 @@ for (const engine of engines) {
       await allow.scrollIntoViewIfNeeded()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('Outpost MCP starts off, with steering unavailable', (await allow.getAttribute('aria-checked')) === 'false' && (await steer.isDisabled()) && !mcpLine())
+      ok('the MCP URL stays hidden until MCP is allowed', (await page.getByTestId('mcp-url').count()) === 0)
       await allow.click()
       ok('allowing MCP trusts the account key on the machine, read-only', await waitFor('read only', () => / view \(/.test(mcpLine())), trusted())
+      ok('allowing MCP shows the URL to add', (await page.getByTestId('mcp-url').innerText()).includes('https://mcp.agentoutpost.app/mcp'))
       // Steering lets MCP run commands (it includes starting sessions in full access), so
       // turning it on asks first; cancelling leaves it off; turning it off does not ask.
       const confirm = page.getByRole('dialog', { name: 'Allow steering?' })
@@ -2488,6 +2490,7 @@ for (const engine of engines) {
       await allow.click()
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       ok('turning MCP off forgets the key on the machine', await waitFor('off', () => !mcpLine()) && (await steer.isDisabled()), trusted())
+      ok('turning MCP off hides the URL', (await page.getByTestId('mcp-url').count()) === 0)
 
       // What the server says the setting is gives a machine nothing by itself: a browser where
       // nobody chose that level does not carry it over when it is newly trusted. It shows the
