@@ -25,7 +25,7 @@ Confirming installs the release offered to that machine and restarts it immediat
 
 The page reports when no newer release is offered or an update fails. If the connection drops before you get a result, check the installed version when the machine reconnects before trying again.
 
-This needs owner access, host v0.1.510 or later and a supporting web, desktop or iOS client. Older hosts need one [update by hand](#update-or-roll-back-by-hand) before this action appears. Release targets and machine pins still apply.
+This needs owner access, host v0.1.510 or later and a supporting web, desktop or iOS client. Older hosts can update automatically or [by hand](#update-or-roll-back-by-hand) before you use this action. Release targets and machine pins still apply.
 
 ## How automatic host updates work
 
