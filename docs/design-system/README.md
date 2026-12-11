@@ -127,5 +127,6 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - Tinted fills are 5%, 10% or 30% only (2026-12-10).
 - A choice of agent is an `AgentPick` menu with each agent's mark, Most headroom first above a hairline, in settings rows too: [SettingsList](components/SettingsList.md) (2026-12-10).
 - Machine software has a compact Update action beside the Outpost version, followed by a restart confirmation: [Button](components/Button.md#machine-updates) (2026-12-10).
+- Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
 
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).

@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CircleDashed,
   CircleDot,
+  Clock3,
   Copy,
   ExternalLink,
   FilePen,
@@ -51,6 +52,7 @@ import { AgentIcon } from '../agents/AgentIcon'
 import { HarnessGlyph, PulseDots } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { parseAgentMessage, type AgentMessage } from './agentMessage'
+import { parseWakeMessage } from './wakeMessage'
 import { McpMark } from './McpMark'
 import type { SenderMark } from './senders'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
@@ -646,23 +648,26 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
   switch (item.type) {
     case 'user_message': {
       const agent = parseAgentMessage(str(b.text))
-      if (agent) {
-        const mcp = agent.source === 'mcp'
-        const title = agent.from || (mcp ? 'MCP' : 'Agent')
+      const wake = parseWakeMessage(str(b.text))
+      if (agent || wake) {
+        const mcp = agent?.source === 'mcp'
+        const title = wake ? 'Outpost' : agent?.from || (mcp ? 'MCP' : 'Agent')
+        const body = wake ? wake.body : agent!.body
         return (
-          <div data-shape="user_message" data-agent-message data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
+          <div data-shape="user_message" data-agent-message={agent ? true : undefined} data-outpost-wake={wake ? true : undefined} data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
             <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
               <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
-                <SenderIcon message={agent} title={title} sender={!mcp && agent.session ? ctx.senders?.get(agent.session) : undefined} />
+                {wake ? <Clock3 aria-hidden="true" className="size-4 shrink-0" /> : agent && <SenderIcon message={agent} title={title} sender={!mcp && agent.session ? ctx.senders?.get(agent.session) : undefined} />}
                 <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
-                {mcp && agent.from ? <span className="shrink-0">MCP</span> : null}
-                {!mcp && agent.machine ? <span className="shrink-0 font-mono">{agent.machine}</span> : null}
-                {agent.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
+                {wake ? <span className="shrink-0">Wake</span> : null}
+                {mcp && agent?.from ? <span className="shrink-0">MCP</span> : null}
+                {!mcp && agent?.machine ? <span className="shrink-0 font-mono">{agent.machine}</span> : null}
+                {agent?.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
               </div>
-              {agent.body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{agent.body}</LinkedText></div> : null}
+              {body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{body}</LinkedText></div> : null}
             </div>
             <MessageMeta
-              text={agent.body}
+              text={body}
               at={item.startedAt}
               note={b.intent === 'queued' ? 'Queued' : b.intent === 'mail' ? 'Queued for agent' : undefined}
               queued={
