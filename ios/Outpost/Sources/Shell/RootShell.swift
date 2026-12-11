@@ -147,7 +147,7 @@ struct PhoneShell: View {
             }
 
             if navigation.drawerOpen {
-                Color.black.opacity(0.60).ignoresSafeArea()
+                Color.black.opacity(0.30).ignoresSafeArea()
                     .onTapGesture { withAnimation(drawerAnimation) { navigation.drawerOpen = false } }
                     .accessibilityHidden(true)
                     .transition(.opacity)
