@@ -2084,6 +2084,7 @@ for (const engine of engines) {
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
     await term.getByRole('button', { name: 'Hide' }).click()
     ok('a hidden terminal stays under its machine in the sidebar', !(await term.isVisible()) && await machineEntry.isVisible())
+    await machineEntry.click()
     await term.getByRole('button', { name: 'Maximize' }).click()
     await page.waitForURL(/\/terminals\//)
     await term.getByText('outpost-42').first().waitFor()
