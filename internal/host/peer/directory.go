@@ -45,6 +45,8 @@ type directoryState struct {
 	Revision int64  `json:"revision"`
 	OpenCode bool   `json:"openCode,omitempty"`
 	Pi       bool   `json:"pi,omitempty"`
+	// MCPUsage is the account's mcp_usage Labs switch.
+	MCPUsage bool `json:"mcpUsage,omitempty"`
 	// WarmCompaction is the account's warm_compaction Labs switch.
 	WarmCompaction bool      `json:"warmCompaction,omitempty"`
 	LocalMCP       bool      `json:"localMcp"`
@@ -177,6 +179,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
 		OpenCode:       p.OpenCode != nil && *p.OpenCode,
 		Pi:             p.Pi != nil && *p.Pi,
+		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
@@ -326,6 +329,14 @@ func (d *Directory) PiEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.Pi
+}
+
+// MCPUsageEnabled reports the account's mcp_usage Labs switch from the current connection.
+// Off while the relay has not confirmed it, and when an older server leaves the field out.
+func (d *Directory) MCPUsageEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.MCPUsage
 }
 
 // Revision is the last applied snapshot's revision (0 before one).

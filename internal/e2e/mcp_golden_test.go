@@ -120,6 +120,7 @@ func TestMCPGolden(t *testing.T) {
 
 	machine := map[string]any{"machine": r.hostID}
 	g.tool(cs, "", "whoami", map[string]any{})
+	g.tool(cs, "off", "usage_read", map[string]any{})
 	g.tool(cs, "", "machines_list", map[string]any{})
 	g.tool(cs, "none", "sessions_list", machine)
 	g.tool(cs, "none", "folders_list", map[string]any{})
@@ -262,6 +263,13 @@ func TestMCPGolden(t *testing.T) {
 		t.Fatalf("groups over the machine's socket: %s", listed)
 	}
 	g.tool(cs, "out", "session_group", mcptools.SessionGroupInput{Machine: r.hostID, Session: id})
+	req, _ = http.NewRequestWithContext(r.ctx, http.MethodPut, r.url+"/api/v1/features/options/"+server.FeatureMCPUsage, strings.NewReader(`{"on":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer web")
+	resp, err = http.DefaultClient.Do(req)
+	must(t, err)
+	resp.Body.Close()
+	g.tool(cs, "claude", "usage_read", map[string]any{"machine": r.hostID, "harness": "claude"})
 	g.tool(cs, "", "session_complete", session)
 	g.tool(cs, "archived", "sessions_list", map[string]any{"machine": r.hostID, "archived": true})
 	g.tool(cs, "unknown session", "session_read", map[string]any{"machine": r.hostID, "session": "ses_nope"})

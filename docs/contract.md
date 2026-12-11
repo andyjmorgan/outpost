@@ -1432,6 +1432,19 @@ in) or `none` (no windows reported).
   `account/rateLimits/updated`) update the cached answer; nothing is pushed to clients, which ask
   again. A failed refresh keeps the last good answer.
 
+**Outpost MCP** reads the same limits with `usage_read` (view scope, the same as `session_read`).
+The per-user Labs switch `mcp_usage` ("Usage in Outpost MCP") is off by default. While it is off
+the tool answers "Usage in MCP is not turned on". Hosted MCP learns the switch from
+`GET /api/v1/mcp-access` (`"mcp_usage": true`). Local MCP reads `directory.snapshot.mcpUsage`
+(optional, absent is off). Changing the switch advances that owner's directory revision, as
+OpenCode does. The environment (`OUTPOST_FEATURE_MCP_USAGE`) still wins.
+
+`usage_read` takes an optional machine (an id or name; empty asks every online machine), harness
+(`claude`, `codex`, `antigravity`, `grok`, `opencode` or `pi`) and profile. It answers one row per
+machine, harness and profile: the plan, each window's name, percent used and reset time, when the
+numbers were fetched, and a reason when there are no numbers. It carries no account keys, tokens,
+account emails or account ids. `accountKey` from `usage.read` is left out.
+
 ## 10a. User preferences
 
 Preferences belong to the account, not to a machine or a browser, so they follow you to every device.

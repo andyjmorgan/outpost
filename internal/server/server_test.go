@@ -891,7 +891,7 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 
 // The hosted MCP service receives the server's switches with the account's access level.
 func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
-	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok} {
+	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok, FeatureMCPUsage} {
 		for _, enabled := range []bool{false, true} {
 			var env []string
 			if enabled {
@@ -965,6 +965,48 @@ func TestPiFollowsEachPersonsLabsChoice(t *testing.T) {
 	}
 	if f, a := pi("alice"); f || a || setDefault("alice") != 422 {
 		t.Fatal("Pi after the reset")
+	}
+}
+
+// Usage in MCP follows the person who turned it on, on the features list and on mcp-access.
+func TestMCPUsageFollowsEachPersonsLabsChoice(t *testing.T) {
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}).Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, body := h.do("GET", "/api/v1/features/options", "web:alice", ""); code != 200 || !strings.Contains(body, `"name":"mcp_usage"`) || !strings.Contains(body, `"label":"Usage in Outpost MCP"`) {
+		t.Fatalf("Labs options: %d %s", code, body)
+	}
+	on := func(user string) (features, access bool) {
+		for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
+			var values map[string]bool
+			if code, body := h.do("GET", path, "web:"+user, ""); code != 200 || json.Unmarshal([]byte(body), &values) != nil {
+				t.Fatalf("%s %s: %d %s", user, path, code, body)
+			}
+			if path == "/api/v1/features" {
+				features = values[FeatureMCPUsage]
+			} else {
+				access = values[FeatureMCPUsage]
+			}
+		}
+		return features, access
+	}
+	if f, a := on("alice"); f || a {
+		t.Fatal("on before opting in")
+	}
+	if code, body := h.do("PUT", "/api/v1/features/options/"+FeatureMCPUsage, "web:alice", `{"on":true}`); code != 200 || !strings.Contains(body, `"choice":true`) {
+		t.Fatalf("opt in: %d %s", code, body)
+	}
+	if f, a := on("alice"); !f || !a {
+		t.Fatal("still off after opting in")
+	}
+	if f, a := on("bob"); f || a {
+		t.Fatal("on for someone who did not opt in")
+	}
+	if code, body := h.do("PUT", "/api/v1/features/options/"+FeatureMCPUsage, "web:alice", `{"on":null}`); code != 200 {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	if f, a := on("alice"); f || a {
+		t.Fatal("still on after the reset")
 	}
 }
 

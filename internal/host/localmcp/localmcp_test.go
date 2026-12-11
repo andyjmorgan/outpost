@@ -464,6 +464,57 @@ func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
 	}
 }
 
+// usage_read follows the account's mcp_usage switch on a connection already open. Absent is
+// off. The provider seat is not part of the answer.
+func TestLocalMCPUsageFollowsTheAccountSwitch(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	r := rpc.NewRouter()
+	r.Handle(wire.MethodUsageRead, rpc.Typed(func(_ *rpc.Call, p *wire.HarnessParams) (wire.UsageReadResult, error) {
+		return wire.UsageReadResult{AccountKey: wire.Ptr("seat-secret"), Plan: wire.Ptr("max"), FetchedAt: "2026-12-01T00:00:00Z",
+			Limits: []wire.CatalogLimit{{ID: "five_hour", Label: "Session", UsedPercent: 12, ResetsAt: wire.Ptr("2026-12-02T00:00:00Z")}}}, nil
+	}), false)
+	_, path := listen(t, &localmcp.Server{Router: r, DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
+		return wire.HostHelloParams{Hostname: "box", Claude: &wire.ToolVersion{Version: "2.1.0", Profiles: []string{"work"}}}
+	}})
+	cs := connect(t, path)
+	call := func() (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "usage_read", Arguments: map[string]any{"harness": "claude"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res)
+		return string(raw), res.IsError
+	}
+	listed, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(listed.Tools))
+	for i, tl := range listed.Tools {
+		names[i] = tl.Name
+	}
+	if !slices.Contains(names, "usage_read") {
+		t.Fatal("usage_read is not listed")
+	}
+	if body, isErr := call(); !isErr || !strings.Contains(body, "Usage in MCP is not turned on") {
+		t.Fatalf("before a snapshot: %s", body)
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	if body, isErr := call(); !isErr || !strings.Contains(body, "Usage in MCP is not turned on") {
+		t.Fatalf("field absent: %s", body)
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", MCPUsage: wire.Ptr(true), LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	body, isErr := call()
+	if isErr || strings.Contains(body, "seat-secret") || strings.Contains(body, "accountKey") || !strings.Contains(body, `"plan":"max"`) || !strings.Contains(body, `"profile":"work"`) || !strings.Contains(body, `"name":"Session"`) {
+		t.Fatalf("on: %s", body)
+	}
+}
+
 // Turning the switch off stops tool calls on connections already open.
 func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	var on atomic.Bool

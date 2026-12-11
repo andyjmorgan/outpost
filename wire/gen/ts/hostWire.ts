@@ -1253,6 +1253,11 @@ export interface DirectorySnapshotParams {
      */
     localMcp: boolean;
     /**
+     * The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is
+     * off.
+     */
+    mcpUsage?: boolean;
+    /**
      * Offer OpenCode for new work in local MCP for this account. Absent is off.
      */
     openCode?: boolean;

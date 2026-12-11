@@ -64,6 +64,7 @@ var places = map[string]Place{
 	"machines_list":        Both,
 	"sessions_list":        Both,
 	"session_read":         Both,
+	"usage_read":           Both,
 	"folders_list":         Both,
 	"agent_schedule":       Both,
 	"agent_wake":           Both,
@@ -127,6 +128,11 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"When waitingOn is set the session does nothing until that is answered: session_answer answers it. " +
 			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
 			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
+	tool(s, srv, place, &mcp.Tool{Name: "usage_read", Title: "Read usage limits", Annotations: readOnly(),
+		Description: "Subscription usage limits on the user's machines. For each machine, coding agent and profile: the plan, each limit window (its name, the percent used, and when it resets) and when the numbers were fetched. When there are no numbers, the reason. " +
+			"Pass machine to ask one machine (an id or name from machines_list); otherwise every online machine is asked. " +
+			"Pass harness (claude, codex, antigravity, grok, opencode or pi) to ask one agent, and profile for one sign-in; otherwise every agent and profile on the machine is asked. " +
+			"Needs view access, and the account's Usage in Outpost MCP switch."}, s.usageRead)
 	tool(s, srv, place, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)

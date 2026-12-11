@@ -228,6 +228,18 @@ func (r *dirRig) conn(id string) *hostConn {
 	return r.s.hosts[id]
 }
 
+func TestSnapshotCarriesMCPUsage(t *testing.T) {
+	s := &Server{LocalMCP: true}
+	off := s.snapshotFor("alice", "box", 1, nil, false, false, false, false)
+	if off.MCPUsage == nil || *off.MCPUsage {
+		t.Fatalf("off: %+v", off.MCPUsage)
+	}
+	on := s.snapshotFor("alice", "box", 2, nil, false, false, false, true)
+	if on.MCPUsage == nil || !*on.MCPUsage {
+		t.Fatalf("on: %+v", on.MCPUsage)
+	}
+}
+
 func TestAMachineProvesItsKeyAndIsSentItsDirectory(t *testing.T) {
 	r := newDirRig(t, nil)
 	r.enrol("alice", "box1")

@@ -958,6 +958,9 @@ type DirectorySnapshotParams struct {
 	OpenCode *bool `json:"openCode,omitempty"`
 	// Offer Pi for new work in local MCP for this account. Absent is off.
 	Pi *bool `json:"pi,omitempty"`
+	// The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is
+	// off.
+	MCPUsage *bool `json:"mcpUsage,omitempty"`
 	// The account's warm_compaction Labs switch: schedules marked compactAfter may compact
 	// after their runs. Absent is off.
 	WarmCompaction *bool `json:"warmCompaction,omitempty"`

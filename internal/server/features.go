@@ -75,13 +75,17 @@ const FeatureWarmCompaction = "warm_compaction"
 // FeaturePi offers Pi in clients and MCP when the machine has a compatible CLI.
 const FeaturePi = "pi"
 
+// FeatureMCPUsage lets Outpost MCP report the account's subscription usage limits (usage_read).
+// Machines hear it in directory.snapshot.mcpUsage. Off unless the person turns it on.
+const FeatureMCPUsage = "mcp_usage"
+
 // FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
 const FeatureActivityGroups = "activity_groups"
 
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi || name == FeatureWarmCompaction
+	return name == FeatureOpenCode || name == FeaturePi || name == FeatureWarmCompaction || name == FeatureMCPUsage
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -106,6 +110,7 @@ type FeatureDef struct {
 var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:       {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureMCPUsage: {PerUser: true, Label: "Usage in Outpost MCP", Description: "Report this account's subscription usage limits through Outpost MCP."},
 	"file_actions": {PerUser: true, Label: "File actions",
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
 	FeatureWarmCompaction: {PerUser: true, Label: "Compact after scheduled runs",
