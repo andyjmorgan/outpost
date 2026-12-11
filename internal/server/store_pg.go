@@ -150,7 +150,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7411001)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema)
+		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema+groupsSchema)
 		return err
 	})
 	if err != nil {
@@ -258,6 +258,9 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 			return err
 		}
 		found = true
+		if _, err := tx.Exec(ctx, `DELETE FROM group_members WHERE owner = $1 AND host_id = $2`, owner, id); err != nil {
+			return err
+		}
 		if err := bumpRevision(ctx, tx, owner); err != nil {
 			return err
 		}

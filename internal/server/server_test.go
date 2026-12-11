@@ -528,6 +528,34 @@ func TestSessionRetentionPreference(t *testing.T) {
 	}
 }
 
+// S1: groups of sessions are never kept on the server (docs/contract.md, section 10a). A
+// preferences key that looks like it holds them is refused, whatever its case, and nothing of it
+// is stored.
+func TestPreferencesRefuseGroupKeys(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/preferences"
+	const canary = "CANARY-grp-7f3a91"
+	for _, key := range []string{"groups", "activityGroups", "GROUP", "folded_group_ids", "myGroupLayout"} {
+		code, body := h.do("PUT", path, "web:alice", `{"`+key+`":{"grp_0123":"`+canary+`"},"quiet":false}`)
+		if code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: %d %s", key, code, body)
+		}
+	}
+	_, body := h.do("GET", path, "web:alice", "")
+	if strings.Contains(body, canary) || strings.Contains(strings.ToLower(body), "group") || !strings.Contains(body, `"quiet":true`) {
+		t.Fatalf("stored after a refusal: %s", body)
+	}
+	// Removing such a key is let through, and every key the apps use today is untouched.
+	if code, body := h.do("PUT", path, "web:alice", `{"groups":null}`); code != 200 {
+		t.Fatalf("removing: %d %s", code, body)
+	}
+	for _, k := range []string{"defaultMode", "defaultHarness", "defaultModel", "quiet", "shapeTelemetry", "wireDebug", "followUp", "workPhrases", "mcp", "mcpSteer", "mcpFullAccess", "mcpRevision", "sessionRetentionDays", "sessionRetentionRevision", "features"} {
+		if groupPreference(map[string]any{k: true}) != "" {
+			t.Fatalf("%s would be refused", k)
+		}
+	}
+}
+
 func TestPreferencesBelongToTheAccount(t *testing.T) {
 	h := newHarness(t)
 	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {

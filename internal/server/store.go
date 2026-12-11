@@ -145,6 +145,10 @@ type MemoryStore struct {
 	github    memoryGitHub
 	push      []pushRegistration
 	agents    memAgentVersions
+	grp       memoryGroups
+
+	// Sealer seals group names (groups_store.go). Without one the store keeps no groups.
+	Sealer *Sealer
 
 	// What several Servers sharing this store coordinate through (relay_store.go).
 	pods    map[string]memPod
@@ -306,6 +310,7 @@ func (m *MemoryStore) removeDevice(owner, id string) {
 	delete(m.wakes, id)
 	delete(m.agents.pins, id)
 	delete(m.claims, id)
+	m.forgetGroups(owner, id)
 	m.publish(Event{Kind: EventGone, ID: id, Owner: owner})
 }
 
