@@ -16,7 +16,7 @@ uses the full sidebar layout.
   no visible "All agents" label. The whole divider row is a button, with the usual hover fill and
   focus outline. Use "Show all agents" and "Show active agents" as its tooltip and accessible
   name, and expose its expanded state and controlled list.
-- The chevron points right when collapsed and down when expanded. It expands the agent list
+- The chevron points down when collapsed and up when expanded. It expands the agent list
   without widening the rail. When collapsed its hairlines also divide agents from Activity;
   add the separate Activity hairline only beneath an expanded idle list.
 - Bound the whole agents section to half the navigation area so Activity remains reachable
