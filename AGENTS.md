@@ -394,6 +394,20 @@ The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses
 local MCP socket. Record protocol fixtures from the real CLI and omit provider secrets,
 reasoning and identifying session content.
 
+## Pi
+
+Pi is a default-off per-account choice in **Preferences → Labs**, like OpenCode. Enrolled hosts
+receive it in `directory.snapshot.pi`. Setting `OUTPOST_FEATURE_PI` on the server forces it for
+everyone and hides the Labs option. Existing chats remain accessible when the switch is off.
+
+The host drives Pi 1.x (1.9.1 onward, npm `@earendil-works/pi-coding-agent`; the deprecated
+`@mariozechner/pi-coding-agent` is too old) with one `pi --mode rpc` process per session; Pi has
+no ACP mode. Inventory uses `pi --version`; software updates use `pi update`. Pi has no
+permission system: Outpost loads an extension into each Pi process that asks the host before
+every tool call, and the session's mode decides. Models and sign-ins are Pi's own (default
+profile `~/.pi/agent`). For the live tests, put `pi` on PATH and run `OUTPOST_LIVE_PI=1 go test
+-count=1 -run TestLivePi ./internal/host/harness/pi`.
+
 ## iOS app
 
 `ios/` is a native SwiftUI app (iOS 18) generated from `ios/project.yml` with xcodegen; the
