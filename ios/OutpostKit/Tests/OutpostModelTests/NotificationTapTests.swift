@@ -36,3 +36,31 @@ import OutpostWire
     #expect(NotificationTap.showsOverApp(reminder))
     #expect(NotificationTap(reminder) == NotificationTap(["hostId": "h", "sessionId": "s"]))
 }
+
+@Test func requestsFindTheirNearestAgentAndWaitForMissingHistory() {
+    var state = SessionState()
+    let request = SessionRequest(id: "r", sessionId: "s", turnId: "t", itemId: "question", kind: .question,
+                                 status: .pending, title: "Which database?", detail: .null, options: [],
+                                 questions: [], answer: .live, createdAt: "0")
+    func item(_ id: String, _ type: String, parent: String? = nil) -> SessionItem {
+        SessionItem(id: id, sessionId: "s", turnId: "t", parentItemId: parent, ordinal: 1,
+                    type: type, status: .waiting, startedAt: "0", body: .object([:]))
+    }
+    state.requests = ["r": request]
+    #expect(state.requestTarget("r") == .missing)
+    state.items = [item("question", "request", parent: "child")]
+    #expect(state.requestTarget("r") == .missing)
+    // The nearest child is enough, even before its own parent has been paged in.
+    state.items.append(item("child", "subagent", parent: "outer"))
+    #expect(state.requestTarget("r") == .child("child"))
+    state.items.append(item("outer", "subagent"))
+    #expect(state.requestTarget("r") == .child("child"))
+    state.items = [item("question", "request")]
+    #expect(state.requestTarget("r") == .parent)
+    #expect(state.requestTarget("old") == .ended)
+    state.requests["r"]?.status = .resolved
+    #expect(state.requestTarget("r") == .ended)
+    state.requests["r"]?.status = .pending
+    state.items = [item("question", "request", parent: "tool"), item("tool", "tool", parent: "question")]
+    #expect(state.requestTarget("r") == .missing)
+}

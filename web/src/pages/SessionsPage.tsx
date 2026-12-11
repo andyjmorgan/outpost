@@ -185,7 +185,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                           }
                         />
                       }
-                      onOpen={() => navigate(chatPath(r.hostId, s))}
+                      onOpen={() => navigate(chatPath(r.hostId, s, s.pendingRequest?.id))}
                     />
                   );
                 })}

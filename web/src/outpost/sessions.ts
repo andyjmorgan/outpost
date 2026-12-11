@@ -36,8 +36,19 @@ export const needsYou = (s: Pick<Session, 'status' | 'pendingRequest'>) => s.sta
 /** Something the session left running beside the conversation: a command or a sub-agent. */
 export type BackgroundTask = wire.SessionBackgroundTask
 
-export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>) =>
-  session.agent ? `/agents/${encodeURIComponent(hostId)}/${encodeURIComponent(session.id)}` : `/machines/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(session.id)}`
+export const chatPath = (hostId: string, session: Pick<Session, 'id' | 'agent'>, requestId?: string) => {
+  const path = session.agent ? `/agents/${encodeURIComponent(hostId)}/${encodeURIComponent(session.id)}` : `/machines/${encodeURIComponent(hostId)}/sessions/${encodeURIComponent(session.id)}`
+  return requestPath(path, requestId)
+}
+
+/** Attention links name a request, so another question cannot silently take its place. */
+export function requestPath(path: string, requestId?: string) {
+  if (!requestId) return path
+  const [pathname, search] = path.split('?')
+  const params = new URLSearchParams(search)
+  params.set('request', requestId)
+  return pathname + '?' + params
+}
 
 export type Turn = Loose<wire.SessionTurn, 'nativeId' | 'continuationOf'>
 

@@ -40,6 +40,7 @@ import {
 import { toolIcon, type IconComponent, type ServerIcon } from './toolIcons'
 import { gitActivity } from './gitActivity'
 import { SubagentCard } from './SubagentCard'
+import { useRequestVisibility } from './requestVisibility'
 import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
@@ -1070,6 +1071,7 @@ export function RequestControl({
   /** Beside the title. */
   aside?: ReactNode
 }) {
+  const visible = useRequestVisibility(r.id, r.status === 'pending')
   const d = r.detail ?? {}
   const isURLRequest = r.kind === 'elicitation' && typeof d.url === 'string'
   const openedKey = 'outpost-elicitation-opened:' + r.id
@@ -1244,7 +1246,7 @@ export function RequestControl({
     }
 
   return (
-    <div data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="flex max-h-[var(--request-max-height,65dvh)] flex-col rounded-lg border border-border bg-card p-3 [overflow-wrap:anywhere]">
+    <div ref={visible} data-request-id={r.id} data-shape="request" data-kind={known ? r.kind : 'unknown'} data-status="pending" className="flex max-h-[var(--request-max-height,65dvh)] flex-col rounded-lg border border-border bg-card p-3 [overflow-wrap:anywhere]">
       <div className="flex shrink-0 items-center gap-2 text-[13px] font-semibold">
         <Icon className="size-4 shrink-0 text-warning" />
         <span className="line-clamp-2 min-w-0 flex-1" title={r.title}>{r.title}</span>

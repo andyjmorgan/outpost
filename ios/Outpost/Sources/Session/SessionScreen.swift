@@ -30,7 +30,13 @@ struct SessionScreen: View {
             }
         }
         .onDisappear { model?.stop() }
+        .onChange(of: requestId) { _, id in model?.linkedRequestId = id }
     }
+}
+
+private struct RequestAgent: Identifiable {
+    let item: SessionItem
+    var id: String { item.id }
 }
 
 private struct SessionContent: View {
@@ -56,6 +62,10 @@ private struct SessionContent: View {
     @State private var rowWidth: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var child: String?
+    @State private var requestChild: RequestAgent?
+    @State private var focusedRequest: String?
+    @State private var lookupRequest: String?
+    @State private var requestPages = Set<Int>()
     @State private var filesStamp = 0
     @State private var fileActionsOn = false
     @SceneStorage("outpost.sidePane.open") private var paneOpen = true
@@ -203,6 +213,16 @@ private struct SessionContent: View {
             show(.agents)
         } : nil)
         .environment(\.agentSenders, agentSenders)
+        .sheet(item: $requestChild, onDismiss: { model.linkedRequestId = nil }) { agent in
+            let item = agent.item
+            NavigationStack {
+                ChildCanvas(item: model.view.state.items.first { $0.id == item.id } ?? item,
+                            children: children(of: item), task: work.task(for: item), model: model,
+                            focusRequest: model.linkedRequestId)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { OPCloseButton { requestChild = nil } } }
+            }
+        }
+        .onChange(of: requestLookup, initial: true) { focusLinkedRequest() }
     }
 
     private var column: some View {
@@ -325,11 +345,40 @@ private struct SessionContent: View {
             UIAccessibility.post(notification: .announcement, argument: "Needs you: \(request.title)")
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }
-        .onChange(of: model.linkedRequestEnded, initial: true) { _, ended in
-            guard ended, let navigation, let id = model.linkedRequestId, let session = model.session,
-                  navigation.path.last == .request(hostId: model.hostId, sessionId: model.sessionId, requestId: id) else { return }
-            navigation.open(hostId: model.hostId, session: model.sessionId, agent: session.agent != nil)
+    }
+
+    private var requestLookup: String {
+        [model.linkedRequestId ?? "", String(describing: model.view.state.phase),
+         String(describing: model.linkedRequestId.map { model.view.state.requestTarget($0) }),
+         String(model.view.state.items.first?.ordinal ?? 0), String(model.view.state.loadingOlder),
+         String(isConnected)].joined(separator: "|")
+    }
+
+    private func focusLinkedRequest() {
+        if lookupRequest != model.linkedRequestId {
+            lookupRequest = model.linkedRequestId
+            focusedRequest = nil
+            requestPages.removeAll()
         }
+        guard let id = model.linkedRequestId, focusedRequest != id, model.view.state.phase == .live else { return }
+        switch model.view.state.requestTarget(id) {
+        case .missing where model.view.state.hasMore:
+            guard isConnected, !model.view.state.loadingOlder else { return }
+            if let first = model.view.state.items.first?.ordinal, requestPages.insert(first).inserted {
+                Task { await model.older() }
+                return
+            }
+            app.toasts.show(OPToast(id: "request-history", kind: .error,
+                                   title: "Couldn’t load the request’s conversation. Open it again to retry."))
+        case .child(let itemId):
+            guard let item = model.view.state.items.first(where: { $0.id == itemId }) else { return }
+            if showsPane { child = itemId; show(.agents) }
+            else { requestChild = RequestAgent(item: item) }
+        case .ended:
+            app.toasts.show(OPToast(id: "request-ended", kind: .plain, title: "This request is no longer waiting."))
+        default: break
+        }
+        focusedRequest = id
     }
 
     private func startRename() {
@@ -481,13 +530,14 @@ private struct SessionContent: View {
 
     private func agentsPane(_ session: Session) -> some View {
         let work = work
-        let opened = child.flatMap(work.agent)
+        let opened = child.flatMap { id in model.view.state.items.first { $0.id == id && $0.type == "subagent" } ?? work.agent(id) }
         return ZStack {
             AgentsSheet(work: work, childrenOf: children(of:), model: model, panel: .agents)
                 .opacity(opened == nil ? 1 : 0)
                 .disabled(opened != nil)
             if let opened {
-                ChildCanvas(item: opened, children: children(of: opened), task: work.task(for: opened), model: model) { child = nil }
+                ChildCanvas(item: opened, children: children(of: opened), task: work.task(for: opened), model: model,
+                            focusRequest: model.linkedRequestId) { child = nil; model.linkedRequestId = nil }
                     .id(opened.id)
             }
         }

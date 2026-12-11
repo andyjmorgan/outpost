@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
@@ -46,6 +46,8 @@ import { cn, DESKTOP, tilde, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
 import { childRoute, offeredRoute, relayStatus } from '../session/subagentRoute'
+import { requestTarget } from '../session/requestTarget'
+import { RequestLocation } from '../session/requestVisibility'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
@@ -109,6 +111,9 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
 function SessionPage() {
   const mobileMenu = useContext(MobileMenuContext)
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
+  const location = useLocation()
+  const [search, setSearch] = useSearchParams()
+  const linkedRequest = search.get('request') || undefined
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
   const signingIn = useAwaitingSignIn()
@@ -297,11 +302,17 @@ function SessionPage() {
   // The card that asked waits on this: refused or lost, it offers the choice again.
   const onAnswer = useCallback(
     (requestId: string, a: Answer) =>
-      command(hostId, 'request.answer', sessionId, { requestId, ...a }).catch((e) => {
+      command(hostId, 'request.answer', sessionId, { requestId, ...a }).then(() => {
+        if (linkedRequest === requestId) setSearch(params => {
+          const next = new URLSearchParams(params)
+          next.delete('request')
+          return next
+        }, { replace: true })
+      }).catch((e) => {
         toast.error(refusal(e))
         throw e
       }),
-    [hostId, sessionId],
+    [hostId, sessionId, linkedRequest, setSearch],
   )
   // What the session is waiting on, oldest first. The oldest is held above the composer, for a
   // browser that may answer it; where it was asked it is only marked.
@@ -314,7 +325,10 @@ function SessionPage() {
     },
     [snap.requests, snap.items],
   )
-  const pinnedRequest = canSteer ? waitingOn[0] : undefined
+  const target = requestTarget(linkedRequest ? snap.requests.get(linkedRequest) : undefined, items)
+  const pinnedRequest = canSteer ? (linkedRequest
+    ? (target.kind === 'parent' || (target.kind === 'missing' && !snap.hasMore) ? snap.requests.get(linkedRequest) : undefined)
+    : waitingOn[0]) : undefined
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
@@ -327,7 +341,7 @@ function SessionPage() {
       pinned: pinnedRequest?.id,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snap.items, snap.requests, canSteer, pinnedRequest?.id],
+    [snap.items, snap.requests, canSteer, pinnedRequest?.id, onAnswer],
   )
 
   // The conversation is the only thing that scrolls. It stays at the newest message while that
@@ -413,8 +427,14 @@ function SessionPage() {
     const ids = composer.sending?.key === key ? composer.sending : { key, id: crypto.randomUUID(), messageId: 'msg_' + crypto.randomUUID() }
     composer.sending = ids
     setSending(true)
+    const answeringMessage = linkedRequest && snap.requests.get(linkedRequest)?.answer === 'message'
     try {
       await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images, delivery: queueing ? 'queue' : 'steer' }, ids.id)
+      if (answeringMessage) setSearch(params => {
+        const next = new URLSearchParams(params)
+        next.delete('request')
+        return next
+      }, { replace: true })
       if (composer.sending === ids) composer.sending = undefined
       // Cleared even if this page has gone: the next visit must not offer it again.
       if (composer.draft.trim() === text) composer.draft = ''
@@ -470,8 +490,41 @@ function SessionPage() {
   }
   const closeChild = () => {
     setSelected(null)
+    if (linkedRequest) setSearch(params => {
+      const next = new URLSearchParams(params)
+      next.delete('request')
+      return next
+    }, { replace: true })
     selected?.back?.()
   }
+  // A tap is consumed once. Streaming, closing the panel or answering elsewhere must not
+  // steal navigation. Read older pages until the request's own card and nearest agent exist.
+  const visit = location.key + '\n' + (linkedRequest ?? '')
+  const focus = useRef({ visit, done: false, pages: new Set<string>() })
+  useEffect(() => {
+    // Reset only for a committed navigation. A render during an answer can race the
+    // previous visit's effect, which must keep its already-consumed target.
+    if (focus.current.visit !== visit) focus.current = { visit, done: false, pages: new Set() }
+    if (!linkedRequest || snap.phase !== 'live' || focus.current.done) return
+    if (target.kind === 'missing' && snap.hasMore) {
+      const cursor = items[0]?.id
+      if (snap.loadingOlder || !conn) return
+      if (cursor && !focus.current.pages.has(cursor)) {
+        focus.current.pages.add(cursor)
+        void view.older()
+        return
+      }
+      toast.error('Couldn’t load the request’s conversation. Open it again to retry.')
+    } else if (target.kind === 'child') {
+      setSelected({ item: target.item, steps: [] })
+      // Remember the tab even while the layout is still measuring its available width.
+      side.show('agents')
+    } else {
+      setSelected(null)
+      if (target.kind === 'ended') toast('This request is no longer waiting.')
+    }
+    focus.current.done = true
+  }, [visit, linkedRequest, snap, target, items, conn, view, desktop, side])
   const childControls = !!machine?.capabilities?.includes('session.subagent.control')
   const childRoutes = !!machine?.capabilities?.includes('session.subagent.route')
   let child: React.ReactNode = null
@@ -509,6 +562,8 @@ function SessionPage() {
         sessionId={sessionId}
         nativeId={machine?.capabilities?.includes('claude.sessions.agentHistory') ? session?.nativeId : undefined}
         requests={snap.requests}
+        focusRequest={linkedRequest}
+        focusVisit={location.key}
         older={snap.hasMore ? () => void view.older() : undefined}
         route={offered}
         unavailable={session?.archivedAt ? 'Reopen this session to message its agents' : undefined}
@@ -524,6 +579,7 @@ function SessionPage() {
     )
   }
   return (
+    <RequestLocation.Provider value={hostId + '\n' + sessionId}>
     <SessionSenders rows={activity.rows}>
     <AgentNavigation.Provider value={{open:openChild,childControls,selected:selected?.item.id,linked:work.linked,harness:session?.harness,stop:canSteer ? stopChild : undefined}}>
     <div className="flex min-h-0 flex-1">
@@ -924,5 +980,6 @@ function SessionPage() {
     </div>
     </AgentNavigation.Provider>
     </SessionSenders>
+    </RequestLocation.Provider>
   )
 }

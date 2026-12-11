@@ -102,6 +102,31 @@ for line in sys.stdin:
         if text == 'die':
             sys.stderr.write('claude: lost its footing\n'); sys.exit(3)
         tool = 'toolu_' + uuid.uuid4().hex[:8]
+        if text.startswith('child-ask'):
+            parent = tool
+            request_agents = []
+            child_agent = 'request-child-' + uuid.uuid4().hex[:6]
+            out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': parent, 'name': 'Agent', 'input': {'description': 'Review browser tests', 'subagent_type': 'Explore', 'prompt': 'Review the browser tests.'}}]}})
+            out({'type': 'system', 'subtype': 'task_started', 'task_id': child_agent, 'tool_use_id': parent, 'description': 'Review browser tests', 'task_type': 'local_agent'})
+            request_agents.append((child_agent, parent))
+            if 'nested' in text:
+                nested = parent + '_nested'
+                out({'type': 'assistant', 'parent_tool_use_id': parent, 'message': {'id': mid + '_nested', 'content': [{'type': 'tool_use', 'id': nested, 'name': 'Agent', 'input': {'description': 'Check nested tests', 'subagent_type': 'Explore', 'prompt': 'Check the nested tests.'}}]}})
+                child_agent += '_nested'
+                out({'type': 'system', 'subtype': 'task_started', 'task_id': child_agent, 'tool_use_id': nested, 'description': 'Check nested tests', 'task_type': 'local_agent'})
+                parent = nested
+                request_agents.append((child_agent, parent))
+            if 'history' in text:
+                # The requesting agent falls outside the initial 200-item snapshot.
+                for n in range(225):
+                    out({'type': 'assistant', 'message': {'id': mid + '_history_' + str(n), 'content': [{'type': 'text', 'text': 'Parent progress ' + str(n)}]}})
+            tool = parent + '_question'
+            ask = {'questions': [{'question': 'Which browser should I test?', 'header': 'Browser', 'multiSelect': False,
+                                  'options': [{'label': 'Chromium', 'description': 'Desktop browser'}, {'label': 'WebKit', 'description': 'Safari'}]}]}
+            out({'type': 'assistant', 'parent_tool_use_id': parent, 'message': {'id': mid + '_question', 'content': [{'type': 'tool_use', 'id': tool, 'name': 'AskUserQuestion', 'input': ask}]}})
+            pending = 'cli-' + uuid.uuid4().hex[:6]
+            out({'type': 'control_request', 'request_id': pending, 'request': {'subtype': 'can_use_tool', 'agent_id': child_agent, 'tool_name': 'AskUserQuestion', 'input': ask, 'tool_use_id': tool}})
+            continue
         if text == 'delegate':
             out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'Agent', 'input': {'description': 'Survey the tests', 'subagent_type': 'Explore', 'prompt': 'Survey the tests.', 'run_in_background': True}}]}})
             out({'type': 'system', 'subtype': 'task_started', 'task_id': 'agentfake1', 'tool_use_id': tool, 'description': 'Survey the tests', 'task_type': 'local_agent'})
@@ -124,8 +149,12 @@ for line in sys.stdin:
         out({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'id': tool, 'name': 'Bash', 'input': {'command': shell}}]}})
         pending = 'cli-' + uuid.uuid4().hex[:6]
         out({'type': 'control_request', 'request_id': pending, 'request': {'subtype': 'can_use_tool', 'tool_name': 'Bash', 'input': {'command': shell}, 'tool_use_id': tool}})
-    elif t == 'control_response' and m['response'].get('request_id') == pending and current == 'ask':
+    elif t == 'control_response' and m['response'].get('request_id') == pending and (current == 'ask' or current.startswith('child-ask')):
         answers = m['response'].get('response', {}).get('updatedInput', {}).get('answers', {})
+        if current.startswith('child-ask'):
+            for agent_id, spawn_tool in reversed(request_agents):
+                out({'type': 'system', 'subtype': 'task_notification', 'task_id': agent_id, 'status': 'completed', 'summary': 'Question answered'})
+                out({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': spawn_tool, 'content': 'Question answered'}]}})
         out({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': tool, 'content': json.dumps(answers)}]}})
         out({'type': 'result', 'subtype': 'success', 'is_error': False, 'usage': {'input_tokens': 7, 'output_tokens': 3}})
         pending = None

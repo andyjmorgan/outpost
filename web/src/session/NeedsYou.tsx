@@ -1,6 +1,5 @@
-// Sessions waiting on you elsewhere: a strip at the top of every page, and a toast the moment
-// one starts waiting. The session open on screen is left out; its own request is held above
-// its composer.
+// Requests waiting out of view: a strip at the top of every page, and a toast the moment
+// one starts waiting. Only a visible request control takes its request out of the strip.
 //
 // A request that comes up while you are using the app is reported to the server as seen
 // (outpost/alerts.ts), so your phone stays quiet.
@@ -21,9 +20,10 @@ import { alertSeen, alertSeenOnArrival } from '../outpost/alerts'
 import { presence } from '../outpost/presence'
 import { showOperatorNotice } from './operatorNotice'
 import { showAttention } from './attentionBadge'
+import { requestIsVisible, requestKey, useVisibleRequests } from './requestVisibility'
 
 const keyOf = (r: ActivityRow) => r.hostId + '\n' + r.session.id
-const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session)
+const pathOf = (r: ActivityRow) => chatPath(r.hostId, r.session, r.session.pendingRequest?.id)
 const toastId = (key: string) => 'needs-you\n' + key
 
 /** The session on screen, as hostId + '\n' + sessionId. */
@@ -37,7 +37,9 @@ export function NeedsYou() {
   const { rows, loaded } = useActivity()
   const open = useOpenSession()
   const navigate = useNavigate()
-  const waiting = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt && keyOf(r) !== open)
+  const visible = useVisibleRequests()
+  const shownRequest = (r: ActivityRow) => !!r.session.pendingRequest && visible.has(requestKey(r.hostId, r.session.id, r.session.pendingRequest.id))
+  const waiting = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt && !shownRequest(r))
 
   // A toast only for a change seen happening: not for what was already waiting when the page
   // opened or a machine came into view, and once per request however often the session flips.
@@ -59,7 +61,7 @@ export function NeedsYou() {
     if (toldServer.current.has(state + key)) return
     toldServer.current.add(state + key)
     const request = r.session.pendingRequest?.id
-    const still = () => seen.current?.get(key) === state
+    const still = () => seen.current?.get(key) === state && (!arriving || (!!request && requestIsVisible(requestKey(r.hostId, r.session.id, request))))
     void (arriving ? alertSeenOnArrival(r.hostId, r.session.id, request, still) : alertSeen(r.hostId, r.session.id, request)).then((said) => {
       // Nobody was here to see it. It may be said yet, if they open the session.
       if (!said) toldServer.current.delete(state + key)
@@ -85,8 +87,8 @@ export function NeedsYou() {
         continue
       }
       if (was === undefined || was === state || s.archivedAt) continue
-      // The session on screen shows its own request, above its composer.
-      let shown = key === openNow.current
+      // The parent may be open while the request is in an unopened sub-agent.
+      let shown = shownRequest(r)
       if (!shown && !told.current.has(state + key)) {
         told.current.add(state + key)
         toast(r.title, {
@@ -115,19 +117,17 @@ export function NeedsYou() {
       }
     }
     seen.current = now
-  }, [rows, loaded, navigate])
-  // Opening the session answers its toast.
-  useEffect(() => {
-    if (open) toast.dismiss(toastId(open))
-  }, [open])
-  // And puts its request on screen, however they came to it: the strip, a toast, or a system
-  // notification, whose click brings the window forward a moment after.
+  }, [rows, loaded, navigate, visible])
+  // Only an actual request control on screen acknowledges arrival, including on a child canvas.
   useEffect(() => {
     if (!open || !loaded) return
     const r = rowsNow.current.find((x) => keyOf(x) === open)
     const state = seen.current?.get(open)
-    if (r && state && needsYou(r.session) && !r.session.archivedAt) tellSeen(r, state, true)
-  }, [open, loaded])
+    if (r && state && shownRequest(r) && !r.session.archivedAt) {
+      toast.dismiss(toastId(open))
+      tellSeen(r, state, true)
+    }
+  }, [open, loaded, visible])
   // What is waiting, counted where it shows without Outpost in front: the tab's title, and the
   // tray icon. The session on screen counts: the window may be behind another, or in the tray.
   const waitingCount = rows.filter((r) => needsYou(r.session) && !r.session.archivedAt).length
@@ -147,7 +147,7 @@ export function NeedsYou() {
           desktop: isDesktop,
           session: (hostId, id) => {
             const r = rowsNow.current.find((x) => x.hostId === hostId && x.session.id === id)
-            return r && { title: r.title, path: pathOf(r) }
+            return r && { title: r.title, path: chatPath(r.hostId, r.session) }
           },
           toast: ({ id, title, text, steer, path }) =>
             toast(title, {
@@ -174,7 +174,7 @@ export function NeedsYou() {
             const note = noted.current.get(path)
             if (note) {
               noted.current.delete(path)
-              void alertSeenOnArrival(note.hostId, note.sessionId, note.requestId, () => true)
+              if (!note.requestId) void alertSeenOnArrival(note.hostId, note.sessionId, undefined, () => true)
             }
             navigate(path)
           })

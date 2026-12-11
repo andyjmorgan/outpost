@@ -13,6 +13,7 @@ import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
+import { checkRequestNavigation } from './request-navigation.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -222,7 +223,7 @@ for (const engine of engines) {
     await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), wasDark)
   }
   try {
-    if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -320,6 +321,25 @@ for (const engine of engines) {
       const deadline = Date.now() + 5000
       while (Date.now() < deadline && !presence.slice(from).some((p) => p.state === state)) await page.waitForTimeout(50)
       return presence.slice(from).find((p) => p.state === state)
+    }
+
+    if (process.env.OUTPOST_REQUEST_TEST) {
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await chooseAgent(page, 'Claude Code')
+      await page.getByRole('button', { name: 'Folder', exact: true }).click()
+      await page.getByLabel('Folder path').fill(home)
+      await page.getByRole('treeitem', { name: 'work', exact: true }).click()
+      await page.getByRole('button', { name: 'Use this folder' }).click()
+      await page.getByLabel('Permissions').selectOption('ask')
+      await page.getByLabel('First prompt').fill('start')
+      await page.getByRole('button', { name: 'Create', exact: true }).click()
+      await page.getByRole('button', { name: 'Allow', exact: true }).click()
+      await page.locator('[data-session-status="idle"]').waitFor()
+      await checkRequestNavigation({ page, browser, base, sessionURL: page.url(), ok, shot })
+      ok('request navigation has no page errors', errors.length === 0, errors.join(' | '))
+      await browser.close()
+      continue
     }
 
     // Sessions are the home screen. With a machine online and nothing started, it says so.
@@ -978,8 +998,9 @@ for (const engine of engines) {
     ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
     ok('and the tab says how many are waiting, for when it is behind another', (await page.title()) === '(1) Outpost', await page.title())
     await strip.click()
-    await page.waitForURL(waitingUrl)
+    await page.waitForURL(url => url.pathname === new URL(waitingUrl).pathname && url.searchParams.has('request'))
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+    await strip.waitFor({ state: 'detached' })
     ok('and opens the session, its request pinned', (await strip.count()) === 0)
     await waitToast.waitFor({ state: 'detached' })
     ok('the session on screen still counts in the tab', (await page.title()) === '(1) Outpost', await page.title())
@@ -1087,7 +1108,7 @@ for (const engine of engines) {
       await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
       for (const deadline = Date.now() + 10000; Date.now() < deadline && !shell.notified.length; ) await desk.waitForTimeout(50)
       const sessionPath = new URL(waitingUrl).pathname
-      ok('a request raises a system notification that opens its session', shell.notified.length === 1 && shell.notified[0].path === sessionPath && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
+      ok('a request raises a system notification that opens its request', shell.notified.length === 1 && new URL(shell.notified[0].path, base).pathname === sessionPath && new URL(shell.notified[0].path, base).searchParams.has('request') && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
       for (const deadline = Date.now() + 5000; Date.now() < deadline && shell.attention.at(-1) !== 1; ) await desk.waitForTimeout(50)
       ok('and marks the tray icon', shell.attention.at(-1) === 1, JSON.stringify(shell.attention))
       await desk.waitForTimeout(500)
@@ -1136,7 +1157,7 @@ for (const engine of engines) {
     await page.locator('main').getByText('Question', { exact: true }).first().waitFor({ state: 'attached' })
     ok('and Activity lists it as a question, first', (await page.locator('[data-current-sessions] a').first().getAttribute('data-state')) === 'waiting')
     await afterRestart.click()
-    await page.waitForURL(waitingUrl)
+    await page.waitForURL(url => url.pathname === new URL(waitingUrl).pathname && url.searchParams.has('request'))
     await page.locator('[data-session-status="waiting"]').waitFor()
     await pinnedCard.getByText('Reply with a message below to answer.').waitFor()
     ok('the question is still open in the session, answered by a message', (await pinnedCard.getByText('Which database?').count()) === 1)
@@ -1147,6 +1168,8 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('the answer reaches the resumed conversation and the session stops waiting', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-shape="request"][data-kind="question"][data-status="pending"]').count()) === 0)
     ok('and the question shows it was answered with that message', (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('Answered') && (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('SQLite'))
+
+    await checkRequestNavigation({ page, browser, base, sessionURL: waitingUrl, ok, shot })
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     const remote = join(home, 'published-' + engine + '.git')
@@ -3012,7 +3035,7 @@ for (const engine of engines) {
     const real = errors.filter((e) => !(engine === 'webkit' && (e.startsWith('DataCloneError') || e.includes('due to access control checks') || e.includes('icons.example.test') || e.includes('Connection reset by peer'))))
     ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
-    ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
+    ok('suite completed', false, e.message + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
     if (!page.isClosed()) await shot('failure')
   }
   await browser.close()

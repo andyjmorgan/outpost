@@ -23,7 +23,7 @@ describe('a notice from a session\'s agent', () => {
   it('is a toast in an app in use, and the server is told it was shown', () => {
     const { env, did } = fake()
     expect(showOperatorNotice(notice({ requestId: 'req_1' }), env)).toBe('app')
-    expect(did).toEqual(['toast Fix the build | Which branch? · studio | steer | /m/box/s/ses_1', 'seen box ses_1 req_1'])
+    expect(did).toEqual(['toast Fix the build | Which branch? · studio | steer | /m/box/s/ses_1?request=req_1', 'seen box ses_1 req_1'])
   })
 
   it('is a toast for an info notice too', () => {

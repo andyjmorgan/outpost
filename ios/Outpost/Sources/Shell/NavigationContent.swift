@@ -83,7 +83,7 @@ struct NavigationContent: View {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
                                 FavoriteAgentTile(row: row, active: litSession == row.id) {
-                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true)
+                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true, requestId: row.session.pendingRequest?.id)
                                 }
                                 .contextMenu {
                                     let commands = SessionRowCommands(app: app, row: row)
@@ -389,7 +389,7 @@ struct NavigationContent: View {
 
     private func sessionRow(_ row: ActivityRow) -> some View {
         SidebarSessionRow(app: app, row: row, active: litSession == row.id, rail: rail, peeking: $peeking) {
-            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
         }
     }
 
