@@ -78,7 +78,7 @@ With **Groups on Activity** enabled under **Preferences → Labs**, an MCP clien
 | `group_rename` | Rename a group |
 | `session_group` | Move a session into a group, or remove it from its group |
 
-Reading needs view access; changes need steering access. The tools are available through a supporting hosted MCP service or `outpost-local` on host v0.1.535 or later. There is no MCP tool for deleting a group. If a rename conflicts with another edit, read the current group before trying again.
+Reading needs view access; changes need steering access. The tools are available through a supporting hosted MCP service or `outpost-local` on host v0.1.535 or later. There is no MCP tool for deleting a group; use the [group heading’s menu on Activity](/docs/web-console/#group-related-work). Deleting a group keeps its sessions. If a rename conflicts with another edit, read the current group before trying again.
 
 Group names and memberships are stored with your account on the server. Names use server-managed encryption at rest, rather than the encrypted session channel. Keep that distinction in mind when naming a group. See [what Outpost Cloud sees](/docs/security/#what-outpost-cloud-sees).
 

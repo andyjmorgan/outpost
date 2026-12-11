@@ -16,7 +16,7 @@ Under **Activity**, open a session or choose **New**. Under **Machines**, select
 
 ## Organize the sidebar
 
-The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows the latest 10. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
+The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows up to 10 open sessions; open Activity for the full list. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
 
@@ -30,9 +30,37 @@ Within each category, a session can match any selected item. When both categorie
 
 The filter button’s badge shows the number of active selections. Choose **Reset all** in the panel to remove them, or **Clear filters** if nothing matches.
 
+## Group related work
+
+Keep a bug investigation and its test session together in a group named “Checkout fix”, even when they run on different machines. Each session keeps running on its original host. Groups contain ordinary sessions; named agents stay in **Agents**.
+
+In an updated web console or desktop v0.1.550 or later, turn on **Preferences → Labs → Groups on Activity**. It starts off. On Activity, open the grouping button, initially labelled **Status**, and choose **Groups**.
+
+1. Open a session’s three-dot menu and choose **Move to group → New group…**.
+2. Enter a name and choose **Create**. Outpost creates the group and adds that session.
+3. For the other session, choose **Move to group** and select the same group.
+
+A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
+
+Sessions without a group appear first. Groups with open sessions follow, then empty groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
+
+While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**; dragging scrolls the page.
+
+The expanded sidebar follows the same groups and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. The icon rail and **Status** view keep sessions ungrouped.
+
+Groups and memberships follow your account. The grouping choice and folded sections stay on this device. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+
+## Choose rows or cards
+
+With **Groups on Activity** enabled, use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**, and this device remembers your choice. Phone layouts always use rows.
+
+Cards show the coding agent’s mark, session state, machine, repository and latest pull request. Open a card to enter its conversation. Its three-dot menu keeps the same actions as a row, with the flag beside it and any reminder time near the title.
+
+While a host reconnects, working dots disappear because Outpost cannot confirm what the session is doing.
+
 ## Keep track of a session
 
-Open the three-dot menu on an Activity row. **Pin to top** keeps the session above other rows in its Active, Idle or Complete group. **Flag** marks work you want to find again with **Flagged only**. Pins and flags stay in this browser or desktop app; they do not sync to your other devices.
+Open the three-dot menu on an Activity row or card. **Pin to top** keeps the session above others in its current section, whether you group by status or by your own groups. **Flag** marks work you want to find again with **Flagged only**. Pins and flags stay in this browser or desktop app; they do not sync to your other devices.
 
 When available, **Fork…** starts another conversation from the session’s current history. **Mark complete** and **Reopen** are in the same menu. See [forks](/docs/session-canvas/) and [finishing a session](/docs/tasks-and-subagents/#finish-a-session).
 
@@ -40,7 +68,7 @@ To clear old completed conversations, choose a retention period under **Preferen
 
 ## Set a reminder for yourself
 
-In the Activity row menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.
+In the Activity row or card menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.
 
 A reminder notifies you to return to the session. It does not send the agent a prompt or start a turn. After it fires, the row shows **Reminder**; opening the session clears it when you have steering access. You can also choose **Dismiss reminder**.
 
@@ -104,6 +132,6 @@ Use the guide for the task you want to try:
 - [Import sessions](/docs/import-sessions/) to continue a closed CLI conversation in Outpost
 - [Compact after scheduled runs](/docs/agents/#compact-after-a-scheduled-run) to summarize a Claude Code agent’s long conversation after scheduled work
 - [Agent icons in notifications](/docs/notifications/#show-who-sent-an-iphone-notification) to identify an agent’s note on your phone
-- [Groups through MCP](/docs/mcp/#keep-related-sessions-in-a-group) to organize related sessions across machines
+- [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.

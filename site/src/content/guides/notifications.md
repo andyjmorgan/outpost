@@ -82,6 +82,19 @@ Three limits apply:
 
 The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
 
+## Read a note in the conversation
+
+Updated web and desktop apps keep a note sent by the agent visible in the conversation, outside folded tool steps. Supporting native iOS builds do the same. You can read its message without expanding the tool call.
+
+| Label | What happened |
+| --- | --- |
+| Notifying you | The call is still sending |
+| Notified you | The agent sent a note for your information |
+| Needs you | The agent sent a note asking for your attention |
+| Not sent | The call failed; any reported reason appears with the note |
+
+These labels describe the agent’s notification call. They do not confirm that a particular device displayed the alert or that you read it. The [routing rules above](#ask-an-agent-to-notify-you) still decide where it appears.
+
 ## Show who sent an iPhone notification
 
 Turn on **Agent icons in notifications** under **Preferences → Labs** to identify notes sent by agents. It starts off. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
