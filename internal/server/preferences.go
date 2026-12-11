@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -119,6 +120,20 @@ func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, prefs)
 }
 
+// groupPreference names a key in patch that looks like it holds groups, or is "". Groups of
+// sessions live on machines and are never kept on the server, not even their layout
+// (docs/contract.md, section 10a). Clients don't send such keys; this is a backstop, not the
+// guard, since a key could be named anything. A key sent as null only removes one, so it is let
+// through. No preferences key any client uses today contains "group".
+func groupPreference(patch map[string]any) string {
+	for k, v := range patch {
+		if v != nil && strings.Contains(strings.ToLower(k), "group") {
+			return k
+		}
+	}
+	return ""
+}
+
 // putPreferences merges the keys sent over what is stored. A key sent as null goes back to its
 // default.
 func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +149,10 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	patch := make(map[string]any)
 	if err != nil || decodePreferences(body, patch) != nil {
 		http.Error(w, "preferences must be a JSON object", http.StatusBadRequest)
+		return
+	}
+	if k := groupPreference(patch); k != "" {
+		http.Error(w, k+": groups are never kept on the server", http.StatusUnprocessableEntity)
 		return
 	}
 	// One read, change and write, so two changes at once cannot take the same Outpost MCP
