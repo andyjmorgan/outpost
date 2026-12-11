@@ -8,6 +8,12 @@ func TestOpenCodeNeedsItsOwnSwitch(t *testing.T) {
 	}
 }
 
+func TestPiNeedsItsOwnSwitch(t *testing.T) {
+	if (Access{OpenCode: true, Grok: true}).harness("pi") == nil || (Access{Pi: true}).harness("pi") != nil {
+		t.Fatal("Pi must follow its own switch")
+	}
+}
+
 func TestGrokNeedsItsSwitch(t *testing.T) {
 	for _, name := range []string{"claude", "codex", "antigravity"} {
 		if err := (Access{}).harness(name); err != nil {

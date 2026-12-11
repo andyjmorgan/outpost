@@ -146,6 +146,8 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 		gatedName = "Grok"
 	case FeatureOpenCode:
 		gatedName = "OpenCode"
+	case FeaturePi:
+		gatedName = "Pi"
 	}
 	saved, ok := changePreferences(w, r, store, owner, false, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
@@ -309,6 +311,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if resolveFeature(s.Features, featureChoices(saved), FeatureOpenCode) {
 		out["opencode"] = true
+	}
+	if resolveFeature(s.Features, featureChoices(saved), FeaturePi) {
+		out["pi"] = true
 	}
 	writeJSON(w, out)
 }

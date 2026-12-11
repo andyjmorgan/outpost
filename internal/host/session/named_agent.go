@@ -89,8 +89,8 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	plan := sess.Plan
 	if settings.Plan != nil {
 		plan = *settings.Plan
-		if plan && settings.Harness != HarnessClaude && settings.Harness != HarnessAntigravity && settings.Harness != HarnessGrok && settings.Harness != HarnessOpenCode {
-			return nil, errf("invalid", "Plan is only available for Claude Code, Gemini, Grok and OpenCode")
+		if plan && settings.Harness != HarnessClaude && settings.Harness != HarnessAntigravity && settings.Harness != HarnessGrok && settings.Harness != HarnessOpenCode && settings.Harness != HarnessPi {
+			return nil, errf("invalid", "Plan is only available for Claude Code, Gemini, Grok, OpenCode and Pi")
 		}
 	}
 	model := currentModel

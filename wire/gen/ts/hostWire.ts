@@ -1261,6 +1261,10 @@ export interface DirectorySnapshotParams {
      */
     owner: string;
     /**
+     * Offer Pi for new work in local MCP for this account. Absent is off.
+     */
+    pi?: boolean;
+    /**
      * This server bridges machine-to-machine channels (relay.dial) and answers github.list.
      * Older servers leave it out; a machine then treats siblingAccess as off and keeps its
      * agents' public Outpost entry.
@@ -1372,7 +1376,8 @@ export interface HostHelloParams {
     /**
      * GOOS: linux, darwin
      */
-    os: string;
+    os:  string;
+    pi?: ToolVersion;
     /**
      * Wire protocol version (1).
      */
@@ -1698,7 +1703,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode";
+export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode" | "pi";
 
 export interface SessionFailure {
     /**
@@ -2583,7 +2588,7 @@ export interface ToolStatus {
 
 export interface ToolsUpdateParams {
     /**
-     * claude | codex | antigravity | grok | opencode
+     * claude | codex | antigravity | grok | opencode | pi
      */
     tool: string;
 }

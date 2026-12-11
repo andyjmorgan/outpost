@@ -44,6 +44,7 @@ type directoryState struct {
 	DeviceID string `json:"deviceId"`
 	Revision int64  `json:"revision"`
 	OpenCode bool   `json:"openCode,omitempty"`
+	Pi       bool   `json:"pi,omitempty"`
 	// WarmCompaction is the account's warm_compaction Labs switch.
 	WarmCompaction bool      `json:"warmCompaction,omitempty"`
 	LocalMCP       bool      `json:"localMcp"`
@@ -175,6 +176,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
 		OpenCode:       p.OpenCode != nil && *p.OpenCode,
+		Pi:             p.Pi != nil && *p.Pi,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
@@ -317,6 +319,13 @@ func (d *Directory) OpenCodeEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.OpenCode
+}
+
+// PiEnabled reports the account's Labs setting from the current connection.
+func (d *Directory) PiEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.Pi
 }
 
 // Revision is the last applied snapshot's revision (0 before one).

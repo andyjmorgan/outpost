@@ -212,9 +212,10 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		{"from alone", func(i *mcptools.SessionStartInput) { i.From = "main" }, "from needs branch"},
 		{"empty prompt", func(i *mcptools.SessionStartInput) { i.Prompt = "  " }, "first prompt"},
 		{"bad permissions", func(i *mcptools.SessionStartInput) { i.Permissions = "admin" }, "permissions is one of"},
-		{"no such agent", func(i *mcptools.SessionStartInput) { i.Agent = "gemini" }, "claude, codex, antigravity, grok or opencode"},
-		// Both optional harnesses are disabled.
+		{"no such agent", func(i *mcptools.SessionStartInput) { i.Agent = "gemini" }, "claude, codex, antigravity, grok, opencode or pi"},
+		// The optional harnesses are disabled.
 		{"opencode switched off", func(i *mcptools.SessionStartInput) { i.Agent = "opencode" }, "OpenCode is not turned on"},
+		{"pi switched off", func(i *mcptools.SessionStartInput) { i.Agent = "pi" }, "Pi is not turned on"},
 		{"grok switched off", func(i *mcptools.SessionStartInput) { i.Agent = "grok" }, "Grok is not turned on"},
 		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
@@ -229,6 +230,9 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		})
 	}
 	if msg := toolError(t, r.ctx, cs, "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Helper", Job: "Tests", Harness: "opencode", Prompt: "Test"}); !strings.Contains(msg, "OpenCode is not turned on") {
+		t.Fatal(msg)
+	}
+	if msg := toolError(t, r.ctx, cs, "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Helper", Job: "Tests", Harness: "pi", Prompt: "Test"}); !strings.Contains(msg, "Pi is not turned on") {
 		t.Fatal(msg)
 	}
 	if sessions := callTool[mcptools.Sessions](t, r.ctx, cs, "sessions_list", map[string]any{}); len(sessions.Sessions) != 0 {

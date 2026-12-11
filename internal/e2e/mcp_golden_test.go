@@ -67,11 +67,13 @@ func (g *golden) tool(cs *mcp.ClientSession, label, name string, args any) *mcp.
 func TestMCPGolden(t *testing.T) {
 	needsUnixCLIs(t)
 	goldenBin(t)
-	cli, err := filepath.Abs("../host/harness/opencode/testdata/fakecli/opencode")
-	must(t, err)
-	must(t, os.Symlink(cli, filepath.Join(fakeBin, "opencode")))
+	for _, name := range []string{"opencode", "pi"} {
+		cli, err := filepath.Abs("../host/harness/" + name + "/testdata/fakecli/" + name)
+		must(t, err)
+		must(t, os.Symlink(cli, filepath.Join(fakeBin, name)))
+	}
 	r := start(t, func(_ *agent.Agent, _ *conn.Client, srv *server.Server) {
-		srv.Features = server.Features{server.FeatureOpenCode: true}
+		srv.Features = server.Features{server.FeatureOpenCode: true, server.FeaturePi: true}
 	})
 	g := newGolden(t, r)
 	browser := r.signIn()
@@ -127,6 +129,17 @@ func TestMCPGolden(t *testing.T) {
 	}
 	g.tool(cs, "OpenCode", "agent_schedule", map[string]any{"machine": r.hostID, "session": helper.SessionID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
 	g.tool(cs, "OpenCode", "agent_wake", map[string]any{"machine": r.hostID, "session": helper.SessionID, "at": "2099-01-02T03:04:05Z", "message": "Review the update."})
+
+	// And so does Pi.
+	pc := g.tool(cs, "Pi", "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Pi helper", Job: "Check", Harness: "pi", Prompt: "Use the assigned test folder."})
+	var piHelper mcptools.AgentCreated
+	data, _ = json.Marshal(pc.StructuredContent)
+	must(t, json.Unmarshal(data, &piHelper))
+	if piHelper.SessionID == "" {
+		t.Fatal("Pi agent_create returned no session")
+	}
+	g.tool(cs, "Pi", "agent_schedule", map[string]any{"machine": r.hostID, "session": piHelper.SessionID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
+	g.tool(cs, "Pi", "agent_wake", map[string]any{"machine": r.hostID, "session": piHelper.SessionID, "at": "2099-01-02T03:04:05Z", "message": "Review the update."})
 
 	// A named agent, its schedule and its wake.
 	created := g.tool(cs, "", "agent_create", mcptools.AgentCreateInput{Machine: r.hostID, Name: "Navi", Job: "Releases", Harness: "claude", Prompt: "Coordinate."})
@@ -223,28 +236,30 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "unknown session", "session_read", map[string]any{"machine": r.hostID, "session": "ses_nope"})
 	// The receipt can race the first tool call. Read back the committed message
 	// independently of the turn's progress and verify its sender attribution.
-	note := mcptools.SessionSendInput{Machine: r.hostID, Session: helper.SessionID, From: "Build monitor", Text: "Check the build."}
-	receipt, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_send", Arguments: note})
-	must(t, err)
-	if receipt.IsError {
-		t.Fatalf("delivery: %+v", receipt.Content)
-	}
-	history, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_read", Arguments: mcptools.SessionReadInput{Machine: r.hostID, Session: helper.SessionID}})
-	must(t, err)
-	var delivered mcptools.SessionRead
-	raw, err = json.Marshal(history.StructuredContent)
-	must(t, err)
-	must(t, json.Unmarshal(raw, &delivered))
-	found := false
-	for _, entry := range delivered.Entries {
-		if entry.Kind == "user" && entry.Text == `<agent-message from="Build monitor" source="mcp">
+	for harness, sid := range map[string]string{"opencode": helper.SessionID, "pi": piHelper.SessionID} {
+		note := mcptools.SessionSendInput{Machine: r.hostID, Session: sid, From: "Build monitor", Text: "Check the build."}
+		receipt, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_send", Arguments: note})
+		must(t, err)
+		if receipt.IsError {
+			t.Fatalf("%s delivery: %+v", harness, receipt.Content)
+		}
+		history, err := cs.CallTool(r.ctx, &mcp.CallToolParams{Name: "session_read", Arguments: mcptools.SessionReadInput{Machine: r.hostID, Session: sid}})
+		must(t, err)
+		var delivered mcptools.SessionRead
+		raw, err = json.Marshal(history.StructuredContent)
+		must(t, err)
+		must(t, json.Unmarshal(raw, &delivered))
+		found := false
+		for _, entry := range delivered.Entries {
+			if entry.Kind == "user" && entry.Text == `<agent-message from="Build monitor" source="mcp">
 Check the build.
 </agent-message>` {
-			found = true
+				found = true
+			}
 		}
-	}
-	if delivered.Session.Harness != "opencode" || !found {
-		t.Fatalf("OpenCode did not receive the attributed message: %+v", delivered)
+		if delivered.Session.Harness != harness || !found {
+			t.Fatalf("%s did not receive the attributed message: %+v", harness, delivered)
+		}
 	}
 	g.check("mcp.golden")
 }

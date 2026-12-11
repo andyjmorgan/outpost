@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp, pi --mode rpc
                         ▲
                     relay (ciphertext)
 ```
@@ -140,7 +140,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode' | 'pi', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -864,6 +864,40 @@ or task-stop method. The adapter disables experimental detached sub-agents. Fore
 sub-agents appear as steps in full-access sessions. Named-agent wakes, schedules and agent-message delivery use normal Outpost
 turns.
 
+**Pi** is a per-account Labs option, off by default. When enabled for the account, the server includes
+`"pi": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer Pi for new
+work. Hosted MCP includes it in `machines_list` and accepts it in `session_start` and `agent_create`.
+Local MCP reads the effective account value in `directory.snapshot.pi` (optional, absent is off).
+Changing the Labs option advances that owner’s directory revision, as for OpenCode. The server
+environment override (`OUTPOST_FEATURE_PI`) takes precedence. Turning the switch off preserves
+access to existing conversations and named agents. Host inventory reports the installed CLI
+independently of these switches.
+
+The Pi adapter (`pi`) runs one `pi --mode rpc` process per session. A compatible Pi 1.x
+installation (1.9.1 or later) advertises four permission modes in `host.info.host.pi.permissionModes`.
+An older or incompatible CLI reports its version only. `tools.update` invokes `pi update`. Pi uses
+the machine's own sign-ins (`~/.pi/agent`). `usage.read` returns the unsupported reason with no
+subscription limits. Only the default Outpost profile is registered.
+
+Pi has no permission system of its own. The adapter loads a bridge extension (`-e`, written fresh
+for each process) that asks the host about every tool call over Pi's RPC extension-dialog channel
+and blocks the call unless the host allows it. The policy is the host's, so a mode change applies to
+the next tool call without restarting the process. Ask runs reads and searches and asks before
+shell, edits and other tools. A codemode script runs, and each tool call it makes is decided by
+itself. Accept edits also permits edits inside the session folder, except
+under `.git`, `.pi` and `.agents`. Auto additionally permits tools that declare themselves
+non-destructive; shell still asks, as Pi has no risk classifier. Full access permits everything,
+which is Pi's own behaviour. Plan permits read-only tools and refuses anything else with a reason;
+Pi has no plan-approval step. Entering or leaving Plan replaces the process before the next turn
+(`PlanAtStart`). The bridge registers `outpost-local` with Pi's built-in MCP for the session, and
+MCP tools pass the same policy by their read-only and destructive hints. Dialogs from a person's own
+Pi extensions become ordinary questions. Project trust stays Pi's own: in RPC mode an untrusted
+project's `.pi` resources are skipped.
+
+A message can be steered into the running turn; one Pi had not read when the turn ended is
+answered next, in a turn of its own. The process can fork the whole conversation (`latest`). Pi has no background tasks. Named-agent wakes, schedules and agent-message delivery use
+normal Outpost turns.
+
 **Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
 and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the
 client Gemini uses, plus xAI's `_x.ai/…` extensions. The wire ID is `grok`. It needs Grok CLI 2.0.15
@@ -979,16 +1013,17 @@ session on it.
 
 The table gives the native permission mappings. Clients discover a host's supported
 Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
-later; Plan is available whenever the host advertises `ask`) and its Grok modes in
-`host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
+later; Plan is available whenever the host advertises `ask`), its Grok modes in
+`host.info.host.grok.permissionModes` and its Pi modes in `host.info.host.pi.permissionModes` (each
+all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini | Grok | OpenCode |
-|---|---|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands |
-| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules |
+| Mode | Claude | Codex | Gemini | Grok | OpenCode | Pi |
+|---|---|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask | Reads and searches run; shell, edits and other tools ask |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits | Also edits in the session folder, except `.git`, `.pi` and `.agents` |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches | Also tools declared non-destructive; shell asks |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands | Nothing asks |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules | Read-only tools; others refused |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
@@ -1376,7 +1411,7 @@ Preferences {
   quiet: boolean                                                 // default: true; folds a turn's steps and thinking into one run line
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
-  defaultHarness?: Harness | 'lowest-usage'                      // Harness: 'claude' | 'codex' | 'antigravity' | 'grok'
+  defaultHarness?: Harness | 'lowest-usage'                      // Harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode' | 'pi'
   defaultModel?: { claude?: string, codex?: string, antigravity?: string }
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
@@ -1401,8 +1436,8 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok` and `opencode` each require their corresponding switch unless the value is
-already saved. Clients offer the enabled harnesses they can start.
+anything else (422). `grok`, `opencode` and `pi` each require their corresponding switch unless the
+value is already saved. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
 not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the
