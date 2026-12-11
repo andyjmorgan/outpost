@@ -62,7 +62,7 @@ function SessionLink({ row: r, collapsed, tile = false, onOpen }: { row: Activit
   return (
     <>
       <NavLink
-        to={chatPath(r.hostId, r.session)}
+        to={chatPath(r.hostId, r.session, r.session.pendingRequest?.id)}
         aria-label={r.title}
         aria-description={tile ? `${r.machine}, ${st.label}` : attention ? st.label : undefined}
         {...handlers}

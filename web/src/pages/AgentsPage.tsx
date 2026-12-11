@@ -36,7 +36,7 @@ export function AgentsPage() {
             const status = sessionState(session)
             const canEdit = canEditAgent(host)
             return (
-              <PageRow key={rowKey(row)} to={chatPath(hostId, session)} label={`Open ${title}`}
+              <PageRow key={rowKey(row)} to={chatPath(hostId, session, session.pendingRequest?.id)} label={`Open ${title}`}
                 description={profile.favoritedAt ? 'Favorite' : undefined}
                 mark={<SessionIcon session={session} size="lg" working={status.live} count={session.backgroundTasks?.length} />}
                 title={title} badge={profile.favoritedAt ? <Star aria-hidden="true" className="size-2.5 shrink-0 fill-current text-muted-foreground" /> : null}

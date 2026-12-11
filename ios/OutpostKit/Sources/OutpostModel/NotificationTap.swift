@@ -32,6 +32,25 @@ extension NotificationTap {
 }
 
 extension SessionState {
+    public enum RequestTarget: Equatable, Sendable {
+        case ended, missing, parent
+        case child(String)
+    }
+
+    /// Resolve the nearest owning agent. A missing item is older history, not the parent.
+    public func requestTarget(_ id: String) -> RequestTarget {
+        guard let request = requests[id], request.status == .pending else { return .ended }
+        let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        guard var item = byId[request.itemId] else { return .missing }
+        var visited = Set<String>()
+        while let parent = item.parentItemId {
+            guard visited.insert(item.id).inserted, let ancestor = byId[parent] else { return .missing }
+            if ancestor.type == "subagent" { return .child(ancestor.id) }
+            item = ancestor
+        }
+        return .parent
+    }
+
     /// With a link, a different pending request must never stand in for the one that was tapped.
     public func pinnedRequest(linkedTo id: String?) -> SessionRequest? {
         guard let id else { return pendingRequests.first }

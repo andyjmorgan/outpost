@@ -9,6 +9,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var openSubagent: SubagentOpener?
+    @Entry var insideSubagent = false
 }
 
 struct SessionWork {
@@ -221,12 +222,14 @@ struct ChildCanvas: View {
     let children: [SessionItem]
     var task: SessionBackgroundTask?
     let model: SessionScreenModel
+    var focusRequest: String? = nil
     var close: (@MainActor () -> Void)?
     @State private var open: Set<String> = []
     @State private var history: [ClaudeHistoryMessage] = []
     @State private var hasOlder = false
     @State private var loadingOlder = false
     @State private var historyError: String?
+    @State private var focusedRequest: String?
     @Environment(\.op) private var c
 
     private var title: String { item.body["title"]?.stringValue ?? item.body["agentType"]?.stringValue ?? "Sub-agent" }
@@ -269,6 +272,7 @@ struct ChildCanvas: View {
             }
         }
         .task(id: [readsTranscript, active]) { await follow() }
+        .environment(\.insideSubagent, true)
     }
 
     private var rows: [SessionItem] {
@@ -285,58 +289,70 @@ struct ChildCanvas: View {
         let showsPrompt = !prompt.isEmpty && !rows.contains { $0.type == "user_message" && $0.text("text") == prompt }
         let showsResult = !result.isEmpty && !rows.contains { $0.type == "assistant_message" && $0.text("text") == result }
         let conversation = Conversation(items: rows, requests: model.view.state.requests)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if readsTranscript && hasOlder {
-                    Button(loadingOlder ? "Loading…" : "Load older") { Task { await older() } }
-                        .opStyle(.ghost, size: .small)
-                        .frame(maxWidth: .infinity)
-                        .disabled(loadingOlder)
-                }
-                if let historyError {
-                    Text(historyError).opFont(.footnote).foregroundStyle(c.warning)
-                }
-                if showsPrompt {
-                    Text(prompt).opFont(.prose).foregroundStyle(c.foreground)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                ForEach(conversation.blocks) { block in
-                    switch block {
-                    case .item(let child): CanvasItemView(item: child, model: model, open: $open)
-                    case .work(let items):
-                        if model.quiet {
-                            RunLine(items: items, working: false, model: model, open: $open)
-                        } else {
-                            VStack(alignment: .leading, spacing: 1) {
-                                ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if readsTranscript && hasOlder {
+                        Button(loadingOlder ? "Loading…" : "Load older") { Task { await older() } }
+                            .opStyle(.ghost, size: .small)
+                            .frame(maxWidth: .infinity)
+                            .disabled(loadingOlder)
+                    }
+                    if let historyError {
+                        Text(historyError).opFont(.footnote).foregroundStyle(c.warning)
+                    }
+                    if showsPrompt {
+                        Text(prompt).opFont(.prose).foregroundStyle(c.foreground)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    ForEach(conversation.blocks) { block in
+                        switch block {
+                        case .item(let child): CanvasItemView(item: child, model: model, open: $open).id(child.id)
+                        case .work(let items):
+                            if model.quiet {
+                                RunLine(items: items, working: false, model: model, open: $open)
+                            } else {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    ForEach(items, id: \.id) { CanvasItemView(item: $0, model: model, open: $open) }
+                                }
+                                .padding(.leading, 12)
+                                .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+                                .padding(.leading, 5)
                             }
-                            .padding(.leading, 12)
-                            .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
-                            .padding(.leading, 5)
                         }
                     }
+                    if showsResult {
+                        MarkdownView(text: result)
+                    }
+                    if rows.isEmpty && !showsPrompt && !showsResult {
+                        Text("Nothing here yet.").opFont(.footnote).foregroundStyle(c.faintForeground)
+                            .frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
+                    }
                 }
-                if showsResult {
-                    MarkdownView(text: result)
-                }
-                if rows.isEmpty && !showsPrompt && !showsResult {
-                    Text("Nothing here yet.").opFont(.footnote).foregroundStyle(c.faintForeground)
-                        .frame(maxWidth: .infinity).padding(.vertical, OPSpace.block)
-                }
-            }
-            .padding(16)
-        }
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .background(c.background)
-        .safeAreaInset(edge: .bottom) {
-            Text("Messaging a sub-agent directly isn't available on this machine yet.")
-                .opFont(.footnote).foregroundStyle(c.mutedForeground)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(c.background)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .onChange(of: rows.map(\.id), initial: true) { revealRequest(proxy) }
+            .onChange(of: focusRequest) { revealRequest(proxy) }
+            .background(c.background)
+            .safeAreaInset(edge: .bottom) {
+                Text("Messaging a sub-agent directly isn't available on this machine yet.")
+                    .opFont(.footnote).foregroundStyle(c.mutedForeground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(c.background)
+            }
         }
+    }
+
+    private func revealRequest(_ proxy: ScrollViewProxy) {
+        guard let id = focusRequest, focusedRequest != id,
+              let request = children.first(where: { $0.type == "request" && $0.body["requestId"]?.stringValue == id }) else { return }
+        focusedRequest = id
+        // A newly presented sheet must lay out its scroll content before seeking the request.
+        DispatchQueue.main.async { proxy.scrollTo(request.id, anchor: .center) }
     }
 
     private func follow() async {

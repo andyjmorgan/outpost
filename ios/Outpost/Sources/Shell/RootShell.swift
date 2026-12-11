@@ -213,7 +213,8 @@ private struct NeedsYouStrip: ViewModifier {
             let waiting = app.waiting(excluding: navigation.openSession)
             if let first = waiting.first {
                 Button {
-                    navigation.open(hostId: first.hostId, session: first.session.id, agent: first.session.agent != nil)
+                    navigation.open(hostId: first.hostId, session: first.session.id, agent: first.session.agent != nil,
+                                    requestId: first.session.pendingRequest?.id)
                 } label: {
                     HStack(spacing: 8) {
                         Circle().fill(c.warning).frame(width: OPSize.dot, height: OPSize.dot).pulsing()

@@ -177,7 +177,7 @@ struct ActivityScreen: View {
 
     private func openHighlighted() -> KeyPress.Result {
         guard let row = visibleRows.first(where: { $0.id == highlighted }) else { return .ignored }
-        navigation.open(hostId: row.hostId, session: row.session.id, agent: false)
+        navigation.open(hostId: row.hostId, session: row.session.id, agent: false, requestId: row.session.pendingRequest?.id)
         return .handled
     }
 
@@ -234,7 +234,7 @@ struct ActivityScreen: View {
                         if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
                         ActivityRowView(app: app, row: row, now: now,
                                         selected: highlighted == row.id && (regular || listFocused), wide: listWidth >= 700) {
-                            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
+                            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
                         }
                         .id(row.id)
                     }

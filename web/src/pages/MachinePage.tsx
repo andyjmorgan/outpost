@@ -142,7 +142,7 @@ export function MachinePage() {
         <ListRows>
           {sessions?.length === 0 && <ListEmpty icon={MessageSquare} title="No sessions yet" hint="Sessions you start on this machine show up here." />}
           {sessions?.map((s) => (
-            <SessionRow key={s.id} cols={COLS} session={s} title={sessionTitle(s)} folder={tilde(s.cwd, h?.home)} onOpen={() => navigate(chatPath(hostId, s))} />
+            <SessionRow key={s.id} cols={COLS} session={s} title={sessionTitle(s)} folder={tilde(s.cwd, h?.home)} onOpen={() => navigate(chatPath(hostId, s, s.pendingRequest?.id))} />
           ))}
         </ListRows>
       </ListCard>

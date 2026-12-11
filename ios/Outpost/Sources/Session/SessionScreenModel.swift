@@ -151,14 +151,16 @@ final class SessionScreenModel {
 
     var linkedRequestId: String?
 
-    var linkedRequestEnded: Bool {
-        guard let id = linkedRequestId, view.state.phase == .live else { return false }
-        return view.state.pinnedRequest(linkedTo: id) == nil
-    }
-
     /// A notification focuses exactly its pending request. All actions still require steer scope.
     var pinnedRequest: SessionRequest? {
         guard canSteer || linkedRequestId != nil else { return nil }
+        if let id = linkedRequestId {
+            switch view.state.requestTarget(id) {
+            case .child: return nil
+            case .missing where view.state.hasMore: return nil
+            default: break
+            }
+        }
         return view.state.pinnedRequest(linkedTo: linkedRequestId)
     }
 
@@ -230,6 +232,7 @@ final class SessionScreenModel {
 
     func send() async {
         guard canSend else { return }
+        let answeringMessage = linkedRequestId.flatMap { view.state.requests[$0] }?.answer == .message
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments.filter { $0.path != nil }
         let images = sent.compactMap(\.path)
@@ -242,6 +245,7 @@ final class SessionScreenModel {
         do {
             _ = try await commands.send(text, messageId: ids.1, images: images,
                                         delivery: followUp == "queue" ? .queue : .steer, commandId: ids.0)
+            if answeringMessage { linkedRequestId = nil }
             failedSend = nil
             attachments.removeAll { a in sent.contains { $0.id == a.id } }
         } catch {
@@ -345,6 +349,7 @@ final class SessionScreenModel {
         defer { answering.remove(request.id) }
         do {
             _ = try await commands.answer(request, decision: decision, answers: answers, feedback: feedback)
+            if linkedRequestId == request.id { linkedRequestId = nil }
         } catch {
             self.error = Self.describe(error)
         }

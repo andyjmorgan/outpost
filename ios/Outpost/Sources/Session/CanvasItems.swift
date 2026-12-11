@@ -1014,10 +1014,11 @@ struct UnknownView: View {
 struct RequestItemView: View {
     let item: SessionItem
     let model: SessionScreenModel
+    @Environment(\.insideSubagent) private var insideSubagent
 
     var body: some View {
         if let id = item.text("requestId"), let request = model.view.state.requests[id] {
-            if request.status == "pending" && model.pinnedRequest?.id == request.id {
+            if request.status == "pending" && model.pinnedRequest?.id == request.id && !insideSubagent {
                 EmptyView()
             } else if request.status == "pending" {
                 RequestCard(request: request, model: model, pinned: false)

@@ -7,6 +7,7 @@
 
 import type { NoticeReason, OperatorNoticeParams } from '@wire/hostWire'
 import type { DesktopNotice } from '../desktop'
+import { requestPath } from '../outpost/sessions'
 
 export interface OperatorNotice extends OperatorNoticeParams {
   hostId: string
@@ -37,16 +38,17 @@ export function showOperatorNotice(n: OperatorNotice, env: NoticeEnv): 'app' | '
   const steer = n.kind === 'steer'
   const session = n.sessionId ? env.session(n.hostId, n.sessionId) : undefined
   const title = session?.title ?? 'Your agent'
+  const path = session && requestPath(session.path, n.requestId)
   const words = n.reason ? REASONS[n.reason] : n.message
   const text = `${words ?? (steer ? 'Needs your attention' : 'Sent you a note')} · ${n.machine}`
   if (env.active()) {
-    env.toast({ id: n.id, title, text, steer, path: session?.path })
+    env.toast({ id: n.id, title, text, steer, path })
     // Without a session the server has nothing to match this to, and alerts the phone.
     if (n.sessionId) env.seen(n.hostId, n.sessionId, n.requestId)
     return 'app'
   }
   if (env.desktop && steer) {
-    env.nearby({ id: 'notice/' + n.id, title, body: text, path: session?.path ?? '/activity' }, n)
+    env.nearby({ id: 'notice/' + n.id, title, body: text, path: path ?? '/activity' }, n)
     return 'computer'
   }
   return null
