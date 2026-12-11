@@ -1,18 +1,31 @@
-import { AlarmClock, BellOff, BellRing, CalendarClock, CircleCheck, Clock, Ellipsis, Flag, FlagOff, GitFork, Pin, PinOff, RotateCcw, Sunrise } from 'lucide-react'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
+import { AlarmClock, BellOff, BellRing, CalendarClock, CircleCheck, Clock, Ellipsis, Flag, FlagOff, GitFork, Layers, Pin, PinOff, Plus, RotateCcw, Sunrise } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Button } from '../ui/components/button'
 import type { Session } from '../outpost/sessions'
 import { inAnHour, reminderLabel, tomorrowMorning } from './reminders'
 import type { SessionMark } from './sessionMarks'
+import type { Group } from './groups'
 
 const hint = 'ml-auto pl-3 font-mono text-[11px] text-faint-foreground'
+const NONE = ':none'
 
-/** The ⋯ at the end of an Activity row: pin, flag, remind, fork, and mark complete or reopen. */
-export function SessionRowMenu({ title, mark, complete, reminder, onMark, onRemind, onCustomReminder, onFork, onArchive }: {
+/** The person's groups, for Move to group. */
+export interface RowGroups {
+  list: Group[]
+  /** The group the session is in. */
+  current?: string
+  onMove: (groupId: string | null) => void
+  onNew: () => void
+}
+
+/** The ⋯ at the end of an Activity row: pin, flag, move to a group, remind, fork, and mark complete or reopen. */
+export function SessionRowMenu({ title, mark, complete, reminder, groups, onMark, onRemind, onCustomReminder, onFork, onArchive }: {
   title: string
   mark: SessionMark
   complete: boolean
   reminder?: Session['reminder']
+  /** Left out, groups are off. */
+  groups?: RowGroups
   onMark: (change: SessionMark) => void
   /** Sets a reminder, or clears it with null. Left out, the machine cannot remind. */
   onRemind?: (at: Date | null) => void
@@ -44,6 +57,21 @@ export function SessionRowMenu({ title, mark, complete, reminder, onMark, onRemi
         <DropdownMenuItem onSelect={() => onMark({ flagged: !mark.flagged })}>
           {mark.flagged ? <><FlagOff /> Remove flag</> : <><Flag /> Flag</>}
         </DropdownMenuItem>
+        {groups && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger><Layers /> Move to group</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56">
+              <DropdownMenuRadioGroup value={groups.current ?? NONE} onValueChange={(id) => groups.onMove(id === NONE ? null : id)}>
+                {groups.list.map((g) => (
+                  <DropdownMenuRadioItem key={g.id} value={g.id}><span className="truncate">{g.name}</span></DropdownMenuRadioItem>
+                ))}
+                <DropdownMenuRadioItem value={NONE}>None</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={groups.onNew}><Plus /> New group…</DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         {onRemind && (
           <>
             <DropdownMenuSeparator />

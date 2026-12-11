@@ -30,11 +30,16 @@ declare global {
     updateFilterFixture: (mode: 'add' | 'remove') => void
     setActivityMachines: (machines: Activity['machines']) => void
     sessionStarts: number
+    setWaiting: (id: string) => void
   }
 }
 window.sessionStarts = 0
 window.updateFilterFixture = mode => {
   activity = { ...activity, rows: mode === 'remove' ? [] : [...initialRows, row('e', 'studio', 'New repository discovered live', 'idle', 'andyjmorgan/new-project')] }
+  listeners.forEach(fn => fn())
+}
+window.setWaiting = id => {
+  activity = { ...activity, rows: activity.rows.map(r => r.session.id === id ? { ...r, session: { ...r.session, status: 'waiting', pendingRequest: { id: 'req', kind: 'approval' } } as ActivityRow['session'] } : r) }
   listeners.forEach(fn => fn())
 }
 window.setActivityMachines = machines => {

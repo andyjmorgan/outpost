@@ -135,18 +135,33 @@ export function PageRows({ container = 'rows', children }: { container?: Contain
   return <ListRows className={cn(containers[container], '-mx-2 divide-border/60 md:-mx-3')}>{children}</ListRows>
 }
 
-/** Rows under a heading that folds. Whether it is open is the page's to keep. */
-export function RowGroup({ id, label, count, open, onToggle, container, children }: {
-  id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container; children: ReactNode
+/**
+ * Rows under a heading that folds. Whether it is open is the page's to keep. `aside` sits at the
+ * heading's right (a summary), `menu` after it, and `waiting` puts a dot and a count on a folded
+ * heading for rows that wait on the person.
+ */
+export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, children }: {
+  id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container
+  aside?: ReactNode; menu?: ReactNode; waiting?: number; children: ReactNode
 }) {
+  const heading = (
+    <button type="button" aria-expanded={open} onClick={onToggle}
+      className="flex min-w-0 flex-1 cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left md:min-h-8 text-xs font-medium text-muted-foreground hover:text-foreground">
+      <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+      <span className="truncate">{label}</span>
+      <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
+      {!open && waiting > 0 && (
+        <span data-group-waiting className="flex shrink-0 items-center gap-1 pl-1 text-warning">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+          {waiting} waiting
+        </span>
+      )}
+      {aside && <span className="ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground">{aside}</span>}
+    </button>
+  )
   return (
     <section aria-label={label} data-group={id}>
-      <button type="button" aria-expanded={open} onClick={onToggle}
-        className="flex w-full cursor-pointer items-center min-h-11 gap-1.5 px-1 text-left md:min-h-8 text-xs font-medium text-muted-foreground hover:text-foreground">
-        <ChevronRight className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
-        {label}
-        <span className="font-mono text-[11px] text-faint-foreground">{count}</span>
-      </button>
+      {menu ? <div className="flex items-center">{heading}{menu}</div> : heading}
       {open && <PageRows container={container}>{children}</PageRows>}
     </section>
   )

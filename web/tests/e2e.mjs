@@ -13,6 +13,7 @@ import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
+import { checkActivityGroups } from './activity-groups.mjs'
 import { checkRequestNavigation } from './request-navigation.mjs'
 import { checkSidebar } from './sidebar.mjs'
 import { checkReading } from './reading.mjs'
@@ -228,6 +229,7 @@ for (const engine of engines) {
   }
   try {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityGroups(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
     if (checkoutTest) {

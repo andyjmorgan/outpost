@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Funnel, MessageSquare, Plus, Server } from "lucide-react";
+import { Funnel, MessageSquare, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { ListCard, ListEmpty, RowGroup } from "../components/ListCard";
+import { ListCard, ListEmpty, PageRows, RowGroup, RowMenu } from "../components/ListCard";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DropdownMenuItem } from "../ui/components/dropdown-menu";
 import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { toast } from "sonner";
 import { chatPath, command, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
-import { SessionRow } from "../session/SessionRow";
+import { SessionRow, short } from "../session/SessionRow";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
@@ -17,6 +19,13 @@ import { rowKey } from '../session/rowKey';
 import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/SessionRowMenu';
 import { ReminderDialog } from '../session/ReminderDialog';
 import { ForkDialog } from '../session/ForkDialog';
+import { useFeature } from '../features';
+import { createGroup, deleteGroup, renameGroup, setGroupMember, useGroups, type Group } from '../session/groups';
+import { groupRollup, groupSections, statusSections, type ActivitySection } from '../session/activityGroups';
+import { setActivityFolded, useActivityFolded, useActivityGroupBy } from '../session/activityLayout';
+import { GroupNameDialog } from '../session/GroupDialogs';
+import { ActivityGroupBy } from './ActivityGroupBy';
+import { relativeTime } from '../lib';
 
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
@@ -39,29 +48,86 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       .then(() => at && toast.success(`Reminder set for ${at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`))
       .catch((e) => toast.error(refusal(e)));
   const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
-  // Which groups are folded. Complete starts folded; the rest start open.
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  // Which sections are folded, and how they are grouped, on this device. Complete and groups
+  // with nothing open start folded; the rest start open.
+  const folded = useActivityFolded();
+  const groupsOn = useFeature("activity_groups");
+  const chosenGroupBy = useActivityGroupBy();
+  const groupBy = groupsOn ? chosenGroupBy : "status";
+  const { groups: groupList, members, loaded: groupsLoaded } = useGroups(groupsOn);
+  const byName = useMemo(() => [...groupList].sort((a, b) => a.name.localeCompare(b.name)), [groupList]);
+  // New group… from a row's menu, which then moves that row into it.
+  // A new group's request key is minted once per dialog, so a second Create after a lost answer
+  // can't make it twice.
+  const [naming, setNaming] = useState<{ row?: Row; group?: Group; key?: string } | null>(null);
+  const [deleting, setDeleting] = useState<Group | null>(null);
+  const [deleteError, setDeleteError] = useState<string>();
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const move = (r: Row, groupId: string | null) =>
+    setGroupMember(r.hostId, r.session.id, groupId).catch((e: Error) => toast.error(e.message));
   const navigate = useNavigate();
 
-  // Three groups, each a section that folds: what is going on now, what is at rest, and what
-  // is finished with (complete; stored as archived). Each row says what its agent is doing.
-  // Pinned sessions lead their group, then any whose reminder has gone off.
-  const groups = useMemo(() => {
-    if (!loaded) return null;
-    // Named agents have their own page; Activity is for plain sessions only.
-    const all = filteredRows;
-    const live = (r: Row) => !r.session.archivedAt;
-    const active = (r: Row) =>
-      r.session.status === "running" ||
-      r.session.status === "starting" ||
-      r.session.status === "waiting";
+  // By status: what is going on now, what is at rest, and what is finished with (complete;
+  // stored as archived). By group: the sessions in no group, each group, then Complete. Pinned
+  // sessions lead their section, then any whose reminder has gone off.
+  const groups = useMemo((): ActivitySection[] | null => {
+    if (!loaded || (groupBy === "groups" && !groupsLoaded)) return null;
+    // Named agents have their own page; Activity is for plain sessions only (filterActivity).
     const rank = (r: Row) => (marks[rowKey(r)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
-    return [
-      { id: "active", label: "Active", rows: rankFirst(all.filter((r) => live(r) && active(r)), rank) },
-      { id: "idle", label: "Idle", rows: rankFirst(all.filter((r) => live(r) && !active(r)), rank) },
-      { id: "complete", label: "Complete", rows: rankFirst(all.filter((r) => !live(r)), rank) },
-    ];
-  }, [filteredRows, loaded, marks]);
+    return groupBy === "groups"
+      ? groupSections(filteredRows, groupList, members, rank)
+      : statusSections(filteredRows, rank);
+  }, [filteredRows, loaded, marks, groupBy, groupsLoaded, groupList, members]);
+  const renderRow = (r: Row) => {
+    const s = r.session;
+    const mark = markOf(r);
+    // Not while it is reconnecting or setting up its worktree.
+    const settled = !r.stale && !(s.preparation && s.status === "starting");
+    return (
+      <SessionRow
+        key={r.hostId + s.id}
+        session={s}
+        title={r.title}
+        machine={r.machine}
+        stale={r.stale}
+        folder={r.folder}
+        lead={mark.flagged && <FlagMark />}
+        marks={(mark.pinned || s.reminder) && (
+          <>
+            {mark.pinned && <PinnedMark />}
+            {s.reminder && <ReminderMark reminder={s.reminder} />}
+          </>
+        )}
+        action={
+          <SessionRowMenu
+            title={r.title}
+            mark={mark}
+            complete={!!s.archivedAt}
+            reminder={s.reminder}
+            groups={groupsOn && groupsLoaded ? {
+              list: byName,
+              current: members[rowKey(r)],
+              onMove: (id) => void move(r, id),
+              onNew: () => setNaming({ row: r, key: crypto.randomUUID() }),
+            } : undefined}
+            onMark={(change) => setSessionMark(rowKey(r), change)}
+            onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
+            onCustomReminder={() => setReminding(r)}
+            onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}
+            onArchive={
+              settled
+                ? () =>
+                    void command(r.hostId, "session.archive", s.id, {
+                      archived: !s.archivedAt,
+                    }).catch((e) => toast.error(refusal(e)))
+                : undefined
+            }
+          />
+        }
+        onOpen={() => navigate(chatPath(r.hostId, s, s.pendingRequest?.id))}
+      />
+    );
+  };
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
   const noMachines = machines?.total === 0;
   return (
@@ -70,6 +136,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={
           <>
+            {groupsOn && <ActivityGroupBy value={groupBy} />}
             <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
           </>
@@ -131,9 +198,17 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         </ListCard>
       )}
       {groups
-        ?.filter((g) => g.rows.length > 0)
+        // A group with nothing open stays, unless a filter is narrowing the list.
+        ?.filter((g) => g.rows.length > 0 || (g.group && !hasActivityFilter(filters)))
         .map((g) => {
-          const open = !(folded[g.id] ?? g.id === "complete");
+          const rows = g.rows.map(renderRow);
+          if (g.bare) return <PageRows key={g.id} container="activity">{rows}</PageRows>;
+          const open = !(folded[g.id] ?? !!g.foldedByDefault);
+          const rollup = g.group ? groupRollup(g.rows) : undefined;
+          const aside = rollup && (g.rows.length === 0 ? "No open sessions" : [
+            rollup.openPRs ? `${rollup.openPRs} open PR${rollup.openPRs === 1 ? "" : "s"}` : "",
+            rollup.lastActive ? `active ${short(relativeTime(rollup.lastActive))}` : "",
+          ].filter(Boolean).join(" · "));
           return (
             <RowGroup
               key={g.id}
@@ -142,56 +217,49 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               count={g.rows.length}
               container="activity"
               open={open}
-              onToggle={() => setFolded((f) => ({ ...f, [g.id]: open }))}
+              onToggle={() => setActivityFolded(g.id, open, !!g.foldedByDefault)}
+              aside={aside || undefined}
+              waiting={rollup?.waiting}
+              menu={g.group && (
+                <RowMenu title={g.label}>
+                  <DropdownMenuItem onSelect={() => setNaming({ group: g.group })}><Pencil /> Rename…</DropdownMenuItem>
+                  <DropdownMenuItem danger onSelect={() => { setDeleteError(undefined); setDeleting(g.group!); }}><Trash2 /> Delete…</DropdownMenuItem>
+                </RowMenu>
+              )}
             >
-              {open &&
-                g.rows.map((r) => {
-                  const s = r.session;
-                  const mark = markOf(r);
-                  // Not while it is reconnecting or setting up its worktree.
-                  const settled = !r.stale && !(s.preparation && s.status === "starting");
-                  return (
-                    <SessionRow
-                      key={r.hostId + s.id}
-                      session={s}
-                      title={r.title}
-                      machine={r.machine}
-                      stale={r.stale}
-                      folder={r.folder}
-                      lead={mark.flagged && <FlagMark />}
-                      marks={(mark.pinned || s.reminder) && (
-                        <>
-                          {mark.pinned && <PinnedMark />}
-                          {s.reminder && <ReminderMark reminder={s.reminder} />}
-                        </>
-                      )}
-                      action={
-                        <SessionRowMenu
-                          title={r.title}
-                          mark={mark}
-                          complete={!!s.archivedAt}
-                          reminder={s.reminder}
-                          onMark={(change) => setSessionMark(rowKey(r), change)}
-                          onRemind={!r.stale && canRemind.has(r.hostId) ? (at) => remind(r, at) : undefined}
-                          onCustomReminder={() => setReminding(r)}
-                          onFork={settled && !s.preparation && !s.archivedAt ? () => setForking(r) : undefined}
-                          onArchive={
-                            settled
-                              ? () =>
-                                  void command(r.hostId, "session.archive", s.id, {
-                                    archived: !s.archivedAt,
-                                  }).catch((e) => toast.error(refusal(e)))
-                              : undefined
-                          }
-                        />
-                      }
-                      onOpen={() => navigate(chatPath(r.hostId, s, s.pendingRequest?.id))}
-                    />
-                  );
-                })}
+              {open && rows}
             </RowGroup>
           );
         })}
+      {naming && (
+        <GroupNameDialog
+          title={naming.group ? "Rename group" : "New group"}
+          initial={naming.group?.name}
+          confirmLabel={naming.group ? "Rename" : "Create"}
+          onClose={() => setNaming(null)}
+          onSave={async (name) => {
+            if (naming.group) return renameGroup(naming.group, name);
+            const group = await createGroup(name, naming.key!);
+            if (naming.row) await move(naming.row, group.id);
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!deleting}
+        title="Delete group?"
+        description={deleting && <>The sessions in <span className="font-medium text-foreground">{deleting.name}</span> stay where they are, in no group.</>}
+        busy={deleteBusy}
+        error={deleteError}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (!deleting) return;
+          setDeleteBusy(true);
+          deleteGroup(deleting).then(
+            () => { setDeleteBusy(false); setDeleting(null); },
+            (e: Error) => { setDeleteBusy(false); setDeleteError(e.message); },
+          );
+        }}
+      />
       {reminding && (
         <ReminderDialog
           title={reminding.title}
