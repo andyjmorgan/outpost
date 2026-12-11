@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Focus ring
 
-/// The Outpost keyboard-focus ring: 2 pt accent, 2 pt outside the control. Shows for keyboard focus only.
+/// The Outpost keyboard-focus ring: 2 pt foreground, 2 pt outside the control. Shows for keyboard focus only.
 struct OPFocusRing<S: InsettableShape>: ViewModifier {
     @Environment(\.isFocused) private var focused
     @Environment(\.op) private var c
@@ -11,7 +11,7 @@ struct OPFocusRing<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .focusEffectDisabled()
-            .overlay(shape.inset(by: -3).stroke(c.accent, lineWidth: 2).opacity(focused ? 1 : 0))
+            .overlay(shape.inset(by: -3).stroke(c.foreground, lineWidth: 2).opacity(focused ? 1 : 0))
             .animation(OPMotion.fast, value: focused)
     }
 }
