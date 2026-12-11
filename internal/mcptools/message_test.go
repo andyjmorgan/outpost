@@ -135,6 +135,18 @@ func (b senderStub) Dial(context.Context, Caller, Host) (Conn, string, error) {
 func (senderStub) KeyID(Caller) (string, error)                         { return "local", nil }
 func (senderStub) Identity(Caller) WhoAmI                               { return WhoAmI{} }
 func (senderStub) GitHubGet(context.Context, Caller, string, any) error { return nil }
+func (senderStub) GroupsList(context.Context, Caller) (wire.GroupsListResult, error) {
+	return wire.GroupsListResult{}, errUnsupported
+}
+func (senderStub) GroupCreate(context.Context, Caller, string, string) (wire.ActivityGroup, error) {
+	return wire.ActivityGroup{}, errUnsupported
+}
+func (senderStub) GroupRename(context.Context, Caller, string, string, string) (wire.ActivityGroup, error) {
+	return wire.ActivityGroup{}, errUnsupported
+}
+func (senderStub) GroupMember(context.Context, Caller, string, string, string) error {
+	return errUnsupported
+}
 
 type memConn struct{ title string }
 

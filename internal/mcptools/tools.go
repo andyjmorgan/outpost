@@ -76,6 +76,10 @@ var places = map[string]Place{
 	"session_send":         Both,
 	"session_stop":         Both,
 	"session_complete":     Both,
+	"groups_list":          Both,
+	"group_create":         Both,
+	"group_rename":         Both,
+	"session_group":        Both,
 }
 
 // tool registers t on srv when it is served at place. A refusal the user can lift in
@@ -183,6 +187,18 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"A complete session leaves the usual sessions_list (pass archived: true to see it) and its archivedAt is set. " +
 			"Reopening starts no process until the next message resumes the conversation. " +
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
+	tool(s, srv, place, &mcp.Tool{Name: "groups_list", Title: "List groups", Annotations: readOnly(),
+		Description: "The account's groups on Activity, named sets of sessions that can span machines, each with the sessions in it (machine and session ID). " +
+			"A session is in one group at most. Needs Allow MCP and the account's Groups on Activity switch, but not an online machine."}, s.groupsList)
+	tool(s, srv, place, &mcp.Tool{Name: "group_create", Title: "Create a group", Annotations: acts(false),
+		Description: "Create a group on Activity with a name of 1 to 64 characters on one line, as the user asked. Each call makes a new group, even with a name already in use. " +
+			"Answers with its id; put sessions in it with session_group. Needs steer access."}, s.groupCreate)
+	tool(s, srv, place, &mcp.Tool{Name: "group_rename", Title: "Rename a group", Annotations: acts(false),
+		Description: "Rename a group on Activity: its id from groups_list and the new name, 1 to 64 characters on one line. " +
+			"If the group changed meanwhile nothing is renamed: check groups_list and try again. Needs steer access."}, s.groupRename)
+	tool(s, srv, place, &mcp.Tool{Name: "session_group", Title: "Put a session in a group", Annotations: acts(false),
+		Description: "Put a session in a group on Activity, moving it out of any other, or with group empty take it out of its group. " +
+			"Take machine and session from sessions_list and group from groups_list. The session's machine must be online to check it: a named agent's permanent chat is refused. Needs steer access."}, s.sessionGroup)
 	return srv
 }
 

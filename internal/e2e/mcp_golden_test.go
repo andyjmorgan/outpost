@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -72,8 +73,13 @@ func TestMCPGolden(t *testing.T) {
 		must(t, err)
 		must(t, os.Symlink(cli, filepath.Join(fakeBin, name)))
 	}
-	r := start(t, func(_ *agent.Agent, _ *conn.Client, srv *server.Server) {
+	var relay *conn.Client
+	r := start(t, func(_ *agent.Agent, c *conn.Client, srv *server.Server) {
 		srv.Features = server.Features{server.FeatureOpenCode: true, server.FeaturePi: true}
+		sealer, err := server.NewSealer(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+		must(t, err)
+		srv.Devices.(*server.MemoryStore).Sealer = sealer
+		relay = c
 	})
 	g := newGolden(t, r)
 	browser := r.signIn()
@@ -231,6 +237,31 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "two messages", "session_read", map[string]any{"machine": r.hostID, "session": id, "messages": 2})
 	g.tool(cs, "answered already", "session_answer", answer)
 	g.tool(cs, "with sessions", "folders_list", machine)
+
+	// Groups on Activity: off until the account's Labs switch is on. A named agent's chat is
+	// refused; the session is put in a group, the group renamed, and the session taken out.
+	g.tool(cs, "off", "groups_list", map[string]any{})
+	req, _ = http.NewRequestWithContext(r.ctx, http.MethodPut, r.url+"/api/v1/features/options/"+server.FeatureActivityGroups, strings.NewReader(`{"on":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer web")
+	resp, err = http.DefaultClient.Do(req)
+	must(t, err)
+	resp.Body.Close()
+	made := g.tool(cs, "", "group_create", mcptools.GroupCreateInput{Name: "Releases"})
+	var group mcptools.Group
+	raw, _ = json.Marshal(made.StructuredContent)
+	must(t, json.Unmarshal(raw, &group))
+	g.tool(cs, "named agent", "session_group", mcptools.SessionGroupInput{Machine: r.hostID, Session: agent.SessionID, Group: group.ID})
+	g.tool(cs, "", "session_group", mcptools.SessionGroupInput{Machine: r.hostID, Session: id, Group: group.ID})
+	g.tool(cs, "", "group_rename", mcptools.GroupRenameInput{ID: group.ID, Name: "Shipping"})
+	g.tool(cs, "", "groups_list", map[string]any{})
+	// The machine's own connection (local MCP's way) reaches the same groups.
+	listed, err := relay.Groups(r.ctx, wire.MethodGroupsList, wire.GroupsListParams{})
+	must(t, err)
+	if !strings.Contains(string(listed), `"name":"Shipping"`) || !strings.Contains(string(listed), `"sessionId":"`+id+`"`) {
+		t.Fatalf("groups over the machine's socket: %s", listed)
+	}
+	g.tool(cs, "out", "session_group", mcptools.SessionGroupInput{Machine: r.hostID, Session: id})
 	g.tool(cs, "", "session_complete", session)
 	g.tool(cs, "archived", "sessions_list", map[string]any{"machine": r.hostID, "archived": true})
 	g.tool(cs, "unknown session", "session_read", map[string]any{"machine": r.hostID, "session": "ses_nope"})
