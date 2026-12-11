@@ -26,8 +26,7 @@ struct NavigationContent: View {
     @Environment(\.op) private var c
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peeking: String?
-    @AppStorage("outpost.sidebar.agentsCollapsed") private var agentsCollapsed = false
-    @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
+    @AppStorage("outpost.sidebar.idleAgentsShown") private var idleAgentsShown = false
 
     private var canStartSession: Bool { (app.activity.machines?.online ?? 0) > 0 }
     private var noMachines: Bool { app.activity.machines?.total == 0 }
@@ -57,125 +56,128 @@ struct NavigationContent: View {
         return inDrawer ? Array(open.prefix(10)) : open
     }
 
-    private static let pinnedAgents = 5
-
-    private var agents: [ActivityRow] {
+    private var agentRows: [ActivityRow] {
         app.activity.rows.filter { $0.session.archivedAt == nil && $0.session.agent != nil }
             .sorted { a, b in
-                let aLive = a.session.activityRank <= 1, bLive = b.session.activityRank <= 1
-                if aLive != bLive { return aLive }
+                let aBusy = a.session.busyAgent, bBusy = b.session.busyAgent
+                if aBusy != bBusy { return aBusy }
                 return a.title.localizedStandardCompare(b.title) == .orderedAscending
             }
     }
 
-    private var favorites: [ActivityRow] {
-        app.favorites.shortcuts(in: agents)
+    private var agentGroups: (favorites: [ActivityRow], active: [ActivityRow], idle: [ActivityRow]) {
+        let all = agentRows
+        let favorites = app.favorites.shortcuts(in: all)
+        let promoted = Set(favorites.map(\.id))
+        let rest = all.filter { !promoted.contains($0.id) }
+        return (favorites, rest.filter { $0.session.busyAgent || $0.session.status == "failed" },
+                rest.filter { !$0.session.busyAgent && $0.session.status != "failed" })
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !favorites.isEmpty {
-                VStack(alignment: rail ? .center : .leading, spacing: 4) {
-                    if rail {
-                        VStack(spacing: 1) { ForEach(favorites) { sessionRow($0) } }
-                        Rectangle().fill(c.border).frame(width: 24, height: 1).padding(.vertical, 4)
-                    } else {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(favorites) { row in
-                                FavoriteAgentTile(row: row, active: litSession == row.id) {
-                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true, requestId: row.session.pendingRequest?.id)
-                                }
-                                .contextMenu {
-                                    let commands = SessionRowCommands(app: app, row: row)
-                                    if commands.canFavorite {
-                                        Button("Remove favourite", systemImage: "star.fill", action: commands.toggleFavorite)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                    }
-                }
-                .padding(.top, 8)
-                .padding(.horizontal, rail ? 8 : 16)
-                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
-            }
-            destinationRow(.activity, badge: app.badge(agents: false))
-                .padding(.top, 8)
-                .padding(.horizontal, rail ? 8 : 16)
-                .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
-            ScrollView {
-                VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
-                    .padding(.bottom, 8)
-                    .padding(.horizontal, rail ? 8 : 16)
-            }
-            .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
-            .accessibilityLabel("Main")
-
-            VStack(alignment: rail ? .center : .leading, spacing: 4) {
-                destinationRow(.agents, badge: app.badge(agents: true))
-                if !agentsCollapsed { agentList }
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, rail ? 8 : 16)
-            .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
-            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
-
-            if !inDrawer {
-                SidebarTerminals(app: app, navigation: navigation, rail: rail)
-            }
-
-            if let accounts = app.usage.accounts, !accounts.isEmpty {
-                Group {
-                    if rail, usageCollapsed {
-                        Button { navigation.usageOpen = true } label: {
-                            OPIcon.gauge.view(size: OPSize.icon).foregroundStyle(c.mutedForeground)
-                                .frame(maxWidth: .infinity, minHeight: OPSize.hitTarget)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .hoverEffect(.highlight)
-                        .accessibilityLabel("Usage")
-                    } else if rail {
-                        UsageRailItem(accounts: accounts) { navigation.usageOpen = true }
-                            .padding(.horizontal, 4)
-                    } else {
-                        VStack(alignment: .leading, spacing: 4) {
-                            sectionHeading("Usage", active: false, collapsed: $usageCollapsed, open: openUsage)
-                            if !usageCollapsed {
-                                UsageNavItem(accounts: accounts, open: openUsage).padding(.horizontal, 4)
-                            }
-                        }
+        let groups = agentGroups
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                if !rail {
+                    destinationRow(.agents, badge: app.badge(agents: true))
+                        .padding(.top, 8)
                         .padding(.horizontal, 16)
-                    }
                 }
-                .help("Usage")
-                .padding(.vertical, rail ? 6 : 8)
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
-            }
+                ViewThatFits(in: .vertical) {
+                    agentSection(groups)
+                    ScrollView { agentSection(groups) }.scrollIndicators(.automatic)
+                }
+                .frame(maxHeight: geometry.size.height / 2, alignment: .top)
+                .fixedSize(horizontal: false, vertical: true)
 
-            if inDrawer {
-                drawerBar
-            } else {
+                destinationRow(.activity, badge: app.badge(agents: false))
+                    .padding(.top, 8)
+                    .padding(.horizontal, rail ? 8 : 16)
+                    .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+                ScrollView {
+                    VStack(spacing: 1) { ForEach(sessions) { sessionRow($0) } }
+                        .padding(.bottom, 8)
+                        .padding(.horizontal, rail ? 8 : 16)
+                }
+                .onScrollPhaseChange { _, phase in if phase != .idle { peeking = nil } }
+                .accessibilityLabel("Main")
+
+                if !inDrawer {
+                    SidebarTerminals(app: app, navigation: navigation, rail: rail)
+                }
+
                 footer
+            }
+        }
+        .onChange(of: navigation.openSession?.sessionId, initial: true) {
+            guard let open = navigation.openSession else { return }
+            if groups.idle.contains(where: { $0.hostId == open.hostId && $0.session.id == open.sessionId }) {
+                idleAgentsShown = true
             }
         }
     }
 
-    @ViewBuilder private var agentList: some View {
-        let favored = Set(favorites.map(\.id))
-        let rows = agents.filter { !favored.contains($0.id) }
-        if rows.count > Self.pinnedAgents {
-            ScrollView {
-                VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
+    private func agentSection(_ groups: (favorites: [ActivityRow], active: [ActivityRow], idle: [ActivityRow])) -> some View {
+        VStack(spacing: 1) {
+            if !groups.favorites.isEmpty {
+                if rail {
+                    VStack(spacing: 1) { ForEach(groups.favorites) { sessionRow($0) } }
+                } else {
+                    VStack(spacing: 4) {
+                        ForEach(Array(stride(from: 0, to: groups.favorites.count, by: 3)), id: \.self) { start in
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(groups.favorites[start..<min(start + 3, groups.favorites.count)]) { favoriteTile($0) }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
             }
-            .frame(height: CGFloat(Self.pinnedAgents) * ((rail ? OPSize.hitTarget : 30) + 1))
-            .scrollIndicators(.automatic)
-        } else {
-            VStack(spacing: 1) { ForEach(rows) { sessionRow($0) } }
+            ForEach(groups.active) { sessionRow($0) }
+            if groups.idle.isEmpty {
+                Rectangle().fill(c.border).frame(height: 1).padding(.vertical, 4)
+            } else {
+                idleDivider
+                if idleAgentsShown {
+                    ForEach(groups.idle) { sessionRow($0) }
+                    Rectangle().fill(c.border).frame(height: 1).padding(.vertical, 4)
+                }
+            }
         }
+        .padding(.top, rail ? 8 : 0)
+        .padding(.horizontal, rail ? 8 : 16)
+    }
+
+    private func favoriteTile(_ row: ActivityRow) -> some View {
+        FavoriteAgentTile(row: row, active: litSession == row.id) {
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: true, requestId: row.session.pendingRequest?.id)
+        }
+        .contextMenu {
+            let commands = SessionRowCommands(app: app, row: row)
+            if commands.canFavorite {
+                Button("Remove favourite", systemImage: "star.fill", action: commands.toggleFavorite)
+            }
+        }
+    }
+
+    /// Only a chevron between two hairlines; the whole row is the button.
+    private var idleDivider: some View {
+        Button { withAnimation(OPMotion.menuIn) { idleAgentsShown.toggle() } } label: {
+            HStack(spacing: 8) {
+                Rectangle().fill(c.border).frame(height: 1)
+                (idleAgentsShown ? OPIcon.chevronUp : OPIcon.chevronDown).view(size: 10)
+                    .foregroundStyle(c.faintForeground)
+                Rectangle().fill(c.border).frame(height: 1)
+            }
+            .frame(maxWidth: .infinity, minHeight: rail ? OPSize.hitTarget : 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .help(idleAgentsShown ? "Show active agents" : "Show all agents")
+        .accessibilityLabel(idleAgentsShown ? "Show active agents" : "Show all agents")
+        .accessibilityValue(idleAgentsShown ? "Expanded" : "Collapsed")
     }
 
     private func openUsage() {
@@ -183,64 +185,60 @@ struct NavigationContent: View {
         navigation.usageOpen = true
     }
 
-    /// The phone drawer's foot, as the system draws a toolbar: Machines and Preferences grouped on the left, a new session on the right.
-    private var drawerBar: some View {
-        HStack {
-            HStack(spacing: 0) {
-                ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
-                    let active = navigation.selection == destination && litSession == nil && !terminalShown
-                    Button { go(destination) } label: {
-                        destination.icon.view(size: OPSize.icon)
-                            .overlay(alignment: .topTrailing) { if destination == .machines, machineDown { downDot } }
-                            .foregroundStyle(active ? c.foreground : c.mutedForeground)
-                            .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(destination.title)
-                    .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 4)
-            .drawerGlass(Capsule())
-            Spacer()
-            if (app.activity.machines?.online ?? 0) > 0 {
-                Button {
-                    close()
-                    navigation.newSession = NewSessionModel(app: app)
-                } label: {
-                    OPIcon.plus.view(size: OPSize.icon).foregroundStyle(c.foreground)
-                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .drawerGlass(Circle())
-                .accessibilityLabel("New session")
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 24)
+    private var usageLevel: UsageText.Level {
+        let used = (app.usage.accounts ?? []).flatMap(\.usage.limits).map { UsageText.level($0.usedPercent) }
+        return used.contains(.danger) ? .danger : used.contains(.warning) ? .warning : .normal
     }
 
+    /// One row of icons: Usage, Triggers, Machines, Preferences, then the collapse control. The rail keeps only Expand.
     private var footer: some View {
-        VStack(spacing: 1) {
-            destinationRow(.triggers, badge: 0)
-            destinationRow(.machines, badge: 0)
-            if rail {
-                destinationRow(.preferences, badge: 0)
-                toggleButton.padding(.top, 4)
-            } else {
-                HStack(spacing: 4) {
-                    destinationRow(.preferences, badge: 0)
-                    if toggle != nil { toggleButton }
+        HStack(spacing: 0) {
+            if !rail {
+                footerIcon(.gauge, label: "Usage", active: false, action: openUsage) {
+                    if usageLevel != .normal {
+                        OPIcon.alertTriangle.view(size: 8)
+                            .foregroundStyle(usageLevel == .danger ? c.danger : c.warning)
+                            .offset(x: 6, y: -5)
+                    }
                 }
+                .accessibilityValue(usageLevel == .danger ? "A limit is at 90% or more" : usageLevel == .warning ? "A limit is at 75% or more" : "")
+                ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
+                    footerIcon(destination.icon, label: destination.title,
+                               active: navigation.selection == destination && litSession == nil && !terminalShown) { go(destination) } badge: {
+                        if destination == .machines, machineDown { downDot }
+                    }
+                    .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
+                }
+                Spacer(minLength: 0)
+            }
+            if toggle != nil {
+                if !rail { Rectangle().fill(c.border).frame(width: 1, height: 16).padding(.horizontal, 4) }
+                toggleButton
             }
         }
-        .padding(.horizontal, rail ? 8 : 16)
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .padding(.bottom, inDrawer ? 16 : 4)
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    private func footerIcon<B: View>(_ icon: OPIcon, label: String, active: Bool, action: @escaping () -> Void,
+                                     @ViewBuilder badge: () -> B) -> some View {
+        Button(action: action) {
+            icon.view(size: OPSize.icon)
+                .overlay(alignment: .topTrailing) { badge() }
+                .foregroundStyle(active ? c.foreground : c.mutedForeground)
+                .frame(width: 28, height: 28)
+                .background(active ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var machineDown: Bool {
@@ -275,7 +273,7 @@ struct NavigationContent: View {
     /// Exactly one row is lit: the session or agent on screen if it's listed, else its destination.
     private var litSession: String? {
         guard let open = navigation.openSession else { return nil }
-        let listed = (sessions + agents).contains { $0.hostId == open.hostId && $0.session.id == open.sessionId }
+        let listed = (sessions + agentRows).contains { $0.hostId == open.hostId && $0.session.id == open.sessionId }
         return listed ? "\(open.hostId)/\(open.sessionId)" : nil
     }
 
@@ -296,7 +294,7 @@ struct NavigationContent: View {
     private func heading(_ destination: Destination, badge: Int) -> some View {
         let active = navigation.selection == destination && litSession == nil && !terminalShown
         return sectionHeading(destination.title, active: active, badge: badge,
-                              collapsed: destination == .agents ? $agentsCollapsed : nil) { go(destination) }
+                              collapsed: nil) { go(destination) }
     }
 
     private func sectionHeading(_ title: String, active: Bool, badge: Int = 0, collapsed: Binding<Bool>?,
@@ -331,8 +329,11 @@ struct NavigationContent: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(collapsed.wrappedValue ? "Show \(title)" : "Hide \(title)")
             }
-            if title == Destination.activity.title, !inDrawer {
-                activityPlus(Button { navigation.newSession = NewSessionModel(app: app) } label: {
+            if title == Destination.activity.title {
+                activityPlus(Button {
+                    if inDrawer { close() }
+                    navigation.newSession = NewSessionModel(app: app)
+                } label: {
                     OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
                         .frame(width: 20, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
@@ -543,7 +544,7 @@ private struct SidebarTerminals: View {
                                 HStack(spacing: 6) {
                                     Text("Terminals").opFont(.overline).foregroundStyle(c.faintForeground)
                                     Spacer(minLength: 0)
-                                    (collapsed ? OPIcon.chevronRight : OPIcon.chevronDown).view(size: 10)
+                                    (collapsed ? OPIcon.chevronDown : OPIcon.chevronUp).view(size: 10)
                                         .foregroundStyle(c.faintForeground)
                                         .frame(width: 20, height: 20)
                                 }

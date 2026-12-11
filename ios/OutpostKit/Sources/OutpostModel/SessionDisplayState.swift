@@ -65,4 +65,9 @@ public struct SessionDisplayState: Equatable, Sendable {
 extension Session {
     /// Waiting on the person: the strip, the toast and the badges count these.
     public var needsYou: Bool { status == "waiting" && archivedAt == nil }
+
+    /// Working, waiting or running background work: a named agent the sidebar keeps above the disclosure.
+    public var busyAgent: Bool {
+        status == "running" || status == "starting" || needsYou || pendingRequest != nil || !backgroundTasks.isEmpty
+    }
 }
