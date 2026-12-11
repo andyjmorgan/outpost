@@ -7,8 +7,8 @@ options:
 # The app's version, shared by every target: an extension's must match the app's.
 settings:
   base:
-    MARKETING_VERSION: "0.1.74"
-    CURRENT_PROJECT_VERSION: "74"
+    MARKETING_VERSION: "0.1.75"
+    CURRENT_PROJECT_VERSION: "75"
 packages:
   OutpostKit:
     path: OutpostKit
