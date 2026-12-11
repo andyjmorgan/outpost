@@ -1543,8 +1543,11 @@ Who may call:
   with `mcpSteer` too, the same level `session_send` needs. There is no MCP tool to delete a group.
 - **A machine's local MCP** reaches the same store for its own account over its device socket,
   with `groups.list`, `groups.create`, `groups.rename` and `groups.member` (agent to control
-  plane, after `host.prove`). They take and return what the calls below do, and fail with the same
-  codes as JSON-RPC errors (404, 409 with the current group as `data`, 422).
+  plane, after `host.prove`; wire types `ActivityGroup` and `ActivityGroupMember`). They take and
+  return what the calls below do; `groups.member { hostId, sessionId, groupId? }` puts a session in
+  a group, or with no `groupId` takes it out. There is no delete. They fail with the same codes as
+  JSON-RPC errors (404, 409 with the current group as `data`, 422, which also covers parameters
+  that don't parse).
 - **Anyone else** gets 401 (no sign-in, a host token), or 404 for a group that isn't theirs.
   Another account never learns that a group exists.
 
