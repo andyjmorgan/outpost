@@ -15,7 +15,8 @@ import { api, hasSession } from './auth'
 // file_actions: rename, delete, upload and download in a machine's file browser (Labs).
 // session_import: Import on a machine's page, for conversations started outside Outpost (Labs).
 // warm_compaction: Compact after run on a named agent's schedule (Labs).
-export type FeatureName = 'file_actions' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence' | 'session_import' | 'warm_compaction'
+// activity_group_by: the Group control on Activity, by status, repository or machine (Labs).
+export type FeatureName = 'activity_group_by' | 'file_actions' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence' | 'session_import' | 'warm_compaction'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {
