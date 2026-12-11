@@ -37,9 +37,11 @@ describe('design rules', () => {
     const disclosure = sources['./components/SidebarDisclosure.tsx']
     expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
     expect(disclosure).toContain('<ChevronDown aria-hidden="true"')
-    expect(disclosure).toContain("!folded && 'rotate-180'")
+    expect(disclosure).toContain('const pointsUp = growsUp ? folded : !folded')
+    expect(disclosure).toContain("pointsUp && 'rotate-180'")
     expect(disclosure).not.toContain('ChevronRight')
-    expect(navigation).toContain('<SidebarDisclosure title="Terminals"')
+    expect(navigation).toContain('<SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle growsUp />')
+    expect(navigation).not.toContain('toggle={toggleAgents} divider growsUp')
     expect(navigation).toContain('if (!machines.size) return null')
   })
 

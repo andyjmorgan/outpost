@@ -29,8 +29,9 @@ Read/unread results are not tracked by the current client.
 
 ## Terminals
 
-- The desktop Terminals heading uses down to expand and up to collapse, matching the agents
-  disclosure. Keep the chevron at the end of the heading row.
+- The desktop Terminals heading is pinned above the footer and the list grows upward. Its
+  chevron points up when collapsed and down when expanded. Agents stays the other way. Keep the
+  chevron at the end of the heading row.
 - Hide the entire section, including its heading and divider, when there are no open terminals
   or discoverable tmux sessions. The icon rail has no terminal shortcut in that state either.
 
