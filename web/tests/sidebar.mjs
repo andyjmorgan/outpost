@@ -12,6 +12,7 @@ async function fixtureBundle() {
   const built = await build({
     configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',
     plugins: [{ name: 'sidebar-fixture', enforce: 'pre', resolveId(source, importer) {
+      if (importer === join(root, 'src/components/SidebarUsage.tsx') && source === '../session/usage') return entry
       if ([join(root, 'src/components/AppLayout.tsx'), join(root, 'src/pages/NewSessionDialog.tsx')].includes(importer)
         && source === '../session/activity') return entry
     } }],
@@ -50,7 +51,7 @@ export async function checkSidebar(browser, ok, shots) {
     const shot = async name => {
       if (!shots) return
       mkdirSync(shots, { recursive: true })
-      await page.mouse.move(1200, 0)
+      await page.mouse.move(1200, 0, { steps: 10 })
       await page.evaluate(() => document.activeElement?.blur())
       await page.locator('#app-navigation').screenshot({ path: join(shots, `${browser.browserType().name()}-sidebar-${name}.png`), animations: 'disabled' })
     }
@@ -149,6 +150,48 @@ export async function checkSidebar(browser, ok, shots) {
       await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
       await shot(`phone-${dark ? 'dark' : 'light'}`)
     }
+    const footer = page.getByRole('navigation', { name: 'Utilities' })
+    const usage = footer.getByRole('button', { name: 'Usage', exact: true })
+    const details = page.getByRole('dialog', { name: 'Usage' })
+    const controls = footer.locator('a, button').filter({ visible: true })
+    const mobileBoxes = await controls.evaluateAll(els => els.map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      return { x, y, width, height }
+    }))
+    assert.equal(mobileBoxes.length, 4)
+    assert.ok(mobileBoxes.every(box => box.width >= 44 && box.height >= 44 && box.y === mobileBoxes[0].y))
+    await usage.click()
+    await details.getByTestId('usage-detail').nth(1).waitFor()
+    assert.match(await details.innerText(), /Resets in/)
+    await details.getByRole('button', { name: 'Close', exact: true }).click()
+    await usage.and(page.locator(':focus')).waitFor()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    for (const control of await controls.all()) {
+      await control.focus()
+      await page.getByRole('tooltip').waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByRole('tooltip').waitFor({ state: 'hidden' })
+      await control.blur()
+      await control.hover()
+      await page.getByRole('tooltip').waitFor()
+      await page.mouse.move(1200, 0, { steps: 10 })
+      await page.getByRole('tooltip').waitFor({ state: 'hidden' })
+    }
+    await usage.focus()
+    await usage.press('Enter')
+    await details.waitFor()
+    await page.keyboard.press('Escape')
+    await usage.and(page.locator(':focus')).waitFor()
+    for (const dark of [false, true]) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
+      await shot(`footer-${dark ? 'dark' : 'light'}`)
+      if (shots) await footer.screenshot({ path: join(shots, `footer-${dark ? 'dark' : 'light'}.png`) })
+    }
+    await page.getByRole('button', { name: 'Collapse navigation', exact: true }).click()
+    await usage.click()
+    await details.waitFor()
+    await details.getByRole('button', { name: 'Close', exact: true }).click()
+    ok('footer icons open Usage on phones and in the rail, and every tooltip works with hover and keyboard focus', true)
     assert.deepEqual(errors, [])
     ok('the phone drawer uses the same ordering and 44px targets', true)
   } finally { await page.close() }

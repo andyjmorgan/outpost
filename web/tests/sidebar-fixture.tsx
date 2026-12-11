@@ -2,12 +2,11 @@
 import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
-import { SidebarNavigation } from '../src/components/AppLayout'
+import { SidebarFooter, SidebarNavigation } from '../src/components/AppLayout'
 import { useSidebarCollapsed } from '../src/components/SidebarDisclosure'
-import { Button } from '../src/ui/components/button'
 import { cn, DESKTOP, useMedia } from '../src/lib'
 import type { Activity, ActivityRow } from '../src/session/activity'
+import type { Account } from '../src/session/usage'
 import type { Session } from '../src/outpost/sessions'
 import '../src/index.css'
 
@@ -53,6 +52,17 @@ window.sidebarFixture = {
   reset: () => publish(initialRows),
 }
 
+const accounts: Account[] = [
+  { key: 'claude', harness: 'claude', machines: ['Laptop'], usage: { fetchedAt: new Date().toISOString(), limits: [
+    { id: 'session', label: 'Session', usedPercent: 78, resetsAt: new Date(Date.now() + 7200000).toISOString() },
+    { id: 'weekly', label: 'Weekly', usedPercent: 58 },
+  ] } },
+  { key: 'codex', harness: 'codex', machines: ['Laptop'], usage: { fetchedAt: new Date().toISOString(), limits: [
+    { id: 'session', label: 'Session', usedPercent: 43 },
+  ] } },
+]
+export function useAccounts() { return accounts }
+
 function Fixture() {
   const desktop = useMedia(DESKTOP)
   const [collapsed, toggle] = useSidebarCollapsed('outpost-sidebar-collapsed')
@@ -60,11 +70,7 @@ function Fixture() {
   return (
     <aside id="app-navigation" className={cn('flex h-dvh w-64 flex-col border-r border-border bg-sidebar', rail && 'w-16')}>
       <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => {}} onNewSession={() => {}} />
-      <div className="flex shrink-0 justify-end border-t border-border p-3">
-        <Button size="iconSm" variant="outline" onClick={toggle} aria-label={rail ? 'Expand navigation' : 'Collapse navigation'}>
-          {rail ? <PanelLeftOpen /> : <PanelLeftClose />}
-        </Button>
-      </div>
+      <SidebarFooter rail={rail} fill={false} onOpen={() => {}} toggleCollapsed={toggle} />
     </aside>
   )
 }

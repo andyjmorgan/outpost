@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import * as Tooltip from '@radix-ui/react-tooltip'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
@@ -17,6 +18,7 @@ import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
 import { CountBadge } from './CountBadge'
 import { SidebarUsage } from './SidebarUsage'
+import { SidebarControl, sidebarControl, sidebarIcon } from './SidebarControl'
 import { SidebarDisclosure, useSidebarCollapsed } from './SidebarDisclosure'
 import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
@@ -213,39 +215,62 @@ function useKeyboardViewport() {
   }, [])
 }
 
-/** A link in the sidebar's footer: an icon and its name. In the rail only the icon shows, and the name is its tooltip. */
-function FooterLink({ to, name, icon, collapsed, onOpen, end, title, label = name, className }: {
-  to: string; name: string; icon: ReactNode; collapsed: boolean; onOpen: () => void; end?: boolean; title?: string; label?: string; className?: string
+/** Footer destinations use the same icon controls in the drawer and desktop sidebar. */
+function FooterLink({ to, name, icon, rail, onOpen, end, hint, label = name }: {
+  to: string; name: string; icon: ReactNode; rail: boolean; onOpen: () => void; end?: boolean; hint?: string; label?: string
 }) {
   return (
-    <NavLink
-      to={to} end={end}
-      onClick={onOpen}
-      title={title ?? (collapsed ? name : undefined)} aria-label={label}
-      className={({ isActive }) => cn(SUB, 'min-h-8 w-full gap-3 px-3 max-md:min-h-11', collapsed && 'md:justify-center md:px-0', className, isActive ? 'bg-elevated text-foreground' : ROW_REST)}
-    >
-      {icon}
-      <span className={cn('truncate', collapsed && 'md:hidden')}>{name}</span>
-    </NavLink>
+    <SidebarControl label={hint ?? name} rail={rail}>
+      <NavLink to={to} end={end} onClick={onOpen} aria-label={label} className={sidebarControl}>
+        <span className={sidebarIcon}>{icon}</span>
+      </NavLink>
+    </SidebarControl>
   )
 }
 
 /** Machines footer link, with a red badge on the icon once reconnect retries have given up. */
-function MachinesLink({ collapsed, fill, onOpen }: { collapsed: boolean; fill: boolean; onOpen: () => void }) {
+function MachinesLink({ rail, fill, onOpen }: { rail: boolean; fill: boolean; onOpen: () => void }) {
   const unreachable = useUnreachableHosts()
   const count = unreachable.length
   return (
-    <FooterLink to="/machines" end={fill} name="Machines" collapsed={collapsed} onOpen={onOpen}
-      title={count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : undefined}
+    <FooterLink to="/machines" end={fill} name="Machines" rail={rail} onOpen={onOpen}
+      hint={count > 0 ? `${unreachable.map((h) => h.name).join(', ')} offline` : undefined}
       label={count > 0 ? `Machines (${count} offline)` : 'Machines'}
       icon={
         <span className="relative shrink-0">
-          <Server className="size-4" />
+          <Server aria-hidden="true" className="size-4" />
           {count > 0 && (
             <CountBadge tone="danger" ground="sidebar" data-testid="machines-offline-badge" aria-hidden className="-right-1.5 -top-1.5">{count}</CountBadge>
           )}
         </span>
       } />
+  )
+}
+
+export function SidebarFooter({ rail, fill, onOpen, toggleCollapsed }: {
+  rail: boolean; fill: boolean; onOpen: () => void; toggleCollapsed: () => void
+}) {
+  const collapseLabel = rail ? 'Expand navigation' : 'Collapse navigation'
+  return (
+    <Tooltip.Provider delayDuration={200}>
+      <nav aria-label="Utilities" className={cn('flex shrink-0 items-center justify-between border-t border-border px-3 py-1', rail && 'flex-col px-2')}>
+        <SidebarUsage rail={rail} />
+        <FooterLink to="/triggers" name="Triggers" icon={<Timer aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
+        <MachinesLink rail={rail} fill={fill} onOpen={onOpen} />
+        <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
+        <div className={cn('relative ml-2 hidden md:block', rail && 'ml-0 mt-2')}>
+          <span aria-hidden="true" className={cn('absolute left-0 top-1/2 h-4 -translate-x-1 -translate-y-1/2 border-l border-border', rail && 'left-1/2 top-0 h-0 w-4 -translate-x-1/2 -translate-y-1 border-t border-l-0')} />
+          <SidebarControl label={collapseLabel} rail={rail}>
+            <button type="button" className={sidebarControl} onClick={toggleCollapsed}
+              aria-label={collapseLabel} aria-expanded={!rail} aria-controls="app-navigation">
+              <span className={sidebarIcon}>
+                {rail ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
+              </span>
+            </button>
+          </SidebarControl>
+        </div>
+      </nav>
+    </Tooltip.Provider>
   )
 }
 
@@ -298,26 +323,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       >
         <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => setOpen(false)} onNewSession={onNewSession} />
         <Terminals collapsed={rail} tmux={tmux} />
-        {!rail && <SidebarUsage />}
-        <div className={cn('space-y-px border-t border-border px-4 py-2', collapsed && 'md:px-2')}>
-          <FooterLink to="/triggers" name="Triggers" icon={<Timer className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)} />
-          <MachinesLink collapsed={collapsed} fill={fill} onOpen={() => setOpen(false)} />
-          <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
-            <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal className="size-4 shrink-0" />} collapsed={collapsed} onOpen={() => setOpen(false)}
-              className={cn('min-w-0 flex-1', collapsed && 'md:py-2')} />
-            <Button
-              variant="outline"
-              size="iconSm"
-              className="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
-              onClick={toggleCollapsed}
-              aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-              aria-expanded={!collapsed}
-              title={collapsed ? 'Expand' : 'Collapse'}
-            >
-              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-            </Button>
-          </div>
-        </div>
+        <SidebarFooter rail={rail} fill={fill} onOpen={() => setOpen(false)} toggleCollapsed={toggleCollapsed} />
       </aside>
 
       <MobileMenuContext.Provider value={
