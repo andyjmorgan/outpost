@@ -7,23 +7,18 @@ import (
 )
 
 func TestWarmCompactionDecision(t *testing.T) {
-	now := time.Now()
-	later := now.Add(23 * time.Hour)
-	soon := now.Add(20 * time.Minute)
-	ok := compactDecision{enabled: true, capable: true, named: true, idle: true, sameTurn: true, scheduleOn: true, nextRun: &later, used: compactMin, now: now}
+	ok := compactDecision{enabled: true, capable: true, named: true, idle: true, sameTurn: true, scheduleOn: true, used: compactMin}
 	if reason := ok.skip(); reason != "" {
-		t.Fatalf("a large, quiet conversation with its next run a day away was skipped: %s", reason)
+		t.Fatalf("a large, quiet conversation was skipped: %s", reason)
 	}
 	for name, change := range map[string]func(*compactDecision){
-		"switch off":          func(d *compactDecision) { d.enabled = false },
-		"harness cannot":      func(d *compactDecision) { d.capable = false },
-		"ordinary session":    func(d *compactDecision) { d.named = false },
-		"schedule unticked":   func(d *compactDecision) { d.scheduleOn = false },
-		"busy or waiting":     func(d *compactDecision) { d.idle = false },
-		"conversation moved":  func(d *compactDecision) { d.sameTurn = false },
-		"no next run":         func(d *compactDecision) { d.nextRun = nil },
-		"next run still warm": func(d *compactDecision) { d.nextRun = &soon },
-		"small conversation":  func(d *compactDecision) { d.used = compactMin - 1 },
+		"switch off":         func(d *compactDecision) { d.enabled = false },
+		"harness cannot":     func(d *compactDecision) { d.capable = false },
+		"ordinary session":   func(d *compactDecision) { d.named = false },
+		"schedule unticked":  func(d *compactDecision) { d.scheduleOn = false },
+		"busy or waiting":    func(d *compactDecision) { d.idle = false },
+		"conversation moved": func(d *compactDecision) { d.sameTurn = false },
+		"small conversation": func(d *compactDecision) { d.used = compactMin - 1 },
 	} {
 		d := ok
 		change(&d)

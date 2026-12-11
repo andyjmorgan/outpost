@@ -8,9 +8,10 @@ import (
 )
 
 // Warm compaction: after a run started by a schedule marked CompactAfter, a named agent's
-// conversation is compacted while the prompt cache is still warm, so the next run, past the
-// cache's lifetime, starts from a short summary rather than writing the whole history back into
-// the cache. It is the person's choice per schedule, under the account's warm_compaction switch.
+// conversation is compacted while the prompt cache is still warm (reading it costs a tenth of
+// writing it), so the next run starts from a short summary: it neither writes the whole history
+// back into an expired cache nor reads it again on every call. It is the person's choice per
+// schedule, under the account's warm_compaction switch; the next run's timing does not matter.
 
 // compactInstructions follow the harness's compact command.
 const compactInstructions = "Keep, nearly word for word, the latest scheduled assignment and the report you gave for it. " +
@@ -24,9 +25,6 @@ var (
 	compactSettle = time.Minute
 	// compactMin is the context size below which compacting costs more than it saves.
 	compactMin = envInt("OUTPOST_WARM_COMPACT_MIN", 100_000)
-	// cacheLifetime is how long the prompt cache is assumed to stay warm. The longest lifetime is
-	// the safe guess: a next run inside it is left alone.
-	cacheLifetime = time.Duration(envInt("OUTPOST_WARM_COMPACT_TTL_MINUTES", 60)) * time.Minute
 )
 
 func envInt(name string, def int64) int64 {
@@ -80,9 +78,7 @@ func (s *Service) compactTurnEnded(ctx context.Context, sessionID, turnID, statu
 // compactDecision is everything compactIfWarm decides on, read under the session lock.
 type compactDecision struct {
 	enabled, capable, named, idle, sameTurn, scheduleOn bool
-	nextRun                                             *time.Time
 	used                                                int64
-	now                                                 time.Time
 }
 
 // compactReason says why a compaction is skipped, or "" to go ahead.
@@ -100,10 +96,6 @@ func (d compactDecision) skip() string {
 		return "the session is busy or waiting on the person"
 	case !d.sameTurn:
 		return "the conversation moved on"
-	case d.nextRun == nil:
-		return "no next run is known"
-	case d.nextRun.Sub(d.now) <= cacheLifetime:
-		return "the next run is inside the cache lifetime"
 	case d.used < compactMin:
 		return "the conversation is small"
 	}
@@ -116,7 +108,7 @@ func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal i
 	if s.closing.Load() {
 		return nil
 	}
-	d := compactDecision{now: time.Now(), enabled: s.WarmCompaction != nil && s.WarmCompaction()}
+	d := compactDecision{enabled: s.WarmCompaction != nil && s.WarmCompaction()}
 	command := ""
 	read := func() (bool, error) {
 		l := s.session(sessionID)
@@ -141,20 +133,7 @@ func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal i
 		if err != nil {
 			return false, err
 		}
-		if row != nil && row.Schedule != nil {
-			d.scheduleOn = row.Schedule.CompactAfter
-			d.nextRun = row.NextAt
-		}
-		wakes, err := s.store.wakes(ctx, sessionID)
-		if err != nil {
-			return false, err
-		}
-		for _, w := range wakes {
-			if d.nextRun == nil || w.At.Before(*d.nextRun) {
-				at := w.At
-				d.nextRun = &at
-			}
-		}
+		d.scheduleOn = row != nil && row.Schedule != nil && row.Schedule.CompactAfter
 		return true, nil
 	}
 	if ok, err := read(); err != nil || !ok {

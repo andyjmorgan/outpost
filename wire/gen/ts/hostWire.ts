@@ -2456,9 +2456,9 @@ export interface AgentScheduleSpec {
     at?: string;
     /**
      * After a run this schedule started, compact the conversation while the prompt cache is
-     * still warm, when the account's warm_compaction switch is on, the harness can, the context
-     * is large and the next known run is past the cache lifetime. Only hosts advertising
-     * agents.compactAfter understand it; an older host drops it.
+     * still warm, when the account's warm_compaction switch is on, the harness can and the
+     * context is large. Only hosts advertising agents.compactAfter understand it; an older host
+     * drops it.
      */
     compactAfter?: boolean;
     /**
