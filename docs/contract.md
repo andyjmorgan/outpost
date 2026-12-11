@@ -1126,6 +1126,20 @@ talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, 
 name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
+Groups on Activity are the one kind of session-adjacent data the server keeps (section 10b). It
+holds each group's name sealed, so a database dump, a backup or the database host's disk doesn't
+give it away. That protects the name at rest only: the server holds the key (`OUTPOST_DATA_KEY`),
+so it can read the name when it serves it. The server also holds, in the clear, opaque ids: which
+sessions (by machine and session id) are in which group, and so how many groups an account has and
+how many sessions each holds. Nothing about groups goes in logs, metrics, push payloads, URLs or
+shape reports.
+
+The MCP tools for groups (`groups_list`, `group_create`, `group_rename`, `session_group`) return
+group names to the agent or MCP client that calls them, hosted or local. What a tool returns goes
+into the model's context, so a name reaches the model provider (Anthropic, OpenAI or another)
+whenever an agent uses those tools, as session titles already do. The hosted MCP service holds a
+name only in memory, for the call that asked for it.
+
 `host.hello` never carries the machine's name, but the server still has it: the agent sends it
 once at enrolment (`name` in `POST /api/v1/devices/enrol`, the hostname unless set otherwise at
 `outpost-host enrol`), and a rename in an app sends the name the owner chose
@@ -1425,6 +1439,11 @@ They are not session content, so the server stores them (one JSON document per a
 serves them at `GET` / `PUT /api/v1/preferences`. Unknown keys are kept, so an older client does not
 erase a newer one's settings.
 
+The document never holds group data (section 10b) or group layout, such as which groups are
+folded, even to make layout follow a person between devices. Layout stays on the device. As a
+backstop the server refuses, with 422, a top-level key whose name contains "group" in any case
+(a key sent as null, which only removes one, is let through).
+
 ```ts
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
@@ -1479,7 +1498,7 @@ and anonymous requests receive 401.
 
 On success the response is **204 No Content**. Both clients clear their local sign-in.
 Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push installations,
-preferences, reported shapes and sightings, wake timers, socket tickets, presence leases and
+preferences, groups and their memberships, reported shapes and sightings, wake timers, socket tickets, presence leases and
 enrolled machines.
 Machine removal closes live hosts (4403) and their client channels across the relay. The
 owner's client sockets also close. Sessions and files stay on the machines.
@@ -1510,6 +1529,54 @@ can be retried while the user can still sign in. A Keycloak failure returns 502.
 finishes deletion. Clients treat 404 or 405 as an older server without account deletion
 and surface other failures.
 
+## 10b. Groups on Activity
+
+Groups arrange Activity: a named set of sessions that can span machines. The per-user Labs switch
+`activity_groups` must be on for the account; otherwise every call below is 404. Machines keep
+nothing about groups, and a machine of any version works with them.
+
+Who may call:
+
+- **The account's own app** (web, desktop, iOS) reads and writes.
+- **Outpost MCP** at the level the account allows (AGENTS.md, "MCP service"): a token the hosted
+  MCP service forwards is refused (403) while MCP is off, may read with `mcp`, and may write only
+  with `mcpSteer` too, the same level `session_send` needs. There is no MCP tool to delete a group.
+- **A machine's local MCP** reaches the same store for its own account over its device socket,
+  with `groups.list`, `groups.create`, `groups.rename` and `groups.member` (agent to control
+  plane, after `host.prove`). They take and return what the calls below do, and fail with the same
+  codes as JSON-RPC errors (404, 409 with the current group as `data`, 422).
+- **Anyone else** gets 401 (no sign-in, a host token), or 404 for a group that isn't theirs.
+  Another account never learns that a group exists.
+
+```ts
+Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string }
+Member { groupId: string, hostId: string, sessionId: string }
+```
+
+- `id` is `grp_` and 32 hex, minted by the server, and carries no text from the person.
+  `revision` is `rev_` and 32 hex, new on every rename.
+- `name` is trimmed, 1 to 64 characters, one line, with no control characters; anything else is
+  422. It is sealed at rest (section 9).
+
+| Call | Purpose |
+|---|---|
+| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account and every membership. |
+| `POST /api/v1/groups { requestKey, name }` | Makes a group. `requestKey` is a UUID minted by the client; a repeat with the same key returns the same group (200) without making another. 201 for a new one. |
+| `PATCH /api/v1/groups/{id} { name, revision }` | Renames it. 409 when `revision` isn't the group's current one, with the current group as the body. |
+| `DELETE /api/v1/groups/{id} { revision }` | Deletes it and every membership in it, for good. 409 when the revision is stale. 204. |
+| `PUT /api/v1/groups/members/{hostId}/{sessionId} { groupId }` | Puts a session in a group, moving it out of any other: a session is in one group at most. `hostId` must be one of the account's machines and `groupId` one of its groups (404 otherwise). 204. |
+| `DELETE /api/v1/groups/members/{hostId}/{sessionId}` | Takes a session out of its group. 204, also when it was in none. |
+
+- **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
+  was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
+  drawn. Removing a machine deletes its memberships; deleting the account deletes everything.
+- **A session on an offline machine** isn't on Activity, as before, so it isn't drawn in its group
+  either. Its membership stays.
+- **Completed sessions** keep their membership. A session reopened comes back into its group.
+- **Named agents** are not put in groups. The server can't tell a named agent's chat from another
+  session, so the apps and the MCP tools refuse it before they call.
+- An account has at most 500 groups and 10,000 memberships; past that, a write is 422.
+
 ## 11. SQLite schema
 
 One file in the agent's state directory, WAL mode, pure-Go driver (the agent is built without cgo).
@@ -1536,6 +1603,21 @@ one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer toke
 schedule's task becomes the wake's message.
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
+
+### The server's tables for groups
+
+The relay's PostgreSQL schema is in `internal/server/store_pg.go`. Groups (section 10b) are two
+tables there, applied at start like the rest:
+
+```
+groups(id PK, owner, request_key, name, revision, created_at, updated_at, UNIQUE (owner, request_key))
+group_members(owner, host_id, session_id, group_id, PRIMARY KEY (owner, host_id, session_id))
+```
+
+`groups.name` is sealed with the server's `Sealer` (`v1:`, AES-256-GCM). Its associated data
+names the table and column, the owner and the group id, so a name copied to another row,
+column or account doesn't open. A server without `OUTPOST_DATA_KEY` doesn't start, so no name is
+ever written unsealed. `group_members` holds ids only.
 
 ## 12. Left out
 
