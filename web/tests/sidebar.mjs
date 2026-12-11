@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'vite'
+
+let bundle
+async function fixtureBundle() {
+  if (bundle) return bundle
+  const root = resolve(import.meta.dirname, '..')
+  const entry = join(root, 'tests/sidebar-fixture.tsx')
+  const built = await build({
+    configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',
+    plugins: [{ name: 'sidebar-fixture', enforce: 'pre', resolveId(source, importer) {
+      if ([join(root, 'src/components/AppLayout.tsx'), join(root, 'src/pages/NewSessionDialog.tsx')].includes(importer)
+        && source === '../session/activity') return entry
+    } }],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'sidebarHarness' } },
+  })
+  const output = (Array.isArray(built) ? built[0] : built).output
+  bundle = { js: output.filter(o => o.type === 'chunk').map(o => o.code).join('\n'), css: output.filter(o => o.fileName.endsWith('.css')).map(o => o.source).join('\n') }
+  return bundle
+}
+
+export async function checkSidebar(browser, ok, shots) {
+  const { js, css } = await fixtureBundle()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  try {
+    await page.route('http://sidebar-fixture.test/**', route => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: js })
+      if (path === '/fixture.css') return route.fulfill({ contentType: 'text/css', body: css })
+      if (/^\/harness\/[a-z-]+\.svg$/.test(path)) return route.fulfill({ contentType: 'image/svg+xml', body: readFileSync(join(import.meta.dirname, '../public', path)) })
+      return route.fulfill({ contentType: 'text/html', body: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>' })
+    })
+    await page.goto('http://sidebar-fixture.test/')
+    const nav = page.getByRole('navigation', { name: 'Main', exact: true })
+    const agents = page.getByRole('region', { name: 'Agents', exact: true })
+    const link = name => nav.getByRole('link', { name, exact: true })
+    const show = page.getByRole('button', { name: 'Show all agents', exact: true })
+    const hide = page.getByRole('button', { name: 'Show active agents', exact: true })
+    const idle = page.locator('#sidebar-idle-agents')
+    const before = async (a, b) => {
+      const boxes = await Promise.all([a.boundingBox(), b.boundingBox()])
+      assert.ok(boxes[0].y + boxes[0].height <= boxes[1].y + 1)
+    }
+    const shot = async name => {
+      if (!shots) return
+      mkdirSync(shots, { recursive: true })
+      await page.mouse.move(1200, 0)
+      await page.evaluate(() => document.activeElement?.blur())
+      await page.locator('#app-navigation').screenshot({ path: join(shots, `${browser.browserType().name()}-sidebar-${name}.png`), animations: 'disabled' })
+    }
+    await show.waitFor()
+    assert.equal(await show.getAttribute('aria-expanded'), 'false')
+    assert.equal(await show.getAttribute('aria-controls'), 'sidebar-idle-agents')
+    assert.equal(await idle.isVisible(), false)
+    assert.equal(await link('LLMOps').isVisible(), true)
+    assert.equal(await link('Flywheel').isVisible(), true)
+    assert.equal(await nav.locator('a[href="/agents/fixture/Navi"]').count(), 1)
+    const favorites = page.getByRole('group', { name: 'Favorite agents' })
+    assert.equal(await favorites.getByRole('link').count(), 5)
+    await before(link('Agents'), favorites)
+    await before(favorites, link('Flywheel'))
+    const centered = await favorites.evaluate(el => {
+      const group = el.getBoundingClientRect()
+      const rows = new Map()
+      for (const link of el.querySelectorAll('a')) {
+        const box = link.getBoundingClientRect()
+        rows.set(box.y, [...(rows.get(box.y) ?? []), box])
+      }
+      return [...rows.values()].map(row => ({ count: row.length, center: (row[0].left + row.at(-1).right) / 2 - (group.left + group.right) / 2 }))
+    })
+    assert.deepEqual(centered.map(row => row.count), [3, 2])
+    assert.ok(centered.every(row => Math.abs(row.center) <= 1))
+    assert.equal(await show.locator('span.bg-border').count(), 2)
+    await before(link('LLMOps'), show)
+    await before(agents, link('Activity'))
+    ok('favorites and active agents stay above the collapsed disclosure and Activity', true)
+
+    for (const dark of [false, true]) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
+      await shot(`full-${dark ? 'dark' : 'light'}-collapsed`)
+      await show.focus()
+      await show.press('Enter')
+      await link('Librarian').waitFor()
+      await before(hide, link('Competitive-Analysis'))
+      await shot(`full-${dark ? 'dark' : 'light'}-expanded`)
+      await page.getByRole('button', { name: 'Collapse navigation', exact: true }).click()
+      await page.getByRole('button', { name: 'Expand navigation', exact: true }).waitFor()
+      await page.waitForFunction(() => document.getElementById('app-navigation').getBoundingClientRect().width === 64)
+      assert.equal((await page.locator('#app-navigation').boundingBox()).width, 64, await page.locator('#app-navigation').getAttribute('class'))
+      assert.equal(await link('Agents').count(), 0)
+      assert.equal(await hide.locator('span.bg-border').count(), 2)
+      await shot(`rail-${dark ? 'dark' : 'light'}-expanded`)
+      await hide.focus()
+      await hide.press('Space')
+      await show.waitFor()
+      assert.equal(await link('LLMOps').isVisible(), true)
+      assert.equal(await idle.isVisible(), false)
+      await shot(`rail-${dark ? 'dark' : 'light'}-collapsed`)
+      await page.getByRole('button', { name: 'Expand navigation', exact: true }).click()
+      await link('Agents').waitFor()
+      assert.equal(await show.isVisible(), true)
+    }
+    ok('the divider expands idle agents by keyboard without widening the blade, sharing state with the full sidebar', true)
+
+    await show.click()
+    await link('Librarian').click()
+    await hide.click()
+    assert.equal(await link('Librarian').isVisible(), true)
+    await before(link('Librarian'), show)
+    await link('Activity').click()
+    await link('Librarian').waitFor({ state: 'hidden' })
+    await page.evaluate(() => window.sidebarFixture.update('Flywheel', { status: 'idle' }))
+    await link('Flywheel').waitFor({ state: 'hidden' })
+    await page.evaluate(() => window.sidebarFixture.update('Librarian', { backgroundTasks: [{ id: 'bg', title: 'Build', kind: 'command' }] }))
+    await link('Librarian').waitFor()
+    await page.evaluate(() => window.sidebarFixture.update('Competitive-Analysis', { status: 'failed' }))
+    await link('Competitive-Analysis').waitFor()
+    await before(link('Competitive-Analysis'), show)
+    await page.evaluate(() => window.sidebarFixture.update('Competitive-Analysis', { archivedAt: new Date().toISOString() }))
+    await link('Competitive-Analysis').waitFor({ state: 'hidden' })
+    ok('live work, failures and background tasks stay visible; an open idle agent stays until navigation leaves it', true)
+
+    await page.evaluate(() => window.sidebarFixture.overflow())
+    await show.click()
+    assert.ok((await agents.boundingBox()).height <= (await nav.boundingBox()).height / 2 + 1)
+    await link('Morning Report').scrollIntoViewIfNeeded()
+    assert.equal(await link('Agents').isVisible(), true)
+    assert.equal(await link('Activity').isVisible(), true)
+    await page.reload()
+    await hide.waitFor()
+    await hide.click()
+    await page.reload()
+    await show.waitFor()
+    ok('long lists scroll within the agents area, preserving its heading and Activity, and disclosure state survives reloads', true)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await show.waitFor()
+    await page.waitForFunction(() => document.querySelector('[aria-controls="sidebar-idle-agents"]').getBoundingClientRect().height >= 44)
+    assert.ok((await show.boundingBox()).height >= 44)
+    assert.ok((await link('LLMOps').boundingBox()).height >= 44)
+    await show.click()
+    for (const dark of [false, true]) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
+      await shot(`phone-${dark ? 'dark' : 'light'}`)
+    }
+    assert.deepEqual(errors, [])
+    ok('the phone drawer uses the same ordering and 44px targets', true)
+  } finally { await page.close() }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const pw = await import('playwright')
+  for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['chromium']) {
+    const browser = await pw[engine].launch()
+    try { await checkSidebar(browser, name => console.log(`ok ${engine} ${name}`), process.env.SHOTS) }
+    finally { await browser.close() }
+  }
+}

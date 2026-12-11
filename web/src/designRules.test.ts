@@ -15,6 +15,20 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))
+    expect(navigation.indexOf('<CurrentSessions rows={active}')).toBeLessThan(navigation.indexOf('<SidebarDisclosure title="Agents"'))
+    expect(navigation.indexOf('<SidebarDisclosure title="Agents"')).toBeLessThan(navigation.indexOf('<CurrentSessions rows={idle}'))
+    expect(navigation.indexOf('<SidebarDestination title="Agents"')).toBeLessThan(navigation.indexOf('aria-label="Favorite agents"'))
+    expect(navigation).not.toContain('title="All agents"')
+    expect(navigation).toContain('max-w-52 flex-wrap justify-center')
+    expect(navigation).toContain('toggle={toggleAgents} divider')
+    expect(navigation).toContain('controls="sidebar-idle-agents"')
+    const disclosure = sources['./components/SidebarDisclosure.tsx']
+    expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
+  })
+
   it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
     const controls = sources['./session/controls.tsx']
     expect(controls).toContain('if (agent || wake)')
