@@ -185,3 +185,31 @@ func TestOpenCodeChecksPackageAndRunsUpgrade(t *testing.T) {
 		t.Fatalf("after upgrade: %+v", got)
 	}
 }
+
+func TestPiChecksPackageAndRunsUpdate(t *testing.T) {
+	dir := t.TempDir()
+	fakeCLI(t, dir, "pi", `case "$*" in
+ --version) if test -f "$HOME/updated"; then echo 1.9.1; else echo 1.9.0; fi ;;
+ update) : > "$HOME/updated" ;;
+ *) exit 2 ;;
+ esac`)
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/@earendil-works/pi-coding-agent/latest" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"version":"1.9.1"}`))
+	}))
+	defer registry.Close()
+	s := Service{Env: func() []string { return []string{"HOME=" + dir, "PATH=" + dir} }, Registry: registry.URL}
+	ctx := context.Background()
+	if got := s.Check(ctx); len(got) != 1 || got[0] != (Status{Tool: "pi", Current: "1.9.0", Latest: "1.9.1", Available: true}) {
+		t.Fatalf("installed: %+v", got)
+	}
+	if got, err := s.Update(ctx, "pi"); err != nil || !got.Changed || got.After != "1.9.1" {
+		t.Fatalf("update: %+v %v", got, err)
+	}
+	if got := s.Check(ctx); len(got) != 1 || got[0].Available {
+		t.Fatalf("after update: %+v", got)
+	}
+}
