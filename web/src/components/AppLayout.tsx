@@ -156,7 +156,7 @@ function Terminals({ collapsed, tmux }: { collapsed: boolean; tmux: TmuxSession[
   const anchor = collapsed && hint?.isConnected ? hint.getBoundingClientRect() : null
   return (
     <nav aria-label="Terminals" data-terminals onScroll={() => setHint(null)} className={cn('hidden max-h-[30%] shrink-0 overflow-y-auto border-t border-border px-4 md:block', collapsed ? 'py-1 md:px-2' : 'py-2')}>
-      {!collapsed && <h2 aria-label="Terminals"><SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle /></h2>}
+      {!collapsed && <h2 aria-label="Terminals"><SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle growsUp /></h2>}
       {collapsed && folded && (
         <button type="button" className={cn(ROW, 'justify-center px-0 py-2', ROW_REST)} aria-label="Show Terminals"
           aria-expanded={false} title="Show Terminals" onClick={toggle}>
