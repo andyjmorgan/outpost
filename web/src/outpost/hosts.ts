@@ -55,15 +55,15 @@ export function supportsGrok(host?: HostInfo['host']): boolean {
 }
 
 /** Every harness a machine may report, in the order they are listed. */
-export const HARNESSES = ['claude', 'codex', 'antigravity', 'grok', 'opencode'] as const satisfies readonly Harness[]
+export const HARNESSES = ['claude', 'codex', 'antigravity', 'grok', 'opencode', 'pi'] as const satisfies readonly Harness[]
 // Every harness in the contract is listed: one added to wire/host.openrpc.json fails the build
 // until it is added above, which offers it everywhere this list is read (the default agent too).
 const listsEvery: Exclude<Harness, (typeof HARNESSES)[number]> extends never ? true : never = true
 void listsEvery
 
-/** The harnesses offered for new work. Grok and OpenCode each require their server switch. */
-export function offeredHarnesses(grok: boolean, openCode: boolean): Harness[] {
-  return HARNESSES.filter((h) => (grok || h !== 'grok') && (openCode || h !== 'opencode'))
+/** The harnesses offered for new work. Grok, OpenCode and Pi each require their server switch. */
+export function offeredHarnesses(grok: boolean, openCode: boolean, pi: boolean): Harness[] {
+  return HARNESSES.filter((h) => (grok || h !== 'grok') && (openCode || h !== 'opencode') && (pi || h !== 'pi'))
 }
 
 /**

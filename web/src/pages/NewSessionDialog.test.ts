@@ -9,6 +9,8 @@ describe('NewSessionDialog branch defaults', () => {
     expect(branch).toBe('outpost/session-8d50aa')
     expect(validBranch(branch)).toBe(true)
     expect(worktreePath('/home/u/repo/', branch)).toBe('/home/u/repo/.claude/worktrees/session-8d50aa')
+    expect(worktreePath('C:\\Users\\me\\repo\\', branch)).toBe('C:\\Users\\me\\repo\\.claude\\worktrees\\session-8d50aa')
+    expect(worktreePath('\\\\server\\share\\repo', branch)).toBe('\\\\server\\share\\repo\\.claude\\worktrees\\session-8d50aa')
   })
 })
 
@@ -94,5 +96,15 @@ describe('OpenCode sessions', () => {
     expect(choices(['ask'], false).some(h => h.id === 'opencode')).toBe(false)
     expect(choices().some(h => h.id === 'opencode')).toBe(false)
     expect(choices(['ask', 'auto']).find(h => h.id === 'opencode')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
+  })
+})
+describe('Pi sessions', () => {
+  it('requires an installed CLI with advertised permission modes', () => {
+    const choices = (permissionModes?: ('ask' | 'auto')[], enabled = true) => harnessesOf({
+      host: { pi: { version: '1.9.1', permissionModes } }, scopes: [],
+    } as unknown as HostInfo, false, false, enabled)
+    expect(choices(['ask'], false).some(h => h.id === 'pi')).toBe(false)
+    expect(choices().some(h => h.id === 'pi')).toBe(false)
+    expect(choices(['ask', 'auto']).find(h => h.id === 'pi')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
   })
 })

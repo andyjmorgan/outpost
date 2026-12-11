@@ -242,9 +242,12 @@ The relay runs as several identical processes behind one address.
 - `OUTPOST_DATABASE_URL` must reach PostgreSQL directly or through a session-mode pooler:
   `LISTEN` doesn't work in transaction mode.
 - Every process needs the same feature settings and the same `OUTPOST_DATA_KEY`
-  (`openssl rand -base64 32`), which seals GitHub tokens in PostgreSQL
-  (`internal/server/sealer.go`). The server won't start without it; losing it means people
-  reconnect GitHub.
+  (`openssl rand -base64 32`), which seals GitHub tokens and logins, machine names, APNs device
+  tokens and mesh tokens in PostgreSQL (`internal/server/sealer.go`, `seal_store.go`). The
+  server won't start without it; losing it means people reconnect GitHub, re-register their
+  phones and rename their machines. A process writes names
+  and device tokens sealed only once every live process can read them (`relay_pods.seals`),
+  then seals the rows stored before.
 - Schema changes apply at start under an advisory lock and are additive.
 
 ### The web client's socket

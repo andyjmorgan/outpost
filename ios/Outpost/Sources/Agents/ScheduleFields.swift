@@ -9,6 +9,7 @@ struct ScheduleFields: View {
     let saved: AgentSchedule?
     var now: Date = .now
     var zone: TimeZone = .current
+    var offerCompact = false
     /// Wakes to cancel when the editor is saved.
     var removedWakes: [String] = []
     var onRemoveWake: ((String) -> Void)?
@@ -71,6 +72,18 @@ struct ScheduleFields: View {
                         .accessibilityLabel("Assignment")
                 }
                 .padding(.top, 12)
+            }
+            if offerCompact, draft.kind != .off {
+                AgentHairline().padding(.top, 12)
+                Button { draft.compactAfter.toggle() } label: {
+                    AgentLine(label: "Compact after run", hint: "Summarises the chat after each run if it’s over 100K tokens.") {
+                        OutlineSwitch(isOn: draft.compactAfter)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityRepresentation { Toggle("Compact after run", isOn: $draft.compactAfter) }
+                .sensoryFeedback(.selection, trigger: draft.compactAfter)
             }
             notes.padding(.top, 12)
             let wakes = Schedules.pendingWakes(state).filter { !removedWakes.contains($0.id) }

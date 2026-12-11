@@ -21,6 +21,7 @@ const (
 	HarnessCodex       = "codex"
 	HarnessGrok        = "grok"
 	HarnessOpenCode    = "opencode"
+	HarnessPi          = "pi"
 )
 
 // Session status: the state of its latest turn. Whether a CLI process is alive is not status.

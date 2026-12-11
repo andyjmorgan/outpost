@@ -403,6 +403,8 @@ func harnessLabel(h string) string {
 		return "Grok"
 	case HarnessOpenCode:
 		return "OpenCode"
+	case HarnessPi:
+		return "Pi"
 	}
 	return h
 }

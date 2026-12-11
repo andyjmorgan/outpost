@@ -28,8 +28,8 @@ const SERVER: Record<string, { label: string; tone: string }> = {
   disabled: { label: 'Off', tone: 'text-faint-foreground' },
 }
 
-// The agents driven over ACP: they are given Outpost's tool servers and say nothing of their state.
-const ACP = new Set(['antigravity', 'grok', 'opencode'])
+// The agents given Outpost's tool servers that say nothing of their state: those driven over ACP, and Pi.
+const NO_SERVER_STATE = new Set(['antigravity', 'grok', 'opencode', 'pi'])
 
 function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -328,9 +328,9 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
             )}
 
             {details && !details.dormant && (
-              <Section title="Tool servers" aside={!ACP.has(session.harness) && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
+              <Section title="Tool servers" aside={!NO_SERVER_STATE.has(session.harness) && details.mcpServers.length ? `${details.mcpServers.filter((s) => s.status === 'connected').length} of ${details.mcpServers.length} connected` : undefined}>
                 {details.mcpServers.length === 0 ? (
-                  <p className="text-xs text-faint-foreground">{ACP.has(session.harness) ? `${harnessName(session.harness)} does not report its tool server list.` : 'None.'}</p>
+                  <p className="text-xs text-faint-foreground">{NO_SERVER_STATE.has(session.harness) ? `${harnessName(session.harness)} does not report its tool server list.` : 'None.'}</p>
                 ) : (
                   <ul className="space-y-1 text-[13px]" data-testid="mcp-servers">
                     {details.mcpServers.map((s) => {

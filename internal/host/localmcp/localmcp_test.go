@@ -424,6 +424,46 @@ func TestLocalMCPOpenCodeUsesAccountChoice(t *testing.T) {
 	}
 }
 
+// Pi follows its own account choice, also under an open connection, and is off when an older
+// server leaves the field out. A CLI too old to report modes is never offered.
+func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	modes := []wire.SessionMode{wire.SessionModeAsk}
+	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
+		return wire.HostHelloParams{Pi: &wire.ToolVersion{Version: "1.9.1", PermissionModes: modes}}
+	}})
+	cs := connect(t, path)
+	harnesses := func() []string {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
+		if err != nil || res.IsError {
+			t.Fatalf("machines: %v %+v", err, res)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var out mcptools.Machines
+		if err := json.Unmarshal(raw, &out); err != nil || len(out.Machines) != 1 {
+			t.Fatalf("machines: %s", raw)
+		}
+		return out.Machines[0].Harnesses
+	}
+	for _, step := range []struct{ pi, openCode *bool }{
+		{nil, nil}, {wire.Ptr(true), nil}, {wire.Ptr(false), wire.Ptr(true)}, {wire.Ptr(true), wire.Ptr(false)}, {nil, wire.Ptr(true)},
+	} {
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: step.pi, OpenCode: step.openCode, LocalMCP: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := harnesses(); slices.Contains(got, "pi") != (step.pi != nil && *step.pi) {
+			t.Fatalf("discovery with pi %v: %v", step.pi, got)
+		}
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: wire.Ptr(true), LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	modes = nil
+	if got := harnesses(); slices.Contains(got, "pi") {
+		t.Fatalf("a CLI without modes is offered: %v", got)
+	}
+}
+
 // Turning the switch off stops tool calls on connections already open.
 func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	var on atomic.Bool

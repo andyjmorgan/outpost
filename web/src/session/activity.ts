@@ -26,7 +26,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -163,6 +163,7 @@ function start(): () => void {
       known = { ...known, [hostId]: {
         hostId, machine, gemini: supportsGemini(info.host), geminiModes: info.host.antigravity?.permissionModes,
         openCodeModes: info.host.opencode?.version ? info.host.opencode.permissionModes : undefined,
+        piModes: info.host.pi?.version ? info.host.pi.permissionModes : undefined,
         grok: supportsGrok(info.host), grokModes: info.host.grok?.permissionModes,
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
         favoriteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.setFavorite')),

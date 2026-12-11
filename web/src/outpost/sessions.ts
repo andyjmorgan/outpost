@@ -133,7 +133,7 @@ export const refusal = (e: unknown) => (e instanceof RpcError ? e.message : e in
 // Where each agent can branch a conversation (docs/contract.md, "Forking"): Codex at the end of
 // any finished turn it has an id for, Claude Code and Grok only their whole conversation, so its
 // latest reply. The machine has the last word; this only decides where the button is offered.
-const FORK_AT: Record<string, 'turn' | 'latest'> = { codex: 'turn', claude: 'latest', grok: 'latest', opencode: 'latest' }
+const FORK_AT: Record<string, 'turn' | 'latest'> = { codex: 'turn', claude: 'latest', grok: 'latest', opencode: 'latest', pi: 'latest' }
 const ENDED = new Set<TurnStatus>(['completed', 'interrupted', 'failed'])
 
 /**

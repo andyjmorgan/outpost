@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS relay_pods (
 	mesh_token text NOT NULL,
 	heartbeat  timestamptz NOT NULL
 );
+-- Whether the process reads sealed values (seal_store.go).
+ALTER TABLE relay_pods ADD COLUMN IF NOT EXISTS seals boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS relay_tickets (
 	hash        bytea PRIMARY KEY,
 	owner       text NOT NULL,
@@ -82,10 +84,18 @@ func (p *PostgresStore) Tell(ctx context.Context, e Event) error {
 }
 
 func (p *PostgresStore) Heartbeat(ctx context.Context, pod Pod) error {
-	_, err := p.pool.Exec(ctx, `INSERT INTO relay_pods (id, mesh_addr, mesh_token, heartbeat) VALUES ($1, $2, $3, now())
-		ON CONFLICT (id) DO UPDATE SET mesh_addr = EXCLUDED.mesh_addr, mesh_token = EXCLUDED.mesh_token, heartbeat = now()`,
-		pod.ID, pod.MeshAddr, pod.MeshToken)
+	token, err := p.sealNew(pod.MeshToken, meshTokenContext(pod.ID))
 	if err != nil {
+		return err
+	}
+	// seals says this process reads sealed values (seal_store.go).
+	_, err = p.pool.Exec(ctx, `INSERT INTO relay_pods (id, mesh_addr, mesh_token, heartbeat, seals) VALUES ($1, $2, $3, now(), $4)
+		ON CONFLICT (id) DO UPDATE SET mesh_addr = EXCLUDED.mesh_addr, mesh_token = EXCLUDED.mesh_token, heartbeat = now(), seals = EXCLUDED.seals`,
+		pod.ID, pod.MeshAddr, token, p.sealer != nil)
+	if err != nil {
+		return err
+	}
+	if err := p.noteSealing(ctx); err != nil {
 		return err
 	}
 	// Processes that ended without saying so, and what they left behind.
@@ -115,7 +125,10 @@ func (p *PostgresStore) LivePods(ctx context.Context) ([]Pod, error) {
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Pod, error) {
 		var pod Pod
-		return pod, row.Scan(&pod.ID, &pod.MeshAddr, &pod.MeshToken)
+		if err := row.Scan(&pod.ID, &pod.MeshAddr, &pod.MeshToken); err != nil {
+			return pod, err
+		}
+		return pod, p.openMeshToken(&pod)
 	})
 }
 
@@ -240,7 +253,20 @@ func (p *PostgresStore) Route(ctx context.Context, id string) (*Route, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := p.openMeshToken(&r.Pod); err != nil {
+		return nil, err
+	}
 	return &r, nil
+}
+
+// openMeshToken opens the token a process stored for the others to present to it.
+func (p *PostgresStore) openMeshToken(pod *Pod) error {
+	t, err := p.sealer.Open(pod.MeshToken, meshTokenContext(pod.ID))
+	if err != nil {
+		return fmt.Errorf("mesh token of %s: %w", pod.ID, err)
+	}
+	pod.MeshToken = t
+	return nil
 }
 
 func (p *PostgresStore) Claims(ctx context.Context, ids []string) (map[string]Claim, error) {

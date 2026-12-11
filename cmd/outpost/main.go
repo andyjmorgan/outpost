@@ -96,8 +96,9 @@ func main() {
 		if err != nil {
 			log.Fatalf("database: %v", err)
 		}
-		// Secrets the server keeps (GitHub tokens) are sealed with this key, and sealed rows do
-		// not open without it, so it is required: `openssl rand -base64 32`, kept beside the DSN.
+		// What the server keeps that identifies people (GitHub tokens and logins, machine names,
+		// device tokens) is sealed with this key, and sealed rows do not open without it, so it
+		// is required: `openssl rand -base64 32`, kept beside the DSN.
 		sealer, err := server.NewSealer(os.Getenv("OUTPOST_DATA_KEY"))
 		if err != nil {
 			log.Fatalf("set OUTPOST_DATA_KEY: %v", err)

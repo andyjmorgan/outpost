@@ -54,6 +54,9 @@ const (
 //go:embed all:frontend/dist
 var embedded embed.FS
 
+//go:embed build/appicon.png
+var appIcon []byte
+
 //go:embed icons/tray.png
 var trayIcon []byte
 
@@ -108,6 +111,7 @@ func run() error {
 	app := application.New(application.Options{
 		Name:        "Outpost",
 		Description: "Your coding agents, on every machine",
+		Icon:        appIcon,
 		// A second launch brings the first one's window forward; the port and the storage can
 		// only be used by one.
 		SingleInstance: &application.SingleInstanceOptions{
