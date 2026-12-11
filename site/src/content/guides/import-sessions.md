@@ -22,7 +22,7 @@ Close the CLI conversation on its host before importing it.
 
 Import supports Claude Code, Codex, Gemini through Antigravity CLI, Grok and Pi. Gemini imports need a Mac or Linux host; they are unavailable on Windows hosts. Pi also needs the **Pi** option in Labs. OpenCode has no importer yet.
 
-You need steering access, host v0.1.507 or later, and a supporting web, desktop or native iOS client. If the import action is missing, check the Labs option and your [host and app versions](/docs/updates/). Updating the host alone does not update the iOS app.
+You need steering access, host v0.1.507 or later (v0.1.527 or later for Pi), and a supporting web, desktop or native iOS client. If the import action is missing, check the Labs option and your [host and app versions](/docs/updates/). Updating the host alone does not update the iOS app.
 
 Outpost lists conversations from the host user’s CLI history. It hides those it can detect as still open elsewhere, and excludes sessions already managed by Outpost. On Windows, an open Codex or Grok conversation can still appear; close it in the CLI first.
 

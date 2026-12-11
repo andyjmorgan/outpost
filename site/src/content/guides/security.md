@@ -22,6 +22,10 @@ Session history lives in a SQLite database on the machine. The coding CLI still 
 
 Outpost Cloud forwards encrypted session records. It can see which account and machine connect, the connection times and how much traffic passes. It cannot decrypt the session content. Optional integrations have their own data flows. Connecting GitHub, for example, authorizes access to repository information.
 
+The service also keeps machine names, account settings and optional integration details. Updated servers encrypt machine names, GitHub usernames and tokens, and push tokens at rest with a server-held key. This protects stored data; the service can still read it. It is separate from the end-to-end encryption of your conversations.
+
+Optional [session groups](/docs/mcp/#keep-related-sessions-in-a-group) also live on the server. Their names are encrypted at rest; membership records contain machine and session identifiers. Group names are not end-to-end encrypted.
+
 ## How a browser trusts a machine
 
 On first connection, the browser remembers the machine’s public key supplied by Outpost Cloud. The host verifies a signed identity token binding the account to the browser’s key. Later connections use the remembered keys for a mutual Noise handshake.
@@ -59,6 +63,8 @@ To route alerts, the relay receives temporary app activity and confirmation that
 Desktop notification text is passed from the app to your operating system’s notification service. It comes from the encrypted session connection and does not pass through the relay as readable text, except for the message in a note an agent sends with `notify_operator`.
 
 Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay receives that text, and Apple does too when the note is sent to a phone. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
+
+If you enable **Agent icons in notifications** in Labs, the relay and Apple also receive the sender’s name and any icon URL. The phone fetches the icon from its host, which can see the phone’s IP address. This option starts off; session titles are never included. See [notification sender details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
 ## Delete your account
 

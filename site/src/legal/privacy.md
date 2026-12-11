@@ -23,10 +23,12 @@ We handle the following account and service information:
 | Your devices | A public key for each browser or phone you use, so your machines can recognise it | The app or dashboard, when you first connect to a machine |
 | Notification details | A random installation ID and the Apple push token for each iPhone or iPad that has notifications turned on | The iOS app, if you allow notifications |
 | Notification messages | Fixed session alerts, or the short status message an agent explicitly sends | Your host, when it requests a notification |
+| Optional notification sender | An agent’s name and icon URL, or the coding tool’s name for an ordinary session | Your host, only with Agent icons in notifications enabled in Labs |
 | Notification routing | A random client ID, app type, temporary activity status, and confirmation that an app displayed a request, with machine, session and request IDs | Your app or browser |
 | Settings | Your choices in Preferences, such as appearance, default permissions and quiet mode | You |
 | GitHub connection | Your GitHub username and the access token GitHub gives us | GitHub, only if you connect it |
 | Agent schedules and wakes | When an agent or session on one of your machines should next run | Your machines |
+| Optional session groups | Group names and the machine and session IDs belonging to each group | You or an authorized MCP client, with Groups on Activity enabled |
 | Optional diagnostics | The field names and types of messages Outpost could not display, never their contents | Your machines, only if you turn on "Report messages Outpost cannot show" |
 | Server logs and counts | Request times, IP addresses and error details in our logs, and totals such as how many machines are connected | Our server, as it runs |
 
@@ -44,6 +46,8 @@ The coding CLI on your host also sends requests to its model provider under your
 
 Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit note with a short message. Our server receives that message even when it is shown only in an app. Apple receives it when it is sent through push notifications. Keep private information out of notification messages.
 
+**Agent icons in notifications** is an optional Labs setting, off by default. When enabled, our server and Apple also receive the sending agent’s name and any icon URL. Ordinary sessions send the coding tool’s name, never the session title. Your phone fetches the icon from the agent’s chosen icon host, which can see its IP address. This is separate from the encrypted session connection.
+
 To decide whether to alert your phone, clients report temporary activity; supporting clients also confirm when they display a request. These reports contain no conversation text or keyboard and mouse events. The relay still forwards encrypted session traffic without the keys to read it. Activity reports keep no history. Desktop notification text goes to your computer’s notification service. Automatic request text comes from the encrypted session connection; an agent’s explicit note also passes through the relay as described above.
 
 If you use dictation in the native iOS app, it asks for microphone and speech recognition permission. It uses on-device recognition where supported; otherwise, recognition may use Apple’s speech service. The transcribed text becomes your draft prompt. Review it before sending it to the agent.
@@ -58,9 +62,10 @@ We use your data only to run Outpost for you.
 | --- | --- | --- |
 | Signing you in and keeping your account | Account details | Providing the service you asked for (contract) |
 | Connecting you to your machines and showing which are online | Your machines, your devices | Contract |
-| Sending session and agent notifications | Notification details, messages and routing reports | Contract, and your consent to notifications on your device |
+| Sending session and agent notifications | Notification details, messages, routing reports and optional sender details | Contract, and your consent to notifications on your device |
 | Returning session information to an external agent you connect | Session information allowed by your MCP settings | Contract, when you enable hosted MCP access |
 | Remembering your settings across devices | Settings | Contract |
+| Organizing related sessions across machines | Optional session groups | Contract, when you enable the feature |
 | Listing your repositories and branches when you start a session | GitHub connection | Contract, and only once you connect GitHub |
 | Starting scheduled agents and session follow-ups | Agent schedules and wakes | Contract |
 | Fixing messages the app cannot display | Optional diagnostics | Your consent, which you can withdraw in Preferences |
@@ -75,7 +80,8 @@ We do not sell your data. We share it only with the services Outpost needs to wo
 | Service | What they receive | Why |
 | --- | --- | --- |
 | Your sign-in provider (Apple, GitHub, Google or Microsoft) | The sign-in request; they tell us your name and email address | To confirm who you are |
-| Apple Push Notification service | Your push token and the notification wording | To deliver notifications to your iPhone or iPad |
+| Apple Push Notification service | Your push token and notification wording; sender names and icon URLs when you enable that option | To deliver notifications to your iPhone or iPad |
+| An agent’s icon host | Your phone’s IP address and a request for the icon | To display the sender’s icon when you enable that option |
 | Apple speech recognition | Microphone audio when on-device recognition is unavailable and you use native iOS dictation | To turn speech into a draft prompt |
 | GitHub | Requests made with your GitHub token | To list your repositories and branches, only if you connect GitHub |
 | Cloudflare | Your connection to our server passes through Cloudflare's network | To reach our server securely |
@@ -87,6 +93,8 @@ We may also share data if the law requires it, for example to answer a valid cou
 
 Our servers, account database and database backups run on infrastructure operated by Andrew Morgan in Ireland. The service providers listed above process the information described in their rows. Their processing is not necessarily limited to Ireland.
 
+Updated servers encrypt machine names, GitHub usernames and tokens, Apple push tokens and internal relay tokens with a server-held key. Optional group names use the same kind of encryption; group memberships contain machine and session IDs. This protects stored data, but the service can read it. It is not end-to-end encryption and does not cover every account field or setting.
+
 We keep account information while you have an account. Deleting the account removes it from the active service. Backup copies follow their backup retention cycle.
 
 If you remove a machine or turn off notifications on a device, we delete its details. If you disconnect GitHub, we delete your GitHub token and ask GitHub to revoke it.
@@ -97,7 +105,7 @@ We are verifying the server-log retention period before publishing a fixed numbe
 
 To request account deletion, email [andrew@andrewmorgan.ie](mailto:andrew@andrewmorgan.ie). If your app shows **Preferences → Account → Delete account**, you can also use that option. If it reports an error, retry or contact us.
 
-Deletion removes your account details, registered machines, devices, settings, notification details and GitHub connection. It signs you out everywhere and cannot be undone.
+Deletion removes your account details, registered machines, devices, settings, notification details, GitHub connection and session groups. It signs you out everywhere and cannot be undone.
 
 We temporarily keep a one-way hash of your account ID to block old sign-in tokens. We erase the hash after the time allowed for those tokens to expire.
 

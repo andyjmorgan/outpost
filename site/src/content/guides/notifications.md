@@ -8,6 +8,8 @@ description: Set up desktop and phone alerts. Learn when each device stays quiet
 
 Outpost can alert you when an agent needs an approval or an answer. Use desktop notifications while you work in another app, and iPhone notifications when you step away. Opening an alert never approves an action.
 
+In updated web, desktop and native iOS clients, **Needs you** and request alerts open the subagent that owns the question, when applicable. Read and answer it there. If that request has already ended, Outpost says it is no longer waiting instead of opening a different question.
+
 ## Set up your alerts
 
 On your computer, install the [desktop app](/docs/desktop/) and allow notifications in your operating system. In Outpost, open **Preferences → Notifications** and enable **Notify me on this computer**. It is on by default and applies only to that computer. macOS asks for permission after sign-in.
@@ -79,6 +81,14 @@ Three limits apply:
 - the alert types you select on your phone apply to automatic session alerts only; a registered phone receives notes of both kinds
 
 The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
+
+## Show who sent an iPhone notification
+
+Turn on **Agent icons in notifications** under **Preferences → Labs** to identify notes sent by agents. It starts off. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
+
+This needs a supporting iOS build, host v0.1.515 or later and server support. If an icon cannot load or the phone cannot display it, the notification still arrives in its ordinary form. Web and desktop notices keep their existing appearance.
+
+With this option on, Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address. Leave the option off to keep sender details out of phone notifications.
 
 ## What notification routing shares
 
