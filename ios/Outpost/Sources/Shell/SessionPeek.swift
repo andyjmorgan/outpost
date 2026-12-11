@@ -99,7 +99,7 @@ struct SessionPeekCard: View {
         .frame(width: Self.width, alignment: .leading)
         .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
         .opBorder(c.border, radius: OPRadius.md)
-        .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
+        .opShadow(.lg)
     }
 
     private func line(_ icon: OPIcon, _ text: String, mono: Bool = false) -> some View {
