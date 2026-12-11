@@ -34,7 +34,7 @@ describe('design rules', () => {
     expect(groups).toContain('setActivityFolded(')
   })
 
-  it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
+  it('groups sidebar agents above Activity, with active agents above the disclosure', () => {
     const navigation = sources['./components/AppLayout.tsx']
     expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))
     expect(navigation.indexOf('<CurrentSessions rows={active}')).toBeLessThan(navigation.indexOf('<SidebarDisclosure title="Agents"'))
@@ -60,11 +60,12 @@ describe('design rules', () => {
     const navigation = sources['./components/AppLayout.tsx']
     const footer = navigation.slice(navigation.indexOf('export function SidebarFooter'), navigation.indexOf('export function AppLayout'))
     expect(footer).toContain('aria-label="Utilities"')
-    const utilities = footer.slice(footer.indexOf('{!rail && <>'), footer.indexOf('</>}'))
-    for (const control of ['<SidebarUsage />', 'name="Triggers"', '<MachinesLink', 'name="Preferences"']) {
-      expect(utilities).toContain(control)
-    }
-    expect(footer).toContain('<SidebarControl label={collapseLabel}')
+    expect(footer).toContain('<SidebarUsage />')
+    expect(footer).toContain('<SidebarNotes onOpen={onOpen} />')
+    expect(footer).not.toContain('Collapse navigation')
+    expect(navigation).toContain('w-64')
+    expect(navigation).not.toContain('md:w-16')
+    expect(navigation).not.toContain('outpost-sidebar-collapsed')
     expect(sources['./components/SidebarControl.tsx']).toContain('size-11')
     expect(sources['./components/SidebarControl.tsx']).toContain('<Tooltip.Trigger asChild>')
     expect(sources['./components/SidebarUsage.tsx']).not.toMatch(/SidebarDisclosure|usage-wheel|usage-pair|sidebar-heading/)

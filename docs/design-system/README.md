@@ -131,12 +131,9 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - Machine software has a compact Update action beside the Outpost version, followed by a restart confirmation: [Button](components/Button.md#machine-updates) (2026-12-10).
 - Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
 - A `notify_operator` call is drawn as the note, on its own rule outside the folded run: [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-11).
-- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents. The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
-
-- The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the collapsed desktop rail keeps only the expand control: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
-
+- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
+- The sidebar stays one width. Its footer is one row of icon controls — Usage, Triggers, Machines, Preferences and Notes — with hover and focus tooltips. The phone drawer shares the row: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
 - The Terminals menu is pinned above the footer and grows upward, so its chevron points up to expand and down to collapse. Agents stays down to expand and up to collapse. Hide the entire section when there are no open terminals or discoverable tmux sessions: [Sidebar navigation](sidebar-navigation.md#terminals) (2026-12-11).
-
 - With Activity grouped by Groups, the sidebar's Activity list shows each group with something open under a heading that folds with the page, its chevron down to expand and up to collapse: [Sidebar navigation](sidebar-navigation.md#activity-groups) (2026-12-11).
 
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).

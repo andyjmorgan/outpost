@@ -70,7 +70,7 @@ Ask an agent in any Outpost coding session to tell you when it needs attention o
 | at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
 | away from the computer | Your phone is alerted. | Your phone is alerted. |
 
-A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later.
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. In the web console and desktop app, the same note stays under **Notes** in the sidebar until you open it or clear the list.
 
 The native iOS app receives agent notes through push notifications and can show them as foreground banners. Its active status alone does not count as displaying a note.
 
