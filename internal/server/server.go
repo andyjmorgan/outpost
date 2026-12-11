@@ -621,8 +621,8 @@ func (s *Server) proven(h *hostConn) bool {
 var errNotProven = wire.Errorf(403, "this connection has not proved its machine's key yet; if it stays this way, update Outpost on the machine")
 
 // hostControl answers the host's own cleartext JSON-RPC: hello, its key, wakes, ping and auth,
-// nothing else. The account's GitHub token and listings and the device's wakes are for a
-// proven connection only.
+// nothing else. The account's GitHub token and listings, its groups and the device's wakes are
+// for a proven connection only.
 func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	var msg wire.Message
 	if json.Unmarshal(data, &msg) != nil || msg.JSONRPC != wire.Version {
@@ -648,7 +648,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostWakeReady:
 		h.wakesEnabled.Store(true)
 		s.deliverWakes(h)
-	case wire.MethodHostWakeSet, wire.MethodHostWakeClear, wire.MethodGithubToken, wire.MethodGithubList:
+	case wire.MethodHostWakeSet, wire.MethodHostWakeClear, wire.MethodGithubToken, wire.MethodGithubList,
+		wire.MethodGroupsList, wire.MethodGroupsCreate, wire.MethodGroupsRename, wire.MethodGroupsMember:
 		if !s.proven(h) {
 			if msg.IsRequest() {
 				h.reply(wire.NewError(msg.ID, errNotProven))
@@ -660,6 +661,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 			s.githubToken(h, &msg)
 		case wire.MethodGithubList:
 			s.githubList(h, &msg)
+		case wire.MethodGroupsList, wire.MethodGroupsCreate, wire.MethodGroupsRename, wire.MethodGroupsMember:
+			s.groupsSocket(h, &msg)
 		default:
 			s.changeWake(h, &msg)
 		}

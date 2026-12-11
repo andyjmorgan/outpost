@@ -757,6 +757,7 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
 	l.srv.Directory, l.srv.Owner = peers.Directory, owner
 	l.srv.GitHub = relay.GitHubList
+	l.srv.Groups = relay.Groups
 	l.srv.NotifyOperator = notifyOwner(a, peers, relay)
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)

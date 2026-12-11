@@ -236,6 +236,26 @@ func (c *Client) GitHubList(ctx context.Context, p wire.GithubListParams) (json.
 	return resp.Result, nil
 }
 
+// Groups makes one of the account's groups calls on the control plane (groups.list,
+// groups.create, groups.rename or groups.member), for the on-device MCP server's group tools.
+// A refusal comes back as the *wire.Error, with its code and, for 409, the current group.
+func (c *Client) Groups(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if !strings.HasPrefix(method, "groups.") {
+		return nil, fmt.Errorf("%s is not a groups call", method)
+	}
+	s := c.current.Load()
+	if s == nil {
+		return nil, ErrNotConnected
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, err := s.call(ctx, method, params)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Result, nil
+}
+
 // NotifyOperator asks the relay to queue a one-way alert for this machine's owner.
 func (c *Client) NotifyOperator(ctx context.Context, p wire.HostNotifyOperatorParams) error {
 	s := c.current.Load()

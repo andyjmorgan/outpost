@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 const groupCanary = "CANARY-grp-7f3a91"
@@ -337,5 +340,116 @@ func TestGroupsInPostgres(t *testing.T) {
 	}
 	if gs, _, _ := p.Groups(ctx, "alice"); len(gs) != 0 {
 		t.Fatalf("after delete: %+v", gs)
+	}
+}
+
+// A machine's own connection reaches its account's groups (groups.*), for its on-device MCP
+// server, with the HTTP API's rules and codes, and never another account's.
+func TestGroupsOverAMachinesSocket(t *testing.T) {
+	var mu sync.Mutex
+	var logs strings.Builder
+	r := newDirRig(t, &MemoryStore{Sealer: testSealer(t)})
+	r.s.Logf = func(f string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(&logs, f+"\n", a...)
+	}
+	r.enrol("alice", "box1")
+	r.enrol("bob", "box9")
+	alice, bob := startRelayHost(t, r, "alice", "box1"), startRelayHost(t, r, "bob", "box9")
+	refused := func(what string, msg *wire.Message, code int) {
+		t.Helper()
+		if msg.Error == nil || msg.Error.Code != code || strings.Contains(msg.Error.Message, groupCanary) {
+			t.Fatalf("%s: want %d, got %+v %s", what, code, msg.Error, msg.Result)
+		}
+	}
+	result := func(what string, msg *wire.Message, out any) {
+		t.Helper()
+		if msg.Error != nil || json.Unmarshal(msg.Result, out) != nil {
+			t.Fatalf("%s: %+v %s", what, msg.Error, msg.Result)
+		}
+	}
+	switches := func(owner string, on bool) {
+		t.Helper()
+		if code, body := r.h.do("PUT", "/api/v1/features/options/"+FeatureActivityGroups, "web:"+owner, fmt.Sprintf(`{"on":%v}`, on)); code != 200 {
+			t.Fatalf("switch: %d %s", code, body)
+		}
+	}
+
+	// The switch is the account's: off, every call is 404.
+	refused("list, off", alice.ask(t, wire.MethodGroupsList, `{}`), 404)
+	refused("create, off", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k1","name":"`+groupCanary+`"}`), 404)
+	switches("alice", true)
+
+	var group Group
+	result("create", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k1","name":"  `+groupCanary+`  "}`), &group)
+	if group.Name != groupCanary || !groupIDForm.MatchString(group.ID) {
+		t.Fatalf("created %+v", group)
+	}
+	var again Group
+	if result("retry", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k1","name":"other"}`), &again); again.ID != group.ID {
+		t.Fatalf("a retry made another group: %+v", again)
+	}
+	refused("bad name", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k2","name":"two\nlines"}`), 422)
+	refused("no key", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"","name":"ok"}`), 422)
+	refused("bad params", alice.ask(t, wire.MethodGroupsCreate, `{"name":7}`), wire.CodeBadParams)
+
+	// Membership on the account's own machines, in its own groups; null takes a session out.
+	ok := func(what, params string) {
+		t.Helper()
+		var empty map[string]any
+		result(what, alice.ask(t, wire.MethodGroupsMember, params), &empty)
+	}
+	ok("member", `{"hostId":"box1","sessionId":"ses_1","groupId":"`+group.ID+`"}`)
+	ok("member 2", `{"hostId":"box1","sessionId":"ses_2","groupId":"`+group.ID+`"}`)
+	refused("bob's machine", alice.ask(t, wire.MethodGroupsMember, `{"hostId":"box9","sessionId":"ses_1","groupId":"`+group.ID+`"}`), 404)
+	refused("unknown group", alice.ask(t, wire.MethodGroupsMember, `{"hostId":"box1","sessionId":"ses_1","groupId":"grp_`+strings.Repeat("0", 32)+`"}`), 404)
+	ok("out", `{"hostId":"box1","sessionId":"ses_2","groupId":null}`)
+	ok("out, absent", `{"hostId":"box1","sessionId":"ses_3"}`)
+	var listed struct {
+		Groups  []Group
+		Members []GroupMember
+	}
+	result("list", alice.ask(t, wire.MethodGroupsList, `{}`), &listed)
+	if len(listed.Groups) != 1 || listed.Groups[0].Name != groupCanary || len(listed.Members) != 1 || listed.Members[0] != (GroupMember{group.ID, "box1", "ses_1"}) {
+		t.Fatalf("list: %+v", listed)
+	}
+
+	// Rename needs the current revision; a stale one is 409 with the group as it is.
+	var renamed Group
+	result("rename", alice.ask(t, wire.MethodGroupsRename, `{"id":"`+group.ID+`","name":"Renamed","revision":"`+group.Revision+`"}`), &renamed)
+	stale := alice.ask(t, wire.MethodGroupsRename, `{"id":"`+group.ID+`","name":"Again","revision":"`+group.Revision+`"}`)
+	refused("stale rename", stale, 409)
+	if current, _ := json.Marshal(stale.Error.Data); !strings.Contains(string(current), renamed.Revision) || !strings.Contains(string(current), `"Renamed"`) {
+		t.Fatalf("stale rename's data: %s", current)
+	}
+	refused("rename, bad name", alice.ask(t, wire.MethodGroupsRename, `{"id":"`+group.ID+`","name":"","revision":"`+renamed.Revision+`"}`), 422)
+	refused("rename, unknown", alice.ask(t, wire.MethodGroupsRename, `{"id":"grp_nope","name":"x","revision":"`+renamed.Revision+`"}`), 404)
+
+	// Another account, its switch on, sees none of it and can change none of it.
+	switches("bob", true)
+	var theirs struct {
+		Groups  []Group
+		Members []GroupMember
+	}
+	if result("bob lists", bob.ask(t, wire.MethodGroupsList, `{}`), &theirs); len(theirs.Groups) != 0 || len(theirs.Members) != 0 {
+		t.Fatalf("bob sees %+v", theirs)
+	}
+	refused("bob renames", bob.ask(t, wire.MethodGroupsRename, `{"id":"`+group.ID+`","name":"Mine","revision":"`+renamed.Revision+`"}`), 404)
+	refused("bob joins", bob.ask(t, wire.MethodGroupsMember, `{"hostId":"box9","sessionId":"ses_1","groupId":"`+group.ID+`"}`), 404)
+	var empty map[string]any
+	result("bob takes out", bob.ask(t, wire.MethodGroupsMember, `{"hostId":"box1","sessionId":"ses_1"}`), &empty)
+	if result("list again", alice.ask(t, wire.MethodGroupsList, `{}`), &listed); len(listed.Members) != 1 {
+		t.Fatalf("bob took alice's session out: %+v", listed)
+	}
+
+	// The switch turned off again closes the socket's way too.
+	switches("alice", false)
+	refused("list, off again", alice.ask(t, wire.MethodGroupsList, `{}`), 404)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Contains(logs.String(), groupCanary) {
+		t.Fatalf("a group name was logged: %s", logs.String())
 	}
 }

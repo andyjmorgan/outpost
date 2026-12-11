@@ -617,6 +617,46 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "groups.list",
+      "summary": "The account's groups on Activity and every membership, as GET /api/v1/groups answers. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GroupsListResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.create",
+      "summary": "Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsCreateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ActivityGroup" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.rename",
+      "summary": "Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsRenameParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ActivityGroup" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.member",
+      "summary": "Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsMemberParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.due",
       "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
       "x-direction": "plane",
@@ -2422,6 +2462,72 @@
         "type": "object",
         "description": "The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.",
         "additionalProperties": true
+      },
+      "ActivityGroup": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "A group on Activity (docs/contract.md, section 10b).",
+        "properties": {
+          "id": { "type": "string", "description": "grp_ and 32 hex, minted by the server." },
+          "name": { "type": "string", "description": "Trimmed, 1 to 64 characters, one line, no control characters." },
+          "revision": { "type": "string", "description": "rev_ and 32 hex, new on every rename." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "name", "revision", "createdAt", "updatedAt"]
+      },
+      "ActivityGroupMember": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "One session, on one machine, in one group.",
+        "properties": {
+          "groupId": { "type": "string" },
+          "hostId": { "type": "string" },
+          "sessionId": { "type": "string" }
+        },
+        "required": ["groupId", "hostId", "sessionId"]
+      },
+      "GroupsListParams": {
+        "type": "object",
+        "description": "An empty object: {}."
+      },
+      "GroupsListResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "groups": { "type": "array", "items": { "$ref": "#/components/schemas/ActivityGroup" } },
+          "members": { "type": "array", "items": { "$ref": "#/components/schemas/ActivityGroupMember" } }
+        },
+        "required": ["groups", "members"]
+      },
+      "GroupsCreateParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "requestKey": { "type": "string", "description": "Minted by the caller for each new group; a retry reuses it." },
+          "name": { "type": "string" }
+        },
+        "required": ["requestKey", "name"]
+      },
+      "GroupsRenameParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "revision": { "type": "string", "description": "The group's current revision." }
+        },
+        "required": ["id", "name", "revision"]
+      },
+      "GroupsMemberParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "hostId": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "groupId": { "type": ["string", "null"], "description": "The group to put the session in; absent or null takes it out of its group." }
+        },
+        "required": ["hostId", "sessionId"]
       },
       "EmptyResult": {
         "type": "object",

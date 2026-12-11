@@ -15,6 +15,7 @@ const (
 	AnchorMCP          = "outpost-mcp"
 	AnchorDevices      = "device-security"
 	AnchorIntegrations = "integrations"
+	AnchorLabs         = "labs"
 )
 
 // SiblingRefusal marks a machine's refusal of another machine's call for want of a level: the

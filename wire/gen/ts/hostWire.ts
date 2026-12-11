@@ -1324,6 +1324,66 @@ export interface GithubListParams {
 
 export type Kind = "repos" | "branches";
 
+export interface GroupsListResult {
+    groups:  ActivityGroup[];
+    members: ActivityGroupMember[];
+}
+
+/**
+ * A group on Activity (docs/contract.md, section 10b).
+ */
+export interface ActivityGroup {
+    createdAt: string;
+    /**
+     * grp_ and 32 hex, minted by the server.
+     */
+    id: string;
+    /**
+     * Trimmed, 1 to 64 characters, one line, no control characters.
+     */
+    name: string;
+    /**
+     * rev_ and 32 hex, new on every rename.
+     */
+    revision:  string;
+    updatedAt: string;
+}
+
+/**
+ * One session, on one machine, in one group.
+ */
+export interface ActivityGroupMember {
+    groupId:   string;
+    hostId:    string;
+    sessionId: string;
+}
+
+export interface GroupsCreateParams {
+    name: string;
+    /**
+     * Minted by the caller for each new group; a retry reuses it.
+     */
+    requestKey: string;
+}
+
+export interface GroupsRenameParams {
+    id:   string;
+    name: string;
+    /**
+     * The group's current revision.
+     */
+    revision: string;
+}
+
+export interface GroupsMemberParams {
+    /**
+     * The group to put the session in; absent or null takes it out of its group.
+     */
+    groupId?:  null | string;
+    hostId:    string;
+    sessionId: string;
+}
+
 export interface AuthTokenParams {
     /**
      * An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
@@ -2732,6 +2792,11 @@ export type EmptyResult = Record<string, never>;
 export type GithubListResult = Record<string, never>;
 
 /**
+ * An empty object: {}.
+ */
+export type GroupsListParams = Record<string, never>;
+
+/**
  * Every method by name. params is undefined for a method without any and may be left out
  * when not required; result is void for a notification.
  */
@@ -2799,6 +2864,10 @@ export interface HostMethods {
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
     "github.list": { params: GithubListParams; result: GithubListResult };
+    "groups.list": { params: GroupsListParams; result: GroupsListResult };
+    "groups.create": { params: GroupsCreateParams; result: ActivityGroup };
+    "groups.rename": { params: GroupsRenameParams; result: ActivityGroup };
+    "groups.member": { params: GroupsMemberParams; result: EmptyResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
     "host.relocate": { params: HostRelocateParams; result: void };

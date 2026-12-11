@@ -11,6 +11,8 @@ import (
 	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Place says which servers carry a tool.
@@ -65,6 +67,13 @@ type Backend interface {
 	Identity(u Caller) WhoAmI
 	// GitHubGet reads one of the account's GitHub discovery endpoints (path and query).
 	GitHubGet(ctx context.Context, u Caller, path string, out any) error
+	// GroupsList, GroupCreate, GroupRename and GroupMember reach the account's groups on
+	// Activity (docs/contract.md, section 10b). The server's refusals are *GroupError.
+	GroupsList(ctx context.Context, u Caller) (wire.GroupsListResult, error)
+	GroupCreate(ctx context.Context, u Caller, requestKey, name string) (wire.ActivityGroup, error)
+	GroupRename(ctx context.Context, u Caller, id, name, revision string) (wire.ActivityGroup, error)
+	// GroupMember puts a session in a group, or with groupID "" takes it out of its group.
+	GroupMember(ctx context.Context, u Caller, hostID, sessionID, groupID string) error
 }
 
 // errUnsupported: the backend has no way to do this.

@@ -6,6 +6,8 @@ import "encoding/json"
 
 type GithubListResult map[string]interface{}
 
+type GroupsListParams map[string]interface{}
+
 type EmptyResult map[string]interface{}
 
 type HostUpdateParams struct {
@@ -986,6 +988,50 @@ type GithubListParams struct {
 	Query *string `json:"query,omitempty"`
 	// With branches: owner/name.
 	Repo *string `json:"repo,omitempty"`
+}
+
+type GroupsListResult struct {
+	Groups  []ActivityGroup       `json:"groups"`
+	Members []ActivityGroupMember `json:"members"`
+}
+
+// A group on Activity (docs/contract.md, section 10b).
+type ActivityGroup struct {
+	// grp_ and 32 hex, minted by the server.
+	ID string `json:"id"`
+	// Trimmed, 1 to 64 characters, one line, no control characters.
+	Name string `json:"name"`
+	// rev_ and 32 hex, new on every rename.
+	Revision  string `json:"revision"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// One session, on one machine, in one group.
+type ActivityGroupMember struct {
+	GroupID   string `json:"groupId"`
+	HostID    string `json:"hostId"`
+	SessionID string `json:"sessionId"`
+}
+
+type GroupsCreateParams struct {
+	// Minted by the caller for each new group; a retry reuses it.
+	RequestKey string `json:"requestKey"`
+	Name       string `json:"name"`
+}
+
+type GroupsRenameParams struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// The group's current revision.
+	Revision string `json:"revision"`
+}
+
+type GroupsMemberParams struct {
+	HostID    string `json:"hostId"`
+	SessionID string `json:"sessionId"`
+	// The group to put the session in; absent or null takes it out of its group.
+	GroupID *string `json:"groupId"`
 }
 
 type AuthTokenParams struct {
