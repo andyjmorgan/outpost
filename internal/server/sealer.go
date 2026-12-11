@@ -3,7 +3,10 @@ package server
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -17,7 +20,13 @@ import (
 // A sealed value is "v1:" and the base64 of nonce‖AES-256-GCM ciphertext. The associated data
 // names the table, column and owner, so a value copied to another row or column does not open.
 // The prefix leaves room for a second key: a v2 would be added beside v1, not in place of it.
-type Sealer struct{ aead cipher.AEAD }
+//
+// A sealed value can't be compared in SQL, so a column looked up by value also keeps Lookup's
+// keyed hash of it, from a second key derived from the same one.
+type Sealer struct {
+	aead   cipher.AEAD
+	lookup []byte
+}
 
 const sealedPrefix = "v1:"
 
@@ -41,7 +50,24 @@ func NewSealer(key string) (*Sealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sealer{aead: aead}, nil
+	lookup, err := hkdf.Key(sha256.New, raw, nil, "outpost lookup v1", 32)
+	if err != nil {
+		return nil, err
+	}
+	return &Sealer{aead: aead, lookup: lookup}, nil
+}
+
+// Lookup is a keyed hash (HMAC-SHA256) of plain for the place named by context, for finding a
+// row by a sealed column. Without a key it is nil, which matches nothing.
+func (s *Sealer) Lookup(plain, context string) []byte {
+	if s == nil {
+		return nil
+	}
+	m := hmac.New(sha256.New, s.lookup)
+	m.Write([]byte(context))
+	m.Write([]byte{0})
+	m.Write([]byte(plain))
+	return m.Sum(nil)
 }
 
 // sealed reports whether v is in the sealed form.

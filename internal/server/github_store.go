@@ -77,7 +77,7 @@ func (m *MemoryStore) ChangeGitHubCredentials(_ context.Context, owner, token st
 const githubAccountColumns = `login, token, scope, connected_at, refresh_token, expires_at`
 const readGitHubAccount = `SELECT ` + githubAccountColumns + ` FROM github_accounts WHERE owner = $1`
 
-// The associated data a GitHub token is sealed with: its column and its account.
+// The associated data a GitHub token or login is sealed with: its column and its account.
 func githubTokenContext(column, owner string) string {
 	return "github_accounts." + column + "\x00" + owner
 }
@@ -91,6 +91,7 @@ func (p *PostgresStore) scanGitHubAccount(owner string, row pgx.Row) (*GitHubAcc
 	if err != nil {
 		return nil, err
 	}
+	a.Login = p.openShown(a.Login, githubTokenContext("login", owner))
 	if a.Token, err = p.sealer.Open(a.Token, githubTokenContext("token", owner)); err != nil {
 		return nil, err
 	}
@@ -128,10 +129,14 @@ func (p *PostgresStore) ConnectGitHubAccount(ctx context.Context, owner string, 
 		if err != nil {
 			return err
 		}
+		login, err := p.sealNew(a.Login, githubTokenContext("login", owner))
+		if err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO github_accounts (owner, login, token, scope, connected_at, refresh_token, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (owner) DO UPDATE SET login = EXCLUDED.login, token = EXCLUDED.token, scope = EXCLUDED.scope, connected_at = EXCLUDED.connected_at,
 		refresh_token = EXCLUDED.refresh_token, expires_at = EXCLUDED.expires_at`,
-			owner, a.Login, token, a.Scope, a.ConnectedAt, refresh, a.ExpiresAt)
+			owner, login, token, a.Scope, a.ConnectedAt, refresh, a.ExpiresAt)
 		return err
 	})
 }
@@ -163,9 +168,14 @@ func (p *PostgresStore) ChangeGitHubCredentials(ctx context.Context, owner, toke
 
 // UseSealer makes the store seal the secrets it writes and open those it reads with s, and seals
 // any stored in plain. It runs at every start, not once: while a deploy rolls, a server from
-// before sealing may still write a plain token, and the next start seals it.
+// before sealing may still write a plain token, and the next start seals it. Names, logins and
+// device tokens wait for every live process to read sealed values (seal_store.go).
 func (p *PostgresStore) UseSealer(ctx context.Context, s *Sealer) error {
 	p.sealer = s
+	if s == nil {
+		warnNoKey()
+		return nil
+	}
 	rows, err := p.pool.Query(ctx, `SELECT owner FROM github_accounts
 		WHERE (token <> '' AND token NOT LIKE $1) OR (refresh_token <> '' AND refresh_token NOT LIKE $1)`, sealedPrefix+"%")
 	if err != nil {

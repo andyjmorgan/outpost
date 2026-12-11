@@ -122,17 +122,32 @@ func (p *PostgresStore) AgentPins(ctx context.Context) (map[string]string, error
 	return out, rows.Err()
 }
 
+// FindDevice compares names after opening them: they are sealed, so SQL can't. It reads every
+// machine, which is fine for an operator's command.
 func (p *PostgresStore) FindDevice(ctx context.Context, ref string) (string, error) {
-	rows, err := p.pool.Query(ctx, `SELECT id FROM devices WHERE id = $1
-		UNION SELECT id FROM devices WHERE lower(name) = lower($1) OR lower(display_name) = lower($1)`, ref)
+	rows, err := p.pool.Query(ctx, `SELECT id, owner, name, display_name FROM devices`)
 	if err != nil {
 		return "", err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	devices, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ ID, Owner, Name, DisplayName string }])
 	if err != nil {
 		return "", err
+	}
+	var ids []string
+	for _, d := range devices {
+		name := p.openShown(d.Name, deviceNameContext("name", d.Owner, d.ID))
+		display := p.openShown(d.DisplayName, deviceNameContext("display_name", d.Owner, d.ID))
+		if d.ID == ref || sameName(name, ref) || sameName(display, ref) {
+			ids = append(ids, d.ID)
+		}
 	}
 	return oneDevice(ref, ids)
+}
+
+// sameName matches a machine's name without regard to case. A sealed name that would not open
+// matches nothing.
+func sameName(name, ref string) bool {
+	return name != "" && !sealed(name) && strings.EqualFold(name, ref)
 }
 
 func oneDevice(ref string, ids []string) (string, error) {
@@ -217,7 +232,7 @@ func (m *MemoryStore) FindDevice(_ context.Context, ref string) (string, error) 
 	defer m.mu.Unlock()
 	var ids []string
 	for id, d := range m.devices {
-		if id == ref || (d.Name != "" && strings.EqualFold(d.Name, ref)) || (d.DisplayName != "" && strings.EqualFold(d.DisplayName, ref)) {
+		if id == ref || sameName(d.Name, ref) || sameName(d.DisplayName, ref) {
 			ids = append(ids, id)
 		}
 	}
