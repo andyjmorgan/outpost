@@ -134,4 +134,6 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 
 - The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the collapsed desktop rail keeps only the expand control: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
 
+- The Terminals menu uses down to expand and up to collapse, matching Agents. Hide the entire section when there are no open terminals or discoverable tmux sessions: [Sidebar navigation](sidebar-navigation.md#terminals) (2026-12-11).
+
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).
