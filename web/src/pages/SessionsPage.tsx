@@ -50,8 +50,13 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
   // Which sections are folded, and how they are grouped, on this device. Complete and groups
   // with nothing open start folded; the rest start open.
-  const folded = useActivityFolded();
   const groupsOn = useFeature("activity_groups");
+  // Kept on this device with groups on; otherwise for this visit only, as before.
+  const savedFolded = useActivityFolded();
+  const [visitFolded, setVisitFolded] = useState<Record<string, boolean>>({});
+  const folded = groupsOn ? savedFolded : visitFolded;
+  const setFolded = (id: string, fold: boolean, byDefault: boolean) =>
+    groupsOn ? setActivityFolded(id, fold, byDefault) : setVisitFolded((f) => ({ ...f, [id]: fold }));
   const chosenGroupBy = useActivityGroupBy();
   const groupBy = groupsOn ? chosenGroupBy : "status";
   const { groups: groupList, members, loaded: groupsLoaded } = useGroups(groupsOn);
@@ -217,7 +222,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               count={g.rows.length}
               container="activity"
               open={open}
-              onToggle={() => setActivityFolded(g.id, open, !!g.foldedByDefault)}
+              onToggle={() => setFolded(g.id, open, !!g.foldedByDefault)}
               aside={aside || undefined}
               waiting={rollup?.waiting}
               menu={g.group && (
