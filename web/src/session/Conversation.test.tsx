@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { Item, Turn } from '../outpost/sessions'
-import { Conversation } from './Conversation'
+import { Conversation, groupConversation } from './Conversation'
 import { SenderMarks, type SenderMark } from './senders'
 
 it('shows the counted divider once when an older host recorded overlapping compaction updates', () => {
@@ -124,6 +124,37 @@ it('renders a wake with its reminder and queued actions, without the host envelo
   expect(html).toContain('dateTime="2026-12-11T12:00:00Z"')
   expect(html).not.toContain('outpost-notification')
   expect(html).not.toContain('This is a wake up call')
+})
+
+it('draws a notify_operator call as the note, outside the folded run', () => {
+  const tool = (id: string, body: object, status: Item['status'] = 'completed'): Item => ({
+    id, type: 'tool', turnId: 'turn', parentItemId: null, status, body,
+  })
+  const read = tool('read', { name: 'Read', input: { file_path: 'a.go' }, output: 'package a' })
+  const grep = tool('grep', { name: 'Grep', input: { pattern: 'seal' }, output: 'a.go:1' })
+  const info = tool('info', {
+    name: 'mcp__outpost-local__notify_operator', server: 'outpost-local',
+    input: { kind: 'info', message: 'Agent v0.1.527 is live' },
+    output: 'Notification queued.', isError: false,
+  })
+  const steer = tool('steer', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'steer', message: 'Come and look' }, output: 'Notification queued.' })
+  const fail = tool('fail', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished' }, output: 'nobody to notify: no phone', isError: true }, 'failed')
+  const grouped = groupConversation([read, info, grep], new Map())
+  expect(grouped.blocks.map(b => b.kind === 'work' ? b.items.map(i => i.id) : b.item.id)).toEqual([['read'], 'info', ['grep']])
+
+  const html = renderToStaticMarkup(
+    <Conversation items={[info, steer, fail]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+  )
+  expect(html.match(/data-shape="operator_note"/g)).toHaveLength(3)
+  expect(html).toContain('data-kind="info"')
+  expect(html).toContain('Notified you')
+  expect(html).toContain('Agent v0.1.527 is live')
+  expect(html).toContain('Needs you')
+  expect(html).toContain('Come and look')
+  expect(html).toContain('Not sent')
+  expect(html).toContain('nobody to notify: no phone')
+  expect(html).not.toContain('Notification queued')
+  expect(html).not.toContain('notify_operator')
 })
 
 it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {

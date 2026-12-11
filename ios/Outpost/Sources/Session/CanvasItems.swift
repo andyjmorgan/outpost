@@ -90,7 +90,11 @@ struct CanvasItemView: View {
                 }
             }
         case "tool":
-            ToolStepView(item: item, serverIcons: serverIcons, open: $open)
+            if let note = OperatorNote.read(item) {
+                OperatorNoteView(note: note)
+            } else {
+                ToolStepView(item: item, serverIcons: serverIcons, open: $open)
+            }
         case "image_generation":
             GeneratedImageView(item: item, open: $open)
         case "plan":
@@ -192,6 +196,51 @@ struct FileChangeStepView: View {
             }
             if let error = step.error {
                 Text(verbatim: error).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// A notify_operator call as the note it sent: the message, on its own rule, never the JSON.
+struct OperatorNoteView: View {
+    let note: OperatorNote
+    @Environment(\.op) private var c
+
+    private var steer: Bool { note.kind == "steer" && !note.failed && !note.running }
+
+    private var copyText: String {
+        [note.message, note.reason].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if steer {
+                    Circle().fill(c.warning).frame(width: OPSize.dot, height: OPSize.dot).accessibilityHidden(true)
+                } else {
+                    OPIcon.symbol("bell").view(size: 14).foregroundStyle(note.failed ? c.danger : c.faintForeground)
+                }
+                Text(note.label).opFont(.footnoteMedium)
+                    .foregroundStyle(note.failed ? c.danger : steer ? c.warning : c.foreground)
+            }
+            if !note.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: note.message).opFont(.prose).foregroundStyle(c.foreground)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !note.reason.isEmpty {
+                Text(verbatim: note.reason).opFont(.footnote).foregroundStyle(c.danger)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+        .padding(.leading, 5)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !copyText.isEmpty {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = copyText }
             }
         }
     }

@@ -50,11 +50,12 @@ public struct Conversation: Equatable, Sendable {
                 children[parent, default: []].append(item)
                 continue
             }
-            let work = Self.mechanics.contains(item.type) || (item.type == "request" && {
+            // A note the agent sent the person is the message, so it stands outside the run.
+            let work = OperatorNote.read(item) == nil && (Self.mechanics.contains(item.type) || (item.type == "request" && {
                 // A request not known yet counts as pending: still waiting, never folded.
                 guard let id = item.body["requestId"]?.stringValue, let r = requests[id] else { return false }
                 return r.status != "pending"
-            }())
+            }()))
             if work, case .work(var run)? = blocks.last, run.first?.turnId == item.turnId {
                 run.append(item)
                 blocks[blocks.count - 1] = .work(run)

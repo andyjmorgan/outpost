@@ -211,6 +211,16 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Notes to you',
+    note: 'notify_operator, drawn as the note rather than the tool call: an info note, one that needs you, one still sending, and one that did not send.',
+    items: [
+      item('tool', 'completed', { name: 'mcp__outpost-local__notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Agent v0.1.527 is live (minigpu now, EK when idle).' }, output: 'Notification queued.', isError: false }),
+      item('tool', 'completed', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'steer', message: 'The deploy is waiting on the EK node.' }, output: 'Notification queued.', isError: false }),
+      item('tool', 'running', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished.' }, output: '', isError: false }),
+      item('tool', 'failed', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished.' }, output: 'nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost', isError: true }),
+    ],
+  },
+  {
     title: 'Plans',
     note: 'plan: a to-do list with steps to do, in progress and done.',
     items: [

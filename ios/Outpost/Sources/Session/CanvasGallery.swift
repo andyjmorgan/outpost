@@ -605,6 +605,22 @@ private struct StepGallery: View {
             "output": "The auto-mode classifier blocked sending workspace files to an unknown host.", "isError": true],
             status: "blocked")),
         ("tool · no output", true, CanvasGallery.item(345, "tool", ["name": "Glob", "input": ["pattern": "**/*.proto"]])),
+        ("note · info", false, CanvasGallery.item(397, "tool", [
+            "name": "mcp__outpost-local__notify_operator", "server": "outpost-local",
+            "input": ["kind": "info", "message": "Agent v0.1.527 is live (minigpu now, EK when idle)."],
+            "output": "Notification queued.", "isError": false])),
+        ("note · needs you", false, CanvasGallery.item(398, "tool", [
+            "name": "notify_operator", "server": "outpost-local",
+            "input": ["kind": "steer", "message": "The deploy is waiting on the EK node."],
+            "output": "Notification queued.", "isError": false])),
+        ("note · sending", false, CanvasGallery.item(399, "tool", [
+            "name": "notify_operator", "server": "outpost-local",
+            "input": ["kind": "info", "message": "Backup finished."], "output": "", "isError": false], status: "running")),
+        ("note · not sent", false, CanvasGallery.item(400, "tool", [
+            "name": "notify_operator", "server": "outpost-local",
+            "input": ["kind": "info", "message": "Backup finished."],
+            "output": "nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost",
+            "isError": true], status: "failed")),
         ("image generation · completed, not on this machine", false, CanvasGallery.item(382, "image_generation", [
             "path": nil, "revisedPrompt": "A flywheel logo.", "failure": nil])),
         ("image generation · failed", false, CanvasGallery.item(383, "image_generation", [

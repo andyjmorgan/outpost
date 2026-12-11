@@ -8,6 +8,7 @@ import { ToolStack, WorkPhrase } from './ToolStack'
 import { SenderMarks } from './senders'
 import { serverIconsOf } from './toolIcons'
 import { LastSeen } from './LastSeen'
+import { operatorNote } from './operatorNote'
 import { readingStamp, unseenOrdinal, type SeenPoint } from './readingPosition'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
@@ -16,9 +17,11 @@ const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_s
 
 /** A run of work is folded unless something in it needs an answer. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
-  MECHANICS.has(i.type) ||
-  // An approval once given is part of the run it belonged to; one still waiting never is.
-  (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending')
+  // A note the agent sent the person is the message, so it stands outside the run.
+  !operatorNote(i) &&
+  (MECHANICS.has(i.type) ||
+    // An approval once given is part of the run it belonged to; one still waiting never is.
+    (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending'))
 
 type Block = { kind: 'item'; item: Item } | { kind: 'work'; items: Item[] }
 
@@ -161,6 +164,33 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
   )
 }, sameWork)
 
+/** Items as the canvas shows them: a note stands alone, and the steps around it stay one run. */
+export function groupConversation(items: Item[], requests: Map<string, Request>, childWorking?: boolean): { blocks: Block[]; kids: Map<string, Item[]> } {
+  const ids = new Set(items.map((i) => i.id))
+  const kids = new Map<string, Item[]>()
+  const blocks: Block[] = []
+  for (const i of items) {
+    if (hidden(i)) continue
+    // A child whose card is on an older page still belongs to that child's canvas.
+    if (i.parentItemId && !ids.has(i.parentItemId) && childWorking === undefined) continue
+    if (i.parentItemId && ids.has(i.parentItemId)) {
+      const siblings = kids.get(i.parentItemId)
+      if (siblings) siblings.push(i)
+      else kids.set(i.parentItemId, [i])
+      continue
+    }
+    const last = blocks[blocks.length - 1]
+    if (last?.kind === 'item' && repeatedCompaction(last.item, i)) {
+      last.item = i
+      continue
+    }
+    const work = isWork(i, requests)
+    if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
+    else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
+  }
+  return { blocks, kids }
+}
+
 /**
  * A session's items as a conversation: what was said in full, what was done as runs of steps,
  * a card opening each sub-agent's own canvas, and a note where a turn ended in a way the items
@@ -198,31 +228,7 @@ export function Conversation({
   onCommit?: Ctx['onCommit']
   lastSeen?: SeenPoint
 }) {
-  const { blocks, kids } = useMemo(() => {
-    const ids = new Set(items.map((i) => i.id))
-    const kids = new Map<string, Item[]>()
-    const blocks: Block[] = []
-    for (const i of items) {
-      if (hidden(i)) continue
-      // A child whose card is on an older page still belongs to that child's canvas.
-      if (i.parentItemId && !ids.has(i.parentItemId) && childWorking === undefined) continue
-      if (i.parentItemId && ids.has(i.parentItemId)) {
-        const siblings = kids.get(i.parentItemId)
-        if (siblings) siblings.push(i)
-        else kids.set(i.parentItemId, [i])
-        continue
-      }
-      const last = blocks[blocks.length - 1]
-      if (last?.kind === 'item' && repeatedCompaction(last.item, i)) {
-        last.item = i
-        continue
-      }
-      const work = isWork(i, requests)
-      if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
-      else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
-    }
-    return { blocks, kids }
-  }, [items, requests, childWorking])
+  const { blocks, kids } = useMemo(() => groupConversation(items, requests, childWorking), [items, requests, childWorking])
   // Rebuilt only when an icon arrives or changes, so rows do not redraw on every update.
   const found = serverIconsOf(items)
   const iconSig = [...found].map(([s, i]) => s + '=' + i.light + '|' + (i.dark ?? '')).join(',')
