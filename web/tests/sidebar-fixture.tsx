@@ -1,7 +1,7 @@
 // The real sidebar navigation, with a controllable activity feed for browser checks.
 import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { SidebarFooter, SidebarNavigation } from '../src/components/AppLayout'
 import { useSidebarCollapsed } from '../src/components/SidebarDisclosure'
 import { cn, DESKTOP, useMedia } from '../src/lib'
@@ -43,6 +43,7 @@ declare global {
       update: (name: string, patch: Partial<Session>) => void
       overflow: () => void
       reset: () => void
+      loading: () => void
     }
   }
 }
@@ -50,6 +51,7 @@ window.sidebarFixture = {
   update: (name, patch) => publish(activity.rows.map(r => r.title === name ? { ...r, session: { ...r.session, ...patch } } : r)),
   overflow: () => publish([...initialRows, ...Array.from({ length: 20 }, (_, i) => row(`Idle ${String(i).padStart(2, '0')}`))]),
   reset: () => publish(initialRows),
+  loading: () => publish([]),
 }
 
 const accounts: Account[] = [
@@ -68,10 +70,15 @@ function Fixture() {
   const [collapsed, toggle] = useSidebarCollapsed('outpost-sidebar-collapsed')
   const rail = desktop && collapsed
   return (
-    <aside id="app-navigation" className={cn('flex h-dvh w-64 flex-col border-r border-border bg-sidebar', rail && 'w-16')}>
-      <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => {}} onNewSession={() => {}} />
-      <SidebarFooter rail={rail} fill={false} onOpen={() => {}} toggleCollapsed={toggle} />
-    </aside>
+    <div className="flex">
+      <aside id="app-navigation" className={cn('flex h-dvh w-64 shrink-0 flex-col border-r border-border bg-sidebar', rail && 'w-16')}>
+        <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => {}} onNewSession={() => {}} />
+        <SidebarFooter rail={rail} fill={false} onOpen={() => {}} toggleCollapsed={toggle} />
+      </aside>
+      <main aria-label="Agent directory">
+        {initialRows.filter(row => row.session.agent).map(row => <Link key={row.title} to={`/agents/fixture/${row.session.id}`}>Open {row.title}</Link>)}
+      </main>
+    </div>
   )
 }
 

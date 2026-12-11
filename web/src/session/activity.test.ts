@@ -41,7 +41,7 @@ it('promotes all favorites across hosts without a limit, excluding archived chat
   expect(sidebarAgentGroups([second, third, first, overflow])).toEqual({ favorites: [first, third, overflow], active: [], idle: [second] })
 })
 
-it('keeps work, requests, failures and the selected chat above the sidebar disclosure without repeating favorites', () => {
+it('keeps work, requests and failures above the sidebar disclosure without promoting idle agents or repeating favorites', () => {
   const agent = (name: string, status = 'idle') => {
     const r = row(name, status, '1')
     r.session.agent = { job: '', iconUrl: '', revision: 'r' }
@@ -59,13 +59,13 @@ it('keeps work, requests, failures and the selected chat above the sidebar discl
   const archived = agent('Archived', 'running')
   archived.session.archivedAt = '2'
   const rows = [favorite, working, request, background, selected, sameID, agent('Failed', 'failed'), agent('Starting', 'starting'), agent('Waiting', 'waiting'), agent('Idle'), archived]
-  const groups = sidebarAgentGroups(rows, 'h/Selected')
+  const groups = sidebarAgentGroups(rows)
   expect(ids(groups.favorites)).toEqual(['Favorite'])
-  expect(ids(groups.active)).toEqual(['Build', 'Question', 'Starting', 'Waiting', 'Working', 'Failed', 'Selected'])
-  expect(groups.idle).toEqual([rows[9], sameID])
+  expect(ids(groups.active)).toEqual(['Build', 'Question', 'Starting', 'Waiting', 'Working', 'Failed'])
+  expect(groups.idle).toEqual([rows[9], selected, sameID])
   working.session.status = 'idle'
   expect(sidebarAgentGroups(rows).active).not.toContain(working)
-  expect(sidebarAgentGroups(rows, 'h/Working').active).toContain(working)
+  expect(sidebarAgentGroups(rows).idle).toContain(working)
 })
 
 describe('orderRows', () => {

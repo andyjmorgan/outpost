@@ -128,7 +128,7 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - A choice of agent is an `AgentPick` menu with each agent's mark, Most headroom first above a hairline, in settings rows too: [SettingsList](components/SettingsList.md) (2026-12-10).
 - Machine software has a compact Update action beside the Outpost version, followed by a restart confirmation: [Button](components/Button.md#machine-updates) (2026-12-10).
 - Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
-- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
+- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents. The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
 
 - The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the desktop rail stacks it: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
 

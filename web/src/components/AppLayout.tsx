@@ -92,9 +92,22 @@ export function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: 
   const { rows } = useActivity()
   const selected = useMatch('/agents/:hostId/:sessionId')
   const selectedKey = selected ? rowKey({ hostId: selected.params.hostId!, session: { id: selected.params.sessionId! } }) : undefined
-  const { favorites, active, idle } = sidebarAgentGroups(rows, selectedKey)
+  const { favorites, active, idle } = sidebarAgentGroups(rows)
   const sessions = rows.filter(({ session }) => !session.agent && !session.archivedAt)
   const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed', true)
+  const selectedAgent = rows.find(row => rowKey(row) === selectedKey)
+  const selectedIsIdle = idle.some(row => rowKey(row) === selectedKey)
+  const revealedSelection = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!selectedKey) {
+      revealedSelection.current = undefined
+      return
+    }
+    // Wait for the agent to load. Reveal it once per selection, so a manual collapse sticks.
+    if (!selectedAgent || revealedSelection.current === selectedKey) return
+    revealedSelection.current = selectedKey
+    if (selectedIsIdle && agentsFolded) toggleAgents()
+  }, [selectedKey, selectedAgent, selectedIsIdle, agentsFolded, toggleAgents])
   const rail = desktop && collapsed
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
