@@ -567,7 +567,7 @@ func TestSteerTakenBack(t *testing.T) {
 	}
 	next(t, rt, func(e session.AdapterEvent) bool { return e.Kind == session.EventTurnStarted })
 	if events := harnesstest.Rest(t, rt, false); events[len(events)-1].Status != session.TurnCompleted {
-		t.Fatal("missed steer not answered")
+		t.Fatalf("missed steer not answered: %+v", events[len(events)-1])
 	}
 	cmds, _ := logged(t, log)
 	if len(cmds["clear_queue"]) != 1 || len(cmds["prompt"]) != 2 || cmds["prompt"][1]["message"] != "also this" {

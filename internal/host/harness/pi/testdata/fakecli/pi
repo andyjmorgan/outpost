@@ -155,11 +155,12 @@ def settle(aborted, ended=False):
     global running
     if not ended:
         send({"type": "agent_end", "messages": [], "willRetry": False})
-    send({"type": "agent_settled", "aborted": aborted})
     with state_lock:
         running = False
         ids = list(abort_ids)
         abort_ids.clear()
+    # The host may send its next prompt as soon as it receives agent_settled.
+    send({"type": "agent_settled", "aborted": aborted})
     for a in ids:
         send({"id": a, "type": "response", "command": "abort", "success": True})
 
