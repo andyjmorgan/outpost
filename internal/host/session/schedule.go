@@ -25,11 +25,18 @@ type AgentSchedule struct {
 	// Paused keeps the schedule without running it: no next run, and no timer at the control
 	// plane, so a paused schedule leaves nothing there.
 	Paused bool `json:"paused,omitempty"`
+	// CompactAfter asks for the conversation to be compacted after a run this schedule started,
+	// while the prompt cache is still warm (warmcompact.go).
+	CompactAfter bool `json:"compactAfter,omitempty"`
 }
 
 // PauseScheduleCapability says this host keeps a paused schedule (AgentSchedule.Paused). A host
 // without it drops the field, so a client must not offer pause to one.
 const PauseScheduleCapability = "agents.pauseSchedule"
+
+// CompactAfterCapability says this host keeps AgentSchedule.CompactAfter. A host without it drops
+// the field, so a client must not offer the setting to one.
+const CompactAfterCapability = "agents.compactAfter"
 
 // ScheduleState is a named agent's schedule and its pending wakes. Only the opaque tokens and
 // their times go to the control plane.
@@ -325,11 +332,16 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 	if strings.TrimSpace(r.Schedule.Task) != "" {
 		text = "Scheduled assignment from Outpost:\n\n" + r.Schedule.Task
 	}
-	err = s.queueScheduled(ctx, r.session, text, Write{schedule: &change})
+	messageID := newID("itm")
+	err = s.queueScheduledFor(ctx, r.session, text, Write{schedule: &change}, "", messageID)
 	if err != nil {
 		s.withdraw(ctx, change.next.token)
+		return err
 	}
-	return err
+	if r.Schedule.CompactAfter {
+		s.markCompactAfter(r.session, messageID)
+	}
+	return nil
 }
 
 func (s *Service) registerSchedules(r *rpc.Router) {
@@ -368,7 +380,7 @@ func scheduleFromWire(in *wire.AgentScheduleSpec) *AgentSchedule {
 	if in == nil {
 		return nil
 	}
-	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Hours: wire.Val(in.Hours, 0), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, ""), Paused: wire.Val(in.Paused, false)}
+	return &AgentSchedule{Kind: in.Kind, At: wire.Val(in.At, ""), Hours: wire.Val(in.Hours, 0), Time: wire.Val(in.Time, ""), Zone: wire.Val(in.Zone, ""), Task: wire.Val(in.Task, ""), Paused: wire.Val(in.Paused, false), CompactAfter: wire.Val(in.CompactAfter, false)}
 }
 
 // scheduleWire is a schedule's state as the contract sends it.
@@ -378,7 +390,7 @@ func scheduleWire(st ScheduleState) wire.AgentScheduleState {
 		out.Wakes = append(out.Wakes, wire.AgentWake{ID: w.ID, At: wire.Time(w.At), Message: wire.Opt(w.Message)})
 	}
 	if a := st.Schedule; a != nil {
-		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task), Paused: wire.Opt(a.Paused)}
+		out.Schedule = &wire.AgentScheduleSpec{Kind: a.Kind, At: wire.Opt(a.At), Hours: wire.Opt(a.Hours), Time: wire.Opt(a.Time), Zone: wire.Opt(a.Zone), Task: wire.Opt(a.Task), Paused: wire.Opt(a.Paused), CompactAfter: wire.Opt(a.CompactAfter)}
 	}
 	return out
 }

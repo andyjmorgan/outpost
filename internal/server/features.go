@@ -68,6 +68,14 @@ const FeatureOpenCode = "opencode"
 // the owner has it on (host.ping pushAgentIdentity), and adds them to the push only then.
 const FeatureAgentPushIdentity = "agent_push_identity"
 
+// FeatureWarmCompaction lets a named agent's schedule compact the conversation after each run
+// while the prompt cache is still warm. Machines hear it in directory.snapshot.warmCompaction.
+const FeatureWarmCompaction = "warm_compaction"
+
+// inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
+// changing it pushes the directory again.
+func inDirectory(name string) bool { return name == FeatureOpenCode || name == FeatureWarmCompaction }
+
 // FeatureDef describes a switch beyond on and off.
 type FeatureDef struct {
 	// PerUser lets each person opt in or out in Preferences.
@@ -91,6 +99,8 @@ var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	"file_actions": {PerUser: true, Label: "File actions",
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
+	FeatureWarmCompaction: {PerUser: true, Label: "Compact after scheduled runs",
+		Description: "Lets a named agent's schedule summarise the conversation after each run, while it is still cheap to read, so the next run starts small."},
 	"session_import": {PerUser: true, Label: "Import sessions",
 		Description: "Pick up conversations started outside Outpost."},
 	FeatureAgentPushIdentity: {PerUser: true, Label: "Agent icons in notifications",
@@ -266,7 +276,7 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `the body must be {"on": true, false or null}`, http.StatusBadRequest)
 		return
 	}
-	saved, ok := changePreferences(w, r, store, owner, name == FeatureOpenCode, func(saved map[string]any) error {
+	saved, ok := changePreferences(w, r, store, owner, inDirectory(name), func(saved map[string]any) error {
 		m, _ := saved[featuresPreference].(map[string]any)
 		if m == nil {
 			m = map[string]any{}
@@ -292,7 +302,7 @@ func (s *Server) putFeatureOption(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if name == FeatureOpenCode {
+	if inDirectory(name) {
 		s.directoryChanged(owner)
 	}
 	writeJSON(w, map[string]any{"features": featureOptions(s.Features, featureChoices(saved))})

@@ -55,7 +55,7 @@ func (a *Adapter) Harness() string { return session.HarnessClaude }
 // Fork: `--resume <id> --fork-session` copies a conversation into a new one. It takes the whole
 // conversation; the CLI's `--help` offers no way to stop at an earlier point.
 func (a *Adapter) Capabilities() session.Capabilities {
-	return session.Capabilities{Steer: true, QueueFirst: true, EffortAtStart: true, Fork: session.ForkLatest} // --effort is a launch flag
+	return session.Capabilities{Steer: true, QueueFirst: true, EffortAtStart: true, Fork: session.ForkLatest, Compact: "/compact"} // --effort is a launch flag
 }
 
 // These would let the CLI use a key from the environment instead of the machine's own sign-in.

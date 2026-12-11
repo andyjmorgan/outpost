@@ -40,14 +40,16 @@ type Sibling struct {
 type directoryState struct {
 	// Owner and DeviceID key the cache: a file written for another account or device is
 	// ignored.
-	Owner         string    `json:"owner"`
-	DeviceID      string    `json:"deviceId"`
-	Revision      int64     `json:"revision"`
-	OpenCode      bool      `json:"openCode,omitempty"`
-	LocalMCP      bool      `json:"localMcp"`
-	SiblingAccess bool      `json:"siblingAccess"`
-	Siblings      []Sibling `json:"siblings"`
-	AppliedAt     time.Time `json:"appliedAt"`
+	Owner    string `json:"owner"`
+	DeviceID string `json:"deviceId"`
+	Revision int64  `json:"revision"`
+	OpenCode bool   `json:"openCode,omitempty"`
+	// WarmCompaction is the account's warm_compaction Labs switch.
+	WarmCompaction bool      `json:"warmCompaction,omitempty"`
+	LocalMCP       bool      `json:"localMcp"`
+	SiblingAccess  bool      `json:"siblingAccess"`
+	Siblings       []Sibling `json:"siblings"`
+	AppliedAt      time.Time `json:"appliedAt"`
 }
 
 // ErrDirectoryOwner: a snapshot for another account.
@@ -172,8 +174,9 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
-		OpenCode:      p.OpenCode != nil && *p.OpenCode,
-		SiblingAccess: p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
+		OpenCode:       p.OpenCode != nil && *p.OpenCode,
+		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
+		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
 	for _, s := range p.Siblings {
 		pub, err := hex.DecodeString(s.NoisePub)
@@ -299,6 +302,14 @@ func (d *Directory) Switches() (localMCP, siblingAccess bool) {
 		return false, false
 	}
 	return d.st.LocalMCP, d.st.SiblingAccess
+}
+
+// WarmCompactionEnabled reports the account's warm_compaction Labs switch from the current
+// connection: off while the relay has not confirmed it.
+func (d *Directory) WarmCompactionEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.WarmCompaction
 }
 
 // OpenCodeEnabled reports the account's Labs setting from the current connection.

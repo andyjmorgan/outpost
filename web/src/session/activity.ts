@@ -26,7 +26,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; terminal: boolean; remind?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -170,6 +170,8 @@ function start(): () => void {
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
         // Only a machine that keeps a paused schedule: an older one would drop the flag and run it.
         pauseSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.pauseSchedule')),
+        // Only a machine that keeps Compact after run: an older one would drop it.
+        compactSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.compactAfter')),
         terminal: info.scopes?.includes('terminal') ?? false,
         remind: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('session.remind')),
       } }

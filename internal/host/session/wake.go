@@ -246,7 +246,7 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 		_, err = s.store.db.ExecContext(ctx, "DELETE FROM agent_pending_wakes WHERE token=?", token)
 		return err
 	}
-	return s.queueScheduledFor(ctx, id, wakeText(message), Write{ConsumeWake: token}, caller)
+	return s.queueScheduledFor(ctx, id, wakeText(message), Write{ConsumeWake: token}, caller, "")
 }
 
 // migrateWakes moves wakes kept by earlier versions into agent_pending_wakes: the single wake
@@ -326,10 +326,11 @@ func migrateWakes(ctx context.Context, db *sql.DB) error {
 }
 
 func (s *Service) queueScheduled(ctx context.Context, id, text string, w Write) error {
-	return s.queueScheduledFor(ctx, id, text, w, "")
+	return s.queueScheduledFor(ctx, id, text, w, "", "")
 }
 
-func (s *Service) queueScheduledFor(ctx context.Context, id, text string, w Write, caller string) error {
+// queueScheduledFor queues a scheduled turn. messageID names its message; empty makes a new one.
+func (s *Service) queueScheduledFor(ctx context.Context, id, text string, w Write, caller, messageID string) error {
 	l := s.session(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -363,7 +364,7 @@ func (s *Service) queueScheduledFor(ctx context.Context, id, text string, w Writ
 	if err := l.load(ctx, s.store, id); err != nil {
 		return err
 	}
-	after, err := s.planSend(ctx, l, sess, &w, TurnInput{Text: text, Scheduled: true}, "queue")
+	after, err := s.planSend(ctx, l, sess, &w, TurnInput{MessageID: messageID, Text: text, Scheduled: true}, "queue")
 	if err == nil {
 		_, err = s.commit(ctx, w)
 	}

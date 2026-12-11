@@ -40,6 +40,8 @@ type fake struct {
 	route     string
 	childErr  error
 	childHook func() // called inside ChildCommand
+	// compact is Capabilities.Compact.
+	compact string
 }
 
 func (f *fake) gate(kind string) chan struct{} {
@@ -65,7 +67,7 @@ func (f *fake) wait(kind string) {
 
 func (f *fake) Harness() string { return "fake" }
 func (f *fake) Capabilities() Capabilities {
-	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart, ApprovalsAtStart: f.approvalsAtStart, FullAccessAtStart: f.fullAccessAtStart, ModesAtStart: f.modesAtStart}
+	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart, ApprovalsAtStart: f.approvalsAtStart, FullAccessAtStart: f.fullAccessAtStart, ModesAtStart: f.modesAtStart, Compact: f.compact}
 }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
 	rt := &fakeRuntime{done: make(chan struct{}), events: make(chan AdapterEvent, 64), session: s, owner: f}
