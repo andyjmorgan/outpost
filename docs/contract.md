@@ -587,15 +587,20 @@ as it is. Either way the new session shows the conversation's last 200 messages 
 said, not tool steps), after a notice saying where it came from. A conversation open in another
 process, or already an Outpost session (without `fork`), is refused with 409; a folder that is gone
 with 422. The host checks again when it imports; Codex and Grok also refuse a second writer
-themselves.
+themselves. Pi does not, so the host refuses a Pi conversation while a Pi it did not start runs in
+that conversation's folder.
 
 How each harness finds its conversations and tells whether one is open: Claude Code reads
 `projects/*/*.jsonl` and `sessions/<pid>.json` (pid alive, start time matching) in its config
 folder; Codex asks the app-server (`thread/list`, leaving out Outpost's own threads by originator)
 and checks the lock on `thread-writer-locks/<id>.lock`; Gemini asks ACP `session/list` and looks
 for a process holding the conversation's database open; Grok asks ACP `session/list` and checks the
-lock on its session lease. History comes from the transcript, `thread/turns/list`, or ACP
-`session/load` in a short-lived process.
+lock on its session lease; Pi reads its session files (`sessions/*/*.jsonl` in its agent folder,
+or the folder `PI_CODING_AGENT_SESSION_DIR` or the `sessionDir` setting names) and takes a
+conversation as open when the file was written in the last 10 seconds or a `pi` process that
+Outpost did not start has its folder as working folder (Linux and macOS; Pi renames its process,
+hiding which conversation it has). History comes from the transcript (for Pi, the branch from the
+last entry back to the root), `thread/turns/list`, or ACP `session/load` in a short-lived process.
 
 ### Forking
 

@@ -257,6 +257,7 @@ func (rt *runtime) read(stdout io.Reader, gone func()) {
 	}
 	_ = rt.stdin.Close()
 	waitErr := rt.cmd.Wait()
+	ownGone(rt.cmd.Process.Pid)
 	os.RemoveAll(rt.dir)
 	gone()
 	exit := session.AdapterEvent{Kind: session.EventExit, Status: session.TurnInterrupted}

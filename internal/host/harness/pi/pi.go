@@ -114,7 +114,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		// Pi writes a conversation down at its first prompt. One that was never prompted can
 		// only be made again, under the same id; one with history must be found.
 		if s.RequireResume {
-			selector = []string{"--session", *s.NativeID}
+			selector = []string{"--session", a.reopen(*s.NativeID, s.Cwd)}
 		} else {
 			selector = []string{"--session-id", *s.NativeID}
 		}
@@ -131,7 +131,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 	// begun (a command an extension handled, a prompt refused for want of a sign-in) is then
 	// not there to resume. It is made again under its id, and the person is told.
 	if err != nil && len(selector) == 2 && selector[0] == "--session" && strings.Contains(err.Error(), "No session found") {
-		if rt, err = a.launch(ctx, s, []string{"--session-id", selector[1]}); err == nil {
+		if rt, err = a.launch(ctx, s, []string{"--session-id", *s.NativeID}); err == nil {
 			rt.mu.Lock()
 			rt.fresh = true
 			rt.mu.Unlock()
@@ -141,6 +141,16 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 		return nil, err
 	}
 	return rt, nil
+}
+
+// reopen is how Pi is told which conversation to open again: its file when there is one for
+// this folder, else its id. Given an id, Pi asks at the terminal before it opens a conversation
+// kept outside the folder's own sessions, which nothing can answer here.
+func (a *Adapter) reopen(id, cwd string) string {
+	if path, _, _ := a.find(id, cwd); path != "" {
+		return path
+	}
+	return id
 }
 
 // launch starts Pi on the conversation selector names and learns which one it opened.
@@ -219,6 +229,7 @@ func (a *Adapter) launch(ctx context.Context, s session.Session, selector []stri
 		return nil, fmt.Errorf("could not start Pi: %w", err)
 	}
 	started(cmd.Process.Pid)
+	ownStarted(cmd.Process.Pid)
 	keep = true
 	release := rt.out.Hold()
 	defer release()

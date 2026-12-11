@@ -2015,7 +2015,7 @@
       "SessionsImportableParams": {
         "type": "object",
         "properties": {
-          "harness": { "type": "string", "description": "claude, codex, antigravity or grok. Required: one harness is listed at a time." },
+          "harness": { "type": "string", "description": "claude, codex, antigravity, grok or pi. Required: one harness is listed at a time." },
           "search": { "type": "string", "description": "Text in the title or first prompt, or a native id." },
           "limit": { "type": "integer", "minimum": 0, "description": "Most sessions to return; 0 or absent for 100, at most 500." }
         },

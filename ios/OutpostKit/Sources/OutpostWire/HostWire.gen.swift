@@ -3799,7 +3799,7 @@ public struct FolderUse: Codable, Hashable, Sendable {
 }
 
 public struct SessionsImportableParams: Codable, Hashable, Sendable {
-    /// claude, codex, antigravity or grok. Required: one harness is listed at a time.
+    /// claude, codex, antigravity, grok or pi. Required: one harness is listed at a time.
     public var harness: String
     /// Text in the title or first prompt, or a native id.
     public var search: String?

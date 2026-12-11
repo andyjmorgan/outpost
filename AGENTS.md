@@ -411,6 +411,13 @@ every tool call, and the session's mode decides. Models and sign-ins are Pi's ow
 profile `~/.pi/agent`). The policy is `decide` in `internal/host/harness/pi/policy.go`; the
 extension (`bridge.ts`) only asks, and blocks whatever the host does not allow.
 
+Session import reads Pi's JSONL session files directly (`import.go`) and shows the branch from the
+last entry back to the root, as Pi reopens it. Pi takes no lock and renames its process to `pi`,
+hiding its arguments, so a conversation counts as open while a `pi` that Outpost did not start
+runs in its folder (`open_*.go`), or its file was written in the last 10 seconds. Outpost
+reopens a conversation by its file, not its id: given an id, Pi asks at the terminal before it
+opens one kept outside the folder's own sessions.
+
 For the live tests, put `pi` and a build of `outpost-host` on PATH and run `OUTPOST_LIVE_PI=1 go
 test -count=1 -run TestLivePi ./internal/host/agent ./internal/host/harness/pi`. They need a model
 Pi can reach, named in `OUTPOST_LIVE_PI_MODEL` as `provider/id`. Record protocol fixtures from the
