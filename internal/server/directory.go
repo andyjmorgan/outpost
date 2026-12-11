@@ -322,13 +322,13 @@ func (s *Server) pushOnce(owner string) error {
 	if len(targets) == 0 {
 		return nil
 	}
-	openCode := s.featureFor(ctx, owner, FeatureOpenCode)
+	openCode, pi := s.featureFor(ctx, owner, FeatureOpenCode), s.featureFor(ctx, owner, FeaturePi)
 	warm := s.featureFor(ctx, owner, FeatureWarmCompaction)
 	var wg sync.WaitGroup
 	for _, h := range targets {
 		wg.Go(func() {
 			// Full state every time: a machine left out has been removed.
-			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, warm)) == nil {
+			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, pi, warm)) == nil {
 				h.snapshotRev.Store(rev)
 				h.snapshotSent.Store(true)
 			}
@@ -340,9 +340,9 @@ func (s *Server) pushOnce(owner string) error {
 
 // snapshotFor is the directory as the machine self sees it: every other machine of the owner
 // with a proven key.
-func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, warmCompaction bool) wire.DirectorySnapshotParams {
+func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, pi, warmCompaction bool) wire.DirectorySnapshotParams {
 	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
-		OpenCode: wire.Ptr(openCode), WarmCompaction: wire.Ptr(warmCompaction), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
+		OpenCode: wire.Ptr(openCode), Pi: wire.Ptr(pi), WarmCompaction: wire.Ptr(warmCompaction), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
 	for _, d := range devices {
 		if d.ID == self || len(d.NoisePub) != 32 {
 			continue

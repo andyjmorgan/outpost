@@ -9,6 +9,7 @@ public enum Harness: Codable, Hashable, Sendable {
     case antigravity
     case grok
     case opencode
+    case pi
     case unknown(String)
 
     public init(rawValue: String) {
@@ -18,6 +19,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case "antigravity": self = .antigravity
         case "grok": self = .grok
         case "opencode": self = .opencode
+        case "pi": self = .pi
         default: self = .unknown(rawValue)
         }
     }
@@ -29,6 +31,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case .antigravity: "antigravity"
         case .grok: "grok"
         case .opencode: "opencode"
+        case .pi: "pi"
         case .unknown(let value): value
         }
     }
@@ -449,6 +452,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var antigravity: ToolVersion?
     public var grok: ToolVersion?
     public var opencode: ToolVersion?
+    public var pi: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -468,10 +472,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case antigravity
         case grok
         case opencode
+        case pi
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, opencode: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, opencode: ToolVersion? = nil, pi: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -488,6 +493,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.antigravity = antigravity
         self.grok = grok
         self.opencode = opencode
+        self.pi = pi
         self.python = python
     }
 
@@ -509,6 +515,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
         self.grok = try c.decodeIfPresent(ToolVersion.self, forKey: .grok)
         self.opencode = try c.decodeIfPresent(ToolVersion.self, forKey: .opencode)
+        self.pi = try c.decodeIfPresent(ToolVersion.self, forKey: .pi)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -530,6 +537,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(antigravity, forKey: .antigravity)
         try c.encodeIfPresent(grok, forKey: .grok)
         try c.encodeIfPresent(opencode, forKey: .opencode)
+        try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -5189,6 +5197,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var revision: Int
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
     public var openCode: Bool?
+    /// Offer Pi for new work in local MCP for this account. Absent is off.
+    public var pi: Bool?
     /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
     public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
@@ -5204,6 +5214,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case owner
         case revision
         case openCode
+        case pi
         case warmCompaction
         case localMcp
         case siblingAccess
@@ -5211,10 +5222,11 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
+        self.pi = pi
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
@@ -5227,6 +5239,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
+        self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
@@ -5239,6 +5252,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
+        try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
@@ -9030,7 +9044,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex | antigravity | grok | opencode
+    /// claude | codex | antigravity | grok | opencode | pi
     public var tool: String
 
     enum CodingKeys: String, CodingKey {

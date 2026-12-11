@@ -16,6 +16,7 @@ const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, 
 export function Software({ conn, info }: { conn: HostConnection; info: HostInfo }) {
   const grok = useFeature('grok')
   const openCode = useFeature('opencode')
+  const pi = useFeature('pi')
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
   const [versions, setVersions] = useState<Record<string, string>>({})
@@ -66,7 +67,7 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
     }
     setBusy(null)
   }
-  const tools = offeredHarnesses(grok, openCode).filter((t) => versions[t] || info.host[t]?.version)
+  const tools = offeredHarnesses(grok, openCode, pi).filter((t) => versions[t] || info.host[t]?.version)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
     <section aria-label="Software" className="overflow-hidden rounded-lg border border-border bg-card">

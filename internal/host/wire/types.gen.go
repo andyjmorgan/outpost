@@ -954,6 +954,8 @@ type DirectorySnapshotParams struct {
 	Revision int64 `json:"revision"`
 	// Offer OpenCode for new work in local MCP for this account. Absent is off.
 	OpenCode *bool `json:"openCode,omitempty"`
+	// Offer Pi for new work in local MCP for this account. Absent is off.
+	Pi *bool `json:"pi,omitempty"`
 	// The account's warm_compaction Labs switch: schedules marked compactAfter may compact
 	// after their runs. Absent is off.
 	WarmCompaction *bool `json:"warmCompaction,omitempty"`
@@ -1024,7 +1026,8 @@ type HostHelloParams struct {
 	InstanceID string       `json:"instanceId"`
 	Opencode   *ToolVersion `json:"opencode,omitempty"`
 	// GOOS: linux, darwin
-	OS string `json:"os"`
+	OS string       `json:"os"`
+	Pi *ToolVersion `json:"pi,omitempty"`
 	// Wire protocol version (1).
 	Protocol  int64        `json:"protocol"`
 	Python    *ToolVersion `json:"python,omitempty"`
@@ -1877,7 +1880,7 @@ type ToolStatus struct {
 }
 
 type ToolsUpdateParams struct {
-	// claude | codex | antigravity | grok | opencode
+	// claude | codex | antigravity | grok | opencode | pi
 	Tool string `json:"tool"`
 }
 
@@ -2065,6 +2068,7 @@ const (
 	HarnessCodex       Harness = "codex"
 	HarnessGrok        Harness = "grok"
 	HarnessOpencode    Harness = "opencode"
+	HarnessPi          Harness = "pi"
 )
 
 // What a request asks the user for.

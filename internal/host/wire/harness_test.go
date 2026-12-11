@@ -34,7 +34,7 @@ func TestHarnessesAreTheContractsEnum(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("Harnesses = %v, the contract lists %v", Harnesses, want)
 	}
-	if !HarnessGrok.Known() || Harness("unknown-cli").Known() || Harness("").Known() {
+	if !HarnessGrok.Known() || !HarnessPi.Known() || Harness("unknown-cli").Known() || Harness("").Known() {
 		t.Fatal("Known")
 	}
 }

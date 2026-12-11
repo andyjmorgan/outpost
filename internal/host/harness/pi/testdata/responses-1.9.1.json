@@ -1,0 +1,189 @@
+{
+ "get_state": {
+  "model": {
+   "id": "gemma4:26b",
+   "name": "Gemma 4 26B (lab)",
+   "api": "openai-completions",
+   "provider": "lab",
+   "baseUrl": "http://localhost:11434/v1",
+   "reasoning": false,
+   "input": [
+    "text"
+   ],
+   "cost": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+   },
+   "contextWindow": 131072,
+   "maxTokens": 16384
+  },
+  "thinkingLevel": "off",
+  "isStreaming": false,
+  "isCompacting": false,
+  "steeringMode": "one-at-a-time",
+  "followUpMode": "one-at-a-time",
+  "sessionFile": "$SESSION_FILE",
+  "sessionId": "$SESSION_ID",
+  "autoCompactionEnabled": true,
+  "messageCount": 0,
+  "pendingMessageCount": 0
+ },
+ "get_session_stats": {
+  "sessionFile": "$SESSION_FILE",
+  "sessionId": "$SESSION_ID",
+  "userMessages": 1,
+  "assistantMessages": 2,
+  "toolCalls": 1,
+  "toolResults": 1,
+  "totalMessages": 5,
+  "tokens": {
+   "input": 3820,
+   "output": 107,
+   "cacheRead": 8845,
+   "cacheWrite": 0,
+   "total": 12772
+  },
+  "cost": 0,
+  "contextUsage": {
+   "tokens": 6424,
+   "contextWindow": 262144,
+   "percent": 2.4505615234375
+  }
+ },
+ "get_commands": {
+  "commands": [
+   {
+    "name": "hello",
+    "description": "Say hello",
+    "source": "extension",
+    "sourceInfo": {
+     "path": "$CWD/.pi/extensions/hello.ts",
+     "source": "cli",
+     "scope": "temporary",
+     "origin": "top-level"
+    }
+   },
+   {
+    "name": "llama",
+    "description": "Manage llama.cpp router models",
+    "source": "extension",
+    "sourceInfo": {
+     "path": "builtin:llama.cpp",
+     "source": "builtin",
+     "scope": "temporary",
+     "origin": "top-level"
+    }
+   },
+   {
+    "name": "mcp",
+    "description": "Manage MCP servers: sign in, reconnect, enable or disable, and change exposure",
+    "source": "extension",
+    "sourceInfo": {
+     "path": "builtin:mcp",
+     "source": "builtin",
+     "scope": "temporary",
+     "origin": "top-level"
+    }
+   },
+   {
+    "name": "skill:example",
+    "description": "An example skill",
+    "source": "skill",
+    "sourceInfo": {
+     "path": "$HOME/.agents/skills/example/SKILL.md",
+     "source": "auto",
+     "scope": "user",
+     "origin": "top-level",
+     "baseDir": "$HOME/.agents"
+    }
+   }
+  ]
+ },
+ "get_available_models": {
+  "models": [
+   {
+    "id": "qwen3.6:35b-a3b",
+    "name": "Qwen 3.6 35B (lab)",
+    "api": "openai-completions",
+    "provider": "lab",
+    "baseUrl": "http://localhost:11434/v1",
+    "reasoning": true,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0
+    },
+    "contextWindow": 262144,
+    "maxTokens": 16384
+   },
+   {
+    "id": "gemma4:26b",
+    "name": "Gemma 4 26B (lab)",
+    "api": "openai-completions",
+    "provider": "lab",
+    "baseUrl": "http://localhost:11434/v1",
+    "reasoning": false,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0
+    },
+    "contextWindow": 131072,
+    "maxTokens": 16384
+   },
+   {
+    "id": "mapped",
+    "name": "Mapped levels",
+    "api": "openai-completions",
+    "provider": "lab",
+    "baseUrl": "http://localhost:11434/v1",
+    "reasoning": true,
+    "thinkingLevelMap": {
+     "minimal": null,
+     "xhigh": "xhigh",
+     "max": "max"
+    },
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0
+    },
+    "contextWindow": 1000,
+    "maxTokens": 16384
+   },
+   {
+    "id": "gone",
+    "name": "Unreachable",
+    "api": "openai-completions",
+    "provider": "dead",
+    "baseUrl": "http://127.0.0.1:9/v1",
+    "reasoning": false,
+    "input": [
+     "text"
+    ],
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0
+    },
+    "contextWindow": 1000,
+    "maxTokens": 16384
+   }
+  ]
+ }
+}
