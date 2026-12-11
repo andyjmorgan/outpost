@@ -334,6 +334,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if resolveFeature(s.Features, featureChoices(saved), FeaturePi) {
 		out["pi"] = true
 	}
+	if resolveFeature(s.Features, featureChoices(saved), FeatureMCPUsage) {
+		out["mcp_usage"] = true
+	}
 	writeJSON(w, out)
 }
 

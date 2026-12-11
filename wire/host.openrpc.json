@@ -2440,6 +2440,7 @@
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
+          "mcpUsage": { "type": "boolean", "description": "The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is off." },
           "warmCompaction": { "type": "boolean", "description": "The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
           "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },

@@ -92,3 +92,17 @@ func TestPerUserFeatures(t *testing.T) {
 		t.Fatalf("kill switch: %s", body)
 	}
 }
+
+// Usage in MCP is each person's switch, off until they turn it on, and machines are told.
+func TestMCPUsageIsAPerUserSwitchMachinesHear(t *testing.T) {
+	def, ok := featureDefs[FeatureMCPUsage]
+	if !ok || !def.PerUser || def.EnabledByDefault || def.Label != "Usage in Outpost MCP" {
+		t.Fatalf("%+v ok=%v", def, ok)
+	}
+	if !inDirectory(FeatureMCPUsage) {
+		t.Fatal("machines are not told")
+	}
+	if (&Server{}).featureFor(context.Background(), "alice", FeatureMCPUsage) {
+		t.Fatal("on by default")
+	}
+}

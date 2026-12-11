@@ -60,7 +60,7 @@ type Server struct {
 	Spawns *openurl.Service
 	// Enabled reports the server's switch (directory.snapshot's localMcp). Off: refused.
 	Enabled func() bool
-	// Grok is configured in the host environment. OpenCode and Pi follow the account directory.
+	// Grok is configured in the host environment. OpenCode, Pi and usage_read follow the account directory.
 	Grok bool
 	// Directory lists the account's other machines; Dialer opens a channel to one of them (nil:
 	// this machine alone).
@@ -254,7 +254,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // outside-app MCP setting says.
 func (b backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
 	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled(),
-		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled()}, nil
+		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), MCPUsage: b.s.Directory != nil && b.s.Directory.MCPUsageEnabled()}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {

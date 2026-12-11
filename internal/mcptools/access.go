@@ -20,6 +20,8 @@ type Access struct {
 	Grok     bool `json:"grok,omitempty"`
 	OpenCode bool `json:"opencode,omitempty"`
 	Pi       bool `json:"pi,omitempty"`
+	// MCPUsage is the account's mcp_usage Labs switch: usage_read may report subscription limits.
+	MCPUsage bool `json:"mcp_usage,omitempty"`
 }
 
 // ErrGrokOff is the answer to a request for Grok where it is not switched on.
