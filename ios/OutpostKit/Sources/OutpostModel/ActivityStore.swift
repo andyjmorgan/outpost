@@ -37,6 +37,7 @@ public struct ActivityHost: Equatable, Sendable {
     public var grok = false
     public var grokModes: [SessionMode]? = nil
     public var openCodeModes: [SessionMode]? = nil
+    public var piModes: [SessionMode]? = nil
     public var favoriteAgents = false
     public var remind = false
     public var pauseSchedules = false
@@ -159,6 +160,7 @@ public final class ActivityStore {
                 grok: info.host?.grok.map { !$0.version.isEmpty && !($0.permissionModes ?? []).isEmpty } ?? false,
                 grokModes: info.host?.grok?.permissionModes,
                 openCodeModes: info.host?.opencode.flatMap { $0.version.isEmpty ? nil : $0.permissionModes },
+                piModes: info.host?.pi.flatMap { $0.version.isEmpty ? nil : $0.permissionModes },
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite"),
                 remind: scopes.contains("steer") && capabilities.contains("session.remind"),
                 pauseSchedules: capabilities.contains("agents.pauseSchedule"),

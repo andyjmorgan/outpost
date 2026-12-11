@@ -11,6 +11,7 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     var grok = false
     var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
+    var piModes: [SessionMode]? = nil
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -105,6 +106,7 @@ struct AgentListItem: Identifiable, Hashable {
     var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
     var compactSchedules = false
+    var piModes: [SessionMode]? = nil
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -145,6 +147,7 @@ struct AgentListItem: Identifiable, Hashable {
         grokModes = host?.grokModes
         openCodeModes = host?.openCodeModes
         compactSchedules = host?.compactSchedules ?? false
+        piModes = host?.piModes
     }
 }
 
@@ -260,7 +263,7 @@ final class AgentEditorModel: Identifiable {
         id = item.sessionId
         creating = false
         machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
-                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes)]
+                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes, piModes: item.piModes)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -301,6 +304,7 @@ final class AgentEditorModel: Identifiable {
     var harnesses: [String] {
         ["codex", "claude"] + (offersGemini ? ["antigravity"] : []) + (offersGrok ? ["grok"] : [])
             + ((machine?.openCodeModes?.isEmpty == false) ? ["opencode"] : [])
+            + ((machine?.piModes?.isEmpty == false) ? ["pi"] : [])
     }
 
     func setMachine(_ id: String) {
@@ -320,7 +324,7 @@ final class AgentEditorModel: Identifiable {
 
     private var offeredPermissions: [PermissionMode] {
         PermissionMode.allCases.filter {
-            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .opencode ? machine?.openCodeModes : harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
+            PermissionMode.offered($0, harness: draft.harness, permissionModes: harness == .opencode ? machine?.openCodeModes : harness == .pi ? machine?.piModes : harness == .gemini ? machine?.geminiModes : harness == .grok ? machine?.grokModes : nil)
         }
     }
 
