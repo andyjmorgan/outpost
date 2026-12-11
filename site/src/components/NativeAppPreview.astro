@@ -1,6 +1,7 @@
 ---
 import { Image } from 'astro:assets';
 import ArrowRight from '@lucide/astro/icons/arrow-right';
+import { appStoreURL } from '../config';
 import phoneQuestion from '../assets/ios/iphone-question.png';
 import tabletDiff from '../assets/ios/ipad-session-diff.png';
 ---
@@ -14,7 +15,10 @@ import tabletDiff from '../assets/ios/ipad-session-diff.png';
       </div>
       <div class="native-app-intro">
         <p>Answer a question on iPhone or review a diff on iPad. The native app connects to your hosts, where your agents keep working.</p>
-        <a class="text-link" href="/docs/ios/">Explore iPhone and iPad <ArrowRight size={17} aria-hidden="true" /></a>
+        <div class="native-app-actions">
+          <a class="button primary" href={appStoreURL}>Download on the App Store <ArrowRight size={17} aria-hidden="true" /></a>
+          <a class="text-link" href="/docs/ios/">iPhone and iPad guide <ArrowRight size={17} aria-hidden="true" /></a>
+        </div>
       </div>
     </div>
     <div class="native-app-gallery">
@@ -41,6 +45,7 @@ import tabletDiff from '../assets/ios/ipad-session-diff.png';
   .native-app-label { margin-bottom: 14px; color: var(--muted); font-size: 14px; }
   h2 { max-width: 14ch; font-size: clamp(36px, 3.8vw, 56px); letter-spacing: -.05em; font-weight: 500; line-height: 1.08; text-wrap: balance; }
   .native-app-intro p { max-width: 49ch; margin-bottom: 16px; color: var(--muted); font-size: 17px; }
+  .native-app-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
   .native-app-gallery { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 18px clamp(24px, 3vw, 44px); }
   figure { display: grid; grid-template-rows: subgrid; grid-row: span 2; margin: 0; min-width: 0; }
   .native-app-image { display: block; align-self: end; border: 1px solid var(--line); border-radius: 14px; background: #f5f7f4; box-shadow: 0 10px 24px var(--shadow); overflow: hidden; }

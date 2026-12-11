@@ -16,7 +16,7 @@ import Smartphone from '@lucide/astro/icons/smartphone';
 import RefreshCw from '@lucide/astro/icons/refresh-cw';
 import Site from '../layouts/Site.astro';
 import SessionPreview from '../components/SessionPreview.astro';
-import { consoleURL } from '../config';
+import { appStoreURL, consoleURL } from '../config';
 import TeamworkDiagram from '../components/TeamworkDiagram.astro';
 import Bell from '@lucide/astro/icons/bell';
 import Server from '@lucide/astro/icons/server';
@@ -45,7 +45,8 @@ const features = [
           <p class="lede">Give your expert a problem. It can start Claude Code, Codex, Gemini and Grok on your machines, gather independent proposals and challenge the differences. You decide what happens next.</p>
           <div class="hero-actions">
             <a class="button primary" href={consoleURL}>Open web console <ArrowUpRight size={17} aria-hidden="true" /></a>
-            <a class="button secondary" href="#download-desktop"><Download size={16} aria-hidden="true" /> Download desktop app</a>
+            <a class="button secondary" href="#download-desktop"><Download size={16} aria-hidden="true" /> Desktop app</a>
+            <a class="button secondary" href={appStoreURL}><Smartphone size={16} aria-hidden="true" /> iPhone app</a>
             <a class="button secondary" href="/docs/"><BookOpen size={16} aria-hidden="true" /> Quickstart</a>
           </div>
         </div>
@@ -67,7 +68,7 @@ const features = [
         <article>
           <Monitor size={28} stroke-width={1.5} aria-hidden="true" />
           <h3>Outpost app</h3>
-          <p>Use the desktop app to view and steer those agents. Prefer a browser or phone? Those work too. Closing the app leaves your hosts working.</p>
+          <p>View and steer those agents from the desktop app, the iPhone and iPad app, or a browser. Closing the app leaves your hosts working.</p>
           <a class="text-link" href="#download-desktop">Get the desktop app <ArrowRight size={17} aria-hidden="true" /></a>
         </article>
       </div>

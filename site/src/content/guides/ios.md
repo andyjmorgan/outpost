@@ -6,13 +6,13 @@ order: 3
 description: Follow your agents, answer questions and review changes from iPhone or iPad. The work stays on your hosts.
 ---
 
-## Open a session on iPhone
+<span id="use-the-native-app"></span>
 
-Open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari and sign in with the account you used to connect your machine. Under **Activity**, select the session you want to follow. The agent runs on its connected host while you read a reply or answer a request.
+## Install the iPhone and iPad app
 
-## Use the native app
+Download [Agent Outpost from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). It requires iOS or iPadOS 18 or later.
 
-If you already have the Outpost iOS app, sign in with the same account to connect to your hosts.
+Sign in with the account you used to connect your hosts. Under **Activity**, select a session to read its progress or answer a request. If you have not connected a computer yet, [set up your first host](/docs/).
 
 The app offers Apple, GitHub, Google and Microsoft sign-in. Available controls depend on your installed iOS build; the native app updates separately from your hosts and desktop app.
 
@@ -130,3 +130,9 @@ An agent with `notify_operator` can send you a note. While you use Outpost in a 
 <span id="native-client-protocol"></span>
 
 For native app development, see the repository’s [shared relay connection protocol](https://github.com/andyjmorgan/outpost/blob/main/docs/contract.md#14-the-client-socket-api-v2). Updated iOS builds use one relay connection for all machines, with an encrypted channel for each. The hosted service no longer accepts the older per-machine connection. If machines appear online but never open, [update the app](/docs/updates/#if-machines-appear-online-but-will-not-open).
+
+<span id="open-a-session-on-iphone"></span>
+
+## Open a session in Safari
+
+You can also open the [Agent Outpost web console](https://dash.agentoutpost.app/) in Safari. Sign in with the same account and select a session under **Activity**. Safari does not provide the native app’s push notifications.

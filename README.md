@@ -9,7 +9,7 @@ Run Claude Code, Codex, Gemini or Grok on your own machine and pick up the sessi
 
 Start a change in its own Git worktree, close the tab and come back when the agent needs you. You can review its diff, approve a command or finish a tool’s sign-in from the same conversation.
 
-[Open Outpost](https://dash.agentoutpost.app) · [Desktop app](https://agentoutpost.app/docs/desktop/) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Build the public site and guides](site/README.md)
+[Open Outpost](https://dash.agentoutpost.app) · [Desktop app](https://agentoutpost.app/docs/desktop/) · [iPhone and iPad app](https://apps.apple.com/us/app/agent-outpost/id6842008701) · [Run it locally](#run-outpost-locally) · [Connect an MCP client](#connect-an-mcp-client) · [Build the public site and guides](site/README.md)
 
 ## Start your first session
 
@@ -113,7 +113,7 @@ variables before restarting the relay.
 
 Use a key authorized for the topic and the environment you want to test. The relay uses
 HTTP/2 over port 443 to `api.sandbox.push.apple.com` for sandbox tokens and
-`api.push.apple.com` for production tokens, including TestFlight.
+`api.push.apple.com` for production tokens from App Store and TestFlight builds.
 
 ### iOS registration contract
 

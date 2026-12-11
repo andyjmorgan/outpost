@@ -6,7 +6,7 @@ import Download from '@lucide/astro/icons/download';
 import ChevronDown from '@lucide/astro/icons/chevron-down';
 import ArrowUpRight from '@lucide/astro/icons/arrow-up-right';
 import ArrowRight from '@lucide/astro/icons/arrow-right';
-import { desktopCatalogURL, desktopReleasesURL } from '../config';
+import { appStoreURL, desktopCatalogURL, desktopReleasesURL } from '../config';
 
 // The packages offered, by their place in the release catalog (os/arch/format). The page is
 // built with every download pointing at the GitHub release list; the script below reads the
@@ -63,7 +63,14 @@ const platforms = [
       </article>;
     })}
   </div>
-  <div class="desktop-host-setup">
+  <div class="download-setup">
+    <div>
+      <h3>Outpost for iPhone and iPad</h3>
+      <p>Follow your agents and answer requests on the go. Requires iOS or iPadOS 18 or later.</p>
+    </div>
+    <a class="button secondary" href={appStoreURL}>Get it on the App Store<ArrowUpRight size={17} aria-hidden="true" /></a>
+  </div>
+  <div class="download-setup">
     <div>
       <h3>Outpost host agent</h3>
       <p>The host runs your coding agents. Install it on each machine where they will work.</p>
