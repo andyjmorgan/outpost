@@ -36,8 +36,11 @@ describe('design rules', () => {
     expect(navigation).toContain('sidebarAgentGroups(rows)')
     const disclosure = sources['./components/SidebarDisclosure.tsx']
     expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
-    expect(disclosure).toContain('const Chevron = divider ? ChevronDown : ChevronRight')
-    expect(disclosure).toContain("!folded && (divider ? 'rotate-180' : 'rotate-90')")
+    expect(disclosure).toContain('<ChevronDown aria-hidden="true"')
+    expect(disclosure).toContain("!folded && 'rotate-180'")
+    expect(disclosure).not.toContain('ChevronRight')
+    expect(navigation).toContain('<SidebarDisclosure title="Terminals"')
+    expect(navigation).toContain('if (!machines.size) return null')
   })
 
   it('keeps the sidebar footer icon-only, with shared targets and tooltips', () => {

@@ -27,6 +27,13 @@ uses the full sidebar layout.
 
 Read/unread results are not tracked by the current client.
 
+## Terminals
+
+- The desktop Terminals heading uses down to expand and up to collapse, matching the agents
+  disclosure. Keep the chevron at the end of the heading row.
+- Hide the entire section, including its heading and divider, when there are no open terminals
+  or discoverable tmux sessions. The icon rail has no terminal shortcut in that state either.
+
 ## Footer
 
 - Use one horizontal row of icons in the expanded sidebar and phone drawer: Usage (gauge),
