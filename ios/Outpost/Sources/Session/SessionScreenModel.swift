@@ -41,6 +41,7 @@ final class SessionScreenModel {
     private(set) var antigravityModes: [SessionMode]?
     private(set) var grokModes: [SessionMode]?
     private(set) var openCodeModes: [SessionMode]?
+    private(set) var piModes: [SessionMode]?
     private(set) var answering: Set<String> = []
     var error: String?
     var commit: CommitRef?
@@ -116,6 +117,7 @@ final class SessionScreenModel {
         case "antigravity": antigravityModes
         case "grok": grokModes
         case "opencode": openCodeModes
+        case "pi": piModes
         default: nil
         }
     }
@@ -192,6 +194,7 @@ final class SessionScreenModel {
             antigravityModes = info.host?.antigravity?.permissionModes
             grokModes = info.host?.grok?.permissionModes
             openCodeModes = info.host?.opencode?.permissionModes
+            piModes = info.host?.pi?.permissionModes
             attached = conn
             connection = .ready(scopes: Set(info.scopes))
             await view.attach(HostSessionSource(conn))

@@ -11,11 +11,11 @@ description: Update coding tools on a connected machine and check how the Outpos
 
 ## Update your coding tools
 
-Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Grok or OpenCode in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
+Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Grok, OpenCode or Pi in its software list. If the host detects a newer release, choose **Update to** beside the installed version. Updating software requires owner access to that host.
 
-The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update` or `opencode upgrade`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
+The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update`, `opencode upgrade` or `pi update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) or [Pi](/docs/pi/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
 
 ## Update a host from the app
 

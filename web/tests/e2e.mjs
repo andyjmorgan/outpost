@@ -55,13 +55,13 @@ git('commit', '-q', '-m', 'first')
 // A stand-in for the registry the machine asks for the newest version of each agent: a newer
 // Codex and Gemini releases are out, Claude Code is current.
 const registry = createHttp((req, res) => {
-  const versions = { '/opencode-ai/latest': '1.19.7', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
+  const versions = { '/opencode-ai/latest': '1.19.7', '/@earendil-works/pi-coding-agent/latest': '1.9.2', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
   const version = /^\/manifests\/(linux|darwin)_(amd64|arm64)(_musl)?\.json$/.test(req.url) ? '1.5.25' : versions[req.url]
   if (!version) return res.writeHead(404).end()
   res.end(JSON.stringify({ version }))
 }).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_OPENCODE_VERSION_FILE: join(home, 'opencode-version'), FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:${join(root, 'internal/host/harness/opencode/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_OPENCODE_VERSION_FILE: join(home, 'opencode-version'), FAKE_PI_VERSION_FILE: join(home, 'pi-version'), FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:${join(root, 'internal/host/harness/opencode/testdata/fakecli')}:${join(root, 'internal/host/harness/pi/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -207,18 +207,20 @@ for (const engine of engines) {
     continue
   }
   if (existsSync(env.FAKE_OPENCODE_VERSION_FILE)) unlinkSync(env.FAKE_OPENCODE_VERSION_FILE)
+  if (existsSync(env.FAKE_PI_VERSION_FILE)) unlinkSync(env.FAKE_PI_VERSION_FILE)
   if (existsSync(env.FAKE_AGY_VERSION_FILE)) unlinkSync(env.FAKE_AGY_VERSION_FILE)
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
-  const openCodeShots = async (name) => {
+  // A harness's screens in both themes, as <harness>-<name>-<theme>.
+  const harnessShots = async (harness, name) => {
     if (!shots) return
     const wasDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
     for (const theme of ['light', 'dark']) {
       await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
-      await shot(`opencode-${name}-${theme}`, { animations: 'disabled' })
+      await shot(`${harness}-${name}-${theme}`, { animations: 'disabled' })
     }
     await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), wasDark)
   }
@@ -1969,18 +1971,22 @@ for (const engine of engines) {
       await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
-    const setOpenCodeLab = async (on) => {
-      const toggle = page.getByRole('switch', { name: 'OpenCode', exact: true })
+    const setLab = async (feature, label, on) => {
+      const toggle = page.getByRole('switch', { name: label, exact: true })
       await toggle.waitFor()
       if (await toggle.isChecked() !== on) {
-        const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/features/options/opencode') && r.request().method() === 'PUT' && r.ok())
+        const saved = page.waitForResponse(r => r.url().endsWith(`/api/v1/features/options/${feature}`) && r.request().method() === 'PUT' && r.ok())
         await toggle.click()
         await saved
       }
     }
+    const setOpenCodeLab = (on) => setLab('opencode', 'OpenCode', on)
+    const setPiLab = (on) => setLab('pi', 'Pi', on)
     await account()
     await setOpenCodeLab(true)
     if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-opencode-labs.png`) })
+    await setPiLab(true)
+    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-pi-labs.png`) })
     await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
@@ -2152,12 +2158,22 @@ for (const engine of engines) {
     ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
     const openCodeUpdate = page.getByRole('button', { name: 'Update OpenCode' })
     await openCodeUpdate.waitFor()
-    await openCodeShots('machines')
+    await harnessShots('opencode', 'machines')
     await openCodeUpdate.click()
     await page.getByText('OpenCode updated to 1.19.7').waitFor()
     await page.reload()
     await page.getByTestId('version-opencode').filter({ hasText: '1.19.7' }).waitFor()
     ok('Machines updates OpenCode with its native updater and retains the new version', true)
+    const piUpdate = page.getByRole('button', { name: 'Update Pi', exact: true })
+    await piUpdate.waitFor()
+    ok('Machines shows the installed Pi and its newer release', await page.getByTestId('version-pi').innerText() === '1.9.1' && await piUpdate.innerText() === 'Update to 1.9.2')
+    await piUpdate.scrollIntoViewIfNeeded()
+    await harnessShots('pi', 'machines')
+    await piUpdate.click()
+    await page.getByText('Pi updated to 1.9.2').waitFor()
+    await page.reload()
+    await page.getByTestId('version-pi').filter({ hasText: '1.9.2' }).waitFor()
+    ok('Machines updates Pi with its native updater and retains the new version', true)
     const geminiVersion = page.getByTestId('version-antigravity')
     const geminiUpdate = page.getByRole('button', { name: 'Update Gemini' })
     await geminiUpdate.waitFor()
@@ -2993,11 +3009,11 @@ for (const engine of engines) {
     await chooseAgent(page, 'OpenCode')
     await permission.selectOption('ask')
     await page.getByLabel('First prompt').fill('Run pwd')
-    await openCodeShots('new-session')
+    await harnessShots('opencode', 'new-session')
     await createSession.click()
     const allowOnce = page.getByRole('button', { name: 'Allow once', exact: true })
     await allowOnce.waitFor()
-    await openCodeShots('approval')
+    await harnessShots('opencode', 'approval')
     await allowOnce.click()
     await page.getByText('done', { exact: true }).last().waitFor()
     await page.getByPlaceholder('Message OpenCode…').waitFor()
@@ -3010,7 +3026,7 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Job', { exact: true }).fill('Review proposed changes')
     await agentDialog.getByLabel('Standing prompt').fill('Review the assigned files.')
     await agentPerm.selectOption('plan')
-    await openCodeShots('agent')
+    await harnessShots('opencode', 'agent')
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
@@ -3026,6 +3042,48 @@ for (const engine of engines) {
     await agentMenu(page).click()
     await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
     ok('the picker hides an installed OpenCode when its switch is off', await page.getByRole('menuitemradio', { name: 'OpenCode' }).count() === 0)
+
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await chooseAgent(page, 'Pi')
+    await permission.selectOption('ask')
+    await page.getByLabel('First prompt').fill('bash Print two lines and fail')
+    await harnessShots('pi', 'new-session')
+    await createSession.click()
+    const piAllow = page.getByRole('button', { name: 'Allow', exact: true })
+    await piAllow.waitFor()
+    ok('a Pi command approval offers Allow, Deny and Deny and stop',
+      await page.getByRole('button', { name: 'Deny', exact: true }).isVisible() && await page.getByRole('button', { name: 'Deny and stop', exact: true }).isVisible())
+    await harnessShots('pi', 'approval')
+    await piAllow.click()
+    await page.getByText('The exit code is 3', { exact: false }).last().waitFor()
+    await page.getByPlaceholder('Message Pi…').waitFor()
+    await harnessShots('pi', 'reply')
+    ok('a mobile Pi session displays its approval and streams the completed reply', true)
+
+    await page.goto(base + '/agents')
+    await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
+    await agentDialog.getByRole('combobox', { name: 'Harness' }).selectOption('pi')
+    await agentDialog.getByLabel('Name', { exact: true }).fill('Pi reviewer')
+    await agentDialog.getByLabel('Job', { exact: true }).fill('Review proposed changes')
+    await agentDialog.getByLabel('Standing prompt').fill('Review the assigned files.')
+    await agentPerm.selectOption('plan')
+    await harnessShots('pi', 'agent')
+    await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
+    ok('the mobile agent editor saves a Pi agent in plan mode', true)
+    const existingPiAgent = page.url()
+
+    await page.goto(base + '/preferences')
+    await setPiLab(false)
+    await page.goto(existingPiAgent)
+    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
+    ok('an existing Pi agent stays accessible with the switch off', true)
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await agentMenu(page).click()
+    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
+    ok('the picker hides an installed Pi when its switch is off', await page.getByRole('menuitemradio', { name: 'Pi', exact: true }).count() === 0)
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

@@ -10,6 +10,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
     var sessions: [Session]
     var scopes = ["view", "steer", "files", "terminal", "admin"]
     var openCode: ToolVersion?
+    var pi: ToolVersion?
     var capabilities = ["agents.saveProfile", "agents.delete", "agents.getSchedule"]
     private var reason: CloseReason?
     private var closeWaiters: [CheckedContinuation<CloseReason, Never>] = []
@@ -27,7 +28,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
             return try encode(HostInfoResult(hostId: hostId, clientId: "c", scopes: scopes, host: HostHelloParams(
                 deviceId: "d", instanceId: "i", startedAt: "2026-12-01T00:00:00Z", hostname: "studio-\(hostId)",
                 os: "darwin", arch: "arm64", user: "dev", home: "/Users/dev", agentVersion: "dev", protocol: 1,
-                capabilities: capabilities, opencode: openCode)))
+                capabilities: capabilities, opencode: openCode, pi: pi)))
         case "sessions.watch":
             return try encode(SessionsWatchResult(sub: "w-\(hostId)", seq: 10, sessions: sessions))
         default:
@@ -124,6 +125,18 @@ struct ActivityStoreTests {
         await until { store.hosts.count == 2 }
         #expect(store.hosts.first { $0.hostId == "a" }?.openCodeModes == [.ask, .acceptEdits, .auto, .fullAccess])
         #expect(store.hosts.first { $0.hostId == "b" }?.openCodeModes == nil)
+    }
+
+    @Test func piModesFollowMachineInventory() async {
+        let installed = FakeMachine(hostId: "a", sessions: [])
+        installed.pi = ToolVersion(version: "1.9.1", permissionModes: [.ask, .acceptEdits, .auto, .fullAccess])
+        let old = FakeMachine(hostId: "b", sessions: [])
+        old.pi = ToolVersion(version: "")
+        let store = ActivityStore(backend: FakeBackend([installed, old]))
+        await store.load()
+        await until { store.hosts.count == 2 }
+        #expect(store.hosts.first { $0.hostId == "a" }?.piModes == [.ask, .acceptEdits, .auto, .fullAccess])
+        #expect(store.hosts.first { $0.hostId == "b" }?.piModes == nil)
     }
 
     @Test func liveRowsKeepTheirPlacesAsTheyWork() async {

@@ -50,7 +50,7 @@ struct DetailsSheet: View {
             DetailsBody(details: details, phase: phase, workspace: workspace, repositories: model.session?.repositories ?? [],
                         pullRequests: model.session?.pullRequests ?? [],
                         canSignIn: model.canSteer && model.session?.harness == "claude",
-                        configuredServerHarness: model.session.flatMap { ["antigravity", "grok", "opencode"].contains($0.harness.rawValue) ? Harness($0.harness.rawValue).displayName : nil },
+                        configuredServerHarness: model.session.flatMap { ["antigravity", "grok", "opencode", "pi"].contains($0.harness.rawValue) ? Harness($0.harness.rawValue).displayName : nil },
                         signIns: signIns, wake: { Task { await ask(ifRunning: false) } },
                         signIn: { name in Task { await signIn(name) } },
                         retry: { name in Task { await reconnect(name) } },

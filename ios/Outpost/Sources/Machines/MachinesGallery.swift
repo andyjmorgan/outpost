@@ -148,6 +148,7 @@ struct MachinesGallery: View {
         [SoftwareItem(kind: .claude, version: "2.1.300", latest: latest ? "2.1.310" : nil),
          SoftwareItem(kind: .codex, version: "0.172.0", latest: latest ? "0.173.0" : nil),
          SoftwareItem(kind: .opencode, version: "1.19.6", latest: latest ? "1.19.7" : nil),
+         SoftwareItem(kind: .pi, version: "1.9.1", latest: latest ? "1.9.2" : nil),
          SoftwareItem(kind: .agent, version: "v0.1.412")]
     }
 

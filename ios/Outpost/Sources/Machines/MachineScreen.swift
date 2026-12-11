@@ -245,6 +245,7 @@ struct MachineDetail: View {
         if let v = model.version("antigravity") { items.append(SoftwareItem(kind: .gemini, version: v, latest: model.newer["antigravity"])) }
         if app.grok, let v = model.version("grok") { items.append(SoftwareItem(kind: .grok, version: v, latest: model.newer["grok"])) }
         if app.transport.openCodeOn, let v = model.version("opencode") { items.append(SoftwareItem(kind: .opencode, version: v, latest: model.newer["opencode"])) }
+        if app.transport.piOn, let v = model.version("pi") { items.append(SoftwareItem(kind: .pi, version: v, latest: model.newer["pi"])) }
         if let v = model.info?.host?.agentVersion, !v.isEmpty { items.append(SoftwareItem(kind: .agent, version: v)) }
         return items
     }

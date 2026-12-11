@@ -97,6 +97,7 @@ Open **Preferences → Labs** to choose optional features for your account. Your
 Use the guide for the task you want to try:
 
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
+- [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [File actions](/docs/files/) to transfer, rename or delete files on a host
 - [Import sessions](/docs/import-sessions/) to continue a closed CLI conversation in Outpost
 

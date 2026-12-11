@@ -286,7 +286,7 @@ struct OPListEmpty<Action: View>: View {
 enum Harness: String, CaseIterable, Sendable {
     case claude, codex
     case gemini = "antigravity"
-    case grok, opencode
+    case grok, opencode, pi
 
     init(_ raw: String) { self = Harness(rawValue: raw) ?? .claude }
 
@@ -297,6 +297,7 @@ enum Harness: String, CaseIterable, Sendable {
         case .gemini: "Gemini"
         case .grok: "Grok"
         case .opencode: "OpenCode"
+        case .pi: "Pi"
         }
     }
 
@@ -309,6 +310,7 @@ enum Harness: String, CaseIterable, Sendable {
         case .gemini: "HarnessGemini"
         case .grok: "HarnessGrok"
         case .opencode: "HarnessOpenCode"
+        case .pi: "HarnessPi"
         }
     }
 }
