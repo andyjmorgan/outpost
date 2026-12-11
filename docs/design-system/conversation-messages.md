@@ -14,6 +14,24 @@ Only the exact wake envelope emitted by the host is hidden. Quoted, malformed an
 notification blocks keep their ordinary message rendering. The stored message and what the
 agent receives are unchanged.
 
+## A note from the agent
+
+Source: `web/src/session/operatorNote.ts` and `web/src/session/controls.tsx`. iOS uses
+`OperatorNoteView` in `ios/Outpost/Sources/Session/CanvasItems.swift`.
+
+A `notify_operator` tool call is drawn as the note, not as the call. It stands on its own rule,
+outside the folded run of steps. The stored item stays a tool call. The toast, the desktop
+notification and the phone are unchanged.
+
+The header is 12px medium. An info note has a bell in `faint-foreground` and says "Notified you".
+A steer note has a 6px warning dot and says "Needs you" in `warning`. While the call is still
+running the header says "Notifying you". When it fails, is blocked, is stopped or is refused,
+the header says "Not sent" in `danger`, and the tool's own error follows in 12px `danger`.
+
+The message is 13px with 20px line height, plain text, line breaks kept, links clickable on the
+web. "Notification queued." is not shown. A call with no message shows the header only. Kind
+left out is steer, as the tool itself treats it.
+
 ## Last seen
 
 Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers

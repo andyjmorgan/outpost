@@ -24,6 +24,7 @@ import {
   ImageIcon,
   Info,
   KeyRound,
+  Bell,
   Brain,
   ListChecks,
   LoaderCircle,
@@ -47,6 +48,7 @@ import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
+import { operatorNote, type OperatorNote } from './operatorNote'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { AgentIcon } from '../agents/AgentIcon'
@@ -648,6 +650,26 @@ function SenderIcon({ message, title, sender }: { message: AgentMessage; title: 
   return <AgentIcon name={title} iconUrl="" px={16} />
 }
 
+/** A notify_operator call as the note it sent: the message, on its own rule, never the JSON. */
+function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
+  const steer = note.kind === 'steer' && !note.failed && !note.running
+  const message = note.message.trim() ? note.message : ''
+  return (
+    <div data-shape="operator_note" data-status={item.status} data-kind={note.kind} className="ml-[5px] border-l border-border pl-3">
+      <div className={cn('flex items-center gap-2 text-xs font-medium', note.failed ? 'text-danger' : steer ? 'text-warning' : 'text-foreground')}>
+        {steer ? (
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+        ) : (
+          <Bell aria-hidden className={cn('size-3.5 shrink-0', note.failed ? 'text-danger' : 'text-faint-foreground')} />
+        )}
+        <span>{note.label}</span>
+      </div>
+      {message ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{message}</LinkedText></div> : null}
+      {note.reason ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-danger">{note.reason}</p> : null}
+    </div>
+  )
+}
+
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
@@ -789,6 +811,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       )
     }
     case 'tool': {
+      const note = operatorNote(item)
+      if (note) return <OperatorNoteRow item={item} note={note} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}
