@@ -22,6 +22,13 @@ describe('fileActions', () => {
 })
 
 describe('holdsSession', () => {
+  it('recognizes Windows sessions when the picker and host use different separators', () => {
+    const folders = ['C:\\Users\\me\\source\\app']
+    expect(holdsSession('C:\\Users\\me/source', folders)).toBe(true)
+    expect(holdsSession('C:/Users/me/source/app/', folders)).toBe(true)
+    expect(holdsSession('C:\\Users\\me\\source\\ap', folders)).toBe(false)
+    expect(holdsSession('C:\\Users\\me\\source\\app\\src', folders)).toBe(false)
+  })
   it('is the folder a session works in, or one holding it', () => {
     const folders = ['/home/a/work/app']
     expect(holdsSession('/home/a/work/app', folders)).toBe(true)

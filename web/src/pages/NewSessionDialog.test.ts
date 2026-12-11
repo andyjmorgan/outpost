@@ -9,6 +9,8 @@ describe('NewSessionDialog branch defaults', () => {
     expect(branch).toBe('outpost/session-8d50aa')
     expect(validBranch(branch)).toBe(true)
     expect(worktreePath('/home/u/repo/', branch)).toBe('/home/u/repo/.claude/worktrees/session-8d50aa')
+    expect(worktreePath('C:\\Users\\me\\repo\\', branch)).toBe('C:\\Users\\me\\repo\\.claude\\worktrees\\session-8d50aa')
+    expect(worktreePath('\\\\server\\share\\repo', branch)).toBe('\\\\server\\share\\repo\\.claude\\worktrees\\session-8d50aa')
   })
 })
 

@@ -5,7 +5,7 @@ import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
 import { Input, inputClassName } from "../ui/components/input";
 import { DirectoryTree } from "../fabric/DirectoryTree";
-import { parentPath, type DirEntry, type DirNode } from "../fabric/host";
+import { isAbsolutePath, isWithinPath, normalizePath, parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
 import { cn, tilde } from "../lib";
 import { FileView } from "../session/FileView";
@@ -137,18 +137,18 @@ export function FolderPanel({
     if (shown) reread.current();
   }, [shown]);
   const { dirs, load } = useHostFs(conn);
-  const [path, setPath] = useState(initial);
+  const [path, setPath] = useState(() => normalizePath(initial));
   // Browsing starts in the supplied folder; the picker keeps its wider view.
   const [base, setBase] = useState(() =>
     browsing
-      ? initial
-      : home && (initial === home || initial.startsWith(home + "/"))
-        ? home
+      ? normalizePath(initial)
+      : home && isWithinPath(initial, home)
+        ? normalizePath(home)
         : parentPath(initial),
   );
   // Dot-files are shown from the start: on a development machine they are half of what matters.
   const [showHidden, setShowHidden] = useState(true);
-  const chosen = path.trim();
+  const chosen = normalizePath(path.trim());
   const parent = parentPath(base);
   const ops = useFileActions({
     conn,
@@ -157,7 +157,7 @@ export function FolderPanel({
     sessionFolders,
     reload: (dir) => load(dir, true),
     onGone: (gone, to) => {
-      const inside = (p: string) => p === gone || p.startsWith(gone + "/");
+      const inside = (p: string) => isWithinPath(p, gone);
       setFile((f) => (f && inside(f.path) ? null : f));
       if (inside(chosen)) setPath(to ?? parentPath(gone));
       if (inside(base)) setBase(to ?? parentPath(gone));
@@ -165,8 +165,7 @@ export function FolderPanel({
   });
   const jump = (to: string) => {
     setPath(to);
-    if (!(to === base || to.startsWith(base.replace(/\/+$/, "") + "/")))
-      setBase(to);
+    if (!isWithinPath(to.trim(), base)) setBase(normalizePath(to.trim()));
   };
   const body = (
     <>
@@ -198,7 +197,7 @@ export function FolderPanel({
                 size="icon"
                 aria-label="Home folder"
                 title="Home folder"
-                onClick={() => (setBase(home || "/"), setPath(home || "/"))}
+                onClick={() => (setBase(normalizePath(home || "/")), setPath(normalizePath(home || "/")))}
               >
                 <Home />
               </Button>
@@ -331,7 +330,7 @@ export function FolderPanel({
                 </Button>
                 <Button aria-label="Use this folder"
                   variant="primary"
-                  disabled={!chosen.startsWith("/")}
+                  disabled={!isAbsolutePath(chosen)}
                   onClick={() => onChoose(chosen)}
                 >
                   Choose

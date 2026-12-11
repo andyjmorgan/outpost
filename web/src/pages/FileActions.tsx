@@ -9,7 +9,7 @@ import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Callout } from '../components/Callout'
-import { joinPath, parentPath } from '../fabric/host'
+import { baseName, isAbsolutePath, isWithinPath, joinPath, parentPath } from '../fabric/host'
 import type { HostConnection } from '../outpost/connection'
 import { MAX_TRANSFER, pullFile, pushFile, saveBytes } from '../outpost/fileTransfer'
 import { cn } from '../lib'
@@ -41,14 +41,11 @@ export function fileActions(on: boolean, scopes: readonly string[] | undefined, 
 
 /** Whether removing or renaming path would pull a session's folder out from under it. */
 export function holdsSession(path: string, folders: readonly string[]): boolean {
-  const p = path.replace(/\/+$/, '')
-  return folders.some((f) => f === p || f.startsWith(p + '/'))
+  return folders.some((f) => isWithinPath(f, path))
 }
 
 // The file browser can be a side sheet (z-[60]): its menus and dialogs go over it.
 const OVER_SHEET = 'z-[70]'
-
-const baseName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path
 
 /** The ⋯ at the end of a row in the file tree. */
 function RowMenu({ name, isDir, actions, onRename, onDelete, onDownload }: {
@@ -180,7 +177,7 @@ export function useFileActions({ conn, actions, folder, sessionFolders = [], rel
 
   /** Uploads files into the folder one at a time, asking before replacing a file of the same name. */
   const upload = (files: File[], into = folder) => {
-    if (!actions?.upload || !into.startsWith('/')) return
+    if (!actions?.upload || !isAbsolutePath(into)) return
     for (const file of files) {
       queue.current = queue.current.then(async () => {
         const path = joinPath(into, file.name)
