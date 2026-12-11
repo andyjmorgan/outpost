@@ -299,6 +299,12 @@ struct UserMessageView: View {
     var body: some View {
         if let agent = AgentMessage.parse(item.text("text") ?? "") {
             agentRow(agent)
+        } else if let wake = WakeMessage.parse(item.text("text") ?? "") {
+            incomingRow(text: wake.body, spoken: "Wake from Outpost: \(wake.body)") {
+                OPIcon.clock3.view(size: 16).foregroundStyle(c.mutedForeground).accessibilityHidden(true)
+                Text("Outpost").opFont(.footnoteMedium).foregroundStyle(c.foreground)
+                Text("Wake").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
         } else {
             personRow
         }
@@ -306,27 +312,33 @@ struct UserMessageView: View {
 
     /// A session_send block on the incoming side, named so it is not the person.
     @ViewBuilder private func agentRow(_ agent: AgentMessage) -> some View {
+        incomingRow(text: agent.body, spoken: "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)") {
+            AgentSenderMark(agent: agent)
+            Text(agent.title).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+            if agent.mcp, let from = agent.from, !from.isEmpty {
+                Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
+            if !agent.mcp, let machine = agent.machine, !machine.isEmpty {
+                Text(verbatim: machine)
+                    .opFont(.mono)
+                    .foregroundStyle(c.mutedForeground)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
+        }
+    }
+
+    /// Agent messages and Outpost wakes share their layout and message actions.
+    @ViewBuilder private func incomingRow<Header: View>(text: String, spoken: String, @ViewBuilder header: () -> Header) -> some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
-        let spoken = "Message from \(agent.title)\(agent.reply ? ", reply" : ""): \(agent.body)"
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    AgentSenderMark(agent: agent)
-                    Text(agent.title).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
-                    if agent.mcp, let from = agent.from, !from.isEmpty {
-                        Text("MCP").opFont(.footnote).foregroundStyle(c.mutedForeground)
-                    }
-                    if !agent.mcp, let machine = agent.machine, !machine.isEmpty {
-                        Text(verbatim: machine)
-                            .opFont(.mono)
-                            .foregroundStyle(c.mutedForeground)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    if agent.reply { OPStatusPill(tone: .info, label: "Reply") }
+                    header()
                 }
-                if !agent.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text(verbatim: agent.body)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(verbatim: text)
                         .opFont(.prose)
                         .foregroundStyle(c.foreground)
                         .textSelection(.enabled)
@@ -350,14 +362,14 @@ struct UserMessageView: View {
                     .menuActionDismissBehavior(.automatic)
                     .accessibilityLabel("Queued message actions")
                 }
-                MessageMeta(item: item, model: model, copyText: agent.body)
+                MessageMeta(item: item, model: model, copyText: text)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .contextMenu {
             if canManageQueued { queuedActions }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = agent.body }
-            ShareLink(item: agent.body)
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            ShareLink(item: text)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(queued ? "Queued \(spoken)" : spoken)
@@ -2019,7 +2031,7 @@ struct MessageMeta: View {
     let item: SessionItem
     let model: SessionScreenModel
     var onFork: (() -> Void)?
-    /// When set, Copy uses this text. An agent-message row copies the body, not the tags.
+    /// When set, Copy uses this text. Agent messages and wakes copy the body, not the envelope.
     var copyText: String? = nil
     @State private var copied = false
     @Environment(\.op) private var c

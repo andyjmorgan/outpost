@@ -49,6 +49,10 @@ struct CanvasGallery: View {
                     MessageMeta(item: Self.items[2], model: model, onFork: { forking = true })
                     GalleryLabel("message meta · your message")
                     HStack { Spacer(); MessageMeta(item: Self.items[0], model: model) }
+                    GalleryLabel("message · Outpost wake")
+                    UserMessageView(item: Self.item(400, "user_message", ["text": "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\nCheck the release build and report the result.", "intent": "turn"]), model: model)
+                    GalleryLabel("message · Outpost wake, standard reminder")
+                    UserMessageView(item: Self.item(401, "user_message", ["text": "<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\nScheduled wake from Outpost. Check the latest assignment and any newer instructions in this chat. Continue only if there is work remaining.", "intent": "turn"]), model: model)
                     ForEach(Self.pending, id: \.id) { request in
                         GalleryLabel("request · \(request.kind)")
                         RequestCard(request: request, model: model, pinned: false, preview: true)

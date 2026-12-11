@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import type { Item } from '../outpost/sessions'
+import type { Item, Turn } from '../outpost/sessions'
 import { Conversation } from './Conversation'
 import { SenderMarks, type SenderMark } from './senders'
 
@@ -93,6 +93,37 @@ it('draws the sending session’s own icon', () => {
   expect(html).toContain('src="https://example.com/devops.svg"')
   expect(html).toContain('src="/harness/openai.svg"')
   expect(html).toContain('>N</span>')
+})
+
+it('renders a wake with its reminder and queued actions, without the host envelope', () => {
+  const wake: Item = {
+    id: 'wake', type: 'user_message', turnId: 'turn', parentItemId: null, status: 'completed',
+    startedAt: '2026-12-11T12:00:00Z',
+    body: {
+      text: '<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\nCheck https://example.com/build\nReport the result.',
+      intent: 'queued',
+    },
+  }
+  const turn: Turn = {
+    id: 'turn', sessionId: 'session', ordinal: 1, status: 'queued', trigger: 'user',
+    startedAt: '2026-12-11T12:00:00Z', endedAt: null, failure: null, usage: null,
+  }
+  const html = renderToStaticMarkup(
+    <Conversation items={[wake]} turns={new Map([['turn', turn]])} requests={new Map()} canSteer
+      onAnswer={() => {}} onQueued={() => {}} />,
+  )
+  expect(html).toContain('data-outpost-wake')
+  expect(html).not.toContain('data-agent-message')
+  expect(html).toContain('>Outpost<')
+  expect(html).toContain('>Wake<')
+  expect(html).toContain('href="https://example.com/build"')
+  expect(html).toContain('Report the result.')
+  expect(html).toContain('Queued')
+  expect(html).toContain('Queued message actions')
+  expect(html).toContain('Copy the message')
+  expect(html).toContain('dateTime="2026-12-11T12:00:00Z"')
+  expect(html).not.toContain('outpost-notification')
+  expect(html).not.toContain('This is a wake up call')
 })
 
 it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {

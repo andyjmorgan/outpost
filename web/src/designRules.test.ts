@@ -15,6 +15,15 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
+    const controls = sources['./session/controls.tsx']
+    expect(controls).toContain('if (agent || wake)')
+    expect(controls).toContain('data-outpost-wake={wake ? true : undefined}')
+    expect(controls).toContain('<Clock3 aria-hidden="true" className="size-4 shrink-0" />')
+    expect(controls).toContain("wake ? 'Outpost'")
+    expect(controls).toContain('<span className="shrink-0">Wake</span>')
+  })
+
   it('names the compact machine update action and confirms the restart', () => {
     const software = sources['./machine/Software.tsx']
     expect(software).toContain('aria-label="Update Outpost"')
