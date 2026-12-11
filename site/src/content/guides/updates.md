@@ -17,9 +17,17 @@ The selected machine runs the CLI’s own updater (`claude update`, `codex updat
 
 If Gemini, Grok or OpenCode is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
 
-## How automatic host updates work
+## Update a host from the app
 
-To update immediately, open **Machines**, select an online machine and choose **Update** beside **Outpost agent**. Confirm to install the release offered to that machine and restart it now, even while sessions are busy. Running work is interrupted, and pending approvals, plans and forms are lost. The page reports when no newer release is offered or an update fails. This requires owner access and a host that supports remote updates; older hosts need one update by hand first.
+Open **Machines**, select an online machine and choose **Update** beside **Outpost agent**. This updates the background host service on that machine. Your [desktop app updates separately](/docs/desktop/#update-the-app).
+
+Confirming installs the release offered to that machine and restarts it immediately, even while sessions are busy. Running work is interrupted, and pending approvals, plans and forms are lost. Finish that work first if you need to preserve it.
+
+The page reports when no newer release is offered or an update fails. If the connection drops before you get a result, check the installed version when the machine reconnects before trying again.
+
+This needs owner access, host v0.1.510 or later and a supporting web, desktop or iOS client. Older hosts need one [update by hand](#update-or-roll-back-by-hand) before this action appears. Release targets and machine pins still apply.
+
+## How automatic host updates work
 
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
 

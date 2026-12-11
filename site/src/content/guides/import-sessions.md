@@ -6,22 +6,23 @@ order: 4.7
 description: Import a closed Claude Code, Codex, Gemini or Grok conversation from a host and continue it in Outpost.
 ---
 
-Bring a conversation you started in a terminal into Outpost, then follow it from your browser or desktop app. The coding tool and project stay on the original host.
+Bring a terminal conversation into Outpost and continue it from another device. The coding tool and project stay on the original host.
 
-For example, finish a Codex turn in your workstation’s terminal and close that CLI session. Import it to continue from another device.
+For example, close a Codex conversation on your workstation. Import it from your phone to continue the work.
 
 ## Choose a closed conversation
 
 Close the CLI conversation on its host before importing it.
 
-1. In the web console or desktop app, open **Preferences → Labs** and turn on **Import sessions**.
-2. Under **Machines**, open the host where the CLI conversation took place and choose **Import**.
-3. Choose the coding tool under **Harness**. Search by title, or paste its native conversation ID.
-4. Select a conversation and check its working folder. Choose **Import** to continue it in Outpost.
+1. Open **Preferences → Labs** and turn on **Import sessions**.
+2. Under **Machines**, open the host where the CLI conversation took place.
+3. On web or desktop, choose **Import**. On a supporting iOS build, open the machine’s three-dot menu and choose **Import Session…**.
+4. Choose the coding tool under **Harness** on web or desktop, or **Agent** on iOS. Search by title, or paste its native conversation ID.
+5. Select a conversation and check its working folder. Choose **Import** to continue it in Outpost.
 
 Import supports Claude Code, Codex, Gemini through Antigravity CLI, and Grok. Gemini imports need a Mac or Linux host; they are unavailable on Windows hosts. OpenCode has no importer yet.
 
-You need steering access, host v0.1.507 or later, and a supporting web or desktop client. Native iOS does not yet offer the import dialog.
+You need steering access, host v0.1.507 or later, and a supporting web, desktop or native iOS client. If the import action is missing, check the Labs option and your [host and app versions](/docs/updates/). Updating the host alone does not update the iOS app.
 
 Outpost lists conversations from the host user’s CLI history. It hides those it can detect as still open elsewhere, and excludes sessions already managed by Outpost. On Windows, an open Codex or Grok conversation can still appear; close it in the CLI first.
 
