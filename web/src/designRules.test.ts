@@ -23,6 +23,17 @@ describe('design rules', () => {
     expect(marker).not.toContain('accent')
   })
 
+  it('heads sidebar Activity groups in sentence case with a down-to-expand chevron at the end, sharing the page folds', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    const groups = navigation.slice(navigation.indexOf('data-sidebar-groups'), navigation.indexOf('</section>', navigation.indexOf('data-sidebar-group=')))
+    expect(groups).toContain('text-[11px] font-medium text-muted-foreground')
+    expect(groups).not.toContain('uppercase')
+    expect(groups).toContain("<ChevronDown aria-hidden=\"true\" className={cn('size-3 shrink-0'")
+    expect(groups).toContain("open && 'rotate-180'")
+    expect(groups).not.toContain('ChevronRight')
+    expect(groups).toContain('setActivityFolded(')
+  })
+
   it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
     const navigation = sources['./components/AppLayout.tsx']
     expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))

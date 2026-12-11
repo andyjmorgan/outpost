@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { Activity, ChevronDown, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -24,6 +24,10 @@ import { sessionState } from '../session/SessionRow'
 import { NeedsYou } from '../session/NeedsYou'
 import { NewSessionButton } from '../pages/NewSessionDialog'
 import { SignInWait } from './SignInWait'
+import { useFeature } from '../features'
+import { useGroups } from '../session/groups'
+import { groupRollup, sidebarSections } from '../session/activityGroups'
+import { setActivityFolded, useActivityFolded, useActivityGroupBy } from '../session/activityLayout'
 
 
 const ROW = 'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-elevated/50 aria-[current=page]:bg-elevated'
@@ -51,6 +55,50 @@ function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: Act
       {rows.map((r) => (
         <SessionLink key={rowKey(r)} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
+    </div>
+  )
+}
+
+/**
+ * The sessions under Activity. While Activity is grouped by the person's groups (the Labs switch
+ * on), they are grouped here too: sessions in no group first, then each group with something
+ * open, under a heading that folds. Folds are the page's, so a group folds in both places. The
+ * icon rail shows them flat.
+ */
+function ActivitySessions({ rows, rail, collapsed, limit, onOpen }: { rows: ActivityRow[]; rail: boolean; collapsed: boolean; limit?: number; onOpen: () => void }) {
+  const groupsOn = useFeature('activity_groups')
+  const groupBy = useActivityGroupBy()
+  const byGroups = groupsOn && groupBy === 'groups'
+  const { groups, members, loaded } = useGroups(byGroups)
+  const folded = useActivityFolded()
+  if (!byGroups || !loaded || rail) return <CurrentSessions rows={limit === undefined ? rows : rows.slice(0, limit)} collapsed={collapsed} onOpen={onOpen} />
+  const isFolded = (id: string, byDefault = false) => folded[id] ?? byDefault
+  const sections = sidebarSections(rows, groups, members, (s) => isFolded(s.id, s.foldedByDefault), limit)
+  return (
+    <div data-sidebar-groups className="space-y-px">
+      {sections.map((s) => {
+        if (!s.group) return <CurrentSessions key={s.id} rows={s.rows} collapsed={collapsed} onOpen={onOpen} />
+        const open = !isFolded(s.id, s.foldedByDefault)
+        const waiting = groupRollup(s.rows).waiting
+        return (
+          <section key={s.id} aria-label={s.label} data-sidebar-group={s.id}>
+            <button type="button" aria-expanded={open} onClick={() => setActivityFolded(s.id, open, !!s.foldedByDefault)}
+              className="mt-1.5 flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] font-medium text-muted-foreground hover:bg-elevated hover:text-foreground max-md:min-h-11">
+              <span className="truncate">{s.label}</span>
+              <span className="font-mono text-faint-foreground">{s.rows.length}</span>
+              {!open && waiting > 0 && (
+                <span data-group-waiting className="ml-auto flex shrink-0 items-center gap-1 text-warning">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+                  {waiting}<span className="sr-only"> waiting</span>
+                </span>
+              )}
+              {/* Down to open, up to fold, as the sidebar's other disclosures. */}
+              <ChevronDown aria-hidden="true" className={cn('size-3 shrink-0', !(!open && waiting > 0) && 'ml-auto', open && 'rotate-180')} />
+            </button>
+            {open && <CurrentSessions rows={s.rows} collapsed={collapsed} onOpen={onOpen} />}
+          </section>
+        )
+      })}
     </div>
   )
 }
@@ -136,7 +184,7 @@ export function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: 
           {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
         </div>
         <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <CurrentSessions rows={desktop ? sessions : sessions.slice(0, 10)} collapsed={collapsed} onOpen={onOpen} />
+          <ActivitySessions rows={sessions} rail={rail} collapsed={collapsed} limit={desktop ? undefined : 10} onOpen={onOpen} />
         </div>
       </div>
     </nav>

@@ -27,6 +27,18 @@ uses the full sidebar layout.
 
 Read/unread results are not tracked by the current client.
 
+## Activity groups
+
+- With Activity groups on in Labs and Activity grouped by Groups, the sidebar's Activity list
+  follows the page: sessions in no group first, then each group with something open, in the
+  page's order. A group with nothing open, and Complete, stay on the page only.
+- A group heading is a 28px row (44px on a phone) in 11px sentence case, medium weight and
+  `muted-foreground`: the name, its count in mono `faint-foreground`, and a chevron at the end
+  of the row that points down to expand and up to collapse, as Agents does.
+- Folding is shared with the page. A folded group with sessions waiting shows a `warning` dot
+  and the count before the chevron.
+- The icon rail and Group by Status keep the flat list.
+
 ## Terminals
 
 - The desktop Terminals heading is pinned above the footer and the list grows upward. Its

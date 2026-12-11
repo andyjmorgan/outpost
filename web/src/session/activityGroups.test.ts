@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ActivityRow } from './activity'
-import { groupRollup, groupSections, statusSections } from './activityGroups'
+import { groupRollup, groupSections, sidebarSections, statusSections } from './activityGroups'
 import type { Group } from './groups'
 
 const row = (id: string, status: string, updatedAt: string, extra: Record<string, unknown> = {}) =>
@@ -61,5 +61,24 @@ describe('group roll-up', () => {
       row('b', 'waiting', '2026-12-01T11:00:00Z', { pendingRequest: { id: 'r', kind: 'approval' } }),
     ]
     expect(groupRollup(rows)).toEqual({ openPRs: 1, lastActive: '2026-12-01T11:00:00Z', waiting: 1 })
+  })
+})
+
+describe('sidebar sections', () => {
+  const a = group('grp_1', 'A'), b = group('grp_2', 'B'), empty = group('grp_3', 'Empty')
+  const rows = [row('x', 'running', '5'), row('y', 'idle', '4'), row('z', 'idle', '3'), row('w', 'idle', '2'), row('done', 'idle', '1', { archivedAt: 'later' })]
+  const members = { 'h/y': 'grp_1', 'h/z': 'grp_2', 'h/w': 'grp_2', 'h/done': 'grp_3' }
+
+  it('leaves out Complete and groups with nothing open', () => {
+    expect(sidebarSections(rows, [a, b, empty], members, () => false).map((s) => [s.id, ids(s.rows)])).toEqual([
+      ['ungrouped', ['x']], ['grp_1', ['y']], ['grp_2', ['z', 'w']],
+    ])
+  })
+
+  it('limits the rows across open sections, keeping folded groups', () => {
+    const folded = (s: { id: string }) => s.id === 'grp_1'
+    expect(sidebarSections(rows, [a, b], members, folded, 2).map((s) => [s.id, ids(s.rows)])).toEqual([
+      ['ungrouped', ['x']], ['grp_1', ['y']], ['grp_2', ['z']],
+    ])
   })
 })
