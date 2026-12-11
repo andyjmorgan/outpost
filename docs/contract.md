@@ -1121,6 +1121,21 @@ talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, 
 name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
 
+`host.hello` never carries the machine's name, but the server still has it: the agent sends it
+once at enrolment (`name` in `POST /api/v1/devices/enrol`, the hostname unless set otherwise at
+`outpost-host enrol`), and a rename in an app sends the name the owner chose
+(`PATCH /api/v1/devices/{id}`). The relay gives both to the owner's clients and machines.
+
+What the server keeps in PostgreSQL for an account: its machines (id, OS, architecture, agent
+version, both names, Noise public key, level and connection state), its GitHub link (login,
+tokens, scope), its registered app installations (APNs device token and which alerts),
+preferences, wake timers, shared shape outlines and short-lived tickets, leases and seen
+alerts. Machine names, the GitHub login and tokens, APNs device tokens and each relay
+process's mesh token are sealed at rest with `OUTPOST_DATA_KEY` (AES-256-GCM, bound to their
+column and row); a device token is found by a keyed hash derived from the same key. A dump of
+the database without the key shows none of them. The server itself opens them to serve
+them, so this protects backups and the database's disk, not a compromised server.
+
 With Apple push enabled and an app installation registered, the relay includes
 `pushEnabled: true` in the account's host heartbeat replies. The host watches for new
 attention events from that point. An absent or false value stops the watch. Each signal

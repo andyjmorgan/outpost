@@ -45,6 +45,15 @@ var openVersions = func(ctx context.Context) (versionStore, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("database: %w", err)
 	}
+	// Machine names are sealed: finding one by name needs the server's key.
+	var sealer *server.Sealer
+	if key := os.Getenv("OUTPOST_DATA_KEY"); key != "" {
+		if sealer, err = server.NewSealer(key); err != nil {
+			p.Close()
+			return nil, nil, fmt.Errorf("OUTPOST_DATA_KEY: %w", err)
+		}
+	}
+	p.ReadWith(sealer)
 	return p, p.Close, nil
 }
 

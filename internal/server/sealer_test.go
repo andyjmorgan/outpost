@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"strings"
@@ -150,5 +152,23 @@ func TestPostgresSealsGitHubTokensAtRest(t *testing.T) {
 	}
 	if revoked != "bob-token" {
 		t.Fatalf("revoked %q", revoked)
+	}
+}
+
+func TestSealerLookupIsKeyedAndStable(t *testing.T) {
+	s := testSealer(t)
+	a := s.Lookup("token", pushLookupContext)
+	if len(a) != 32 || !bytes.Equal(a, s.Lookup("token", pushLookupContext)) {
+		t.Fatalf("not a stable 32-byte hash: %x", a)
+	}
+	if bytes.Equal(a, s.Lookup("token", "elsewhere")) || bytes.Equal(a, testSealer(t).Lookup("token", pushLookupContext)) {
+		t.Fatal("the hash does not depend on its place and key")
+	}
+	if sum := sha256.Sum256([]byte("token")); bytes.Equal(a, sum[:]) {
+		t.Fatal("a bare hash")
+	}
+	var none *Sealer
+	if none.Lookup("token", pushLookupContext) != nil {
+		t.Fatal("a hash without a key")
 	}
 }

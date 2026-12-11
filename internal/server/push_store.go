@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log"
 	"slices"
 	"time"
 
@@ -88,10 +89,20 @@ func (p *PostgresStore) registerPush(ctx context.Context, r pushRegistration) er
 		if _, err := tx.Exec(ctx, "DELETE FROM push_installations WHERE owner=$1 AND installation=$2", r.Owner, r.Installation); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO push_installations(owner,installation,topic,environment,token,kinds,registered_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(topic,environment,token) DO UPDATE SET
-			owner=excluded.owner, installation=excluded.installation, kinds=excluded.kinds, registered_at=excluded.registered_at`,
-			r.Owner, r.Installation, r.Topic, r.Environment, r.Token, r.Kinds, r.RegisteredAt)
+		// The token may be sealed, so it is found by its keyed hash, or as itself in a row
+		// stored before sealing.
+		hash := p.sealer.Lookup(r.Token, pushLookupContext)
+		if _, err := tx.Exec(ctx, "DELETE FROM push_installations WHERE topic=$1 AND environment=$2 AND (token=$3 OR token_hash=$4)",
+			r.Topic, r.Environment, r.Token, hash); err != nil {
+			return err
+		}
+		token, err := p.sealNew(r.Token, pushTokenContext(r.Owner, r.Installation))
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO push_installations(owner,installation,topic,environment,token,kinds,registered_at,token_hash)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			r.Owner, r.Installation, r.Topic, r.Environment, token, r.Kinds, r.RegisteredAt, hash)
 		return err
 	})
 }
@@ -113,11 +124,27 @@ func (p *PostgresStore) pushTargets(ctx context.Context, owner, topic, kind stri
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[pushRegistration])
+	regs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pushRegistration])
+	if err != nil {
+		return nil, err
+	}
+	out := regs[:0]
+	for _, r := range regs {
+		token, err := p.sealer.Open(r.Token, pushTokenContext(r.Owner, r.Installation))
+		if err != nil {
+			// Left in place: a token that does not open with this key is not sent to Apple.
+			log.Printf("push: a registered device token: %v", err)
+			continue
+		}
+		r.Token = token
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 func (p *PostgresStore) expirePush(ctx context.Context, r pushRegistration) error {
 	_, err := p.pool.Exec(ctx, `DELETE FROM push_installations WHERE owner=$1 AND installation=$2
-		AND token=$3 AND registered_at=$4`, r.Owner, r.Installation, r.Token, r.RegisteredAt)
+		AND (token=$3 OR token_hash=$5) AND registered_at=$4`, r.Owner, r.Installation, r.Token, r.RegisteredAt,
+		p.sealer.Lookup(r.Token, pushLookupContext))
 	return err
 }
