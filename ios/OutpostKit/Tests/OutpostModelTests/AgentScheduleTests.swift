@@ -29,6 +29,14 @@ struct AgentScheduleTests {
         #expect(try Schedules.change(draft, saved: saved, timeZone: dublin) == .cancel)
     }
 
+    @Test func compactAfterAloneIsAChange() throws {
+        let saved = AgentSchedule.daily(time: "09:00", zone: "Europe/Dublin")
+        var draft = ScheduleDraft(saved: saved, compactAfter: true, timeZone: dublin)
+        #expect(try Schedules.change(draft, saved: saved, savedCompact: true, timeZone: dublin) == .unchanged)
+        draft.compactAfter = false
+        #expect(try Schedules.change(draft, saved: saved, savedCompact: true, timeZone: dublin) == .set(.daily(time: "09:00", zone: "Europe/Dublin", task: "")))
+    }
+
     @Test func aOneTimeScheduleFromAnOlderMachineShowsAsOffAndIsLeftAlone() throws {
         let legacy = AgentSchedule(AgentScheduleSpec(kind: "once", at: "2099-10-25T01:30:00Z"))
         #expect(legacy == nil)
