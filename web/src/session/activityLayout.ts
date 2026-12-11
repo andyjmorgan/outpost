@@ -1,5 +1,5 @@
-// How Activity is laid out on this device: grouped by status or by the person's groups, and which
-// sections are folded. Kept in local storage only, never in the account's preferences
+// How Activity is laid out on this device: rows or cards, grouped by status or by the person's
+// groups, and which sections are folded. Kept in local storage only, never in the account's preferences
 // (docs/contract.md, section 10a), and shared between this browser's tabs. A section is keyed by
 // its id: a status (`active`, `idle`, `complete`) or a group's `grp_` id, never by a name.
 
@@ -8,7 +8,11 @@ import { useSyncExternalStore } from 'react'
 export const GROUP_BYS = ['status', 'groups'] as const
 export type GroupBy = (typeof GROUP_BYS)[number]
 
+export const VIEWS = ['rows', 'cards'] as const
+export type View = (typeof VIEWS)[number]
+
 const GROUP_BY = 'outpost.activityGroupBy'
+const VIEW = 'outpost.activityView'
 const FOLDED = 'outpost.activityFolded'
 
 type Folded = Readonly<Record<string, boolean>>
@@ -16,6 +20,7 @@ const EMPTY: Folded = {}
 const listeners = new Set<() => void>()
 let folded: Folded | null = null
 let groupBy: GroupBy | null = null
+let view: View | null = null
 
 function readFolded(): Folded {
   if (folded) return folded
@@ -42,15 +47,28 @@ function readGroupBy(): GroupBy {
   return groupBy
 }
 
+function readView(): View {
+  if (view) return view
+  let stored: string | null = null
+  try {
+    stored = localStorage.getItem(VIEW)
+  } catch {
+    // Storage is off: rows, as before.
+  }
+  view = (VIEWS as readonly string[]).includes(stored ?? '') ? (stored as View) : 'rows'
+  return view
+}
+
 function changed() {
   listeners.forEach((fn) => fn())
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key !== FOLDED && e.key !== GROUP_BY && e.key !== null) return
+    if (e.key !== FOLDED && e.key !== GROUP_BY && e.key !== VIEW && e.key !== null) return
     folded = null
     groupBy = null
+    view = null
     changed()
   })
 }
@@ -66,6 +84,12 @@ function write(key: string, value: string) {
 export function setActivityGroupBy(by: GroupBy) {
   groupBy = by
   write(GROUP_BY, by)
+  changed()
+}
+
+export function setActivityView(next: View) {
+  view = next
+  write(VIEW, next)
   changed()
 }
 
@@ -90,4 +114,8 @@ export function useActivityGroupBy(): GroupBy {
 
 export function useActivityFolded(): Folded {
   return useSyncExternalStore(subscribe, readFolded, () => EMPTY)
+}
+
+export function useActivityView(): View {
+  return useSyncExternalStore(subscribe, readView, () => 'rows' as View)
 }
