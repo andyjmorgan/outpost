@@ -106,7 +106,7 @@ struct NavigationContent: View {
                     SidebarTerminals(app: app, navigation: navigation, rail: rail)
                 }
 
-                footer
+                if inDrawer { drawerBar } else { footer }
             }
         }
         .onChange(of: navigation.openSession?.sessionId, initial: true) {
@@ -190,18 +190,75 @@ struct NavigationContent: View {
         return used.contains(.danger) ? .danger : used.contains(.warning) ? .warning : .normal
     }
 
+    /// The phone drawer's foot, as the system draws a toolbar: Usage, Triggers, Machines and Preferences grouped on the left, a new session on the right.
+    private var drawerBar: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button(action: openUsage) {
+                    OPIcon.gauge.view(size: OPSize.icon)
+                        .overlay(alignment: .topTrailing) { usageWarning }
+                        .foregroundStyle(c.mutedForeground)
+                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Usage")
+                .accessibilityValue(usageValue)
+                ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
+                    let active = navigation.selection == destination && litSession == nil && !terminalShown
+                    Button { go(destination) } label: {
+                        destination.icon.view(size: OPSize.icon)
+                            .overlay(alignment: .topTrailing) { if destination == .machines, machineDown { downDot } }
+                            .foregroundStyle(active ? c.foreground : c.mutedForeground)
+                            .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(destination.title)
+                    .accessibilityValue(destination == .machines && machineDown ? "A machine is offline" : "")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 4)
+            .drawerGlass(Capsule())
+            Spacer(minLength: 8)
+            if (app.activity.machines?.online ?? 0) > 0 {
+                Button {
+                    close()
+                    navigation.newSession = NewSessionModel(app: app)
+                } label: {
+                    OPIcon.plus.view(size: OPSize.icon).foregroundStyle(c.foreground)
+                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .drawerGlass(Circle())
+                .accessibilityLabel("New session")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+    }
+
+    @ViewBuilder private var usageWarning: some View {
+        if usageLevel != .normal {
+            OPIcon.alertTriangle.view(size: 8)
+                .foregroundStyle(usageLevel == .danger ? c.danger : c.warning)
+                .offset(x: 6, y: -5)
+        }
+    }
+
+    private var usageValue: String {
+        usageLevel == .danger ? "A limit is at 90% or more" : usageLevel == .warning ? "A limit is at 75% or more" : ""
+    }
+
     /// One row of icons: Usage, Triggers, Machines, Preferences, then the collapse control. The rail keeps only Expand.
     private var footer: some View {
         HStack(spacing: 0) {
             if !rail {
-                footerIcon(.gauge, label: "Usage", active: false, action: openUsage) {
-                    if usageLevel != .normal {
-                        OPIcon.alertTriangle.view(size: 8)
-                            .foregroundStyle(usageLevel == .danger ? c.danger : c.warning)
-                            .offset(x: 6, y: -5)
-                    }
-                }
-                .accessibilityValue(usageLevel == .danger ? "A limit is at 90% or more" : usageLevel == .warning ? "A limit is at 75% or more" : "")
+                footerIcon(.gauge, label: "Usage", active: false, action: openUsage) { usageWarning }
+                .accessibilityValue(usageValue)
                 ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
                     footerIcon(destination.icon, label: destination.title,
                                active: navigation.selection == destination && litSession == nil && !terminalShown) { go(destination) } badge: {
@@ -219,7 +276,7 @@ struct NavigationContent: View {
         .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
         .padding(.horizontal, 8)
         .padding(.top, 4)
-        .padding(.bottom, inDrawer ? 16 : 4)
+        .padding(.bottom, 4)
         .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
     }
 
@@ -329,11 +386,8 @@ struct NavigationContent: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(collapsed.wrappedValue ? "Show \(title)" : "Hide \(title)")
             }
-            if title == Destination.activity.title {
-                activityPlus(Button {
-                    if inDrawer { close() }
-                    navigation.newSession = NewSessionModel(app: app)
-                } label: {
+            if title == Destination.activity.title, !inDrawer {
+                activityPlus(Button { navigation.newSession = NewSessionModel(app: app) } label: {
                     OPIcon.plus.view(size: 10).foregroundStyle(c.mutedForeground)
                         .frame(width: 20, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
