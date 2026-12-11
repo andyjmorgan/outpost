@@ -303,7 +303,11 @@ function SessionPage() {
   const onAnswer = useCallback(
     (requestId: string, a: Answer) =>
       command(hostId, 'request.answer', sessionId, { requestId, ...a }).then(() => {
-        if (linkedRequest === requestId) setSearch(params => { params.delete('request'); return params }, { replace: true })
+        if (linkedRequest === requestId) setSearch(params => {
+          const next = new URLSearchParams(params)
+          next.delete('request')
+          return next
+        }, { replace: true })
       }).catch((e) => {
         toast.error(refusal(e))
         throw e
@@ -426,7 +430,11 @@ function SessionPage() {
     const answeringMessage = linkedRequest && snap.requests.get(linkedRequest)?.answer === 'message'
     try {
       await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images, delivery: queueing ? 'queue' : 'steer' }, ids.id)
-      if (answeringMessage) setSearch(params => { params.delete('request'); return params }, { replace: true })
+      if (answeringMessage) setSearch(params => {
+        const next = new URLSearchParams(params)
+        next.delete('request')
+        return next
+      }, { replace: true })
       if (composer.sending === ids) composer.sending = undefined
       // Cleared even if this page has gone: the next visit must not offer it again.
       if (composer.draft.trim() === text) composer.draft = ''
@@ -482,15 +490,21 @@ function SessionPage() {
   }
   const closeChild = () => {
     setSelected(null)
-    if (linkedRequest) setSearch(params => { params.delete('request'); return params }, { replace: true })
+    if (linkedRequest) setSearch(params => {
+      const next = new URLSearchParams(params)
+      next.delete('request')
+      return next
+    }, { replace: true })
     selected?.back?.()
   }
   // A tap is consumed once. Streaming, closing the panel or answering elsewhere must not
   // steal navigation. Read older pages until the request's own card and nearest agent exist.
   const visit = location.key + '\n' + (linkedRequest ?? '')
   const focus = useRef({ visit, done: false, pages: new Set<string>() })
-  if (focus.current.visit !== visit) focus.current = { visit, done: false, pages: new Set() }
   useEffect(() => {
+    // Reset only for a committed navigation. A render during an answer can race the
+    // previous visit's effect, which must keep its already-consumed target.
+    if (focus.current.visit !== visit) focus.current = { visit, done: false, pages: new Set() }
     if (!linkedRequest || snap.phase !== 'live' || focus.current.done) return
     if (target.kind === 'missing' && snap.hasMore) {
       const cursor = items[0]?.id

@@ -34,6 +34,7 @@ export async function checkRequestNavigation({ page, browser, base, sessionURL, 
       ok('attention opens the requesting agent: ' + prompt, (await child.getAttribute('aria-label')) === title)
       const request = child.locator(`[data-request-id="${id}"]`)
       await request.getByRole('radio', { name: /Chromium/ }).click({ trial: true })
+      await page.getByText('This request is no longer waiting.', { exact: true }).waitFor({ state: 'detached' })
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; document.documentElement.classList.toggle('dark', theme === 'dark') }, theme)
         await shot(`request-${prompt}-${theme}`, { animations: 'disabled' })
@@ -44,6 +45,8 @@ export async function checkRequestNavigation({ page, browser, base, sessionURL, 
       await request.getByRole('radio', { name: /Chromium/ }).click()
       await request.waitFor({ state: 'detached' })
       await page.locator('[data-session-status="idle"]').waitFor()
+      await page.waitForURL(url => !url.searchParams.has('request'))
+      await child.waitFor({ state: 'visible' })
       ok('the answer clears the exact request and keeps the child open', await child.isVisible())
       await page.goto(new URL(href, base).href)
       await page.getByText('This request is no longer waiting.', { exact: true }).waitFor()
