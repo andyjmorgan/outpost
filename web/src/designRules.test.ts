@@ -27,6 +27,8 @@ describe('design rules', () => {
     expect(navigation).toContain('controls="sidebar-idle-agents"')
     const disclosure = sources['./components/SidebarDisclosure.tsx']
     expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
+    expect(disclosure).toContain('const Chevron = divider ? ChevronDown : ChevronRight')
+    expect(disclosure).toContain("!folded && (divider ? 'rotate-180' : 'rotate-90')")
   })
 
   it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
