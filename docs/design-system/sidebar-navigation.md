@@ -28,7 +28,9 @@ Read/unread results are not tracked by the current client.
 
 - Use one horizontal row of icons in the expanded sidebar and phone drawer: Usage (gauge),
   Triggers, Machines and Preferences. The desktop collapse control follows a short vertical
-  hairline. In the icon rail these controls stack, with a horizontal hairline before Expand.
+  hairline. The collapsed icon rail shows only the expand control in its footer; hide Usage,
+  Triggers, Machines and Preferences there. The phone drawer always keeps the horizontal row,
+  even when the desktop sidebar was last left collapsed.
 - Controls have 44px targets, 16px icons and 28px hover fills. They rest without a fill or outline.
   The active destination keeps its neutral `elevated` fill. Collapse is desktop-only.
 - Every control has an accessible name and a tooltip on hover and keyboard focus. Tooltips appear

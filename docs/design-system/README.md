@@ -130,6 +130,6 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
 - Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
 
-- The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the desktop rail stacks it: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
+- The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the collapsed desktop rail keeps only the expand control: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
 
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).
