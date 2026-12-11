@@ -15,17 +15,21 @@ history at the cache price. The next run starts from a short summary.
 
 ## What it does
 
-When a scheduled run, a wake or any other turn in a named agent's permanent chat ends, the host
-waits a 60-second settle period and then checks the rules below again under the session lock. If
+Compaction is an opt-in checkbox on a schedule, "Compact after this run", not an agent-wide
+setting. A named agent that is mostly a conversation, such as SRE, never has the box ticked and
+is left alone; Claude's own auto-compaction still applies to it as now. When a turn started by a
+ticked schedule (`trigger: 'scheduled'`) ends, the host waits a 60-second settle period and then checks the rules below again under the session lock. If
 they all still hold, it sends the harness a compaction turn (for Claude Code, `/compact` with
 Outpost's instructions). The chat shows the existing `compaction` row, marked as done by Outpost.
 
 - **Feature switch:** `warm_compaction`, a per-user Labs switch that is off by default
   (`featureDefs`, `PerUser: true`). Like OpenCode, it reaches the host in
   `directory.snapshot.warmCompaction`. With it off, nothing below runs.
-- **Per-agent setting:** a "Compact while warm" choice in the agent's profile. Once Labs is on,
-  it defaults to on for every agent, and you can turn it off for agents that need their full
-  history.
+- **Per-schedule checkbox:** "Compact after this run" in the schedule editor on the Triggers
+  page and the agent's profile, off by default. Unticking it is the per-agent off switch. Only
+  turns started by that schedule qualify: a wake, a person's message or another agent's message
+  never causes a compaction. A one-off wake can't carry the box in v1; wakes count only as the
+  next known run for rule 2.
 - **Size threshold:** nothing happens below **100K tokens** of context in use. This is a host
   setting (`OUTPOST_WARM_COMPACT_MIN`). The number comes from the break-even point in the cost
   section (about 65K), with a margin. The host reads the size from the harness
@@ -36,12 +40,12 @@ Outpost's instructions). The chat shows the existing `compaction` row, marked as
 
 | # | Proposed rule | Verdict | Reason |
 |---|---|---|---|
-| 1 | A turn has just ended, with no background tasks and no open request | **Keep**, and fold in the skip conditions | `Busy()` already defines what's live. Also skip if the turn failed (that includes usage limits), and skip if the chat was compacted since its last real turn, so there's no double compaction and no retry loop. |
+| 1 | A turn has just ended, with no background tasks and no open request | **Keep, narrowed** to turns started by a ticked schedule, with the skip conditions folded in | A conversational turn is exactly where compaction intrudes, so it never qualifies. `Busy()` already defines what's live. Also skip if the turn failed (that includes usage limits), and skip if the chat was compacted since its last real turn, so there's no double compaction and no retry loop. |
 | 2 | The next known run is past the cache lifetime | **Keep, and require a known next run** | The next run is the earlier of `ScheduleState.NextAt` (not paused) and the first pending `Wake.At`. If no run is known, skip in v1: the next turn could be a person returning in two minutes. The cache lifetime is measured rather than set (see failure modes); 5 minutes is the default until it's measured. |
 | 3 | The conversation is big | **Keep**, as the size threshold | 100K, not T3 Code's 200K. Claude Code compacts by itself at about 155K in a 200K window, so a 200K threshold would never fire there. |
 | 4 | The agent is Claude | **Replace** with an adapter capability | v1 sets it only for Claude Code. The claim that "Codex's cache doesn't expire" doesn't match OpenAI's documented behaviour, where caches clear after minutes to an hour. A harness opts in once we've confirmed it compacts on request and its cache expires. |
 | 5 | Nobody is looking (no presence lease) | **Merge into the settle check** | The host can't see presence leases: they're per account and held at the relay. What it can check is that no client is subscribed to this session (`Service.Subscribe`) and that nothing was queued or sent by a person or another agent during the settle period. That's a closer signal than presence anyway. |
-| 6 | It's switched on for the agent | **Keep** | It becomes the Labs switch plus the per-agent setting. |
+| 6 | It's switched on for the agent | **Replace** with the per-schedule checkbox | An agent-wide default would reach chatty agents like SRE that already manage their own context. Ticking the box on a schedule is a deliberate choice for that one run, and the Labs switch sits over it. |
 
 ## What's kept
 
@@ -73,10 +77,10 @@ owns only the Labs switch, as it does for OpenCode. New code goes in
 ## Wire and contract changes
 
 - `directory.snapshot`: optional `warmCompaction` bool (absent means off).
-- `agents.saveProfile` and the profile read: an optional `warmCompaction` bool on the agent. A
-  host advertises `agents.warmCompaction` the way it advertises `agents.pauseSchedule`, and
-  clients don't offer the setting to a host without it. The MCP `agent_profile` tool gets the
-  same field.
+- `AgentSchedule` (the schedule set and read through `agents.*` and the MCP `agent_schedule`
+  tool): an optional `compactAfter` bool, absent meaning off. A host advertises
+  `agents.compactAfter` the way it advertises `agents.pauseSchedule`, and clients don't offer
+  the checkbox to a host without it (an older host would drop the field).
 - The `compaction` item body gets `by: "outpost"` and the sizes before and after, so the chat
   can say "Compacted by Outpost: 182K → 24K".
 - `docs/contract.md` gains a short section, and `wire/host.openrpc.json` is regenerated. Nothing
@@ -115,7 +119,7 @@ cold cache: the most expensive time.
   message cancels the compaction. During compaction, it's queued as now. The cost is up to about
   a minute of extra wait.
 - **A summary loses something the agent needed:** the agent asks again or redoes work. The
-  per-agent off switch and memory files cover this. Leave it in Labs until a week of trial runs
+  checkbox and memory files cover this. Leave it in Labs until a week of trial runs
   shows this isn't happening.
 - **Compaction fails or the host restarts mid-way:** the failed row is shown, the chat counts as
   attempted at that turn, and there's no retry until a new real turn. A restart is handled like
@@ -130,7 +134,7 @@ cold cache: the most expensive time.
 
 - **Unit:** the decision is a pure function of the session, its schedule and wakes, the context
   size, its subscribers, the last-turn result and the settings. A table test covers each rule
-  and each skip, including a paused schedule, a wake inside the TTL, no known next run, an open
+  and each skip, including a turn from an unticked schedule, a wake or a person, a paused schedule, a wake inside the TTL, no known next run, an open
   question, a background shell, a turn that failed, the chat having just been compacted, and a
   harness without the capability.
 - **Host integration:** use the stand-in Claude CLI (`FAKE_CLAUDE_LOG`) to check that a turn's
@@ -144,7 +148,7 @@ cold cache: the most expensive time.
 
 ## Decisions for Andrew
 
-1. Labs switch plus a per-agent setting that defaults to on, or a per-agent setting that
-   defaults to off?
+1. Opt-in checkbox per schedule (proposed, after Andrew's SRE point), rather than an agent-wide
+   setting? The checkbox is a new control, so it needs a mock in both themes before it's built.
 2. Skip agents with no known next run in v1, as proposed?
 3. 100K threshold, and 60-second settle period?
