@@ -145,6 +145,36 @@ export async function checkActivityGroups(browser, ok, shots) {
     assert.deepEqual(errors, [])
     ok('a group is renamed and deleted from its menu, keeping its sessions', true)
 
+    // Drag: the whole row is the handle; the group under the pointer fills, a copy of the title follows.
+    const from = await page.locator('main').getByText('Explore a local project', { exact: true }).boundingBox()
+    const to = await heading('Old work').boundingBox()
+    await page.mouse.move(from.x + 40, from.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 41, from.y + 11)
+    assert.equal(await page.locator('[data-drag-ghost]').count(), 0, 'under 3px is still a click')
+    await page.mouse.move(to.x + 60, to.y + to.height / 2, { steps: 8 })
+    const ghost = page.locator('[data-drag-ghost]')
+    assert.equal((await ghost.innerText()).trim(), 'Explore a local project')
+    assert.match(await section('Old work').getAttribute('class'), /bg-elevated/)
+    const lifted = await ghost.evaluate(el => { const c = getComputedStyle(el); return { shadow: c.boxShadow, border: c.borderTopWidth } })
+    assert.deepEqual(lifted, { shadow: 'none', border: '1px' })
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await shot('drag')
+    await page.mouse.up()
+    await page.waitForFunction(() => document.querySelector('main section[aria-label="Old work"]')?.textContent?.includes('1'))
+    assert.ok(members.some(m => m.sessionId === 'd' && m.groupId === groups.find(x => x.name === 'Old work').id), 'the drop moved it on the server')
+    assert.equal(await ghost.count(), 0)
+    // A group with something open is open. And back out, onto the sessions in no group.
+    const row = await page.locator('main').getByText('Explore a local project', { exact: true }).boundingBox()
+    const out = await page.locator('main [data-drop="ungrouped"]').boundingBox()
+    await page.mouse.move(row.x + 40, row.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(out.x + 200, out.y + 20, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForFunction(() => document.querySelector('main [data-drop="ungrouped"]')?.textContent?.includes('Explore a local project'))
+    assert.ok(!members.some(m => m.sessionId === 'd'))
+    ok('a row dragged onto a group moves into it, and back out onto the sessions in no group', true)
+
     // Cards: the toggle before Group, three to a row at this width, 112px tall, remembered here.
     const view = page.locator('[data-activity-view]')
     const [v, gb] = [await view.boundingBox(), await groupBy.boundingBox()]
