@@ -5,7 +5,9 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'vite'
 
 let bundle
-async function fixtureBundle() {
+// The real Activity page with its live machine feed and sign-in replaced. Shared with
+// activity-groups.mjs.
+export async function fixtureBundle() {
   if (bundle) return bundle
   const root = resolve(import.meta.dirname, '..')
   const entry = join(root, 'tests/activity-fixture.tsx')
@@ -13,6 +15,8 @@ async function fixtureBundle() {
     configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',
     plugins: [{ name: 'activity-fixture', enforce: 'pre', resolveId(source, importer) {
       if (['SessionsPage.tsx', 'NewSessionDialog.tsx'].some(file => importer === join(root, 'src/pages', file)) && source === '../session/activity') return entry
+      // Server calls go straight to the page's routes, with no sign-in.
+      if ((importer === join(root, 'src/features.ts') && source === './auth') || (importer === join(root, 'src/session/groups.ts') && source === '../auth')) return join(root, 'tests/fixture-auth.ts')
     } }],
     define: { 'process.env.NODE_ENV': '"production"' },
     build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'activityFixture' } },

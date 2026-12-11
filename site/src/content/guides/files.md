@@ -24,7 +24,7 @@ Uploads and downloads support files up to 64 MiB each. Transfers stream through 
 
 In the web console or desktop app, open a file row’s three-dot menu and choose **Download**. Folders do not have a download action.
 
-Uploads currently work with Mac and Linux hosts. The file panel does not yet upload to Windows hosts.
+Updated web and desktop clients accept Windows drive paths and UNC shares as well as Mac and Linux paths. If a Windows folder cannot be selected or an upload does not start, reload the web console or update the desktop app.
 
 To upload, use the upload button or drop files into the file panel. Outpost sends them to the folder currently shown.
 

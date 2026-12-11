@@ -67,6 +67,21 @@ The coordinator can start a fresh session with `session_start` or send work to a
 
 The coding CLIs use the account signed in on each selected host and consume its normal allowance. A separate service hosting the coordinating agent can have its own usage terms. The [Usage panel](/docs/usage/) shows the subscription windows your coding CLIs report.
 
+## Keep related sessions in a group
+
+With **Groups on Activity** enabled under **Preferences → Labs**, an MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.
+
+| Tool | Use it to |
+| --- | --- |
+| `groups_list` | Read groups and their member sessions |
+| `group_create` | Create a named group |
+| `group_rename` | Rename a group |
+| `session_group` | Move a session into a group, or remove it from its group |
+
+Reading needs view access; changes need steering access. The tools are available through a supporting hosted MCP service or `outpost-local` on host v0.1.535 or later. There is no MCP tool for deleting a group. If a rename conflicts with another edit, read the current group before trying again.
+
+Group names and memberships are stored with your account on the server. Names use server-managed encryption at rest, rather than the encrypted session channel. Keep that distinction in mind when naming a group. See [what Outpost Cloud sees](/docs/security/#what-outpost-cloud-sees).
+
 ## Choose what external agents can do
 
 **Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. `session_start` defaults to **Ask**. Creating a named agent with `agent_create` defaults to **Full access** where allowed; specify `permissions` to choose another mode.

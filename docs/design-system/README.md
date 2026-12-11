@@ -130,6 +130,7 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - A choice of agent is an `AgentPick` menu with each agent's mark, Most headroom first above a hairline, in settings rows too: [SettingsList](components/SettingsList.md) (2026-12-10).
 - Machine software has a compact Update action beside the Outpost version, followed by a restart confirmation: [Button](components/Button.md#machine-updates) (2026-12-10).
 - Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
+- A `notify_operator` call is drawn as the note, on its own rule outside the folded run: [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-11).
 - Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents. The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
 
 - The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the collapsed desktop rail keeps only the expand control: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
@@ -137,3 +138,6 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - The Terminals menu uses down to expand and up to collapse, matching Agents. Hide the entire section when there are no open terminals or discoverable tmux sessions: [Sidebar navigation](sidebar-navigation.md#terminals) (2026-12-11).
 
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).
+- Activity can be grouped by status or by the person's own groups, from a Group menu on its header whose button shows the current choice ("Status", "Groups") with no chevron. Sessions in no group come first without a heading. A group's heading carries a summary on its right, a menu, and a waiting dot while folded: [ListCard](components/ListCard.md#rows-on-the-page) (2026-12-11).
+- A menu can open one level of submenu, with what makes a new choice last: [DropdownMenu](components/DropdownMenu.md) (2026-12-11).
+- Activity can show sessions as cards, from a Rows/Cards toggle on its header, from a tablet up. It is the one exception to "rows, not cards": [ListCard](components/ListCard.md#cards-on-activity) (2026-12-11).

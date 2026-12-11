@@ -17,7 +17,7 @@ export const TEXT_TONE: Record<Tone, string> = {
   muted: 'text-muted-foreground',
 }
 
-const short = (ago: string) =>
+export const short = (ago: string) =>
   ago
     .replace(' ago', '')
     .replace(/ seconds?/, 's')

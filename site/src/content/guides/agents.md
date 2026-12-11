@@ -31,11 +31,21 @@ You can set **Icon color** for generated initials or an SVG icon URL. Choose **R
 
 ## Schedule an assignment
 
-Choose **Edit agent** from its conversation menu, or edit it from **Agents**, then open **Schedule**. Set **Repeat** to **Once**, **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times.
+Choose **Edit agent** from its conversation menu, or edit it from **Agents**, then open **Schedule**. Set **Repeat** to **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times. Use a [wake](#ask-a-session-to-check-again-later) for a one-off assignment.
 
 Enter an assignment for the scheduled run, or leave it empty to use the standing prompt. Save the schedule and keep the home machine running. Read the result in the agent’s conversation.
 
 Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask** agent can wait for approval and leave unattended work unfinished. Give each assignment a clear completion condition and check any unresolved requests in its conversation.
+
+## Compact after a scheduled run
+
+After scheduled work, Outpost can summarize a Claude Code agent’s conversation for its next run. For example, a daily reviewer can retain its findings and open commitments without rereading every old tool result.
+
+Turn on **Compact after scheduled runs** under **Preferences → Labs**, then enable **Compact after run** in that agent’s schedule. Both choices start off. The control needs host v0.1.517 or later, steering access and a supporting web, desktop or native iOS build.
+
+After a successful scheduled run, the host waits one minute. It compacts only if the conversation remains idle and unchanged, has no pending question or background work, and uses at least 100,000 context tokens by default. A message or wake does not trigger this. Other coding tools, including Pi, do not use this automatic compaction.
+
+Compaction asks Claude to retain the latest assignment and report, open commitments and current instructions. Keep durable records, such as a release checklist or completed-review cutoff, in files too. A summary is not a permanent archive.
 
 ## See what will run
 
@@ -59,6 +69,8 @@ This needs host v0.1.391 or later. The session can add, list or cancel its own w
 
 Keep the host running and the project folder available. A wake waits behind a question that still needs your answer; it does not answer for you. Marking the ordinary session complete or deleting it cancels its pending wakes. External MCP clients still need a named agent as the wake target.
 
+Updated web, desktop and native iOS clients label wake messages **Outpost / Wake**. The message explains what the agent was asked to check. Copying or sharing it uses the reminder text.
+
 ## Pause the schedule
 
 In **Triggers**, switch the schedule off to pause it while keeping its assignment and timing. Switch it on again to resume at the next future occurrence. An hourly schedule keeps its original interval; resuming does not replay missed runs.
@@ -71,7 +83,9 @@ To remove the schedule, choose **Turn off** from its menu and confirm, or set **
 
 Choose **Favorite** from an agent’s conversation menu. On the web, you can also open its three-dot menu in **Agents**. On iOS, press and hold the agent and choose **Favourite**. A filled star appears beside its name.
 
-The three most recently starred agents appear above Activity. Additional favorites remain in the Agents list. Removing a shortcut makes room for the next most recently starred favorite.
+In the updated web console and desktop app, all favorites appear under **Agents**, above Activity, in rows of three. Other working, waiting or failed agents stay visible below them. Use the chevron to show or hide idle agents. Opening an idle agent reveals it there; it does not make the agent active.
+
+Native iOS keeps up to three favorite shortcuts. Additional favorites remain in its Agents list.
 
 Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. Changing a favorite requires admin access and a host that supports favorites. The full **Agents** directory continues to list every agent.
 

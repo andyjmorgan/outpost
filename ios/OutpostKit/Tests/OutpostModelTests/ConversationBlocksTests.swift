@@ -35,6 +35,17 @@ struct ConversationBlocksTests {
         #expect(c.blocks.map(\.id) == ["work-c1", "other"])
     }
 
+    @Test func aNoteToTheOperatorStandsOutsideTheRun() {
+        var note = item("n", "tool")
+        note.body = .object([
+            "name": "mcp__outpost-local__notify_operator", "server": "outpost-local",
+            "input": .object(["kind": "info", "message": "Backup finished"]),
+            "output": "Notification queued.",
+        ])
+        let c = Conversation(items: [item("c1", "command"), note, item("c2", "command")], requests: [:])
+        #expect(c.blocks.map(\.id) == ["work-c1", "n", "work-c2"])
+    }
+
     @Test func aRunNeverSpansTurns() {
         let c = Conversation(items: [item("c1", "command", turn: "t1"), item("c2", "command", turn: "t2")], requests: [:])
         #expect(c.blocks.map(\.id) == ["work-c1", "work-c2"])

@@ -23,12 +23,19 @@ Use the card for a table inside a page that has other content, such as the sessi
 Activity, Agents, Machines and Triggers list their rows on the page itself, with no card around them. The same file holds those parts.
 
 - `PageRows`: the list, with a hairline between rows.
-- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open.
+- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open. `aside` is a short summary at the heading's right in `faint-foreground` ("1 open PR · active 2m"), `menu` a `RowMenu` after it for a section the person made, and `waiting` puts a `warning` dot and "2 waiting" after the count while the section is folded.
 - `PageRow`: one row. `mark` (a plain mark in a 36px box, with no tinted fill), `title`, optional `sub`, `narrow` (the line shown under the title when the list is narrower than 700px), `columns` (`RowColumn` elements, shown from 700px), `status` (a tone and a word, drawn as a StatusPill) and `menu`. Give it `to` for a link or `onOpen` for a button, and a `label` that says what following it does.
 - `RowColumn`: a column of a wide list. `fixed` makes a narrow one.
 - `RowMenu`: the row's actions behind an ellipsis button, 28px and 44px below 768px. `title` names the row; children are DropdownMenu items.
 
 A row under the pointer fills with `elevated`. A resting row can be dimmed to 60% with `dim`.
+
+## Cards on Activity
+
+Activity can show its sessions as cards instead of rows, from a Rows/Cards `Segmented` of two icons (Lucide `rows-3` and `layout-grid`) first among the header's actions, as tall as its buttons. Phones have no toggle and always show rows. It is the one place where things that aren't waiting on the person are cards. Source: `web/src/session/SessionCard.tsx`.
+
+- `SessionCards`: a grid of as many columns as fit at 280px or more, 12px apart.
+- `SessionCard`: 112px tall, a `border` hairline on `card`, `radius-xl`, filling with `elevated` under the pointer. Three lines: the flag, title and marks with the ⋯ menu on the right; the state as a dot and a word with the short time on the right in mono; and at the foot the machine, the first repository and the latest pull request as compact chips, each followed by `+n` in `faint-foreground` mono for the rest. The whole card opens the session.
 
 ## Do and don't
 
