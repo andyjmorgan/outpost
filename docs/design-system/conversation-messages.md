@@ -13,3 +13,20 @@ Copy and Share use the reminder alone. Time and queued-message actions work as f
 Only the exact wake envelope emitted by the host is hidden. Quoted, malformed and unknown
 notification blocks keep their ordinary message rendering. The stored message and what the
 agent receives are unchanged.
+
+## Last seen
+
+Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers
+the reading position and seen boundary locally per account, machine and conversation. Reopening
+restores the message and the offset within it. Images loading above it preserve that position.
+
+The boundary from the previous visit is a centred "Last seen" caption, 12px in
+`muted-foreground`, between two 1px `border` hairlines. It has 24px of space above and below,
+12px between the caption and each line, and no coloured fill or icon. It sits before the first
+unseen row and stays at that boundary for the visit. A partially seen reply, or one that changed
+while away, gets the marker before the reply. A collapsed run stays together.
+
+Only content visible while the app is in use advances the saved seen boundary. Rereading moves
+the reading position without moving that boundary backwards. Returning to the bottom, sending
+a message or pressing the existing down arrow resumes following the latest message. A new
+browser profile has no reading history; clearing its storage forgets it.

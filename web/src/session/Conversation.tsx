@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useMemo, useState } from 'react'
+import { Fragment, memo, useContext, useEffect, useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '../lib'
 import { usePreferences } from '../preferences'
@@ -7,6 +7,8 @@ import { ItemControl, MachineImages, sameRow, TurnNote, type Ctx } from './contr
 import { ToolStack, WorkPhrase } from './ToolStack'
 import { SenderMarks } from './senders'
 import { serverIconsOf } from './toolIcons'
+import { LastSeen } from './LastSeen'
+import { readingStamp, unseenOrdinal, type SeenPoint } from './readingPosition'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
 // run down a rule, and in quiet mode each run is a single line until it is opened.
@@ -76,6 +78,7 @@ export function revealItem(id: string) {
 }
 
 function show(el: HTMLElement) {
+  el.dispatchEvent(new Event('outpost-navigate', { bubbles: true }))
   el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   el.animate?.([{ backgroundColor: 'color-mix(in srgb, var(--accent) 18%, transparent)' }, { backgroundColor: 'transparent' }], { duration: 1400, easing: 'ease-out' })
 }
@@ -177,6 +180,7 @@ export function Conversation({
   pinned,
   onQueued,
   onCommit,
+  lastSeen,
 }: {
   items: Item[]
   turns: Map<string, Turn>
@@ -192,6 +196,7 @@ export function Conversation({
   pinned?: string
   onQueued?: Ctx['onQueued']
   onCommit?: Ctx['onCommit']
+  lastSeen?: SeenPoint
 }) {
   const { blocks, kids } = useMemo(() => {
     const ids = new Set(items.map((i) => i.id))
@@ -247,6 +252,11 @@ export function Conversation({
   // Each turn's latest block: a queued message can sit between two runs of the same turn.
   const latest = new Map<string | undefined, number>()
   blocks.forEach((b, n) => latest.set(turnOf(b), n))
+  const unseen = unseenOrdinal(items, lastSeen)
+  const marker = unseen === undefined ? -1 : blocks.findIndex(b => {
+    const end = b.kind === 'item' ? b.item.ordinal : b.items.at(-1)?.ordinal
+    return end !== undefined && end >= unseen
+  })
   return (
     <MachineImages.Provider value={image}>
       {blocks.map((b, n) => {
@@ -254,15 +264,24 @@ export function Conversation({
         const turn = id ? turns.get(id) : undefined
         const closes = turnOf(blocks[n + 1]) !== id
         const running = childWorking === undefined ? turnRunning(turn) : childWorking && n === blocks.length - 1
+        const first = b.kind === 'item' ? b.item : b.items[0]
+        const last = b.kind === 'item' ? b.item : b.items.at(-1)!
         return (
-          <div key={b.kind === 'item' ? b.item.id : b.items[0].id} id={b.kind === 'item' ? 'item-' + b.item.id : undefined} data-item-id={b.kind === 'item' ? b.item.id : undefined} className="space-y-3">
-            {b.kind === 'item' ? (
-              <ItemControl item={b.item} ctx={ctx} />
-            ) : (
-              <Work items={b.items} quiet={quiet} ctx={ctx} working={running && latest.get(id) === n} turnRunning={running} />
-            )}
-            {turn && closes && <TurnNote turn={turn} />}
-          </div>
+          <Fragment key={first.id}>
+            {n === marker && <LastSeen />}
+            <div id={b.kind === 'item' ? 'item-' + b.item.id : undefined} data-item-id={b.kind === 'item' ? b.item.id : undefined}
+              data-reading-id={first.id} data-reading-ordinal={first.ordinal} data-reading-end={last.id}
+              data-reading-end-ordinal={last.ordinal} data-reading-stamp={readingStamp(last)}
+              data-reading-complete={last.status !== 'running' && last.body?.streaming !== true}
+              className="space-y-3">
+              {b.kind === 'item' ? (
+                <ItemControl item={b.item} ctx={ctx} />
+              ) : (
+                <Work items={b.items} quiet={quiet} ctx={ctx} working={running && latest.get(id) === n} turnRunning={running} />
+              )}
+              {turn && closes && <TurnNote turn={turn} />}
+            </div>
+          </Fragment>
         )
       })}
     </MachineImages.Provider>

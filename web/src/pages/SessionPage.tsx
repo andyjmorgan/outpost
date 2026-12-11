@@ -17,7 +17,7 @@ import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
-import { useAwaitingSignIn } from '../auth'
+import { accountSubject, useAwaitingSignIn } from '../auth'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
@@ -48,6 +48,8 @@ import { useHost } from './useHost'
 import { childRoute, offeredRoute, relayStatus } from '../session/subagentRoute'
 import { requestTarget } from '../session/requestTarget'
 import { RequestLocation } from '../session/requestVisibility'
+import { readingKey } from '../session/readingPosition'
+import { useConversationReading } from '../session/useConversationReading'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
@@ -204,7 +206,6 @@ function SessionPage() {
       cache.clear()
     }
   }, [])
-  const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [boxWidth, setBoxWidth] = useState(320)
   useLayoutEffect(() => {
@@ -344,60 +345,17 @@ function SessionPage() {
     [snap.items, snap.requests, canSteer, pinnedRequest?.id, onAnswer],
   )
 
-  // The conversation is the only thing that scrolls. It stays at the newest message while that
-  // grows, unless the person has scrolled up to read.
-  const pane = useRef<HTMLDivElement>(null)
+  const older = useCallback(() => view.older(), [view])
+  const { pane, away, restoring, toLatest, lastSeen } = useConversationReading(readingKey(accountSubject(), hostId, sessionId), snap, older)
   const top = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  const lastScrollTop = useRef(0)
-  const syncScrollPosition = useCallback((el: HTMLDivElement) => {
-    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop
-    // A reply can grow between our seek and its scroll event. Only an upward move
-    // away from the latest message means the reader has left it.
-    if (remaining < 80) pinned.current = true
-    else if (el.scrollTop < lastScrollTop.current) pinned.current = false
-    lastScrollTop.current = el.scrollTop
-    // scrollTop can be fractional even though scrollHeight and clientHeight are whole numbers.
-    setAway(remaining > 1)
-  }, [])
-  const toLatest = () => {
-    const el = pane.current
-    if (!el) return
-    pinned.current = true
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }
-  // Reading an older page adds height above: keep what the person was looking at in place.
-  const before = useRef<{ height: number; first?: string }>({ height: 0 })
-  useLayoutEffect(() => {
-    const el = pane.current
-    if (!el) return
-    const first = items[0]?.id
-    if (pinned.current) el.scrollTop = el.scrollHeight
-    else if (before.current.first && first !== before.current.first) el.scrollTop += el.scrollHeight - before.current.height
-    before.current = { height: el.scrollHeight, first }
-    syncScrollPosition(el)
-  }, [snap, syncScrollPosition])
-  // Content that changes height after render (an opened step, the keyboard) keeps the pin too.
-  useEffect(() => {
-    const el = pane.current
-    const inner = el?.firstElementChild
-    if (!el || !inner) return
-    const ro = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight
-      syncScrollPosition(el)
-    })
-    ro.observe(inner)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [syncScrollPosition])
   // Older items are read when the top of the list comes into view.
   useEffect(() => {
     const el = top.current
-    if (!el || !snap.hasMore) return
+    if (!el || !snap.hasMore || restoring) return
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: pane.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [view, snap.hasMore, items.length])
+  }, [view, snap.hasMore, items.length, restoring])
 
   // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
   const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
@@ -420,7 +378,7 @@ function SessionPage() {
   // they are still there to send again, and sending the same again reuses the same ids.
   const submit = async () => {
     if (!canSend) return
-    pinned.current = true
+    toLatest()
     const text = draft.trim()
     const images = sendable.map((a) => a.path!)
     const key = JSON.stringify([text, images])
@@ -448,7 +406,7 @@ function SessionPage() {
   }
   // Both agents take /compact as a turn of its own: the conversation so far, summarised.
   const compact = async () => {
-    pinned.current = true
+    toLatest()
     try {
       await command(hostId, 'turn.send', sessionId, { messageId: 'msg_' + crypto.randomUUID(), text: '/compact', images: [], delivery: 'queue' })
     } catch (e) {
@@ -695,7 +653,7 @@ function SessionPage() {
       </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={pane} role="region" aria-label="Conversation" onScroll={(e) => syncScrollPosition(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+      <div ref={pane} role="region" aria-label="Conversation" tabIndex={0} aria-busy={restoring} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
         {/* Room under the last message for the controls that float over the bottom edge. */}
         <div className={cn(WIDTH, 'space-y-3 pb-12 pt-4')}>
           {/* While it is being retried the toast says so; this is for what trying again cannot fix. */}
@@ -733,7 +691,7 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (

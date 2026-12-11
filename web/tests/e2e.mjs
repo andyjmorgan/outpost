@@ -15,6 +15,7 @@ import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
 import { checkRequestNavigation } from './request-navigation.mjs'
 import { checkSidebar } from './sidebar.mjs'
+import { checkReading } from './reading.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -228,6 +229,7 @@ for (const engine of engines) {
   try {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -707,7 +709,12 @@ for (const engine of engines) {
     ok('the composer fits above the iPhone keyboard', await keyboardFits(470, 0, 'resize'))
     ok('the composer stays above the keyboard when Safari pans to the input', await keyboardFits(470, 260, 'scroll'))
     const jump = other.getByRole('button', { name: 'Jump to the latest message' })
-    const scrollUp = () => conversation.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 120 })
+    const scrollUp = async () => {
+      await conversation.hover()
+      await other.mouse.wheel(0, -120)
+      await jump.waitFor()
+      await other.waitForTimeout(200)
+    }
     const atBottom = () => conversation.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
     ok('the open conversation follows the latest message as the keyboard moves', await atBottom() && !(await jump.isVisible()))
     await scrollUp()

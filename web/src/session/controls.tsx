@@ -98,10 +98,14 @@ function SentImage({ path, load, label, wide }: { path: string; load?: (path: st
   useEffect(() => {
     let live = true
     if (!load) return setFailed(true)
-    load(path).then(
-      (u) => live && setUrl(u),
-      () => live && setFailed(true),
-    )
+    load(path).then(async (u) => {
+      // Keep the placeholder until the browser knows the image's dimensions. Replacing it
+      // with an undecoded image briefly collapses the row before the picture gets its height.
+      const image = new Image()
+      image.src = u
+      await image.decode()
+      if (live) setUrl(u)
+    }).catch(() => { if (live) setFailed(true) })
     return () => {
       live = false
     }
