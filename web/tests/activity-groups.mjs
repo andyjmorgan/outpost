@@ -144,6 +144,32 @@ export async function checkActivityGroups(browser, ok, shots) {
     assert.ok(calls.some(c => c.startsWith('PATCH ')) && calls.some(c => c.startsWith('DELETE /api/v1/groups/grp_')))
     assert.deepEqual(errors, [])
     ok('a group is renamed and deleted from its menu, keeping its sessions', true)
+
+    // Cards: the toggle before Group, three to a row at this width, 112px tall, remembered here.
+    const view = page.locator('[data-activity-view]')
+    const [v, gb] = [await view.boundingBox(), await groupBy.boundingBox()]
+    assert.ok(v.x < gb.x && v.height === gb.height, 'Rows/Cards sits before Group, as tall as the buttons')
+    await page.getByRole('button', { name: 'Cards', exact: true }).click()
+    assert.equal(await page.evaluate(() => localStorage.getItem('outpost.activityView')), 'cards')
+    const card = page.locator('[data-session-card]')
+    await card.first().waitFor()
+    assert.equal(await card.count(), 4)
+    assert.equal(await page.locator('main [aria-label^="More for "]').count(), 4, 'each card keeps its menu')
+    const boxes = await card.evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return { y: Math.round(r.y), h: Math.round(r.height), w: Math.round(r.width) } }))
+    assert.ok(boxes.every(b => b.h === 112 && b.w >= 280), JSON.stringify(boxes))
+    await section('Docs').getByRole('button', { name: 'Add Activity filters', exact: true }).click()
+    await shot('cards')
+    await page.getByRole('button', { name: 'Rows', exact: true }).click()
+    assert.equal(await card.count(), 0)
+    // A phone has no toggle and shows rows whatever was chosen.
+    await page.getByRole('button', { name: 'Cards', exact: true }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForFunction(() => !document.querySelector('[data-session-card]'))
+    assert.equal(await view.isVisible(), false)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await card.first().waitFor()
+    assert.deepEqual(errors, [])
+    ok('Activity shows sessions as cards from a tablet up, and as rows on a phone', true)
   } catch (error) {
     if (errors.length) console.error('Activity groups browser errors:', errors)
     if (shots) await page.screenshot({ path: join(shots, `${browser.browserType().name()}-groups-failed.png`) }).catch(() => {})

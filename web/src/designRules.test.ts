@@ -65,11 +65,28 @@ describe('design rules', () => {
     expect(groupBy).toContain("{ status: 'Status', groups: 'Groups' }")
     const page = sources['./pages/SessionsPage.tsx']
     expect(page.indexOf('<ActivityGroupBy')).toBeLessThan(page.indexOf('<ActivityFilters'))
-    expect(page).toContain('if (g.bare) return <PageRows')
+    expect(page).toContain('if (g.bare) return cards ? <div key={g.id}>{rows}</div> : <PageRows')
     const list = sources['./components/ListCard.tsx']
     expect(list).toContain('ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground')
     expect(list).toContain('{!open && waiting > 0 && (')
     expect(list).toContain('className="size-1.5 rounded-full bg-warning"')
+  })
+
+  it('shows Activity as cards only from a Rows/Cards toggle first on the header, 112px tall and 280px or wider', () => {
+    const view = sources['./pages/ActivityView.tsx']
+    expect(view).toContain('<Rows3 aria-hidden="true" />')
+    expect(view).toContain('<LayoutGrid aria-hidden="true" />')
+    expect(view).toContain('className="max-md:hidden"')
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page.indexOf('<ActivityView')).toBeLessThan(page.indexOf('<ActivityGroupBy'))
+    expect(page).toContain('const cards = groupsOn && wide && chosenView === "cards"')
+    const card = sources['./session/SessionCard.tsx']
+    expect(card).toContain('h-28 min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card')
+    expect(card).toContain('hover:bg-elevated')
+    expect(card).toContain('grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3')
+    expect(card).not.toMatch(/shadow-/)
+    // Cards are Activity's alone.
+    expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx').map(([file]) => file)).toEqual([])
   })
 
   it('opens one level of submenu, with New group… last under a hairline', () => {

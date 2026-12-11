@@ -140,9 +140,12 @@ export function PageRows({ container = 'rows', children }: { container?: Contain
  * heading's right (a summary), `menu` after it, and `waiting` puts a dot and a count on a folded
  * heading for rows that wait on the person.
  */
-export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, children }: {
+export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, children }: {
   id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container
-  aside?: ReactNode; menu?: ReactNode; waiting?: number; children: ReactNode
+  aside?: ReactNode; menu?: ReactNode; waiting?: number
+  /** Children drawn as they are rather than as rows, such as cards. */
+  plain?: boolean
+  children: ReactNode
 }) {
   const heading = (
     <button type="button" aria-expanded={open} onClick={onToggle}
@@ -162,7 +165,7 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
   return (
     <section aria-label={label} data-group={id}>
       {menu ? <div className="flex items-center">{heading}{menu}</div> : heading}
-      {open && <PageRows container={container}>{children}</PageRows>}
+      {open && (plain ? children : <PageRows container={container}>{children}</PageRows>)}
     </section>
   )
 }

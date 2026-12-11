@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { chatPath, command, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
 import { SessionRow, short } from "../session/SessionRow";
+import { SessionCard, SessionCards } from "../session/SessionCard";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
@@ -22,10 +23,11 @@ import { ForkDialog } from '../session/ForkDialog';
 import { useFeature } from '../features';
 import { createGroup, deleteGroup, renameGroup, setGroupMember, useGroups, type Group } from '../session/groups';
 import { groupRollup, groupSections, statusSections, type ActivitySection } from '../session/activityGroups';
-import { setActivityFolded, useActivityFolded, useActivityGroupBy } from '../session/activityLayout';
+import { setActivityFolded, useActivityFolded, useActivityGroupBy, useActivityView } from '../session/activityLayout';
+import { ActivityView } from './ActivityView';
 import { GroupNameDialog } from '../session/GroupDialogs';
 import { ActivityGroupBy } from './ActivityGroupBy';
-import { relativeTime } from '../lib';
+import { DESKTOP, relativeTime, useMedia } from '../lib';
 
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
@@ -59,6 +61,10 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     groupsOn ? setActivityFolded(id, fold, byDefault) : setVisitFolded((f) => ({ ...f, [id]: fold }));
   const chosenGroupBy = useActivityGroupBy();
   const groupBy = groupsOn ? chosenGroupBy : "status";
+  // Cards from a tablet up; a phone always shows rows.
+  const chosenView = useActivityView();
+  const wide = useMedia(DESKTOP);
+  const cards = groupsOn && wide && chosenView === "cards";
   const { groups: groupList, members, loaded: groupsLoaded } = useGroups(groupsOn);
   const byName = useMemo(() => [...groupList].sort((a, b) => a.name.localeCompare(b.name)), [groupList]);
   // New group… from a row's menu, which then moves that row into it.
@@ -88,8 +94,9 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     const mark = markOf(r);
     // Not while it is reconnecting or setting up its worktree.
     const settled = !r.stale && !(s.preparation && s.status === "starting");
+    const Item = cards ? SessionCard : SessionRow;
     return (
-      <SessionRow
+      <Item
         key={r.hostId + s.id}
         session={s}
         title={r.title}
@@ -141,6 +148,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={
           <>
+            {groupsOn && <ActivityView value={chosenView} />}
             {groupsOn && <ActivityGroupBy value={groupBy} />}
             <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
@@ -206,8 +214,9 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         // A group with nothing open stays, unless a filter is narrowing the list.
         ?.filter((g) => g.rows.length > 0 || (g.group && !hasActivityFilter(filters)))
         .map((g) => {
-          const rows = g.rows.map(renderRow);
-          if (g.bare) return <PageRows key={g.id} container="activity">{rows}</PageRows>;
+          const items = g.rows.map(renderRow);
+          const rows = cards ? <SessionCards>{items}</SessionCards> : items;
+          if (g.bare) return cards ? <div key={g.id}>{rows}</div> : <PageRows key={g.id} container="activity">{rows}</PageRows>;
           const open = !(folded[g.id] ?? !!g.foldedByDefault);
           const rollup = g.group ? groupRollup(g.rows) : undefined;
           const aside = rollup && (g.rows.length === 0 ? "No open sessions" : [
@@ -221,6 +230,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               label={g.label}
               count={g.rows.length}
               container="activity"
+              plain={cards}
               open={open}
               onToggle={() => setFolded(g.id, open, !!g.foldedByDefault)}
               aside={aside || undefined}
