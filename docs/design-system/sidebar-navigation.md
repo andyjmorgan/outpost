@@ -8,10 +8,13 @@ uses the full sidebar layout.
 - Show every favorite below the heading, centered in rows of three; center an incomplete last
   row too. The icon rail stacks them in one column. An agent shown here never repeats below.
 - Active agents follow: working, starting, waiting, a pending request, background work or a
-  failure. Keep the open agent here even after it becomes idle, until the person leaves its chat.
+  failure. Selecting an idle agent never promotes it into this list or the favorites.
 - The disclosure comes after the active agents. Expanding adds the remaining idle agents below
   it; collapsing leaves favorites and active agents visible. Start collapsed and remember the
   choice across reloads and sidebar widths.
+- Opening an idle non-favorite agent expands the idle list to reveal it in its normal position.
+  The person can collapse the list again while that chat is open. An agent that finishes work
+  moves back to the idle list even when its chat is selected.
 - In both widths the disclosure is only a chevron centered between two `border` hairlines, with
   no visible "All agents" label. The whole divider row is a button, with the usual hover fill and
   focus outline. Use "Show all agents" and "Show active agents" as its tooltip and accessible

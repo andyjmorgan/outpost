@@ -52,8 +52,8 @@ export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
     .sort((a, b) => Number(isBusyAgent(b.session)) - Number(isBusyAgent(a.session)) || a.title.localeCompare(b.title))
 }
 
-/** Promote every favorite. Keep work, failures and the open chat above the disclosure. */
-export function sidebarAgentGroups(rows: ActivityRow[], selected?: string) {
+/** Promote every favorite. Keep only work and failures above the disclosure. */
+export function sidebarAgentGroups(rows: ActivityRow[]) {
   const agents = sidebarAgents(rows)
   const favorites = agents.filter((row) => row.session.agent?.favoritedAt).sort((a, b) => {
     const byTime = Date.parse(b.session.agent!.favoritedAt!) - Date.parse(a.session.agent!.favoritedAt!)
@@ -63,7 +63,7 @@ export function sidebarAgentGroups(rows: ActivityRow[], selected?: string) {
   const active: ActivityRow[] = [], idle: ActivityRow[] = []
   for (const row of agents) {
     if (promoted.has(rowKey(row))) continue
-    const visible = isBusyAgent(row.session) || row.session.status === 'failed' || rowKey(row) === selected
+    const visible = isBusyAgent(row.session) || row.session.status === 'failed'
     if (visible) active.push(row)
     else idle.push(row)
   }

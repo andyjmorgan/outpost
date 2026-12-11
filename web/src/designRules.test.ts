@@ -33,6 +33,7 @@ describe('design rules', () => {
     expect(navigation).toContain('max-w-52 flex-wrap justify-center')
     expect(navigation).toContain('toggle={toggleAgents} divider')
     expect(navigation).toContain('controls="sidebar-idle-agents"')
+    expect(navigation).toContain('sidebarAgentGroups(rows)')
     const disclosure = sources['./components/SidebarDisclosure.tsx']
     expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
     expect(disclosure).toContain('const Chevron = divider ? ChevronDown : ChevronRight')
