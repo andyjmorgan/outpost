@@ -15,7 +15,7 @@ Install Pi 1.9.1 or a later 1.x release as the user who runs your Outpost host, 
 `npm install -g @earendil-works/pi-coding-agent`. The older `@mariozechner/pi-coding-agent`
 package is deprecated and too old. Check the installation with `pi --version`. Sign in or set
 provider keys in Pi itself: run `pi`, then `/login`, or edit Pi's `models.json`.
-[Pi on npm](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
+[Pi on GitHub](https://github.com/earendil-works/pi)
 
 Open **Machines** to see the CLI version and available updates. Choose **Activity → New**,
 select the machine and choose **Pi**. The model picker lists the models Pi reports. Effort sets
@@ -34,8 +34,9 @@ session's permission decides.
 | Plan | Read and search only, including read-only MCP tools. Everything else is refused. |
 
 A permission change applies to the next tool call. Interrupt stops the current turn. A message
-sent while Pi is working steers the current turn. You can fork from the latest completed reply.
-Pi has no background tasks.
+sent while Pi is working steers the current turn. Compact uses Pi's own compaction, which refuses
+a conversation too short to summarise. You can fork from the latest completed reply. Pi has no
+background tasks. A question from one of your own Pi extensions appears as a question in the chat.
 
 Under **Agents → Add**, choose Pi to give a named agent a job, standing instructions, wakes and a
 recurring schedule. Every Pi chat Outpost starts gets the on-device `outpost-local` tools. Servers

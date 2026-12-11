@@ -405,8 +405,13 @@ The host drives Pi 1.x (1.9.1 onward, npm `@earendil-works/pi-coding-agent`; the
 no ACP mode. Inventory uses `pi --version`; software updates use `pi update`. Pi has no
 permission system: Outpost loads an extension into each Pi process that asks the host before
 every tool call, and the session's mode decides. Models and sign-ins are Pi's own (default
-profile `~/.pi/agent`). For the live tests, put `pi` on PATH and run `OUTPOST_LIVE_PI=1 go test
--count=1 -run TestLivePi ./internal/host/harness/pi`.
+profile `~/.pi/agent`). The policy is `decide` in `internal/host/harness/pi/policy.go`; the
+extension (`bridge.ts`) only asks, and blocks whatever the host does not allow.
+
+For the live tests, put `pi` and a build of `outpost-host` on PATH and run `OUTPOST_LIVE_PI=1 go
+test -count=1 -run TestLivePi ./internal/host/agent ./internal/host/harness/pi`. They need a model
+Pi can reach, named in `OUTPOST_LIVE_PI_MODEL` as `provider/id`. Record protocol fixtures from the
+real CLI and omit provider addresses, reasoning and identifying session content.
 
 ## iOS app
 
