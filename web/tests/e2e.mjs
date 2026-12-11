@@ -14,6 +14,7 @@ import * as pw from 'playwright'
 import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
 import { checkRequestNavigation } from './request-navigation.mjs'
+import { checkSidebar } from './sidebar.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -226,6 +227,7 @@ for (const engine of engines) {
   }
   try {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -417,9 +419,9 @@ for (const engine of engines) {
       await fold('Show Terminals').waitFor()
       ok('the collapsed rail shows no usage wheels', await usageRegion.count() === 0)
       ok('folded Terminals keeps one shortcut in the icon rail after reload', await railTerminals.getByRole('button').count() === 1)
-      const agentsBox = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true }).boundingBox()
+      const activityBox = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true }).boundingBox()
       const terminalsBox = await fold('Show Terminals').boundingBox()
-      ok('the terminal rail shortcut is the same size as the Agents icon', Math.abs(agentsBox.height - terminalsBox.height) <= 1 && Math.abs(agentsBox.width - terminalsBox.width) <= 1)
+      ok('the terminal rail shortcut is the same size as the Activity icon', Math.abs(activityBox.height - terminalsBox.height) <= 1 && Math.abs(activityBox.width - terminalsBox.width) <= 1)
       await fold('Show Terminals').press('Enter')
       await railTerminals.getByRole('button', { name: 'Show Terminals' }).waitFor({ state: 'detached' })
       ok('the terminal rail shortcut reveals machines', await railTerminals.getByRole('button').first().isVisible())
@@ -768,7 +770,7 @@ for (const engine of engines) {
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
     ok('the phone drawer leaves New session on the Activity page', await fp.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' }).count() === 0)
-    ok('the drawer opens directly on Activity', await fp.getByRole('link', { name: 'Activity', exact: true }).evaluate(link => link === document.activeElement)
+    ok('the drawer opens on Agents before Activity', await fp.getByRole('link', { name: 'Agents', exact: true }).evaluate(link => link === document.activeElement)
       && await fp.locator('aside img[src^="/brand/"], aside [aria-label="Close navigation"]').count() === 0)
     await fp.getByRole('button', { name: 'Close navigation' }).click({ position: { x: fp.viewportSize().width - 8, y: 80 } })
     await fp.waitForFunction(() => document.querySelector('aside').inert)
@@ -2266,8 +2268,9 @@ for (const engine of engines) {
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
     ok('the collapsed rail leaves usage out', await page.getByRole('region', { name: 'Usage' }).count() === 0)
-    const railAgents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true })
-    ok('the collapsed rail shows the Agents icon without its title', await railAgents.locator('svg').isVisible() && await railAgents.innerText() === '')
+    const railAgents = page.getByRole('region', { name: 'Agents', exact: true })
+    ok('the collapsed rail replaces the Agents destination with a divider disclosure', await railAgents.locator('a[href="/agents"]').count() === 0
+      && await railAgents.getByRole('button', { name: /Show (all|active) agents/ }).locator('span.bg-border').count() === 2)
     const railActivity = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true })
     ok('the collapsed rail shows the Activity icon without its title', await railActivity.locator('svg').isVisible() && await railActivity.innerText() === '')
     await page.waitForTimeout(300)
@@ -2696,19 +2699,22 @@ for (const engine of engines) {
     const naviMark = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Navi', exact: true }).getByRole('img')
     await naviMark.getByRole('status', { name: 'Approval' }).waitFor()
     ok('an agent waiting for approval shows dots with no outline', await naviMark.evaluate((icon) => getComputedStyle(icon).outlineStyle === 'none'))
-    await page.getByRole('button', { name: 'Hide Agents' }).click()
-    ok('folding Agents hides its rows and keeps the directory link', await naviMark.isHidden()
+    await page.getByRole('button', { name: 'Show all agents' }).click()
+    await page.getByRole('button', { name: 'Show active agents' }).click()
+    ok('folding Agents keeps the waiting agent and the directory link', await naviMark.isVisible()
       && await page.getByRole('heading', { name: 'Agents', exact: true }).getByRole('link').isVisible())
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
-    const agentsDirectory = page.getByRole('heading', { name: 'Agents', exact: true }).getByRole('link')
-    ok('the folded Agents section in the rail keeps only the directory link', await naviMark.isHidden()
-      && await agentsDirectory.getAttribute('href') === '/agents' && await agentsDirectory.locator('svg').isVisible())
+    const agentsDirectory = page.getByRole('navigation', { name: 'Main' }).locator('a[href="/agents"]')
+    ok('the folded Agents section in the rail keeps the active agent and divider', await naviMark.isVisible()
+      && await agentsDirectory.count() === 0 && await page.getByRole('button', { name: 'Show all agents' }).isVisible())
+    await page.getByRole('button', { name: 'Show all agents' }).press('Enter')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
-    await page.getByRole('button', { name: 'Show Agents' }).click()
-    await naviMark.waitFor()
+    ok('the rail and full sidebar share the agents disclosure state', await page.getByRole('button', { name: 'Show active agents' }).getAttribute('aria-expanded') === 'true')
+    await page.getByRole('button', { name: 'Show active agents' }).click()
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
     await naviMark.getByRole('status').waitFor({ state: 'detached' })
+    ok('the open agent stays visible after it becomes idle', await naviMark.isVisible())
     const permanentUrl = page.url()
     const agentID = permanentUrl.split('/').pop()
     const doc = join(home, 'config', 'agents', agentID, 'AGENT.md')
@@ -2720,6 +2726,8 @@ for (const engine of engines) {
     await page.reload()
     const naviRow = page.getByRole('link', { name: 'Open Navi', exact: true })
     await naviRow.waitFor()
+    ok('leaving an idle agent hides it in the collapsed sidebar', await naviMark.isHidden())
+    await page.getByRole('button', { name: 'Show all agents' }).click()
     const activeNavLink = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]')
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
@@ -2733,11 +2741,11 @@ for (const engine of engines) {
     ok('a favorite moves above Activity and appears only once in navigation',
       await shortcut.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('nav[aria-label="Main"] a[href="/activity"]')) & Node.DOCUMENT_POSITION_FOLLOWING))
       && await page.locator('#app-navigation').getByRole('link', { name: 'Navi', exact: true }).count() === 1)
-    await page.getByRole('button', { name: 'Hide Agents' }).click()
+    await page.getByRole('button', { name: 'Show active agents' }).click()
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('favorite shortcuts stay visible above a folded Agents section in the rail', await shortcut.isVisible())
     await page.getByRole('button', { name: 'Expand navigation' }).click()
-    await page.getByRole('button', { name: 'Show Agents' }).click()
+    await page.getByRole('button', { name: 'Show all agents' }).click()
     // A separate browser profile starts with empty client storage.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
     try {
@@ -2860,6 +2868,7 @@ for (const engine of engines) {
       const dp = await drained.newPage()
       dp.on('pageerror', (e) => errors.push(e.stack ?? e.message))
       await dp.goto(base + '/activity')
+      await dp.getByRole('button', { name: 'Show all agents', exact: true }).click()
       const agentLink = dp.locator('#app-navigation').getByRole('link', { name: renamed, exact: true })
       await agentLink.waitFor()
       await dp.locator('[data-group]').first().waitFor()

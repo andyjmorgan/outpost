@@ -11,20 +11,6 @@
   @apply text-[10px] font-semibold uppercase tracking-widest text-faint-foreground;
 }
 
-/* Five agent links fit above Terminals. On phones each link has a taller touch target. */
-.sidebar-agents {
-  --row-height: 2.25rem;
-  display: grid;
-  grid-auto-rows: var(--row-height);
-  gap: 1px;
-  max-height: calc(5 * var(--row-height) + 4px);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  @media (min-width: 48rem) {
-    --row-height: 2rem;
-  }
-}
-
 /* Boring: plain black and white. Zinc neutrals on white in light, neutrals on true black in
    dark; the .dark class on <html> switches between them. Sage is the one brand hue kept, for the
    primary action, the input focus, links and the on switch. Status hues are saturated against

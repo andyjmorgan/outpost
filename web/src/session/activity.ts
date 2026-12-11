@@ -52,15 +52,22 @@ export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
     .sort((a, b) => Number(isBusyAgent(b.session)) - Number(isBusyAgent(a.session)) || a.title.localeCompare(b.title))
 }
 
-/** Promote only the three visible shortcuts. Starred overflow stays in the Agents list. */
-export function sidebarAgentGroups(rows: ActivityRow[]) {
+/** Promote every favorite. Keep work, failures and the open chat above the disclosure. */
+export function sidebarAgentGroups(rows: ActivityRow[], selected?: string) {
   const agents = sidebarAgents(rows)
   const favorites = agents.filter((row) => row.session.agent?.favoritedAt).sort((a, b) => {
     const byTime = Date.parse(b.session.agent!.favoritedAt!) - Date.parse(a.session.agent!.favoritedAt!)
     return byTime || (rowKey(a) < rowKey(b) ? -1 : rowKey(a) > rowKey(b) ? 1 : 0)
-  }).slice(0, 3)
+  })
   const promoted = new Set(favorites.map(rowKey))
-  return { favorites, others: agents.filter((row) => !promoted.has(rowKey(row))) }
+  const active: ActivityRow[] = [], idle: ActivityRow[] = []
+  for (const row of agents) {
+    if (promoted.has(rowKey(row))) continue
+    const visible = isBusyAgent(row.session) || row.session.status === 'failed' || rowKey(row) === selected
+    if (visible) active.push(row)
+    else idle.push(row)
+  }
+  return { favorites, active, idle }
 }
 
 /**

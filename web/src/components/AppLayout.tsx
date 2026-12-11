@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
+import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
+import { Activity, Menu, SlidersHorizontal, PanelLeftClose, PanelLeftOpen, Server, SquareTerminal, Timer, type LucideIcon } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, useMedia } from '../lib'
@@ -30,13 +30,13 @@ const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foregrou
 const SUB = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors'
 
 function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
-  title: string; to: string; icon: LucideIcon; rail: boolean; onOpen: () => void
+  title: string; to: string; icon?: LucideIcon; rail: boolean; onOpen: () => void
 }) {
   return (
     <h2 className="min-w-0 flex-1">
       <NavLink to={to} end onClick={onOpen} aria-label={title} title={rail ? title : undefined}
         className={rail ? ({ isActive }) => cn(ROW, 'justify-center px-0 py-2', !isActive && ROW_REST) : 'sidebar-heading flex min-h-7 items-center rounded-md px-2 hover:bg-elevated hover:text-foreground aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11'}>
-        {rail ? <Icon aria-hidden="true" className="size-4" /> : title}
+        {rail ? Icon && <Icon aria-hidden="true" className="size-4" /> : title}
       </NavLink>
     </h2>
   )
@@ -45,7 +45,7 @@ function SidebarDestination({ title, to, icon: Icon, rail, onOpen }: {
 function CurrentSessions({ rows, collapsed, named = false, onOpen }: { rows: ActivityRow[]; collapsed: boolean; named?: boolean; onOpen: () => void }) {
   if (!rows.length) return null
   return (
-    <div data-current-sessions={named ? undefined : true} className={named ? 'sidebar-agents' : 'space-y-px'}>
+    <div data-current-sessions={named ? undefined : true} className="space-y-px">
       {rows.map((r) => (
         <SessionLink key={rowKey(r)} row={r} collapsed={collapsed} onOpen={onOpen} />
       ))}
@@ -71,7 +71,7 @@ function SessionLink({ row: r, collapsed, tile = false, onOpen }: { row: Activit
           onOpen()
         }}
         data-state={r.session.status}
-        className={({ isActive }) => cn(SUB, 'max-md:py-1.5', tile && 'min-w-0 w-16 flex-col gap-1 px-1 py-1', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+        className={({ isActive }) => cn(SUB, 'min-h-8 max-md:min-h-11 max-md:py-1.5', tile && 'min-w-0 w-16 flex-col gap-1 px-1 py-1', collapsed && 'md:justify-center md:px-0', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
       >
         <SessionIcon session={r.session} size={tile ? 'lg' : 'inline'} attention={attention}
           working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
@@ -84,23 +84,38 @@ function SessionLink({ row: r, collapsed, tile = false, onOpen }: { row: Activit
   )
 }
 
-function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
+export function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
   desktop: boolean; collapsed: boolean; onOpen: () => void; onNewSession: () => void
 }) {
   const { rows } = useActivity()
-  const { favorites, others } = sidebarAgentGroups(rows)
+  const selected = useMatch('/agents/:hostId/:sessionId')
+  const selectedKey = selected ? rowKey({ hostId: selected.params.hostId!, session: { id: selected.params.sessionId! } }) : undefined
+  const { favorites, active, idle } = sidebarAgentGroups(rows, selectedKey)
   const sessions = rows.filter(({ session }) => !session.agent && !session.archivedAt)
-  const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed')
+  const [agentsFolded, toggleAgents] = useSidebarCollapsed('outpost-sidebar-agents-collapsed', true)
   const rail = desktop && collapsed
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
-      <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', collapsed && 'md:px-2')}>
-        {favorites.length > 0 && (
-          <div role="group" aria-label="Favorite agents" className={cn('flex shrink-0 justify-center gap-1 py-2', rail && 'flex-col border-b border-border')}>
-            {favorites.map((row) => <SessionLink key={rowKey(row)} row={row}
-              collapsed={rail} tile={!rail} onOpen={onOpen} />)}
+      <section aria-label="Agents" className={cn('flex max-h-1/2 min-h-0 shrink-0 flex-col px-4 py-1', rail && 'md:px-2')}>
+        {!rail && <div className="flex shrink-0 items-center">
+          <SidebarDestination title="Agents" to="/agents" rail={false} onOpen={onOpen} />
+        </div>}
+        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 py-1">
+          {favorites.length > 0 && (
+            <div role="group" aria-label="Favorite agents" className={cn('mx-auto flex w-full max-w-52 flex-wrap justify-center gap-1 py-2', rail && 'max-w-none flex-col flex-nowrap')}>
+              {favorites.map((row) => <SessionLink key={rowKey(row)} row={row}
+                collapsed={rail} tile={!rail} onOpen={onOpen} />)}
+            </div>
+          )}
+          <CurrentSessions rows={active} named collapsed={rail} onOpen={onOpen} />
+          <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} divider
+            label={agentsFolded ? 'Show all agents' : 'Show active agents'} controls="sidebar-idle-agents" />
+          <div id="sidebar-idle-agents" hidden={agentsFolded}>
+            <CurrentSessions rows={idle} named collapsed={rail} onOpen={onOpen} />
           </div>
-        )}
+        </div>
+      </section>
+      <div className={cn('flex min-h-14 flex-1 flex-col px-4 py-1', !agentsFolded && 'border-t border-border', rail && 'md:px-2')}>
         <div className="flex shrink-0 items-center gap-1">
           <SidebarDestination title="Activity" to="/activity" icon={Activity} rail={rail} onOpen={onOpen} />
           {desktop && !collapsed && <NewSessionButton iconOnly onClick={onNewSession} />}
@@ -109,13 +124,6 @@ function SidebarNavigation({ desktop, collapsed, onOpen, onNewSession }: {
           <CurrentSessions rows={desktop ? sessions : sessions.slice(0, 10)} collapsed={collapsed} onOpen={onOpen} />
         </div>
       </div>
-      <section aria-label="Agents" className={cn('flex min-h-0 flex-col border-t border-border px-4 py-1', collapsed && 'md:px-2')}>
-        <div className="flex shrink-0 items-center">
-          <SidebarDestination title="Agents" to="/agents" icon={Bot} rail={rail} onOpen={onOpen} />
-          {!rail && <SidebarDisclosure title="Agents" folded={agentsFolded} toggle={toggleAgents} />}
-        </div>
-        {!agentsFolded && <CurrentSessions rows={others} named collapsed={collapsed} onOpen={onOpen} />}
-      </section>
     </nav>
   )
 }
