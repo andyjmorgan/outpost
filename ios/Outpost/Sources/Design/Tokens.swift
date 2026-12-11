@@ -38,7 +38,6 @@ enum OPSize {
 
 /// Squared corners are deliberate: don't enlarge to iOS-typical radii.
 enum OPRadius {
-    static let xs: CGFloat = 3
     static let sm: CGFloat = 4
     static let md: CGFloat = 6
     static let lg: CGFloat = 8

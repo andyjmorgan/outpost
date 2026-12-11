@@ -150,7 +150,7 @@ struct GitCard: View {
                     if a.fresh && (a.op == .push || a.op == .switch) {
                         Text("New").opFont(.caption2).foregroundStyle(c.info)
                             .padding(.horizontal, 4)
-                            .opBorder(c.info.opacity(0.4), radius: OPRadius.xs)
+                            .opBorder(c.info.opacity(0.4), radius: OPRadius.sm)
                             .fixedSize()
                     }
                     if let sha = a.sha, a.op != .stash {
