@@ -5189,6 +5189,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var revision: Int
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
     public var openCode: Bool?
+    /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
+    public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
     public var localMcp: Bool
     /// Machines may reach each other directly (the server's kill switch).
@@ -5202,16 +5204,18 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case owner
         case revision
         case openCode
+        case warmCompaction
         case localMcp
         case siblingAccess
         case relay
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
+        self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
         self.relay = relay
@@ -5223,6 +5227,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
+        self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
         self.relay = try c.decodeIfPresent(Bool.self, forKey: .relay)
@@ -5234,6 +5239,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
+        try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
         try c.encodeIfPresent(relay, forKey: .relay)
@@ -8634,6 +8640,8 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     public var task: String?
     /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
     public var paused: Bool?
+    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the account's warm_compaction switch is on, the harness can, the context is large and the next known run is past the cache lifetime. Only hosts advertising agents.compactAfter understand it; an older host drops it.
+    public var compactAfter: Bool?
 
     enum CodingKeys: String, CodingKey {
         case kind
@@ -8643,9 +8651,10 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         case zone
         case task
         case paused
+        case compactAfter
     }
 
-    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil) {
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil, compactAfter: Bool? = nil) {
         self.kind = kind
         self.at = at
         self.hours = hours
@@ -8653,6 +8662,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.zone = zone
         self.task = task
         self.paused = paused
+        self.compactAfter = compactAfter
     }
 
     public init(from decoder: Decoder) throws {
@@ -8664,6 +8674,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
         self.task = try c.decodeIfPresent(String.self, forKey: .task)
         self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
+        self.compactAfter = try c.decodeIfPresent(Bool.self, forKey: .compactAfter)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -8675,6 +8686,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         try c.encodeIfPresent(zone, forKey: .zone)
         try c.encodeIfPresent(task, forKey: .task)
         try c.encodeIfPresent(paused, forKey: .paused)
+        try c.encodeIfPresent(compactAfter, forKey: .compactAfter)
     }
 }
 
