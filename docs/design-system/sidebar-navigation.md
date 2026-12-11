@@ -24,5 +24,21 @@ uses the full sidebar layout.
 
 Read/unread results are not tracked by the current client.
 
-Sources: `web/src/components/AppLayout.tsx`, `web/src/components/SidebarDisclosure.tsx` and
+## Footer
+
+- Use one horizontal row of icons in the expanded sidebar and phone drawer: Usage (gauge),
+  Triggers, Machines and Preferences. The desktop collapse control follows a short vertical
+  hairline. In the icon rail these controls stack, with a horizontal hairline before Expand.
+- Controls have 44px targets, 16px icons and 28px hover fills. They rest without a fill or outline.
+  The active destination keeps its neutral `elevated` fill. Collapse is desktop-only.
+- Every control has an accessible name and a tooltip on hover and keyboard focus. Tooltips appear
+  above the footer, or to the right of the rail, and Escape dismisses them.
+- Usage opens the existing modal with all accounts, limit windows and reset times. It remains
+  available while loading and when no readings are available; the modal explains either state.
+  There is no separate Usage heading, disclosure, provider strip or inline meter.
+- A small warning icon on Usage marks any limit at 75% used, becoming red at 90%; its tooltip
+  and accessible description explain the warning. Keep the existing offline-machine count.
+- Closing Usage returns focus to its icon. In the phone drawer it leaves the drawer open.
+
+Sources: `web/src/components/SidebarControl.tsx`, `web/src/components/SidebarUsage.tsx`, `web/src/components/AppLayout.tsx`, `web/src/components/SidebarDisclosure.tsx` and
 `web/src/session/activity.ts`.

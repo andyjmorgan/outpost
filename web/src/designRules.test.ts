@@ -31,6 +31,17 @@ describe('design rules', () => {
     expect(disclosure).toContain("!folded && (divider ? 'rotate-180' : 'rotate-90')")
   })
 
+  it('keeps the sidebar footer icon-only, with shared targets and tooltips', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    const footer = navigation.slice(navigation.indexOf('export function SidebarFooter'), navigation.indexOf('export function AppLayout'))
+    expect(footer).toContain('aria-label="Utilities"')
+    expect(footer).toContain('<SidebarUsage rail={rail} />')
+    expect(footer).toContain('<SidebarControl label={collapseLabel}')
+    expect(sources['./components/SidebarControl.tsx']).toContain('size-11')
+    expect(sources['./components/SidebarControl.tsx']).toContain('<Tooltip.Trigger asChild>')
+    expect(sources['./components/SidebarUsage.tsx']).not.toMatch(/SidebarDisclosure|usage-wheel|usage-pair|sidebar-heading/)
+  })
+
   it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
     const controls = sources['./session/controls.tsx']
     expect(controls).toContain('if (agent || wake)')
