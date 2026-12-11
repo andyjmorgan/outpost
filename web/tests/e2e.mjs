@@ -15,7 +15,7 @@ import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
 import { checkActivityGroups } from './activity-groups.mjs'
 import { checkRequestNavigation } from './request-navigation.mjs'
-import { checkSidebar } from './sidebar.mjs'
+import { checkSidebar, checkSidebarGroups } from './sidebar.mjs'
 import { checkReading } from './reading.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
@@ -231,6 +231,7 @@ for (const engine of engines) {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityGroups(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebarGroups(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.

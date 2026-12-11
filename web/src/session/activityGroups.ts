@@ -88,3 +88,22 @@ export function groupRollup(rows: ActivityRow[]): { openPRs: number; lastActive?
   }
   return { openPRs, lastActive, waiting }
 }
+
+/**
+ * The sidebar's Activity list, grouped by the person's groups: open sessions in no group, then
+ * each group that has open sessions, in the page's order. Groups with nothing open and Complete
+ * are left to the page. With `limit`, at most that many rows show across the open sections
+ * (a folded group's rows don't count), for the phone's drawer.
+ */
+export function sidebarSections(rows: ActivityRow[], groups: Group[], members: Readonly<Record<string, string>>, folded: (s: ActivitySection) => boolean, limit?: number): ActivitySection[] {
+  const sections = groupSections(rows, groups, members, () => 0).filter((s) => s.id !== 'complete' && s.rows.length > 0)
+  if (limit === undefined) return sections
+  let left = limit
+  return sections.flatMap((s) => {
+    if (s.group && folded(s)) return [s]
+    if (left <= 0) return []
+    const kept = s.rows.slice(0, left)
+    left -= kept.length
+    return [{ ...s, rows: kept }]
+  })
+}
