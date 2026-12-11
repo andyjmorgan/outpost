@@ -44,7 +44,7 @@ struct RunLine: View {
                             if model.workPhrases {
                                 WorkPhrase(live: live, turnId: items.first?.turnId ?? "", turnRunning: turnRunning)
                             } else if live, let latest = StepText.latest(items) {
-                                Text(latest).opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                                Text(latest).opFont(.monoSmall).foregroundStyle(c.faintForeground)
                                     .lineLimit(1).truncationMode(.tail)
                             }
                         }

@@ -148,7 +148,7 @@ struct GitCard: View {
                     }
                     Spacer(minLength: 0)
                     if a.fresh && (a.op == .push || a.op == .switch) {
-                        Text("New").opFont(.micro).foregroundStyle(c.info)
+                        Text("New").opFont(.caption2).foregroundStyle(c.info)
                             .padding(.horizontal, 4)
                             .opBorder(c.info.opacity(0.4), radius: OPRadius.xs)
                             .fixedSize()

@@ -194,7 +194,7 @@ private struct FencedCode: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(language.map(Highlight.label) ?? "").opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                Text(language.map(Highlight.label) ?? "").opFont(.monoSmall).foregroundStyle(c.faintForeground)
                 Spacer(minLength: 0)
                 Button {
                     UIPasteboard.general.string = text
