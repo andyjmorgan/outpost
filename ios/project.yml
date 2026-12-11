@@ -24,6 +24,7 @@ targets:
       - package: OutpostKit
         product: OutpostModel
       - package: SwiftTerm
+      - target: OutpostNotificationService
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost
@@ -46,6 +47,34 @@ targets:
         Debug:
           INFOPLIST_FILE: Outpost/Debug-Info.plist
           GENERATE_INFOPLIST_FILE: YES
+  # Shows an agent's push as a message from the agent, with its icon. Its version must match
+  # the app's: bump both together.
+  OutpostNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService/Sources
+      - path: NotificationService/Resources
+        buildPhase: resources
+    dependencies:
+      - package: OutpostKit
+        product: OutpostPush
+      - sdk: Intents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost.notification-service
+        PRODUCT_NAME: OutpostNotificationService
+        MARKETING_VERSION: "0.1.74"
+        CURRENT_PROJECT_VERSION: "74"
+        SWIFT_VERSION: "5.0"
+        DEVELOPMENT_TEAM: NYG9V7955H
+        CODE_SIGN_STYLE: Automatic
+        INFOPLIST_KEY_CFBundleDisplayName: Outpost
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: NotificationService/Info.plist
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
   OutpostTests:
     type: bundle.unit-test
     platform: iOS

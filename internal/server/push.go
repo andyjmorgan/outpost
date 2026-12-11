@@ -92,6 +92,13 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
+// agentPushIdentity reports whether owner wants the sender's name and icon on a phone alert.
+func (s *Server) agentPushIdentity(owner string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return s.featureFor(ctx, owner, FeatureAgentPushIdentity)
+}
+
 // What to do with an alert.
 type pushRoute int
 
@@ -248,11 +255,16 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 			(p.Message != nil && p.SessionID == nil) || (p.RequestID != nil &&
 			(p.SessionID == nil || p.Message != nil || !wire.IsOpaqueRequestID(*p.RequestID))) ||
 			(p.Kind != nil && *p.Kind != wire.NoticeKindSteer && *p.Kind != wire.NoticeKindInfo) ||
-			(p.Reason != nil && (*p.Reason != wire.NoticeReasonReminder || p.SessionID == nil || p.Message != nil || p.RequestID != nil)) {
+			(p.Reason != nil && (*p.Reason != wire.NoticeReasonReminder || p.SessionID == nil || p.Message != nil || p.RequestID != nil)) ||
+			(p.AgentName != nil && p.SessionID == nil) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "invalid operator notification")))
 			return
 		}
 		if err := wire.ValidatePushMessage(p.Message); err != nil {
+			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "%s", err)))
+			return
+		}
+		if err := wire.ValidatePushAgent(p.AgentName, p.AgentIconURL); err != nil {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "%s", err)))
 			return
 		}
@@ -271,6 +283,11 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	}
 	if p.SessionID != nil {
 		alert.hostID = h.id
+	}
+	// The sender goes on the push only while the owner wants it: an agent may still send it
+	// for a moment after they turn the switch off.
+	if p.AgentName != nil && s.agentPushIdentity(h.owner) {
+		alert.agentName, alert.agentIcon = *p.AgentName, wire.Val(p.AgentIconURL, "")
 	}
 	if s.routePush(h, alert) == pushNo {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "host connection is no longer current")))

@@ -616,6 +616,10 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     public var requestId: String?
     public var kind: NoticeKind?
     public var reason: NoticeReason?
+    /// Who sent it, for the push's title: a named agent's name, or the harness (such as Claude Code) for any other session. Needs sessionId. Sent only to a relay that set pushAgentIdentity in its last host.ping reply.
+    public var agentName: String?
+    /// A named agent's icon, an https URL the phone fetches itself. Needs agentName. Left out for a session that is not a named agent, or whose icon is not https.
+    public var agentIconUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -623,14 +627,18 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         case requestId
         case kind
         case reason
+        case agentName
+        case agentIconUrl
     }
 
-    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil, agentName: String? = nil, agentIconUrl: String? = nil) {
         self.message = message
         self.sessionId = sessionId
         self.requestId = requestId
         self.kind = kind
         self.reason = reason
+        self.agentName = agentName
+        self.agentIconUrl = agentIconUrl
     }
 
     public init(from decoder: Decoder) throws {
@@ -640,6 +648,8 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.kind = try c.decodeIfPresent(NoticeKind.self, forKey: .kind)
         self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
+        self.agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
+        self.agentIconUrl = try c.decodeIfPresent(String.self, forKey: .agentIconUrl)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -649,6 +659,8 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encodeIfPresent(kind, forKey: .kind)
         try c.encodeIfPresent(reason, forKey: .reason)
+        try c.encodeIfPresent(agentName, forKey: .agentName)
+        try c.encodeIfPresent(agentIconUrl, forKey: .agentIconUrl)
     }
 }
 
@@ -865,17 +877,21 @@ public struct HostPingResult: Codable, Hashable, Sendable {
     public var pushEnabled: Bool?
     /// This relay accepts an opaque requestId in host.lifecycle.
     public var pushRequestLinks: Bool?
+    /// The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither.
+    public var pushAgentIdentity: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
         case pushEnabled
         case pushRequestLinks
+        case pushAgentIdentity
     }
 
-    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil) {
+    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil, pushAgentIdentity: Bool? = nil) {
         self.at = at
         self.pushEnabled = pushEnabled
         self.pushRequestLinks = pushRequestLinks
+        self.pushAgentIdentity = pushAgentIdentity
     }
 
     public init(from decoder: Decoder) throws {
@@ -883,6 +899,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         self.at = try c.decode(String.self, forKey: .at)
         self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
         self.pushRequestLinks = try c.decodeIfPresent(Bool.self, forKey: .pushRequestLinks)
+        self.pushAgentIdentity = try c.decodeIfPresent(Bool.self, forKey: .pushAgentIdentity)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -890,6 +907,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         try c.encode(at, forKey: .at)
         try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
         try c.encodeIfPresent(pushRequestLinks, forKey: .pushRequestLinks)
+        try c.encodeIfPresent(pushAgentIdentity, forKey: .pushAgentIdentity)
     }
 }
 

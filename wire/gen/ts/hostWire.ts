@@ -20,7 +20,18 @@ export interface HostPingParams {
 }
 
 export interface HostNotifyOperatorParams {
-    kind?: NoticeKind;
+    /**
+     * A named agent's icon, an https URL the phone fetches itself. Needs agentName. Left out
+     * for a session that is not a named agent, or whose icon is not https.
+     */
+    agentIconUrl?: string;
+    /**
+     * Who sent it, for the push's title: a named agent's name, or the harness (such as Claude
+     * Code) for any other session. Needs sessionId. Sent only to a relay that set
+     * pushAgentIdentity in its last host.ping reply.
+     */
+    agentName?: string;
+    kind?:      NoticeKind;
     /**
      * Explicit lock-screen text.
      */
@@ -99,6 +110,12 @@ export type Attention = "approval" | "question" | "failed" | "completed" | "clea
 
 export interface HostPingResult {
     at: string;
+    /**
+     * The owner wants the sender's name and icon on a phone alert (the agent_push_identity
+     * switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
+     * sends neither.
+     */
+    pushAgentIdentity?: boolean;
     /**
      * True when this account has an Apple push registration on the relay.
      */

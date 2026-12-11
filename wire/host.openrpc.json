@@ -1135,7 +1135,9 @@
           "sessionId": { "type": "string", "description": "Opaque session ID attributed by the host." },
           "requestId": { "type": "string", "description": "For a generic ping, the current host-minted pending request ID, when present." },
           "kind": { "$ref": "#/components/schemas/NoticeKind" },
-          "reason": { "$ref": "#/components/schemas/NoticeReason" }
+          "reason": { "$ref": "#/components/schemas/NoticeReason" },
+          "agentName": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Who sent it, for the push's title: a named agent's name, or the harness (such as Claude Code) for any other session. Needs sessionId. Sent only to a relay that set pushAgentIdentity in its last host.ping reply." },
+          "agentIconUrl": { "type": "string", "maxLength": 512, "description": "A named agent's icon, an https URL the phone fetches itself. Needs agentName. Left out for a session that is not a named agent, or whose icon is not https." }
         },
         "additionalProperties": false
       },
@@ -1181,7 +1183,8 @@
         "properties": {
           "at": { "type": "string", "format": "date-time" },
           "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." },
-          "pushRequestLinks": { "type": "boolean", "description": "This relay accepts an opaque requestId in host.lifecycle." }
+          "pushRequestLinks": { "type": "boolean", "description": "This relay accepts an opaque requestId in host.lifecycle." },
+          "pushAgentIdentity": { "type": "boolean", "description": "The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither." }
         },
         "required": ["at"],
         "additionalProperties": false

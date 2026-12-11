@@ -107,3 +107,31 @@ func TestClearedSignals(t *testing.T) {
 		t.Fatalf("sent:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A phone alert names its sender: a named agent by its name and https icon, any other session
+// by its harness, never by its title, which is the person's own words.
+func TestPushSender(t *testing.T) {
+	r := newRig(t, false)
+	plain := r.start("PRIVATE prompt")
+	r.must(r.cmd(plain, "session.rename", map[string]any{"title": "PRIVATE title"}))
+	if name, icon := r.svc.PushSender(r.ctx, plain); name != "fake" || icon != "" {
+		t.Fatalf("plain session: %q %q", name, icon)
+	}
+	for _, tc := range []struct{ name, icon, wantName, wantIcon string }{
+		{"DevOps", "https://s3.andrewmorgan.ai/mcp-icons/devops-256.png", "DevOps", "https://s3.andrewmorgan.ai/mcp-icons/devops-256.png"},
+		{"Plain HTTP", "http://icons.example/a.png", "Plain HTTP", ""},
+		{"No icon", "", "No icon", ""},
+		{strings.Repeat("N", 80), " https://icons.example/a.png ", strings.Repeat("N", 63) + "…", "https://icons.example/a.png"},
+	} {
+		id := newID("agent")
+		if _, err := r.svc.SaveAgent(r.ctx, id, "/work", AgentSettings{Name: tc.name, Job: "Ship", IconURL: tc.icon, Harness: "fake"}, "instructions"); err != nil {
+			t.Fatal(err)
+		}
+		if name, icon := r.svc.PushSender(r.ctx, id); name != tc.wantName || icon != tc.wantIcon {
+			t.Errorf("%s: %q %q", tc.name, name, icon)
+		}
+	}
+	if name, icon := r.svc.PushSender(r.ctx, "ses_missing"); name != "" || icon != "" {
+		t.Fatalf("missing session: %q %q", name, icon)
+	}
+}

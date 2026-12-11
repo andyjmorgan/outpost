@@ -401,6 +401,8 @@ func harnessLabel(h string) string {
 		return "Gemini"
 	case HarnessGrok:
 		return "Grok"
+	case HarnessOpenCode:
+		return "OpenCode"
 	}
 	return h
 }

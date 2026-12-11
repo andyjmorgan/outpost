@@ -24,7 +24,14 @@ type HostPingParams struct {
 }
 
 type HostNotifyOperatorParams struct {
-	Kind *NoticeKind `json:"kind,omitempty"`
+	// A named agent's icon, an https URL the phone fetches itself. Needs agentName. Left out
+	// for a session that is not a named agent, or whose icon is not https.
+	AgentIconURL *string `json:"agentIconUrl,omitempty"`
+	// Who sent it, for the push's title: a named agent's name, or the harness (such as Claude
+	// Code) for any other session. Needs sessionId. Sent only to a relay that set
+	// pushAgentIdentity in its last host.ping reply.
+	AgentName *string     `json:"agentName,omitempty"`
+	Kind      *NoticeKind `json:"kind,omitempty"`
 	// Explicit lock-screen text.
 	Message *string       `json:"message,omitempty"`
 	Reason  *NoticeReason `json:"reason,omitempty"`
@@ -63,6 +70,10 @@ type HostLifecycleParams struct {
 
 type HostPingResult struct {
 	At string `json:"at"`
+	// The owner wants the sender's name and icon on a phone alert (the agent_push_identity
+	// switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
+	// sends neither.
+	PushAgentIdentity *bool `json:"pushAgentIdentity,omitempty"`
 	// True when this account has an Apple push registration on the relay.
 	PushEnabled *bool `json:"pushEnabled,omitempty"`
 	// This relay accepts an opaque requestId in host.lifecycle.
