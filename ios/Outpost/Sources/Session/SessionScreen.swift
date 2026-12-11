@@ -616,7 +616,7 @@ private struct SessionContent: View {
                 if let branch = model.session?.git?.branch {
                     HStack(spacing: 4) {
                         OPIcon.gitBranch.view(size: 12)
-                        Text(branch).opFont(.monoMicro).lineLimit(1)
+                        Text(branch).opFont(.monoSmall).lineLimit(1)
                     }
                     .foregroundStyle(c.mutedForeground)
                     .padding(.horizontal, 4).frame(height: 18)
@@ -673,7 +673,7 @@ private struct SessionContent: View {
                         Text("\u{2212}\(git.deletions)").foregroundStyle(c.danger)
                     }
                 }
-                .opFont(.monoMicro)
+                .opFont(.monoSmall)
                 .lineLimit(1)
                 .padding(.horizontal, 4).frame(height: 18)
                 .opBorder(c.border, radius: 4)

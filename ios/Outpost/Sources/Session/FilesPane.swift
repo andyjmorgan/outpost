@@ -378,7 +378,7 @@ struct FilePanel: View {
                 .accessibilityLabel("Back to the files")
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).opFont(.footnoteStrong).foregroundStyle(c.foreground).lineLimit(1)
-                    Text(PathText.tilde(path, home: home)).opFont(.monoMicro).foregroundStyle(c.faintForeground)
+                    Text(PathText.tilde(path, home: home)).opFont(.monoSmall).foregroundStyle(c.faintForeground)
                         .lineLimit(1).truncationMode(.head)
                 }
                 .accessibilityElement(children: .combine)

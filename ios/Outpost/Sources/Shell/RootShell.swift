@@ -223,7 +223,7 @@ private struct NeedsYouStrip: ViewModifier {
                         Spacer(minLength: 4)
                         HStack(spacing: 4) {
                             if waiting.count > 1 {
-                                Text("+\(waiting.count - 1)").opFont(.micro).monospacedDigit()
+                                Text("+\(waiting.count - 1)").opFont(.caption2).monospacedDigit()
                                     .padding(.horizontal, 6).padding(.vertical, 1)
                                     .background(c.warning.opacity(0.15), in: Capsule())
                             }

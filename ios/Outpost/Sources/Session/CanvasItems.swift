@@ -1300,7 +1300,7 @@ struct RequestCard: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if pinned && pendingCount > 1 {
-                Text("1 of \(pendingCount)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                Text("1 of \(pendingCount)").opFont(.caption2).monospacedDigit().foregroundStyle(c.warning)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(c.warning.opacity(0.15), in: Capsule())
             }

@@ -7,8 +7,8 @@ enum OPFont: CaseIterable {
     case body, bodyMedium, bodyStrong, prose
     case callout, calloutMedium
     case footnote, footnoteMedium, footnoteStrong
-    case caption, caption2, badge, micro, overline, eyebrow
-    case mono, monoSmall, monoCode, monoMicro, monoTiny
+    case caption, caption2, badge, overline, eyebrow
+    case mono, monoSmall, monoCode, monoTiny
 
     /// PostScript names as read from the bundled files: the static Plex TTFs abbreviate weights.
     enum Face {
@@ -50,13 +50,11 @@ enum OPFont: CaseIterable {
         case .caption: Spec(face: Face.sans, size: 11.5, style: .caption1, lineHeight: 16, trackingEm: 0)
         case .caption2: Spec(face: Face.sans, size: 11, style: .caption2, lineHeight: 16, trackingEm: 0)
         case .badge: Spec(face: Face.sansMedium, size: 11, style: .caption2, lineHeight: 20, trackingEm: 0)
-        case .micro: Spec(face: Face.sansSemiBold, size: 10.5, style: .caption2, lineHeight: 15.2, trackingEm: 0)
         case .overline: Spec(face: Face.sansSemiBold, size: 10, style: .caption2, lineHeight: 14.5, trackingEm: 0.16, uppercase: true)
         case .eyebrow: Spec(face: Face.sansSemiBold, size: 11, style: .caption2, lineHeight: 15.95, trackingEm: 0.2, uppercase: true)
         case .mono: Spec(face: Face.mono, size: 12, style: .footnote, lineHeight: 16, trackingEm: 0)
         case .monoSmall: Spec(face: Face.mono, size: 11, style: .caption2, lineHeight: 15.95, trackingEm: 0)
         case .monoCode: Spec(face: Face.mono, size: 11.5, style: .caption1, lineHeight: 17.25, trackingEm: 0)
-        case .monoMicro: Spec(face: Face.mono, size: 10.5, style: .caption2, lineHeight: 15.2, trackingEm: 0)
         case .monoTiny: Spec(face: Face.monoMedium, size: 9, style: .caption2, lineHeight: 9, trackingEm: 0, bold: true, scales: false)
         }
     }
