@@ -105,23 +105,21 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     const mark = markOf(r);
     // Not while it is reconnecting or setting up its worktree.
     const settled = !r.stale && !(s.preparation && s.status === "starting");
-    const Item = cards ? SessionCard : SessionRow;
-    return (
-      <div key={r.hostId + s.id} {...drag.handle(r)}>
-      <Item
-        session={s}
-        title={r.title}
-        machine={r.machine}
-        stale={r.stale}
-        folder={r.folder}
-        lead={mark.flagged && <FlagMark />}
-        marks={(mark.pinned || s.reminder) && (
-          <>
-            {mark.pinned && <PinnedMark />}
-            {s.reminder && <ReminderMark reminder={s.reminder} />}
-          </>
-        )}
-        action={
+    const common = {
+      session: s,
+      title: r.title,
+      machine: r.machine,
+      stale: r.stale,
+      folder: r.folder,
+      marks: (mark.pinned || s.reminder) && (
+        <>
+          {mark.pinned && <PinnedMark />}
+          {/* A card always has room for when the reminder is due. */}
+          {s.reminder && <ReminderMark reminder={s.reminder} withTime={cards} />}
+        </>
+      ),
+      onOpen: () => navigate(chatPath(r.hostId, s, s.pendingRequest?.id)),
+      action: (
           <SessionRowMenu
             title={r.title}
             mark={mark}
@@ -146,9 +144,12 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
                 : undefined
             }
           />
-        }
-        onOpen={() => navigate(chatPath(r.hostId, s, s.pendingRequest?.id))}
-      />
+      ),
+    };
+    return (
+      <div key={r.hostId + s.id} {...drag.handle(r)}>
+        {/* A row leads with the flag; a card keeps it on the right, beside its menu. */}
+        {cards ? <SessionCard {...common} flagged={mark.flagged} /> : <SessionRow {...common} lead={mark.flagged && <FlagMark />} />}
       </div>
     );
   };
