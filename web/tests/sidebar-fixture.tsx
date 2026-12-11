@@ -3,8 +3,7 @@ import { useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Link, MemoryRouter } from 'react-router-dom'
 import { SidebarFooter, SidebarNavigation } from '../src/components/AppLayout'
-import { useSidebarCollapsed } from '../src/components/SidebarDisclosure'
-import { cn, DESKTOP, useMedia } from '../src/lib'
+import { DESKTOP, useMedia } from '../src/lib'
 import type { Activity, ActivityRow } from '../src/session/activity'
 import type { Account } from '../src/session/usage'
 import type { Session } from '../src/outpost/sessions'
@@ -67,13 +66,11 @@ export function useAccounts() { return accounts }
 
 function Fixture() {
   const desktop = useMedia(DESKTOP)
-  const [collapsed, toggle] = useSidebarCollapsed('outpost-sidebar-collapsed')
-  const rail = desktop && collapsed
   return (
     <div className="flex">
-      <aside id="app-navigation" className={cn('flex h-dvh w-64 shrink-0 flex-col border-r border-border bg-sidebar', rail && 'w-16')}>
-        <SidebarNavigation desktop={desktop} collapsed={collapsed} onOpen={() => {}} onNewSession={() => {}} />
-        <SidebarFooter rail={rail} fill={false} onOpen={() => {}} toggleCollapsed={toggle} />
+      <aside id="app-navigation" className="flex h-dvh w-64 shrink-0 flex-col border-r border-border bg-sidebar">
+        <SidebarNavigation desktop={desktop} onOpen={() => {}} onNewSession={() => {}} />
+        <SidebarFooter fill={false} onOpen={() => {}} />
       </aside>
       <main aria-label="Agent directory">
         {initialRows.filter(row => row.session.agent).map(row => <Link key={row.title} to={`/agents/fixture/${row.session.id}`}>Open {row.title}</Link>)}

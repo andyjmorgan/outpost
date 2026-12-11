@@ -442,7 +442,7 @@ with Swift Testing (`swift test`).
 - Colours are in code (`OutpostColors`, light and dark, through `\.op`), not an asset catalog.
 - Layout switches on measured window width (768 pt and up is regular), never the size class. The
   phone uses a drawer over one `NavigationStack`; the regular layout is a custom sidebar that
-  collapses to the web's icon rail. iPhone is portrait only.
+  collapses to its own icon rail. iPhone is portrait only.
 - **Design direction (owner):** terse over verbose, outline over fill, small and crisp over
   bubbles. Actions are coloured text in a coloured outline (sage to go, red to stop or delete,
   neutral to cancel), never filled. Fewest words that work. 12–13 pt in panels and controls,

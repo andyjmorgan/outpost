@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '../lib'
 
-/** Remember each sidebar choice independently, including the desktop icon rail. */
+/** Remember each sidebar disclosure independently. */
 export function useSidebarCollapsed(key: string, defaultCollapsed = false) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
