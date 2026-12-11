@@ -41,7 +41,7 @@ The desktop app checks for newer releases and asks before installing one. These 
 
 ## If machines appear online but will not open
 
-Reload an old browser tab, or update your desktop or iOS app. The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
+Reload an old browser tab, or update your desktop app or [iPhone and iPad app from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
 
 If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
 

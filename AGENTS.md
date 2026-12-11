@@ -425,6 +425,11 @@ real CLI and omit provider addresses, reasoning and identifying session content.
 
 ## iOS app
 
+Agent Outpost is publicly available for iPhone and iPad on the [App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701)
+(app ID `6842008701`, bundle ID `com.andyjmorgan.outpost`). Use this listing for public installation
+links; reserve TestFlight references for beta builds. App Store availability does not establish
+which features a particular installed build supports.
+
 `ios/` is a native SwiftUI app (iOS 18) generated from `ios/project.yml` with xcodegen; the
 `.xcodeproj` isn't checked in. Transport and models are the Swift package `ios/OutpostKit`, tested
 with Swift Testing (`swift test`).

@@ -14,7 +14,7 @@ In updated web, desktop and native iOS clients, **Needs you** and request alerts
 
 On your computer, install the [desktop app](/docs/desktop/) and allow notifications in your operating system. In Outpost, open **Preferences → Notifications** and enable **Notify me on this computer**. It is on by default and applies only to that computer. macOS asks for permission after sign-in.
 
-On iPhone or iPad, allow notifications in the native Outpost app. Sign in with the same account as your other devices. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
+On iPhone or iPad, [install Agent Outpost from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701), sign in with the same account as your other devices and allow notifications when prompted. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
 
 Use desktop v0.1.384 or later for the behavior below. Reload the web console when it offers an update. Some rules also need host agent v0.1.382 or later on the machine running the session; those say so. These rules describe the hosted Outpost service; other servers need the corresponding notification and presence support enabled.
 
