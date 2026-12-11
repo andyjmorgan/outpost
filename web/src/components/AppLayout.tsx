@@ -253,13 +253,15 @@ export function SidebarFooter({ rail, fill, onOpen, toggleCollapsed }: {
   const collapseLabel = rail ? 'Expand navigation' : 'Collapse navigation'
   return (
     <Tooltip.Provider delayDuration={200}>
-      <nav aria-label="Utilities" className={cn('flex shrink-0 items-center justify-between border-t border-border px-3 py-1', rail && 'flex-col px-2')}>
-        <SidebarUsage rail={rail} />
-        <FooterLink to="/triggers" name="Triggers" icon={<Timer aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
-        <MachinesLink rail={rail} fill={fill} onOpen={onOpen} />
-        <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
-        <div className={cn('relative ml-2 hidden md:block', rail && 'ml-0 mt-2')}>
-          <span aria-hidden="true" className={cn('absolute left-0 top-1/2 h-4 -translate-x-1 -translate-y-1/2 border-l border-border', rail && 'left-1/2 top-0 h-0 w-4 -translate-x-1/2 -translate-y-1 border-t border-l-0')} />
+      <nav aria-label="Utilities" className={cn('flex shrink-0 items-center justify-between border-t border-border px-3 py-1', rail && 'justify-center px-2')}>
+        {!rail && <>
+          <SidebarUsage />
+          <FooterLink to="/triggers" name="Triggers" icon={<Timer aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
+          <MachinesLink rail={rail} fill={fill} onOpen={onOpen} />
+          <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal aria-hidden="true" className="size-4" />} rail={rail} onOpen={onOpen} />
+        </>}
+        <div className={cn('relative ml-2 hidden md:block', rail && 'ml-0')}>
+          {!rail && <span aria-hidden="true" className="absolute left-0 top-1/2 h-4 -translate-x-1 -translate-y-1/2 border-l border-border" />}
           <SidebarControl label={collapseLabel} rail={rail}>
             <button type="button" className={sidebarControl} onClick={toggleCollapsed}
               aria-label={collapseLabel} aria-expanded={!rail} aria-controls="app-navigation">

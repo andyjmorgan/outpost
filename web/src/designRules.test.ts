@@ -35,7 +35,10 @@ describe('design rules', () => {
     const navigation = sources['./components/AppLayout.tsx']
     const footer = navigation.slice(navigation.indexOf('export function SidebarFooter'), navigation.indexOf('export function AppLayout'))
     expect(footer).toContain('aria-label="Utilities"')
-    expect(footer).toContain('<SidebarUsage rail={rail} />')
+    const utilities = footer.slice(footer.indexOf('{!rail && <>'), footer.indexOf('</>}'))
+    for (const control of ['<SidebarUsage />', 'name="Triggers"', '<MachinesLink', 'name="Preferences"']) {
+      expect(utilities).toContain(control)
+    }
     expect(footer).toContain('<SidebarControl label={collapseLabel}')
     expect(sources['./components/SidebarControl.tsx']).toContain('size-11')
     expect(sources['./components/SidebarControl.tsx']).toContain('<Tooltip.Trigger asChild>')

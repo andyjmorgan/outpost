@@ -407,7 +407,8 @@ for (const engine of engines) {
       await fold('Collapse navigation').click()
       await page.reload()
       await fold('Show Terminals').waitFor()
-      ok('the collapsed rail keeps Usage reachable', await allUsage.isVisible())
+      ok('the collapsed rail keeps only its expand control in the footer', await footer.locator('a, button').count() === 1
+        && await footer.getByRole('button', { name: 'Expand navigation' }).isVisible())
       ok('folded Terminals keeps one shortcut in the icon rail after reload', await railTerminals.getByRole('button').count() === 1)
       const activityBox = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true }).boundingBox()
       const terminalsBox = await fold('Show Terminals').boundingBox()
@@ -2241,7 +2242,8 @@ for (const engine of engines) {
     await usageButton.and(page.locator(':focus')).waitFor()
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
-    ok('the collapsed rail keeps the Usage icon', await usageButton.isVisible())
+    ok('the collapsed rail omits the utility icons', await page.getByRole('navigation', { name: 'Utilities' }).locator('a, button').count() === 1
+      && await usageButton.count() === 0)
     const railAgents = page.getByRole('region', { name: 'Agents', exact: true })
     ok('the collapsed rail replaces the Agents destination with a divider disclosure', await railAgents.locator('a[href="/agents"]').count() === 0
       && await railAgents.getByRole('button', { name: /Show (all|active) agents/ }).locator('span.bg-border').count() === 2)

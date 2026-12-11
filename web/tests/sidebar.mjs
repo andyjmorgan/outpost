@@ -188,10 +188,31 @@ export async function checkSidebar(browser, ok, shots) {
       if (shots) await footer.screenshot({ path: join(shots, `footer-${dark ? 'dark' : 'light'}.png`) })
     }
     await page.getByRole('button', { name: 'Collapse navigation', exact: true }).click()
+    const expand = footer.getByRole('button', { name: 'Expand navigation', exact: true })
+    await expand.waitFor()
+    assert.equal(await footer.locator('a, button').count(), 1)
+    assert.equal(await usage.count(), 0)
+    for (const dark of [false, true]) {
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), dark)
+      await shot(`rail-footer-${dark ? 'dark' : 'light'}`)
+    }
+    await page.reload()
+    await expand.waitFor()
+    assert.equal(await footer.locator('a, button').count(), 1)
+    // A saved desktop rail must not hide utilities in the phone drawer.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await usage.waitFor()
+    assert.equal(await controls.count(), 4)
     await usage.click()
-    await details.waitFor()
+    await details.getByTestId('usage-detail').nth(1).waitFor()
     await details.getByRole('button', { name: 'Close', exact: true }).click()
-    ok('footer icons open Usage on phones and in the rail, and every tooltip works with hover and keyboard focus', true)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expand.waitFor()
+    assert.equal(await footer.locator('a, button').count(), 1)
+    await expand.click()
+    await usage.waitFor()
+    assert.equal(await controls.count(), 5)
+    ok('the rail keeps only Expand; the full sidebar and phone drawer retain all utilities and their tooltips', true)
     assert.deepEqual(errors, [])
     ok('the phone drawer uses the same ordering and 44px targets', true)
   } finally { await page.close() }
