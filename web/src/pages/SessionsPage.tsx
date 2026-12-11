@@ -25,6 +25,8 @@ import { createGroup, deleteGroup, renameGroup, setGroupMember, useGroups, type 
 import { groupRollup, groupSections, statusSections, type ActivitySection } from '../session/activityGroups';
 import { setActivityFolded, useActivityFolded, useActivityGroupBy, useActivityView } from '../session/activityLayout';
 import { ActivityView } from './ActivityView';
+import { useRowDrag } from '../session/useRowDrag';
+import { cn } from '../lib';
 import { GroupNameDialog } from '../session/GroupDialogs';
 import { ActivityGroupBy } from './ActivityGroupBy';
 import { DESKTOP, relativeTime, useMedia } from '../lib';
@@ -89,6 +91,15 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       ? groupSections(filteredRows, groupList, members, rank)
       : statusSections(filteredRows, rank);
   }, [filteredRows, loaded, marks, groupBy, groupsLoaded, groupList, members]);
+  // In Groups, a row can be dragged onto a group, or onto the sessions in no group.
+  const drag = useRowDrag<Row>({
+    enabled: groupBy === "groups" && groupsLoaded,
+    title: (r) => r.title,
+    onDrop: (r, target) => {
+      const to = target === "ungrouped" ? null : target;
+      if ((members[rowKey(r)] ?? null) !== to) void move(r, to);
+    },
+  });
   const renderRow = (r: Row) => {
     const s = r.session;
     const mark = markOf(r);
@@ -96,8 +107,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     const settled = !r.stale && !(s.preparation && s.status === "starting");
     const Item = cards ? SessionCard : SessionRow;
     return (
+      <div key={r.hostId + s.id} {...drag.handle(r)}>
       <Item
-        key={r.hostId + s.id}
         session={s}
         title={r.title}
         machine={r.machine}
@@ -138,6 +149,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         }
         onOpen={() => navigate(chatPath(r.hostId, s, s.pendingRequest?.id))}
       />
+      </div>
     );
   };
   const total = groups?.reduce((n, g) => n + g.rows.length, 0) ?? 0;
@@ -216,7 +228,14 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         .map((g) => {
           const items = g.rows.map(renderRow);
           const rows = cards ? <SessionCards>{items}</SessionCards> : items;
-          if (g.bare) return cards ? <div key={g.id}>{rows}</div> : <PageRows key={g.id} container="activity">{rows}</PageRows>;
+          if (g.bare) {
+            const over = drag.over === g.id;
+            return (
+              <div key={g.id} data-drop={g.id} aria-label={g.label} className={cn("rounded-xl", over && "bg-elevated")}>
+                {cards ? rows : <PageRows container="activity">{rows}</PageRows>}
+              </div>
+            );
+          }
           const open = !(folded[g.id] ?? !!g.foldedByDefault);
           const rollup = g.group ? groupRollup(g.rows) : undefined;
           const aside = rollup && (g.rows.length === 0 ? "No open sessions" : [
@@ -231,6 +250,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               count={g.rows.length}
               container="activity"
               plain={cards}
+              drop={g.group ? g.id : undefined}
+              dropping={!!g.group && drag.over === g.id}
               open={open}
               onToggle={() => setFolded(g.id, open, !!g.foldedByDefault)}
               aside={aside || undefined}
@@ -246,6 +267,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
             </RowGroup>
           );
         })}
+      {drag.ghost}
       {naming && (
         <GroupNameDialog
           title={naming.group ? "Rename group" : "New group"}

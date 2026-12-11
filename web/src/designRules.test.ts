@@ -65,7 +65,7 @@ describe('design rules', () => {
     expect(groupBy).toContain("{ status: 'Status', groups: 'Groups' }")
     const page = sources['./pages/SessionsPage.tsx']
     expect(page.indexOf('<ActivityGroupBy')).toBeLessThan(page.indexOf('<ActivityFilters'))
-    expect(page).toContain('if (g.bare) return cards ? <div key={g.id}>{rows}</div> : <PageRows')
+    expect(page).toContain('{cards ? rows : <PageRows container="activity">{rows}</PageRows>}')
     const list = sources['./components/ListCard.tsx']
     expect(list).toContain('ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground')
     expect(list).toContain('{!open && waiting > 0 && (')
@@ -87,6 +87,16 @@ describe('design rules', () => {
     expect(card).not.toMatch(/shadow-/)
     // Cards are Activity's alone.
     expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx').map(([file]) => file)).toEqual([])
+  })
+
+  it('drags a session by its whole row: a hairline copy with no shadow, and an elevated fill on the group under it', () => {
+    const drag = sources['./session/useRowDrag.tsx']
+    expect(drag).toContain('const THRESHOLD = 3')
+    expect(drag).toContain('rounded-lg border border-border-strong bg-card')
+    expect(drag).not.toMatch(/shadow-|Grip/)
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain("className={cn(drop && 'rounded-xl', dropping && 'bg-elevated')}")
+    expect(Object.entries(sources).filter(([, text]) => /GripVertical|GripHorizontal/.test(text)).map(([file]) => file)).toEqual([])
   })
 
   it('opens one level of submenu, with New group… last under a hairline', () => {

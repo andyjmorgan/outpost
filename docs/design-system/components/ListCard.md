@@ -30,6 +30,14 @@ Activity, Agents, Machines and Triggers list their rows on the page itself, with
 
 A row under the pointer fills with `elevated`. A resting row can be dimmed to 60% with `dim`.
 
+## Dragging into a group
+
+Grouped by the person's groups, an Activity row or card can be dragged onto a group, or onto the sessions in no group at the top. Source: `web/src/session/useRowDrag.tsx`.
+
+- The whole row is the handle, with no grip. A press that moves 3px or more is a drag; less is a click. Mouse and pen only; on touch Move to group in the row's menu does the same. Escape cancels.
+- While dragging, a copy of the title follows the pointer: 14px weight 500 on `card`, a `border-strong` hairline, `radius-lg`, and no shadow.
+- The section under the pointer fills with `elevated`, as a row under the pointer does, with `radius-xl` corners and no outline.
+
 ## Cards on Activity
 
 Activity can show its sessions as cards instead of rows, from a Rows/Cards `Segmented` of two icons (Lucide `rows-3` and `layout-grid`) first among the header's actions, as tall as its buttons. Phones have no toggle and always show rows. It is the one place where things that aren't waiting on the person are cards. Source: `web/src/session/SessionCard.tsx`.

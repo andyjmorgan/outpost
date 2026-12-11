@@ -140,11 +140,14 @@ export function PageRows({ container = 'rows', children }: { container?: Contain
  * heading's right (a summary), `menu` after it, and `waiting` puts a dot and a count on a folded
  * heading for rows that wait on the person.
  */
-export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, children }: {
+export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, drop, dropping = false, children }: {
   id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container
   aside?: ReactNode; menu?: ReactNode; waiting?: number
   /** Children drawn as they are rather than as rows, such as cards. */
   plain?: boolean
+  /** Rows can be dragged onto it: what a drop here is called (`data-drop`). `dropping` while one is over it, which fills it like a row under the pointer. */
+  drop?: string
+  dropping?: boolean
   children: ReactNode
 }) {
   const heading = (
@@ -163,7 +166,7 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
     </button>
   )
   return (
-    <section aria-label={label} data-group={id}>
+    <section aria-label={label} data-group={id} data-drop={drop} className={cn(drop && 'rounded-xl', dropping && 'bg-elevated')}>
       {menu ? <div className="flex items-center">{heading}{menu}</div> : heading}
       {open && (plain ? children : <PageRows container={container}>{children}</PageRows>)}
     </section>
