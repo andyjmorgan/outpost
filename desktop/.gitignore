@@ -5,3 +5,4 @@
 *.syso
 /desktop
 /desktop.exe
+/.sparkle/

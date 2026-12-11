@@ -616,6 +616,10 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
     public var requestId: String?
     public var kind: NoticeKind?
     public var reason: NoticeReason?
+    /// Who sent it, for the push's title: a named agent's name, or the harness (such as Claude Code) for any other session. Needs sessionId. Sent only to a relay that set pushAgentIdentity in its last host.ping reply.
+    public var agentName: String?
+    /// A named agent's icon, an https URL the phone fetches itself. Needs agentName. Left out for a session that is not a named agent, or whose icon is not https.
+    public var agentIconUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -623,14 +627,18 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         case requestId
         case kind
         case reason
+        case agentName
+        case agentIconUrl
     }
 
-    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil) {
+    public init(message: String? = nil, sessionId: String? = nil, requestId: String? = nil, kind: NoticeKind? = nil, reason: NoticeReason? = nil, agentName: String? = nil, agentIconUrl: String? = nil) {
         self.message = message
         self.sessionId = sessionId
         self.requestId = requestId
         self.kind = kind
         self.reason = reason
+        self.agentName = agentName
+        self.agentIconUrl = agentIconUrl
     }
 
     public init(from decoder: Decoder) throws {
@@ -640,6 +648,8 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
         self.kind = try c.decodeIfPresent(NoticeKind.self, forKey: .kind)
         self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
+        self.agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
+        self.agentIconUrl = try c.decodeIfPresent(String.self, forKey: .agentIconUrl)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -649,6 +659,8 @@ public struct HostNotifyOperatorParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(requestId, forKey: .requestId)
         try c.encodeIfPresent(kind, forKey: .kind)
         try c.encodeIfPresent(reason, forKey: .reason)
+        try c.encodeIfPresent(agentName, forKey: .agentName)
+        try c.encodeIfPresent(agentIconUrl, forKey: .agentIconUrl)
     }
 }
 
@@ -865,17 +877,21 @@ public struct HostPingResult: Codable, Hashable, Sendable {
     public var pushEnabled: Bool?
     /// This relay accepts an opaque requestId in host.lifecycle.
     public var pushRequestLinks: Bool?
+    /// The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither.
+    public var pushAgentIdentity: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
         case pushEnabled
         case pushRequestLinks
+        case pushAgentIdentity
     }
 
-    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil) {
+    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil, pushAgentIdentity: Bool? = nil) {
         self.at = at
         self.pushEnabled = pushEnabled
         self.pushRequestLinks = pushRequestLinks
+        self.pushAgentIdentity = pushAgentIdentity
     }
 
     public init(from decoder: Decoder) throws {
@@ -883,6 +899,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         self.at = try c.decode(String.self, forKey: .at)
         self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
         self.pushRequestLinks = try c.decodeIfPresent(Bool.self, forKey: .pushRequestLinks)
+        self.pushAgentIdentity = try c.decodeIfPresent(Bool.self, forKey: .pushAgentIdentity)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -890,6 +907,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         try c.encode(at, forKey: .at)
         try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
         try c.encodeIfPresent(pushRequestLinks, forKey: .pushRequestLinks)
+        try c.encodeIfPresent(pushAgentIdentity, forKey: .pushAgentIdentity)
     }
 }
 
@@ -5171,6 +5189,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var revision: Int
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
     public var openCode: Bool?
+    /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
+    public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
     public var localMcp: Bool
     /// Machines may reach each other directly (the server's kill switch).
@@ -5184,16 +5204,18 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case owner
         case revision
         case openCode
+        case warmCompaction
         case localMcp
         case siblingAccess
         case relay
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
+        self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
         self.relay = relay
@@ -5205,6 +5227,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
+        self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
         self.relay = try c.decodeIfPresent(Bool.self, forKey: .relay)
@@ -5216,6 +5239,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
+        try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
         try c.encodeIfPresent(relay, forKey: .relay)
@@ -8616,6 +8640,8 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     public var task: String?
     /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
     public var paused: Bool?
+    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the account's warm_compaction switch is on, the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it.
+    public var compactAfter: Bool?
 
     enum CodingKeys: String, CodingKey {
         case kind
@@ -8625,9 +8651,10 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         case zone
         case task
         case paused
+        case compactAfter
     }
 
-    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil) {
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil, compactAfter: Bool? = nil) {
         self.kind = kind
         self.at = at
         self.hours = hours
@@ -8635,6 +8662,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.zone = zone
         self.task = task
         self.paused = paused
+        self.compactAfter = compactAfter
     }
 
     public init(from decoder: Decoder) throws {
@@ -8646,6 +8674,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
         self.task = try c.decodeIfPresent(String.self, forKey: .task)
         self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
+        self.compactAfter = try c.decodeIfPresent(Bool.self, forKey: .compactAfter)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -8657,6 +8686,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
         try c.encodeIfPresent(zone, forKey: .zone)
         try c.encodeIfPresent(task, forKey: .task)
         try c.encodeIfPresent(paused, forKey: .paused)
+        try c.encodeIfPresent(compactAfter, forKey: .compactAfter)
     }
 }
 

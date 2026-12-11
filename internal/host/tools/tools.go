@@ -22,11 +22,12 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// Claude, Codex and OpenCode publish their latest versions to npm.
+// Claude, Codex, OpenCode and Pi publish their latest versions to npm.
 var packages = map[string]string{
 	"claude":   "@anthropic-ai/claude-code",
 	"codex":    "@openai/codex",
 	"opencode": "opencode-ai",
+	"pi":       "@earendil-works/pi-coding-agent",
 }
 
 // DefaultRegistry is the npm registry.
@@ -45,6 +46,7 @@ var CLIs = []CLI{
 	{"antigravity", "agy"},
 	{"grok", "grok"},
 	{"opencode", "opencode"},
+	{"pi", "pi"},
 }
 
 // Each CLI updates itself with its own "update"; this only knows which command to run.

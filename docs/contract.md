@@ -130,6 +130,8 @@ Each named chat also has one independent recurring assignment. The encrypted `ag
 
 A schedule with `paused: true` is kept but not run: the host withdraws its control-plane timer and reports no `nextAt`, so the control plane holds nothing for it. Saving it again with `paused` false resumes it from the next occurrence after now; an interval keeps its phase. A stray delivery of a paused schedule's old timer runs nothing. Hosts that understand the flag advertise `agents.pauseSchedule`; an older host drops it and saves the schedule running, so clients offer pause only where it is advertised.
 
+A schedule with `compactAfter: true` asks the host to compact the conversation after each run it starts, while the prompt cache is still warm. It acts only when the account's `warm_compaction` Labs switch is on (`directory.snapshot.warmCompaction`, optional, absent is off; changing it advances the owner's directory revision as OpenCode does). The run must also have completed, and after a settle time of one minute the chat must be idle with nothing new in it. The harness must be able to compact on request (Claude Code, with `/compact` and instructions), and the context must be at least 100K tokens. When the next run comes does not matter: compacting while the cache is warm saves the cold write of a later run and the repeated reads of an earlier one. The compaction is a scheduled turn in the chat. The host keeps the request only in memory, so a restart in between skips it. Hosts that understand the flag advertise `agents.compactAfter`; an older host drops it, so clients offer it only where it is advertised.
+
 `GET /api/v1/timers` (signed-in clients) returns `{ machines: [{ device, count, nextAt }] }`: for each of the account's machines with a timer, how many it has and the soonest due time. It is everything the control plane knows of a machine's schedules, wakes and reminders. The Triggers page shows it for machines whose own lists it cannot read, such as offline ones.
 
 Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "interval"`, supply an RFC3339 first run in `at` and a positive integer in `hours`. A one-off run is a wake, not a schedule. New first runs must be in the future. Intervals count elapsed hours from that instant across clock changes and downtime. Both kinds accept optional assignment text in `task`, delivered as `Scheduled assignment from Outpost:`, a blank line and the task. The host stores the definition. On each delivery it registers a new opaque timer with the server, then commits the new local token and queued turn together. The server retries unacknowledged timers. A late recurring timer queues one catch-up turn.
@@ -1075,7 +1077,10 @@ resumed (`thread/resume`).
 Session content is encrypted. An explicit `notify_operator` call can supply a separate
 lock-screen message that the relay forwards to Apple. A notice Outpost sends itself (a session
 reminder) carries a `reason` instead: the push holds only the key `notice.<reason>` (`aps.alert.loc-key`),
-and the phone words it from the app's own strings, so no text reaches the server or Apple. The
+and the phone words it from the app's own strings, so no text reaches the server or Apple. An
+owner who turns on "Agent icons in notifications" (Preferences → Labs) also lets the relay see,
+on those alerts, the sending named agent's name and icon URL, or for any other session the
+harness's name ([Who sent it](#who-sent-it)). The
 server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
 name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
@@ -1273,6 +1278,43 @@ the phone whoever is in an app, as it always did.
   seconds of that request's own alert, is the same alert and is not sent twice.
 - Each registered phone gets explicit notes of both kinds. A phone's `kinds` setting
   applies to the automatic session alerts only.
+
+#### Who sent it
+
+With the per-user switch `agent_push_identity` on (Labs: "Agent icons in notifications", off
+by default), a phone alert from `host.notifyOperator` shows who sent it.
+
+- While the owner has it on and Apple push is on, the relay's `host.ping` reply carries
+  `pushAgentIdentity: true`. Only then does the agent add the sender to `host.notifyOperator`:
+
+  ```ts
+  { ..., agentName?: string,     // 1–64 characters, one line; needs sessionId
+         agentIconUrl?: string } // https, at most 512 bytes, no user info; needs agentName
+  ```
+
+  A named agent sends its name and its icon (only an https icon; any other is left out). Any
+  other session sends its harness's name (`Claude Code`, `Codex`, `Gemini`, `Grok`, `OpenCode`)
+  and no icon. A session's title is never sent. This covers reminders too.
+- The relay accepts the fields from any agent, refuses one out of these limits with `422`, and
+  puts them on the push only if the owner's switch is still on. A relay from before the switch
+  never asks, so it never sees them. Should a relay refuse them anyway, the agent sends the
+  alert again without them.
+- Any https icon host is accepted. The relay never fetches the icon: the phone does, under
+  its own limits, from the URL the owner gave the agent, which the apps already load.
+- The push then carries a title, `mutable-content` and a thread per session, plus `agent`:
+
+  ```json
+  {"aps": {"alert": {"title": "DevOps", "body": "Deploy finished."}, "mutable-content": 1,
+           "sound": "default", "thread-id": "<sessionId>"},
+   "hostId": "…", "sessionId": "…", "agent": {"name": "DevOps", "iconUrl": "https://…"}}
+  ```
+
+  A reminder keeps its `loc-key` beside the `title`. Without a sender, or with the switch off,
+  the push is exactly as above.
+- The iOS app's notification service extension shows it as a message from the agent, with its
+  icon and the app's icon as a badge. It fetches the icon over https only, within 5 seconds and
+  1 MB. With no `iconUrl` it draws a generic icon. If the icon can't be fetched or decoded, or
+  anything else fails, the alert shows as plain title and body.
 
 ## 10. Models and limits
 

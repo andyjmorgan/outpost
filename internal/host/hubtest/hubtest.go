@@ -39,6 +39,9 @@ type Hub struct {
 	// Answer, when set, answers a request from the agent that the hub has no answer of its
 	// own for (nil: method not found, as without it).
 	Answer func(msg *wire.Message) *wire.Message
+	// AgentIdentity sets pushAgentIdentity in each pong, as a relay does for an owner who
+	// wants the sender on phone alerts.
+	AgentIdentity atomic.Bool
 
 	server *http.Server
 	conns  chan *Host
@@ -209,7 +212,11 @@ func (h *Host) handle(msg *wire.Message) {
 		})
 	case wire.MethodHostPing:
 		h.Pings.Add(1)
-		if resp, err := wire.NewResult(msg.ID, wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}); err == nil && msg.IsRequest() {
+		pong := wire.HostPingResult{At: time.Now().UTC().Format(time.RFC3339Nano)}
+		if h.hub.AgentIdentity.Load() {
+			pong.PushAgentIdentity = wire.Ptr(true)
+		}
+		if resp, err := wire.NewResult(msg.ID, pong); err == nil && msg.IsRequest() {
 			_ = h.send(resp)
 		}
 	case wire.MethodHostAuth:

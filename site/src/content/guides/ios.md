@@ -105,6 +105,12 @@ Open **Triggers** to inspect [schedules and pending wakes](/docs/agents/#see-wha
 
 If the agent picker offers Grok, you can start sessions and named agents with it. First [install and sign in to Grok on the host](/docs/grok/). If these controls are missing, check your installed iOS build; updating the host alone does not update the app.
 
+## Import a CLI conversation
+
+On a supporting build, turn on **Preferences → Labs → Import sessions**. Open the host under **Machines**, then choose **Import Session…** from its three-dot menu.
+
+Close the CLI conversation before importing it. You need steering access and host v0.1.507 or later. Follow the [import guide](/docs/import-sessions/) to select a conversation, check its working folder and choose between resuming or forking it. The coding tool and project remain on the host.
+
 ## Inspect a background task
 
 Open a task from the session’s task controls to read its command, status and retained output. Stop appears for a running task the coding tool can stop separately. See [background task details and their limits](/docs/tasks-and-subagents/#inspect-a-background-command).

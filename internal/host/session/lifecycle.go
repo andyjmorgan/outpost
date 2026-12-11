@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
@@ -25,6 +26,28 @@ func (s *Service) PendingPushRequest(ctx context.Context, sessionID string) *str
 		return nil
 	}
 	return &sess.PendingRequest.ID
+}
+
+// PushSender is who a phone alert about a session says sent it: a named agent's name and its
+// icon when that is an https URL, or for any other session the harness's name and no icon
+// (the phone draws a generic one). Session titles are the person's own words and never go.
+// Empty when the session is not found.
+func (s *Service) PushSender(ctx context.Context, sessionID string) (name, icon string) {
+	sess, err := s.store.Session(ctx, sessionID)
+	if err != nil || sess == nil {
+		return "", ""
+	}
+	if sess.Agent == nil {
+		return wire.PushAgentName(harnessLabel(sess.Harness)), ""
+	}
+	name = wire.PushAgentName(wire.Val(sess.Title, ""))
+	if name == "" {
+		name = wire.PushAgentName(harnessLabel(sess.Harness))
+	}
+	if url := strings.TrimSpace(sess.Agent.IconURL); wire.PushIconURL(url) {
+		icon = url
+	}
+	return name, icon
 }
 
 // WatchLifecycle takes the current state as its baseline. Reconnecting, editing

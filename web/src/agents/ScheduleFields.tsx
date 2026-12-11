@@ -1,6 +1,6 @@
 import { Clock3, Minus, Plus, X } from 'lucide-react'
 import { format } from 'date-fns'
-import { Pick, Row } from '../components/SettingsList'
+import { Pick, Row, Switch } from '../components/SettingsList'
 import { Button } from '../ui/components/button'
 import { inputClassName } from '../ui/components/input'
 import { clockTime, localZone, pendingWakes, scheduleChange, upcomingRuns, type ScheduleDraft, type ScheduleState } from './schedule'
@@ -49,13 +49,15 @@ function Wakes({ state, removed, onRemove }: { state: ScheduleState; removed: st
   </div>
 }
 
-export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRemoveWake }: {
+export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRemoveWake, offerCompact }: {
   draft: ScheduleDraft
   onChange: (draft: ScheduleDraft) => void
   state: ScheduleState
   /** Wakes to cancel when the dialog is saved. */
   removedWakes?: string[]
   onRemoveWake?: (id: string) => void
+  /** Offer Compact after run: the account's Labs switch is on and the machine keeps the setting. */
+  offerCompact?: boolean
 }) {
   const change = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })
   const daily = draft.kind === 'daily'
@@ -87,6 +89,9 @@ export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRe
         </label>
       </Row>}
       {daily && <Row label="Time zone"><Pick label="Time zone" value={draft.zone} options={[...new Set([draft.zone, localZone, 'UTC', ...zones])].map(s => [s, s])} onChange={zone => change({ zone })} /></Row>}
+      {offerCompact && draft.kind !== 'off' && <Row label="Compact after run" hint="Summarises the chat after each run if it’s over 100K tokens, so the next run starts small.">
+        <Switch label="Compact after run" on={draft.compactAfter} onChange={compactAfter => change({ compactAfter })} />
+      </Row>}
       {draft.kind === 'interval' && <IntervalPreview draft={draft} state={state} />}
     </div>
     {draft.kind !== 'off' && <label className="block space-y-1.5 text-[13px] font-medium">

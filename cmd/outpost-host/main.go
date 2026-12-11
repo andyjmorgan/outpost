@@ -562,7 +562,8 @@ func cmdRun(args []string) error {
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory),
+		WarmCompaction: directory.WarmCompactionEnabled})
 	var updated atomic.Bool
 	if updateFrom == "" {
 		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
@@ -776,6 +777,13 @@ func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(con
 	return func(ctx context.Context, p wire.HostNotifyOperatorParams) error {
 		if p.Message == nil && p.Reason == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
+		}
+		// Who it is from, for the phone's title and picture. The relay is sent it only when it
+		// asked (conn.Client.NotifyOperator); the app's own clients know the session already.
+		if p.SessionID != nil && a.Sessions2 != nil {
+			if name, icon := a.Sessions2.PushSender(ctx, *p.SessionID); name != "" {
+				p.AgentName, p.AgentIconURL = &name, wire.Opt(icon)
+			}
 		}
 		kind := wire.NoticeKindSteer
 		if p.Kind != nil {

@@ -25,7 +25,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
   effort?: string
 }
 
-export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab }: {
+export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab, offerCompact }: {
   profile?: AgentProfile
   schedule?: ScheduleState
   machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[] }[]
@@ -37,6 +37,8 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   onClose: () => void
   /** The tab it opens on; the schedule's when it is all there is. */
   initialTab?: 'Profile' | 'Schedule'
+  /** Offer Compact after run on the schedule. */
+  offerCompact?: boolean
 }) {
   const scheduleOnly = !!schedule && !profile
   const editing = !!(profile || schedule)
@@ -218,7 +220,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
             </div>
             </div>}
             {schedule && <div hidden={tab !== 'Schedule'} data-schedule className="space-y-4">
-              <ScheduleFields draft={timing} onChange={setTiming} state={schedule} removedWakes={removedWakes} onRemoveWake={id => setRemovedWakes(ids => [...ids, id])} />
+              <ScheduleFields draft={timing} onChange={setTiming} state={schedule} offerCompact={offerCompact} removedWakes={removedWakes} onRemoveWake={id => setRemovedWakes(ids => [...ids, id])} />
             </div>}
           </DialogBody>
           {error && <p role="alert" className="px-5 pb-2 text-sm text-danger">{error}</p>}

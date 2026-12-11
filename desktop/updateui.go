@@ -1,3 +1,5 @@
+//go:build !darwin
+
 package main
 
 import (
@@ -33,6 +35,18 @@ type updateUI struct {
 }
 
 const checkLabel = "Check for updates…"
+
+// Windows and Linux use the catalog updater. macOS uses Sparkle instead.
+func setupUpdates(app *application.App, notes *notifier, menu *application.Menu, getenv func(string) string) {
+	if ui, off := newUpdateUI(app, notes, getenv); ui != nil {
+		ui.checkItem = menu.Add(checkLabel).OnClick(func(*application.Context) { ui.clicked() })
+		ui.item = menu.Add("Update Outpost…").SetHidden(true).OnClick(func(*application.Context) { ui.clicked() })
+		notes.onUpdate = ui.clicked
+		go ui.loop()
+	} else {
+		log.Printf("updates: %s", off)
+	}
+}
 
 // loop checks a little after the start, then about every six hours.
 func (ui *updateUI) loop() {
