@@ -16,9 +16,11 @@ Under **Activity**, open a session or choose **New**. Under **Machines**, select
 
 ## Organize the sidebar
 
-At desktop width, Activity lists every open session. On a phone, it shows the latest 10. Folded Agents, Terminals and Usage sections keep their saved state. Select the terminal icon in the collapsed sidebar to show machines. Expand the sidebar or open the phone drawer to see Usage.
+The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows the latest 10. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
 
-You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep up to three shortcuts above Activity.
+You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
+
+The bottom icon row opens **Usage**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. These controls are hidden in the collapsed desktop rail; expand the sidebar to reach them. On a phone, open the navigation drawer.
 
 ## Find sessions across projects
 
@@ -52,7 +54,7 @@ Open **Triggers** to see named agents’ schedules and pending wakes. You can ed
 
 ## When a machine cannot reconnect
 
-A red count on **Machines** means some hosts could not reconnect after repeated attempts. It remains visible when the sidebar is collapsed. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
+A red count on **Machines** means some hosts could not reconnect after repeated attempts. Expand the sidebar or open the phone drawer to see it. Open Machines to see which hosts are unreachable. The reconnecting message clears after the failed attempts; the badge clears when a host reconnects or is removed.
 
 An offline host stays quiet until it appears online again. Check its network connection and whether the computer is awake. If a new host asks for **Sign in again**, that is a [device-pairing security check](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again); finish the sign-in before retrying.
 
@@ -100,5 +102,8 @@ Use the guide for the task you want to try:
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [File actions](/docs/files/) to transfer, rename or delete files on a host
 - [Import sessions](/docs/import-sessions/) to continue a closed CLI conversation in Outpost
+- [Compact after scheduled runs](/docs/agents/#compact-after-a-scheduled-run) to summarize a Claude Code agent’s long conversation after scheduled work
+- [Agent icons in notifications](/docs/notifications/#show-who-sent-an-iphone-notification) to identify an agent’s note on your phone
+- [Groups through MCP](/docs/mcp/#keep-related-sessions-in-a-group) to organize related sessions across machines
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.

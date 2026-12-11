@@ -8,7 +8,7 @@ description: Read your coding agents’ usage windows and choose an agent by ava
 
 ## Read usage and reset times
 
-Open **Usage** in the expanded web console sidebar or phone drawer. Usage gauges are hidden in the collapsed icon rail. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
+Select the **Usage** icon at the bottom of the expanded web console sidebar or phone drawer. It opens a panel with all your accounts; the icon is hidden in the collapsed rail. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
 
 While the page is visible, the web console checks your online machines for readings every five minutes. The host also caches readings, so usage can be about 10 minutes old. Machines signed into the same provider seat share one row showing the freshest reading. When a host cannot identify the seat, its reading stays separate. If usage is missing, check that a machine is online and its CLI is authenticated.
 

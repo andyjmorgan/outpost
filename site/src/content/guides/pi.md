@@ -11,6 +11,9 @@ across devices and applies to hosted MCP and local MCP on updated hosts. Turning
 existing chats accessible. If the switch is missing, your administrator may have set
 `OUTPOST_FEATURE_PI` on the server to choose for everyone.
 
+Use host v0.1.519 or later and an updated web console, desktop app or supporting native iOS build.
+The host runs Pi; updating the app alone does not install or update either tool on your machine.
+
 Install Pi 1.9.1 or a later 1.x release as the user who runs your Outpost host, with
 `npm install -g @earendil-works/pi-coding-agent`. The older `@mariozechner/pi-coding-agent`
 package is deprecated and too old. Check the installation with `pi --version`. Sign in or set
@@ -38,7 +41,7 @@ sent while Pi is working steers the current turn. Compact uses Pi's own compacti
 a conversation too short to summarise. You can fork from the latest completed reply. Pi has no
 background tasks. A question from one of your own Pi extensions appears as a question in the chat.
 
-With **Import sessions** also on in Labs, you can continue a conversation you had in the Pi CLI.
+With host v0.1.527 or later and **Import sessions** also on in Labs, you can continue a conversation you had in the Pi CLI.
 Outpost shows its current branch, the one Pi would reopen, and its name when you gave it one.
 Quit Pi in that folder first. [Continue a CLI conversation](/docs/import-sessions/)
 
