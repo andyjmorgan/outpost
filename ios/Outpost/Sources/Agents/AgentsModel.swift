@@ -24,8 +24,9 @@ struct AgentsBackend: Sendable {
     var cancelWake: @Sendable (_ hostId: String, _ sessionId: String, _ id: String) async throws -> Void
     var delete: @Sendable (_ hostId: String, _ id: String) async throws -> Void
     var models: @Sendable (_ hostId: String, _ harness: String) async throws -> [CatalogModel]
+    var warmCompaction: @Sendable () async -> Bool = { false }
 
-    static func live(_ manager: ConnectionManager) -> AgentsBackend {
+    static func live(_ manager: ConnectionManager, relay: RelayAPI) -> AgentsBackend {
         AgentsBackend(
             readDefinition: { hostId, id in
                 try await manager.connect(hostId).call(HostMethods.agentsReadDefinition, AgentIdParams(id: id))
@@ -57,7 +58,8 @@ struct AgentsBackend: Sendable {
             models: { hostId, harness in
                 try await manager.connect(hostId)
                     .call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: harness)), timeout: .seconds(60)).models
-            }
+            },
+            warmCompaction: { await relay.feature("warm_compaction") }
         )
     }
 
@@ -102,6 +104,7 @@ struct AgentListItem: Identifiable, Hashable {
     var grok = false
     var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
+    var compactSchedules = false
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -141,6 +144,7 @@ struct AgentListItem: Identifiable, Hashable {
         grok = host?.grok ?? false
         grokModes = host?.grokModes
         openCodeModes = host?.openCodeModes
+        compactSchedules = host?.compactSchedules ?? false
     }
 }
 
@@ -166,10 +170,11 @@ final class AgentsModel {
         let backend = backend
         let definition = Task { item.manageProfile ? try await backend.readDefinition(item.hostId, item.sessionId) : nil }
         let schedule = Task { item.manageSchedule ? try await backend.readSchedule(item.hostId, item.sessionId) : nil }
+        let compact = Task { item.compactSchedules ? await backend.warmCompaction() : false }
         do {
             let profile = try await definition.value.map { AgentProfileForm(definition: $0, session: session, machine: item.hostId) }
             editor = AgentEditorModel(editing: item, profile: profile, revision: try await definition.value?.revision,
-                                      schedule: try await schedule.value, backend: backend)
+                                      schedule: try await schedule.value, offerCompact: await compact.value, backend: backend)
             if let tab, editor?.tabbed == true { editor?.tab = tab }
             return nil
         } catch {
@@ -218,6 +223,8 @@ final class AgentEditorModel: Identifiable {
     var draft: AgentProfileForm
     let schedule: AgentScheduleState?
     let savedSchedule: AgentSchedule?
+    /// Offer Compact after run: the account's Labs switch is on and the machine keeps the setting.
+    let offerCompact: Bool
     let initialTiming: ScheduleDraft
     var timing: ScheduleDraft
     /// Ids of pending wakes to cancel on save.
@@ -242,13 +249,14 @@ final class AgentEditorModel: Identifiable {
         draft = blank
         schedule = nil
         savedSchedule = nil
+        offerCompact = false
         initialTiming = ScheduleDraft(saved: nil)
         timing = initialTiming
         tab = .profile
     }
 
     init(editing item: AgentListItem, profile: AgentProfileForm?, revision: String?, schedule: AgentScheduleState?,
-         backend: AgentsBackend, now: Date = .now) {
+         offerCompact: Bool = false, backend: AgentsBackend, now: Date = .now) {
         id = item.sessionId
         creating = false
         machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
@@ -264,7 +272,8 @@ final class AgentEditorModel: Identifiable {
         draft = form
         self.schedule = schedule
         savedSchedule = AgentSchedule(schedule?.schedule)
-        initialTiming = ScheduleDraft(saved: savedSchedule, now: now)
+        self.offerCompact = offerCompact
+        initialTiming = ScheduleDraft(saved: savedSchedule, compactAfter: schedule?.schedule?.compactAfter == true, now: now)
         timing = initialTiming
         tab = profile == nil ? .schedule : .profile
     }
@@ -365,7 +374,7 @@ final class AgentEditorModel: Identifiable {
         var change = ScheduleChange.unchanged
         if schedule != nil {
             do {
-                change = try Schedules.change(timing, saved: savedSchedule, now: now)
+                change = try Schedules.change(timing, saved: savedSchedule, savedCompact: initialTiming.compactAfter, now: now)
             } catch {
                 tab = .schedule
                 self.error = error.message
@@ -417,8 +426,7 @@ final class AgentEditorModel: Identifiable {
         var spec = next?.spec
         // Editing a paused schedule keeps it paused; the switch on Triggers resumes it.
         if schedule.schedule?.paused == true { spec?.paused = true }
-        // iOS has no Compact after run control yet: keep what the web set.
-        if schedule.schedule?.compactAfter == true { spec?.compactAfter = true }
+        if timing.compactAfter { spec?.compactAfter = true }
         let params = AgentsSetScheduleParams(sessionId: id, schedule: spec, cancel: next == nil, revision: schedule.revision)
         do {
             _ = try await backend.setSchedule(draft.machine, params)

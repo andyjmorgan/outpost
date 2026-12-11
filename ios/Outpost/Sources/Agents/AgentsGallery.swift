@@ -20,6 +20,7 @@ struct AgentsGallery: View {
         case refused = "Save refused"
         case daily = "Schedule: every day"
         case interval = "Schedule: every 6 hours"
+        case compact = "Schedule: compact after run"
         case wakes = "Wakes"
         case legacyWake = "Wake: older machine"
         case legacyOnce = "Schedule: once, older machine"
@@ -105,7 +106,7 @@ private struct AgentsGalleryCase: View {
                     if selected == .opening, let first = items.first { _ = await list.edit(first, session: Fixtures.session(first)) }
                     if selected == .deleteRefused, let first = items.first { list.confirming = first }
                 }
-        case .create, .edit, .refused, .daily, .interval, .wakes, .legacyWake, .legacyOnce, .badInterval, .scheduleOnly:
+        case .create, .edit, .refused, .daily, .interval, .compact, .wakes, .legacyWake, .legacyOnce, .badInterval, .scheduleOnly:
             VStack(spacing: 16) {
                 if let editor { ScheduleSummary(editor: editor) }
                 Button("Open editor") { editor = Fixtures.editor(selected, backend: list.backend) }
@@ -225,14 +226,15 @@ private enum Fixtures {
     static func schedule(_ c: AgentsGallery.Case) -> AgentSchedule? {
         switch c {
         case .daily, .scheduleOnly, .legacyWake: .daily(time: "09:00", zone: "Europe/Dublin", task: "Write the morning report.")
-        case .interval, .badInterval, .wakes: .interval(at: Schedules.isoString(Date.now.addingTimeInterval(-26 * 3600)), hours: 6, task: "Review")
+        case .interval, .badInterval, .wakes, .compact: .interval(at: Schedules.isoString(Date.now.addingTimeInterval(-26 * 3600)), hours: 6, task: "Review")
         default: nil
         }
     }
 
     static func state(_ c: AgentsGallery.Case) -> AgentScheduleState {
         let next = Schedules.isoString(Date.now.addingTimeInterval(20 * 3600))
-        let spec = c == .legacyOnce ? AgentScheduleSpec(kind: "once", at: soon(3 * 3600)) : schedule(c)?.spec
+        var spec = c == .legacyOnce ? AgentScheduleSpec(kind: "once", at: soon(3 * 3600)) : schedule(c)?.spec
+        if c == .compact { spec?.compactAfter = true }
         return AgentScheduleState(schedule: spec, nextAt: spec == nil ? nil : next, revision: "s1", wakes: wakes(c),
                                   wakeAt: c == .legacyWake ? soon(40 * 60) : nil)
     }
@@ -264,6 +266,10 @@ private enum Fixtures {
             return AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(.edit), backend: backend)
         case .daily, .interval, .wakes, .legacyWake, .legacyOnce:
             let model = AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(c), backend: backend)
+            model.tab = .schedule
+            return model
+        case .compact:
+            let model = AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(c), offerCompact: true, backend: backend)
             model.tab = .schedule
             return model
         case .badInterval:

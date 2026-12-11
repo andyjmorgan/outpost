@@ -67,8 +67,9 @@ public struct ScheduleDraft: Equatable, Sendable {
     public var time: String
     public var zone: String
     public var task: String
+    public var compactAfter: Bool
 
-    public init(saved: AgentSchedule?, now: Date = .now, timeZone: TimeZone = .current) {
+    public init(saved: AgentSchedule?, compactAfter: Bool = false, now: Date = .now, timeZone: TimeZone = .current) {
         let first = saved?.at.flatMap(Schedules.instant) ?? now.addingTimeInterval(10 * 60)
         let stamp = Schedules.localStamp(first, timeZone)
         kind = saved?.kind ?? .off
@@ -83,6 +84,7 @@ public struct ScheduleDraft: Equatable, Sendable {
             zone = timeZone.identifier
         }
         task = saved?.task ?? ""
+        self.compactAfter = compactAfter
     }
 }
 
@@ -119,11 +121,11 @@ public enum Schedules {
     }
 
     /// An untouched definition stays under its original scheduling grant.
-    public static func change(_ draft: ScheduleDraft, saved: AgentSchedule?, now: Date = .now,
+    public static func change(_ draft: ScheduleDraft, saved: AgentSchedule?, savedCompact: Bool = false, now: Date = .now,
                               timeZone: TimeZone = .current) throws(ScheduleProblem) -> ScheduleChange {
         if draft.kind == .off { return saved == nil ? .unchanged : .cancel }
         guard let time = clockTime(draft.kind == .daily ? draft.time : draft.firstTime) else { throw .time }
-        let sameTask = draft.task == (saved?.task ?? "")
+        let sameTask = draft.task == (saved?.task ?? "") && draft.compactAfter == savedCompact
         if draft.kind == .daily {
             if case .daily(let savedTime, let savedZone, _) = saved, sameTask, time == savedTime, draft.zone == savedZone {
                 return .unchanged

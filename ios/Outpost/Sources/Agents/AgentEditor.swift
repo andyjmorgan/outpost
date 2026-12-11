@@ -30,7 +30,8 @@ struct AgentEditorSheet: View {
                         if model.tab == .profile, model.hasProfile {
                             AgentProfileFields(model: model, expanded: $expanded, nameFocused: $nameFocused)
                         } else if let state = model.schedule {
-                            ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, removedWakes: model.removedWakes) {
+                            ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
+                                           removedWakes: model.removedWakes) {
                                 model.removedWakes.append($0)
                             }
                         }
