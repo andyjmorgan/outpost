@@ -1278,6 +1278,11 @@ export interface DirectorySnapshotParams {
      * Every other machine on the account with a proven key.
      */
     siblings: DirectorySibling[];
+    /**
+     * The account's warm_compaction Labs switch: schedules marked compactAfter may compact
+     * after their runs. Absent is off.
+     */
+    warmCompaction?: boolean;
 }
 
 export interface DirectorySibling {
@@ -2449,6 +2454,13 @@ export interface AgentScheduleSpec {
      * interval: first run, in RFC 3339.
      */
     at?: string;
+    /**
+     * After a run this schedule started, compact the conversation while the prompt cache is
+     * still warm, when the account's warm_compaction switch is on, the harness can and the
+     * context is large. Only hosts advertising agents.compactAfter understand it; an older host
+     * drops it.
+     */
+    compactAfter?: boolean;
     /**
      * Elapsed hours between interval runs.
      */

@@ -50,6 +50,10 @@ type Service struct {
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
+	// WarmCompaction says the account's warm_compaction switch is on (nil: off).
+	WarmCompaction func() bool
+	compactMu      sync.Mutex
+	compactAfter   map[string]string // session → message of a scheduled run to compact after
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
 	// public entry goes.
@@ -1917,6 +1921,7 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			break
 		}
 		status := cmp.Or(ev.Status, TurnInterrupted)
+		endedTurn := *sess.ActiveTurnID
 		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
 		}
@@ -1931,10 +1936,15 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		// A message that was waiting behind this turn goes next, however the turn ended: left
 		// queued with nothing running, it would never be sent, and the next message would go
 		// ahead of it.
-		if f, err := s.startQueued(ctx, sess, &w); err != nil {
+		f, err := s.startQueued(ctx, sess, &w)
+		if err != nil {
 			return err
 		} else if f != nil {
 			after = append(after, f)
+		}
+		if !exited {
+			ordinal, started := l.turnOrd, f != nil
+			after = append(after, func() { s.compactTurnEnded(context.Background(), sessionID, endedTurn, status, ordinal, started) })
 		}
 	}
 	if len(w.Changes) == 0 {

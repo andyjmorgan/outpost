@@ -63,6 +63,8 @@ type Options struct {
 	LocalMCP func() []string
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	PublicMCP func() bool
+	// WarmCompaction says the account's warm_compaction switch is on (nil: off).
+	WarmCompaction func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
 	// negative: never).
 	TerminalIdle time.Duration
@@ -284,7 +286,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.PruneWorktrees = a.git.PruneWorktrees
 	svc.IsOwnWorktree = a.git.IsOwnWorktree
 	svc.Clones = a.git.GitHubClones
-	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
+	svc.LocalMCP, svc.PublicMCP, svc.WarmCompaction = opts.LocalMCP, opts.PublicMCP, opts.WarmCompaction
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}
@@ -356,7 +358,7 @@ func (a *Agent) Capabilities() []string {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {
-		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability)
+		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability, session.CompactAfterCapability)
 	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,

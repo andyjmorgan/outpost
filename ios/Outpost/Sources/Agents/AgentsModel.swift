@@ -417,6 +417,8 @@ final class AgentEditorModel: Identifiable {
         var spec = next?.spec
         // Editing a paused schedule keeps it paused; the switch on Triggers resumes it.
         if schedule.schedule?.paused == true { spec?.paused = true }
+        // iOS has no Compact after run control yet: keep what the web set.
+        if schedule.schedule?.compactAfter == true { spec?.compactAfter = true }
         let params = AgentsSetScheduleParams(sessionId: id, schedule: spec, cancel: next == nil, revision: schedule.revision)
         do {
             _ = try await backend.setSchedule(draft.machine, params)

@@ -49,6 +49,9 @@ type Capabilities struct {
 	// Fork is where the harness can branch a conversation: ForkTurn (the end of any finished
 	// turn it has an id for), ForkLatest (only the whole conversation as it stands) or "".
 	Fork string
+	// Compact is the command that makes the harness summarise its conversation when sent as a
+	// message ("" when it has none, or its prompt cache does not expire).
+	Compact string
 }
 
 const (

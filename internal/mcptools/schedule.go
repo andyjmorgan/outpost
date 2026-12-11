@@ -15,7 +15,7 @@ type AgentScheduleInput struct {
 	Machine  string    `json:"machine" jsonschema:"home machine ID or name"`
 	Session  string    `json:"session" jsonschema:"permanent named-agent session ID"`
 	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a schedule; cancel to remove the schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. For a one-off run use agent_wake."`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read (needs the account's Labs switch). For a one-off run use agent_wake."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
@@ -25,7 +25,7 @@ type deviceAgentScheduleInput struct {
 	Machine  string    `json:"machine,omitempty" jsonschema:"home machine ID or name; for action get, omit both machine and session to list this session's pending wakes"`
 	Session  string    `json:"session,omitempty" jsonschema:"permanent named-agent session ID; for action get, omit both machine and session to list this session's pending wakes"`
 	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a named agent's schedule; cancel to remove a named agent's schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. For a one-off run use agent_wake."`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read (needs the account's Labs switch). For a one-off run use agent_wake."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
@@ -37,6 +37,9 @@ type Schedule struct {
 	Time  string `json:"time,omitempty"`
 	Zone  string `json:"zone,omitempty"`
 	Task  string `json:"task,omitempty"`
+	// CompactAfter compacts the conversation after each run this schedule starts, while the
+	// prompt cache is warm, when the account's warm_compaction Labs switch is on.
+	CompactAfter bool `json:"compactAfter,omitempty"`
 }
 
 // ScheduleState is a named agent's schedule and its pending wakes.
@@ -130,14 +133,14 @@ func (sc *Schedule) wire() *wire.AgentScheduleSpec {
 	if sc == nil {
 		return nil
 	}
-	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Hours: wire.Opt(sc.Hours), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task)}
+	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Hours: wire.Opt(sc.Hours), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task), CompactAfter: wire.Opt(sc.CompactAfter)}
 }
 
 // scheduleStateOf reads a schedule's state as the host sent it.
 func scheduleStateOf(w wire.AgentScheduleState) (ScheduleState, error) {
 	out := ScheduleState{Revision: w.Revision}
 	if sc := w.Schedule; sc != nil {
-		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Hours: wire.Val(sc.Hours, 0), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, "")}
+		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Hours: wire.Val(sc.Hours, 0), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, ""), CompactAfter: wire.Val(sc.CompactAfter, false)}
 	}
 	var err error
 	if out.NextAt, err = readTimePtr(w.NextAt); err != nil {

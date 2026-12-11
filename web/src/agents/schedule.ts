@@ -6,7 +6,7 @@ type Spec = Required<AgentScheduleSpec>
 export type AgentSchedule = (
   | { kind: 'daily'; time: Spec['time']; zone: Spec['zone'] }
   | { kind: 'interval'; at: Spec['at']; hours: Spec['hours'] }
-) & { task?: Spec['task']; paused?: boolean }
+) & { task?: Spec['task']; paused?: boolean; compactAfter?: boolean }
 export type ScheduleState = Omit<AgentScheduleState, 'schedule' | 'wakes'> & { schedule: AgentSchedule | null; wakes?: AgentWake[] }
 export type ScheduleDraft = ReturnType<typeof scheduleDraft>
 export const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -33,6 +33,7 @@ export function scheduleDraft(stored?: AgentSchedule | null) {
     time: saved?.kind === 'daily' ? saved.time : '09:00',
     zone: saved?.kind === 'daily' ? saved.zone : localZone,
     task: saved?.task ?? '',
+    compactAfter: !!saved?.compactAfter,
   }
 }
 
@@ -54,10 +55,11 @@ export function scheduleChange(draft: ScheduleDraft, stored: AgentSchedule | nul
   if (draft.kind === 'off') return saved ? null : undefined
   const time = clockTime(draft.kind === 'daily' ? draft.time : draft.firstTime)
   if (!time) throw new Error('Enter a time such as 14:30 or 2pm.')
-  const sameTask = draft.task === (saved?.task ?? '')
+  const sameTask = draft.task === (saved?.task ?? '') && draft.compactAfter === !!saved?.compactAfter
+  const compact = draft.compactAfter ? { compactAfter: true } : {}
   if (draft.kind === 'daily') {
     if (saved?.kind === 'daily' && sameTask && time === saved.time && draft.zone === saved.zone) return undefined
-    return { kind: 'daily', time, zone: draft.zone, task: draft.task }
+    return { kind: 'daily', time, zone: draft.zone, task: draft.task, ...compact }
   }
 
   // Keep the original seconds and offset, including the second occurrence of a repeated local time.
@@ -71,7 +73,7 @@ export function scheduleChange(draft: ScheduleDraft, stored: AgentSchedule | nul
   }
   if (sameTask && original && saved?.kind === 'interval' && hours === saved.hours) return undefined
   if (+at <= now && !original) throw new Error('Choose a first run in the future.')
-  return { kind: 'interval', at: original ?? at.toISOString(), hours, task: draft.task }
+  return { kind: 'interval', at: original ?? at.toISOString(), hours, task: draft.task, ...compact }
 }
 
 export function upcomingRuns(schedule: Extract<AgentSchedule, { kind: 'interval' }>, now: number): Date[] {
