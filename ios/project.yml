@@ -4,6 +4,11 @@ options:
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
+# The app's version, shared by every target: an extension's must match the app's.
+settings:
+  base:
+    MARKETING_VERSION: "0.1.74"
+    CURRENT_PROJECT_VERSION: "74"
 packages:
   OutpostKit:
     path: OutpostKit
@@ -29,8 +34,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost
         PRODUCT_NAME: Outpost
-        MARKETING_VERSION: "0.1.74"
-        CURRENT_PROJECT_VERSION: "74"
         SWIFT_VERSION: "6.0"
         DEVELOPMENT_TEAM: NYG9V7955H
         CODE_SIGN_STYLE: Automatic
@@ -47,8 +50,8 @@ targets:
         Debug:
           INFOPLIST_FILE: Outpost/Debug-Info.plist
           GENERATE_INFOPLIST_FILE: YES
-  # Shows an agent's push as a message from the agent, with its icon. Its version must match
-  # the app's: bump both together.
+  # Shows an agent's push as a message from the agent, with its icon. It takes its version from
+  # the project's settings, as the app does.
   OutpostNotificationService:
     type: app-extension
     platform: iOS
@@ -64,8 +67,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.andyjmorgan.outpost.notification-service
         PRODUCT_NAME: OutpostNotificationService
-        MARKETING_VERSION: "0.1.74"
-        CURRENT_PROJECT_VERSION: "74"
         SWIFT_VERSION: "5.0"
         DEVELOPMENT_TEAM: NYG9V7955H
         CODE_SIGN_STYLE: Automatic
