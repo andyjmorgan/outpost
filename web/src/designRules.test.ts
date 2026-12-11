@@ -15,6 +15,14 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('marks the last seen boundary with a neutral hairline and a caption', () => {
+    const marker = sources['./session/LastSeen.tsx']
+    expect(marker).toContain('role="separator" aria-label="Last seen"')
+    expect(marker).toContain('text-xs text-muted-foreground')
+    expect(marker.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
+    expect(marker).not.toContain('accent')
+  })
+
   it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
     const navigation = sources['./components/AppLayout.tsx']
     expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))
