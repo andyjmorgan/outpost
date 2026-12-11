@@ -27,6 +27,7 @@ struct NavigationContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peeking: String?
     @AppStorage("outpost.sidebar.idleAgentsShown") private var idleAgentsShown = false
+    @AppStorage("outpost.sidebar.usageCollapsed") private var usageCollapsed = false
 
     private var canStartSession: Bool { (app.activity.machines?.online ?? 0) > 0 }
     private var noMachines: Bool { app.activity.machines?.total == 0 }
@@ -106,7 +107,12 @@ struct NavigationContent: View {
                     SidebarTerminals(app: app, navigation: navigation, rail: rail)
                 }
 
-                if inDrawer { drawerBar } else { footer }
+                if inDrawer {
+                    drawerUsage
+                    drawerBar
+                } else {
+                    footer
+                }
             }
         }
         .onChange(of: navigation.openSession?.sessionId, initial: true) {
@@ -190,20 +196,10 @@ struct NavigationContent: View {
         return used.contains(.danger) ? .danger : used.contains(.warning) ? .warning : .normal
     }
 
-    /// The phone drawer's foot, as the system draws a toolbar: Usage, Triggers, Machines and Preferences grouped on the left, a new session on the right.
+    /// The phone drawer's foot, as the system draws a toolbar: Machines and Preferences grouped on the left, a new session on the right.
     private var drawerBar: some View {
-        HStack(spacing: 0) {
+        HStack {
             HStack(spacing: 0) {
-                Button(action: openUsage) {
-                    OPIcon.gauge.view(size: OPSize.icon)
-                        .overlay(alignment: .topTrailing) { usageWarning }
-                        .foregroundStyle(c.mutedForeground)
-                        .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Usage")
-                .accessibilityValue(usageValue)
                 ForEach([Destination.triggers, .machines, .preferences], id: \.self) { destination in
                     let active = navigation.selection == destination && litSession == nil && !terminalShown
                     Button { go(destination) } label: {
@@ -221,7 +217,7 @@ struct NavigationContent: View {
             }
             .padding(.horizontal, 4)
             .drawerGlass(Capsule())
-            Spacer(minLength: 8)
+            Spacer()
             if (app.activity.machines?.online ?? 0) > 0 {
                 Button {
                     close()
@@ -236,9 +232,24 @@ struct NavigationContent: View {
                 .accessibilityLabel("New session")
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 24)
+    }
+
+    @ViewBuilder private var drawerUsage: some View {
+        if let accounts = app.usage.accounts, !accounts.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                sectionHeading("Usage", active: false, collapsed: $usageCollapsed, open: openUsage)
+                if !usageCollapsed {
+                    UsageNavItem(accounts: accounts, open: openUsage).padding(.horizontal, 4)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+        }
     }
 
     @ViewBuilder private var usageWarning: some View {
