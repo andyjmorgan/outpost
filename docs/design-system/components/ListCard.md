@@ -43,7 +43,7 @@ Grouped by the person's groups, an Activity row or card can be dragged onto a gr
 Activity can show its sessions as cards instead of rows, from a Rows/Cards `Segmented` of two icons (Lucide `rows-3` and `layout-grid`) first among the header's actions, as tall as its buttons. Phones have no toggle and always show rows. It is the one place where things that aren't waiting on the person are cards. Source: `web/src/session/SessionCard.tsx`.
 
 - `SessionCards`: a grid of as many columns as fit at 280px or more, 12px apart.
-- `SessionCard`: 112px tall, a `border` hairline on `card`, `radius-xl`, filling with `elevated` under the pointer. Three lines: the flag, title and marks with the ⋯ menu on the right; the state as a dot and a word with the short time on the right in mono; and at the foot the machine, the first repository and the latest pull request as compact chips, each followed by `+n` in `faint-foreground` mono for the rest. The whole card opens the session.
+- `SessionCard`: 112px tall, a `border` hairline on `card`, `radius-xl`, filling with `elevated` under the pointer. Three lines: the agent's mark (as on a row, with its working dots, ! and task count), the title and its marks (pinned, a reminder with its time) with the flag and the ⋯ menu on the right; the state as a dot and a word with the short time on the right in mono; and at the foot the machine, the first repository and the latest pull request as compact chips, each followed by `+n` in `faint-foreground` mono for the rest. The whole card opens the session.
 
 ## Do and don't
 

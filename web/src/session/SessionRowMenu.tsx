@@ -113,8 +113,8 @@ export function FlagMark() {
   return <Flag aria-label="Flagged" className="size-3 shrink-0 fill-current text-warning" />
 }
 
-/** A reminder after a title: when it is due, or that it has gone off. The time shows from a tablet up. */
-export function ReminderMark({ reminder }: { reminder: NonNullable<Session['reminder']> }) {
+/** A reminder after a title: when it is due, or that it has gone off. The time shows from a tablet up, or always `withTime`. */
+export function ReminderMark({ reminder, withTime = false }: { reminder: NonNullable<Session['reminder']>; withTime?: boolean }) {
   const at = new Date(reminder.at)
   if (reminder.firedAt) {
     return <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-foreground"><BellRing className="size-3" />Reminder</span>
@@ -122,7 +122,7 @@ export function ReminderMark({ reminder }: { reminder: NonNullable<Session['remi
   return (
     <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-[11px] text-faint-foreground" title={`Reminder ${at.toLocaleString()}`}>
       <AlarmClock aria-label="Reminder" className="size-3" />
-      <span className="hidden @min-[700px]/activity:inline">{reminderLabel(at, new Date())}</span>
+      <span className={withTime ? undefined : 'hidden @min-[700px]/activity:inline'}>{reminderLabel(at, new Date())}</span>
     </span>
   )
 }

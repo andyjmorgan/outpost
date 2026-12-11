@@ -83,10 +83,14 @@ describe('design rules', () => {
     const card = sources['./session/SessionCard.tsx']
     expect(card).toContain('h-28 min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card')
     expect(card).toContain('hover:bg-elevated')
+    // The mark leads; the flag sits on the right, before the menu.
+    expect(card.indexOf('<SessionIcon session={s} size="inline"')).toBeLessThan(card.indexOf('{title}</span>'))
+    expect(card.indexOf('{flagged && <FlagMark />}')).toBeGreaterThan(card.indexOf('{marks}'))
+    expect(card.indexOf('{flagged && <FlagMark />}')).toBeLessThan(card.indexOf('{action}'))
     expect(card).toContain('grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3')
     expect(card).not.toMatch(/shadow-/)
-    // Cards are Activity's alone.
-    expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx').map(([file]) => file)).toEqual([])
+    // Cards are Activity's alone (and the gallery's, which shows each state).
+    expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx' && file !== './pages/SessionCardsGallery.tsx').map(([file]) => file)).toEqual([])
   })
 
   it('drags a session by its whole row: a hairline copy with no shadow, and an elevated fill on the group under it', () => {

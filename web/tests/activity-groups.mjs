@@ -67,7 +67,8 @@ export async function checkActivityGroups(browser, ok, shots) {
       mkdirSync(shots, { recursive: true })
       for (const theme of ['light', 'dark']) {
         await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
-        await page.screenshot({ path: join(shots, `${browser.browserType().name()}-groups-${name}-${theme}.png`) })
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+        await page.screenshot({ path: join(shots, `${browser.browserType().name()}-groups-${name}-${theme}.png`), animations: 'disabled' })
       }
       await page.evaluate(() => document.documentElement.classList.remove('dark'))
     }
