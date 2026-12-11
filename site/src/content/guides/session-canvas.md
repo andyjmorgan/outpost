@@ -18,6 +18,10 @@ loading above your reading position keep the message in place. Each browser prof
 its own progress; clearing browser storage forgets it. The desktop app uses the same canvas
 and keeps its progress locally too.
 
+## Read a note from your agent
+
+When an agent sends you a notification, updated web and desktop apps show its message in the conversation, outside folded tool steps. **Notified you** marks an information note; **Needs you** marks one asking for attention. See [notification states and delivery rules](/docs/notifications/#read-a-note-in-the-conversation).
+
 ## Ask for a diagram
 
 Try “Draw the steps from a browser login to the first API call as a Mermaid sequence diagram.” Ask the agent to put the diagram in a fenced `mermaid` block in its reply. The web console renders it in your browser when the block is complete. Select the diagram to enlarge it.
