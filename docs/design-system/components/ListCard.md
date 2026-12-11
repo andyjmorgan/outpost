@@ -23,7 +23,7 @@ Use the card for a table inside a page that has other content, such as the sessi
 Activity, Agents, Machines and Triggers list their rows on the page itself, with no card around them. The same file holds those parts.
 
 - `PageRows`: the list, with a hairline between rows.
-- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open.
+- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open. `aside` is a short summary at the heading's right in `faint-foreground` ("1 open PR · active 2m"), `menu` a `RowMenu` after it for a section the person made, and `waiting` puts a `warning` dot and "2 waiting" after the count while the section is folded.
 - `PageRow`: one row. `mark` (a plain mark in a 36px box, with no tinted fill), `title`, optional `sub`, `narrow` (the line shown under the title when the list is narrower than 700px), `columns` (`RowColumn` elements, shown from 700px), `status` (a tone and a word, drawn as a StatusPill) and `menu`. Give it `to` for a link or `onOpen` for a button, and a `label` that says what following it does.
 - `RowColumn`: a column of a wide list. `fixed` makes a narrow one.
 - `RowMenu`: the row's actions behind an ellipsis button, 28px and 44px below 768px. `title` names the row; children are DropdownMenu items.

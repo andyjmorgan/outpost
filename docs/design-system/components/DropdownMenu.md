@@ -13,6 +13,7 @@ Use it for the secondary actions on a row or a page (pin, flag, remind, fork, ma
 - `DropdownMenuItem`: a label in 14px, optionally one 16px Lucide icon before it and a mono hint pushed right. `onSelect` handles the choice. `danger` draws an item that removes or turns something off in `danger`, icon included.
 - `DropdownMenuRadioGroup` and `DropdownMenuRadioItem`: a choice of one. The chosen item is weight 500 with a sage tick on the right.
 - `DropdownMenuLabel` for a group caption and `DropdownMenuSeparator` between groups.
+- `DropdownMenuSub` with a `DropdownMenuSubTrigger` and a `DropdownMenuSubContent`: a submenu, for a choice among a list that can grow (Move to group). The trigger is an item with a chevron on its right and stays filled while its menu is open; the submenu is the same surface, beside it, and scrolls past 384px.
 
 ## Appearance
 
@@ -23,3 +24,4 @@ Use it for the secondary actions on a row or a page (pin, flag, remind, fork, ma
 - Group related items and separate groups with a hairline.
 - End a label with an ellipsis when it opens a dialog: "Fork…".
 - Don't put a destructive action first.
+- One level of submenu at most. An action that makes a new choice goes last in the submenu, under a hairline: "New group…".

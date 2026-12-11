@@ -57,6 +57,31 @@ describe('design rules', () => {
     expect(sources['./components/SidebarUsage.tsx']).not.toMatch(/SidebarDisclosure|usage-wheel|usage-pair|sidebar-heading/)
   })
 
+  it('groups Activity by status or by group from one Group menu whose button names the choice, with no chevron', () => {
+    const groupBy = sources['./pages/ActivityGroupBy.tsx']
+    expect(groupBy).toContain('<Layers aria-hidden="true" />')
+    expect(groupBy).toContain('<span>{LABEL[value]}</span>')
+    expect(groupBy).not.toMatch(/Chevron/)
+    expect(groupBy).toContain("{ status: 'Status', groups: 'Groups' }")
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page.indexOf('<ActivityGroupBy')).toBeLessThan(page.indexOf('<ActivityFilters'))
+    expect(page).toContain('if (g.bare) return <PageRows')
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain('ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground')
+    expect(list).toContain('{!open && waiting > 0 && (')
+    expect(list).toContain('className="size-1.5 rounded-full bg-warning"')
+  })
+
+  it('opens one level of submenu, with New group… last under a hairline', () => {
+    const menu = sources['./ui/components/dropdown-menu.tsx']
+    expect(menu).toContain('data-[state=open]:bg-elevated')
+    expect(menu).toContain('<ChevronRight className="ml-auto" />')
+    const row = sources['./session/SessionRowMenu.tsx']
+    expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/DropdownMenuSubContent>/)
+    // One level: no file opens a submenu inside another.
+    expect(Object.entries(sources).filter(([, text]) => /<DropdownMenuSubContent(?:(?!<\/DropdownMenuSubContent>)[\s\S])*<DropdownMenuSub>/.test(text)).map(([file]) => file)).toEqual([])
+  })
+
   it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
     const controls = sources['./session/controls.tsx']
     expect(controls).toContain('if (agent || wake)')
