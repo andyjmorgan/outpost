@@ -6,6 +6,18 @@ order: 4.1
 description: Ask your agent to show its work in the web console. Read a diagram, inspect a local image or fork the conversation from a reply.
 ---
 
+## Pick up where you left off
+
+The web console remembers your place in each conversation on this browser. When you return,
+it restores the message you were looking at. A **Last seen** line marks where new content
+begins. If a reply was still being written, or you had only seen part of it, the line appears
+above that reply. The line stays in place while you catch up.
+
+Scroll to the bottom or select the down arrow to follow new replies. Images and diagrams
+loading above your reading position keep the message in place. Each browser profile keeps
+its own progress; clearing browser storage forgets it. The desktop app uses the same canvas
+and keeps its progress locally too.
+
 ## Ask for a diagram
 
 Try “Draw the steps from a browser login to the first API call as a Mermaid sequence diagram.” Ask the agent to put the diagram in a fenced `mermaid` block in its reply. The web console renders it in your browser when the block is complete. Select the diagram to enlarge it.

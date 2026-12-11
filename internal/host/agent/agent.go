@@ -28,6 +28,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/harness/claudecode"
 	"github.com/andyjmorgan/outpost/internal/host/harness/grok"
 	"github.com/andyjmorgan/outpost/internal/host/harness/opencode"
+	"github.com/andyjmorgan/outpost/internal/host/harness/pi"
 	"github.com/andyjmorgan/outpost/internal/host/hostenv"
 	"github.com/andyjmorgan/outpost/internal/host/metrics"
 	"github.com/andyjmorgan/outpost/internal/host/openurl"
@@ -232,6 +233,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	}
 	googleAdapter := &antigravity.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
 	openCodeAdapter := &opencode.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
+	piAdapter := &pi.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
 	grokAdapter := &grok.Adapter{Env: opts.Env, OnUnknown: shapes.record, OnWire: onWire}
 	claudeAdapter := &claudecode.Adapter{Env: opts.Env, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
 	codexAdapter := &codexcli.Adapter{Env: opts.Env, Version: opts.Version, Logf: log.Printf, OnUnknown: shapes.record, OnWire: onWire}
@@ -248,11 +250,11 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 			}
 			return env, func(pid int) { links.Bind(token, pid) }, func() { links.Revoke(token) }
 		}
-		openCodeAdapter.Spawn = spawn
+		openCodeAdapter.Spawn, piAdapter.Spawn = spawn, spawn
 		claudeAdapter.Spawn, codexAdapter.Spawn, googleAdapter.Spawn, grokAdapter.Spawn = spawn, spawn, spawn, spawn
 	}
 	svc := session.New(store)
-	a.startCatalog(dir, svc, claudeAdapter, codexAdapter, googleAdapter, grokAdapter, openCodeAdapter)
+	a.startCatalog(dir, svc, claudeAdapter, codexAdapter, googleAdapter, grokAdapter, openCodeAdapter, piAdapter)
 	svc.Logf = log.Printf
 	if links := a.OpenURL; links != nil {
 		// A tool server's sign-in is returned to the details pane; allow its callback there.
@@ -296,7 +298,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 
 // startCatalog serves models.list and usage.read. Limits a running Claude session reports go
 // into what usage.read returns.
-func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter, googleAdapter *antigravity.Adapter, grokAdapter *grok.Adapter, openCodeAdapter *opencode.Adapter) {
+func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *claudecode.Adapter, codexAdapter *codexcli.Adapter, googleAdapter *antigravity.Adapter, grokAdapter *grok.Adapter, openCodeAdapter *opencode.Adapter, piAdapter *pi.Adapter) {
 	a.Catalog = catalog.New()
 	a.Catalog.Logf = log.Printf
 	a.profiles = make(map[string][]string)
@@ -334,6 +336,8 @@ func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *cl
 	a.Catalog.Add("", googleAdapter)
 	svc.AddProfile("", openCodeAdapter)
 	a.Catalog.Add("", openCodeAdapter)
+	svc.AddProfile("", piAdapter)
+	a.Catalog.Add("", piAdapter)
 	svc.AddProfile("", grokAdapter)
 	a.Catalog.Add("", grokAdapter)
 	a.Catalog.Register(a.Router)
@@ -423,6 +427,8 @@ func (a *Agent) harnessModes(harness string) []wire.SessionMode {
 		t = h.Antigravity
 	case "opencode":
 		t = h.Opencode
+	case "pi":
+		t = h.Pi
 	case "grok":
 		t = h.Grok
 	}
@@ -462,6 +468,12 @@ func (a *Agent) Hello() wire.HostHelloParams {
 		h.Opencode = &wire.ToolVersion{Version: v}
 		if opencode.SupportsACP(v) {
 			h.Opencode.PermissionModes = slices.Clone(allModes)
+		}
+	}
+	if v := a.tools["pi"]; v != "" {
+		h.Pi = &wire.ToolVersion{Version: v}
+		if pi.SupportsRPC(v) {
+			h.Pi.PermissionModes = slices.Clone(allModes)
 		}
 	}
 	if v := a.tools["grok"]; v != "" {

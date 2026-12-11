@@ -22,7 +22,7 @@ it('lists active sidebar agents before idle agents as their work changes', () =>
   expect(ids(sidebarAgents(rows))).toEqual(['Delta', 'Zulu', 'Alpha', 'Bravo'])
 })
 
-it('promotes three favorites across hosts, keeping overflow agents and excluding archived chats', () => {
+it('promotes all favorites across hosts without a limit, excluding archived chats', () => {
   const agent = (hostId: string, id: string, day: number) => {
     const r = row(id, 'idle', '1')
     r.hostId = hostId
@@ -33,11 +33,39 @@ it('promotes three favorites across hosts, keeping overflow agents and excluding
   const third = agent('a', 'third', 2), overflow = agent('a', 'fourth', 1)
   const archived = agent('b', 'done', 5)
   archived.session.archivedAt = 'later'
-  const { favorites, others } = sidebarAgentGroups([second, overflow, archived, third, first, row('session', 'idle', '1')])
-  expect(favorites).toEqual([first, second, third])
-  expect(others).toEqual([overflow])
+  const { favorites, active, idle } = sidebarAgentGroups([second, overflow, archived, third, first, row('session', 'idle', '1')])
+  expect(favorites).toEqual([first, second, third, overflow])
+  expect(active).toEqual([])
+  expect(idle).toEqual([])
   delete second.session.agent!.favoritedAt
-  expect(sidebarAgentGroups([second, third, first, overflow])).toEqual({ favorites: [first, third, overflow], others: [second] })
+  expect(sidebarAgentGroups([second, third, first, overflow])).toEqual({ favorites: [first, third, overflow], active: [], idle: [second] })
+})
+
+it('keeps work, requests and failures above the sidebar disclosure without promoting idle agents or repeating favorites', () => {
+  const agent = (name: string, status = 'idle') => {
+    const r = row(name, status, '1')
+    r.session.agent = { job: '', iconUrl: '', revision: 'r' }
+    return r
+  }
+  const favorite = agent('Favorite', 'running')
+  favorite.session.agent!.favoritedAt = '2026-12-01T00:00:00Z'
+  const request = agent('Question')
+  request.session.pendingRequest = { id: 'r', kind: 'question', createdAt: '1' }
+  const background = agent('Build')
+  background.session.backgroundTasks = [{ id: 'bg', title: 'Build', kind: 'command' }]
+  const selected = agent('Selected')
+  const sameID = { ...selected, hostId: 'other' }
+  const working = agent('Working', 'running')
+  const archived = agent('Archived', 'running')
+  archived.session.archivedAt = '2'
+  const rows = [favorite, working, request, background, selected, sameID, agent('Failed', 'failed'), agent('Starting', 'starting'), agent('Waiting', 'waiting'), agent('Idle'), archived]
+  const groups = sidebarAgentGroups(rows)
+  expect(ids(groups.favorites)).toEqual(['Favorite'])
+  expect(ids(groups.active)).toEqual(['Build', 'Question', 'Starting', 'Waiting', 'Working', 'Failed'])
+  expect(groups.idle).toEqual([rows[9], selected, sameID])
+  working.session.status = 'idle'
+  expect(sidebarAgentGroups(rows).active).not.toContain(working)
+  expect(sidebarAgentGroups(rows).idle).toContain(working)
 })
 
 describe('orderRows', () => {

@@ -528,6 +528,34 @@ func TestSessionRetentionPreference(t *testing.T) {
 	}
 }
 
+// S1: groups of sessions are never kept on the server (docs/contract.md, section 10a). A
+// preferences key that looks like it holds them is refused, whatever its case, and nothing of it
+// is stored.
+func TestPreferencesRefuseGroupKeys(t *testing.T) {
+	h := newHarness(t)
+	const path = "/api/v1/preferences"
+	const canary = "CANARY-grp-7f3a91"
+	for _, key := range []string{"groups", "activityGroups", "GROUP", "folded_group_ids", "myGroupLayout"} {
+		code, body := h.do("PUT", path, "web:alice", `{"`+key+`":{"grp_0123":"`+canary+`"},"quiet":false}`)
+		if code != http.StatusUnprocessableEntity {
+			t.Fatalf("%s: %d %s", key, code, body)
+		}
+	}
+	_, body := h.do("GET", path, "web:alice", "")
+	if strings.Contains(body, canary) || strings.Contains(strings.ToLower(body), "group") || !strings.Contains(body, `"quiet":true`) {
+		t.Fatalf("stored after a refusal: %s", body)
+	}
+	// Removing such a key is let through, and every key the apps use today is untouched.
+	if code, body := h.do("PUT", path, "web:alice", `{"groups":null}`); code != 200 {
+		t.Fatalf("removing: %d %s", code, body)
+	}
+	for _, k := range []string{"defaultMode", "defaultHarness", "defaultModel", "quiet", "shapeTelemetry", "wireDebug", "followUp", "workPhrases", "mcp", "mcpSteer", "mcpFullAccess", "mcpRevision", "sessionRetentionDays", "sessionRetentionRevision", "features"} {
+		if groupPreference(map[string]any{k: true}) != "" {
+			t.Fatalf("%s would be refused", k)
+		}
+	}
+}
+
 func TestPreferencesBelongToTheAccount(t *testing.T) {
 	h := newHarness(t)
 	if code, _ := h.do("GET", "/api/v1/preferences", "", ""); code != 401 {
@@ -863,7 +891,7 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 
 // The hosted MCP service receives the server's switches with the account's access level.
 func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
-	for _, feature := range []string{FeatureOpenCode, FeatureGrok} {
+	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok} {
 		for _, enabled := range []bool{false, true} {
 			var env []string
 			if enabled {
@@ -892,17 +920,65 @@ func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
 	}
 }
 
+// Pi is a Labs option: each person turns it on for themselves, and only then may it be their
+// default agent or reach the MCP tools.
+func TestPiFollowsEachPersonsLabsChoice(t *testing.T) {
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}).Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, body := h.do("GET", "/api/v1/features/options", "web:alice", ""); code != 200 || !strings.Contains(body, `"name":"pi"`) {
+		t.Fatalf("Labs options: %d %s", code, body)
+	}
+	pi := func(user string) (features, access bool) {
+		for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
+			var values map[string]bool
+			if code, body := h.do("GET", path, "web:"+user, ""); code != 200 || json.Unmarshal([]byte(body), &values) != nil {
+				t.Fatalf("%s %s: %d %s", user, path, code, body)
+			}
+			if path == "/api/v1/features" {
+				features = values["pi"]
+			} else {
+				access = values["pi"]
+			}
+		}
+		return features, access
+	}
+	setDefault := func(user string) int {
+		h.do("PUT", "/api/v1/preferences", "web:"+user, `{"defaultHarness":"codex"}`)
+		code, _ := h.do("PUT", "/api/v1/preferences", "web:"+user, `{"defaultHarness":"pi"}`)
+		return code
+	}
+	if f, a := pi("alice"); f || a || setDefault("alice") != 422 {
+		t.Fatal("Pi before opting in")
+	}
+	if code, body := h.do("PUT", "/api/v1/features/options/pi", "web:alice", `{"on":true}`); code != 200 || !strings.Contains(body, `"choice":true`) {
+		t.Fatalf("opt in: %d %s", code, body)
+	}
+	if f, a := pi("alice"); !f || !a || setDefault("alice") != 200 {
+		t.Fatal("Pi after opting in")
+	}
+	if f, a := pi("bob"); f || a || setDefault("bob") != 422 {
+		t.Fatal("Pi for someone who did not opt in")
+	}
+	if code, body := h.do("PUT", "/api/v1/features/options/pi", "web:alice", `{"on":null}`); code != 200 || strings.Contains(body, `"choice"`) {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	if f, a := pi("alice"); f || a || setDefault("alice") != 422 {
+		t.Fatal("Pi after the reset")
+	}
+}
+
 // Every harness a session can run may be the default agent, and the most headroom; nothing
 // else. An optional harness requires its switch.
 func TestDefaultAgentIsAnyHarness(t *testing.T) {
 	for _, grok := range []bool{false, true} {
-		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: grok, FeatureOpenCode: !grok}}).Handler())
+		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGrok: grok, FeatureOpenCode: !grok, FeaturePi: grok}}).Handler())
 		t.Cleanup(srv.Close)
 		h := &harness{t, srv}
 		const path = "/api/v1/preferences"
 		for _, agent := range append(slices.Clone(wire.Harnesses), "lowest-usage") {
 			code, body := h.do("PUT", path, "web:alice", `{"defaultHarness":"`+string(agent)+`"}`)
-			if agent == wire.HarnessGrok && !grok || agent == wire.HarnessOpencode && grok {
+			if (agent == wire.HarnessGrok || agent == wire.HarnessPi) && !grok || agent == wire.HarnessOpencode && grok {
 				if code != 422 {
 					t.Fatalf("%s with its switch off: %d %s", agent, code, body)
 				}

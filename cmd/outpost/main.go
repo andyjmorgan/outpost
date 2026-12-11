@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"log"
@@ -81,7 +83,16 @@ func main() {
 		if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
 			log.Fatal(server.ErrNotLoopback)
 		}
-		s.Auth, s.Devices, s.AutoEnrol = server.DevAuth{}, &server.MemoryStore{}, true
+		// Group names are kept sealed, so even the in-memory store needs a key: a new one each run.
+		devKey := make([]byte, 32)
+		if _, err := rand.Read(devKey); err != nil {
+			log.Fatal(err)
+		}
+		devSealer, err := server.NewSealer(base64.StdEncoding.EncodeToString(devKey))
+		if err != nil {
+			log.Fatal(err)
+		}
+		s.Auth, s.Devices, s.AutoEnrol = server.DevAuth{}, &server.MemoryStore{Sealer: devSealer}, true
 		// One process and nowhere to move to: stop at once.
 		*drainSettle, *drainGrace = 0, 0
 		log.Printf("dev mode: no sign-in")
@@ -96,8 +107,9 @@ func main() {
 		if err != nil {
 			log.Fatalf("database: %v", err)
 		}
-		// Secrets the server keeps (GitHub tokens) are sealed with this key, and sealed rows do
-		// not open without it, so it is required: `openssl rand -base64 32`, kept beside the DSN.
+		// What the server keeps that identifies people (GitHub tokens and logins, machine names,
+		// device tokens) is sealed with this key, and sealed rows do not open without it, so it
+		// is required: `openssl rand -base64 32`, kept beside the DSN.
 		sealer, err := server.NewSealer(os.Getenv("OUTPOST_DATA_KEY"))
 		if err != nil {
 			log.Fatalf("set OUTPOST_DATA_KEY: %v", err)

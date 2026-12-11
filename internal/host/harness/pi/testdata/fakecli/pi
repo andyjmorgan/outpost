@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""Stand-in for Pi 1.9.1's RPC mode. It replays recorded output and asks the gate in the
+extension Outpost loads, as Pi does, before each recorded tool runs.
+
+A prompt's first word picks the recording (text, bash, edit, write, mcp, dialogs, fail, code;
+anything else is text). /hello is a command an extension handles, and /ask one that asks a
+question first. compact summarises once there has been a prompt. Steer, clear_queue and abort
+act on the replay. Its own conversations are <agent dir>/sessions/<id>.json; --session also
+finds one the real CLI wrote, by id or by file. Environment: FAKE_PI_VERSION_FILE (version, written by `pi update`),
+FAKE_PI_LOG (arguments and commands received, a line each), FAKE_PI_NO_MODEL (no model
+signed in).
+"""
+import copy
+import json
+import os
+from pathlib import Path
+import queue
+import sys
+import threading
+import uuid
+
+fixtures = Path(__file__).resolve().parents[1]
+version_file = os.environ.get("FAKE_PI_VERSION_FILE")
+log_file = os.environ.get("FAKE_PI_LOG")
+GATE = "outpost.gate/1 "
+
+
+def log(entry):
+    if log_file:
+        with open(log_file, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+
+
+args = sys.argv[1:]
+if args == ["--version"]:
+    print(Path(version_file).read_text().strip() if version_file and Path(version_file).exists() else "1.9.1")
+    sys.exit(0)
+if args == ["update"]:
+    if version_file:
+        Path(version_file).write_text("1.9.2")
+    print("Updated pi to 1.9.2")
+    sys.exit(0)
+log({"argv": args})
+
+opts, i = {}, 0
+while i < len(args):
+    a = args[i]
+    if a in ("--mode", "-e", "--append-system-prompt", "--model", "--thinking", "--session", "--session-id", "--fork"):
+        opts[a] = args[i + 1]
+        i += 2
+    elif a in ("--no-session", "--no-mcp"):
+        opts[a] = True
+        i += 1
+    else:
+        sys.exit(f"fake pi: unexpected argument {a}")
+if opts.get("--mode") != "rpc":
+    sys.exit("fake pi: only --mode rpc")
+
+responses = json.loads((fixtures / "responses-1.9.1.json").read_text())
+models = responses["get_available_models"]["models"]
+if not opts.get("--no-session"):
+    bridge = Path(opts["-e"]).read_text()
+    assert GATE in bridge, "the Outpost bridge is not loaded"
+    servers = json.loads(os.environ.get("OUTPOST_PI_MCP") or "{}")
+    log({"mcp": sorted(servers)})
+
+store = Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi" / "agent") / "sessions"
+
+
+def stored(sid):
+    # A conversation the real CLI wrote (an imported one), named by its file or its id: its
+    # messages are counted.
+    for f in [Path(sid)] if sid.endswith(".jsonl") else store.glob("*/*_" + sid + ".jsonl"):
+        if not f.is_file():
+            continue
+        entries = [json.loads(l) for l in f.read_text().splitlines() if l]
+        if entries and entries[0].get("type") == "session" and (sid.endswith(".jsonl") or entries[0].get("id") == sid):
+            return {"id": entries[0]["id"],
+                    "messages": sum(1 for e in entries if e.get("type") == "message" and e["message"]["role"] in ("user", "assistant"))}
+    p = store / (sid + ".json")
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+sid, history = str(uuid.uuid4()), 0
+if "--session" in opts:
+    s = stored(opts["--session"])
+    if s is None:
+        print(f"No session found matching '{opts['--session']}'", file=sys.stderr)
+        sys.exit(1)
+    sid, history = s.get("id", opts["--session"]), s["messages"]
+elif "--session-id" in opts:
+    sid = opts["--session-id"]
+    s = stored(sid)
+    history = s["messages"] if s else 0
+elif "--fork" in opts:
+    s = stored(opts["--fork"])
+    if s is None:
+        print(f"No session found matching '{opts['--fork']}'", file=sys.stderr)
+        sys.exit(1)
+    history = s["messages"]
+
+model = copy.deepcopy(responses["get_state"]["model"])
+if os.environ.get("FAKE_PI_NO_MODEL"):
+    model = {"id": "no-model", "name": "No model", "provider": "unknown", "reasoning": False}
+if "--model" in opts:
+    found = [m for m in models if m["provider"] + "/" + m["id"] == opts["--model"]]
+    if not found:
+        print(f'Error: Model "{opts["--model"]}" not found', file=sys.stderr)
+        sys.exit(1)
+    model = copy.deepcopy(found[0])
+thinking = opts.get("--thinking", "off")
+
+out_lock = threading.Lock()
+state_lock = threading.Lock()
+steering = []  # queued steers
+answers = {}  # dialog id -> queue of the host's response
+running = False
+aborting = threading.Event()
+abort_ids = []
+
+
+def send(record):
+    with out_lock:
+        sys.stdout.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+
+
+def reply(cmd, data=None, error=None):
+    r = {"id": cmd.get("id"), "type": "response", "command": cmd.get("type"), "success": error is None}
+    if error is not None:
+        r["error"] = error
+    elif data is not None:
+        r["data"] = data
+    send(r)
+
+
+def save():
+    if not opts.get("--no-session"):
+        store.mkdir(parents=True, exist_ok=True)
+        (store / (sid + ".json")).write_text(json.dumps({"messages": history}))
+
+
+def recording(name):
+    text = (fixtures / f"{name}-1.9.1.jsonl").read_text()
+    text = text.replace("$CWD", os.getcwd()).replace("$HOME", str(Path.home()))
+    return [json.loads(l) for l in text.splitlines() if l]
+
+
+def assistant(text, stop="stop", error=None):
+    m = {"role": "assistant", "content": [{"type": "text", "text": text}] if text else [], "provider": model.get("provider"),
+         "model": model.get("id"), "usage": {"input": 5, "output": 3, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 8}, "stopReason": stop}
+    if error:
+        m["errorMessage"] = error
+    return [{"type": "message_start", "message": m}, {"type": "message_end", "message": m}, {"type": "turn_end", "message": m}]
+
+
+def tool_end(call, name, text):
+    result = {"content": [{"type": "text", "text": text}], "details": {}}
+    m = {"role": "toolResult", "toolCallId": call, "toolName": name, "content": result["content"], "isError": True}
+    return [{"type": "tool_execution_end", "toolCallId": call, "toolName": name, "result": result, "isError": True},
+            {"type": "message_start", "message": m}, {"type": "message_end", "message": m}]
+
+
+def settle(aborted, ended=False):
+    global running
+    if not ended:
+        send({"type": "agent_end", "messages": [], "willRetry": False})
+    with state_lock:
+        running = False
+        ids = list(abort_ids)
+        abort_ids.clear()
+    # The host may send its next prompt as soon as it receives agent_settled.
+    send({"type": "agent_settled", "aborted": aborted})
+    for a in ids:
+        send({"id": a, "type": "response", "command": "abort", "success": True})
+
+
+def deliver():
+    """Steers are read at the start of the model's next turn."""
+    global history
+    with state_lock:
+        taken = list(steering)
+        steering.clear()
+    if not taken:
+        return False
+    send({"type": "queue_update", "steering": [], "followUp": []})
+    for text in taken:
+        m = {"role": "user", "content": [{"type": "text", "text": text}]}
+        send({"type": "message_start", "message": m})
+        send({"type": "message_end", "message": m})
+    history += len(taken)
+    return True
+
+
+def stop_tail(tool):
+    for r in (tool_end(*tool, "Operation aborted") if tool else []):
+        send(r)
+    if tool:
+        send({"type": "turn_end", "message": {"role": "assistant", "content": [], "stopReason": "toolUse"}})
+        send({"type": "turn_start"})
+    for r in assistant("", "aborted", "This operation was aborted"):
+        send(r)
+    settle(True)
+
+
+def replay(name):
+    global history
+    tool, turns = None, 0
+    for r in recording(name):
+        if aborting.is_set():
+            return stop_tail(tool)
+        kind = r.get("type")
+        if kind == "turn_start":
+            turns += 1
+            send(r)
+            if turns > 1:
+                deliver()
+            continue
+        if kind == "agent_end" and not r.get("willRetry"):
+            # A steer that came too late for the recording's last turn gets one of its own.
+            if steering:
+                send({"type": "turn_start"})
+                deliver()
+                for e in assistant("Noted."):
+                    send(e)
+            send(r)
+            continue
+        if kind == "agent_settled":
+            return settle(False, True)
+        if kind == "tool_execution_start":
+            tool = (r["toolCallId"], r["toolName"])
+        if kind == "tool_execution_end":
+            tool = None
+        if kind == "extension_ui_request" and r.get("method") in ("input", "select", "confirm", "editor"):
+            wait = queue.Queue()
+            answers[r["id"]] = wait
+            send(r)
+            while True:
+                try:
+                    got = wait.get(timeout=0.05)
+                    break
+                except queue.Empty:
+                    if aborting.is_set():
+                        answers.pop(r["id"], None)
+                        return stop_tail(tool)
+            if r.get("title", "").startswith(GATE):
+                decision = json.loads(got.get("value") or "{}") if not got.get("cancelled") else {}
+                if decision.get("decision") != "allow":
+                    reason = decision.get("reason") or "Outpost did not allow this tool call."
+                    for e in tool_end(*tool, reason):
+                        send(e)
+                    send({"type": "turn_end", "message": {"role": "assistant", "content": [], "stopReason": "toolUse"}})
+                    send({"type": "turn_start"})
+                    deliver()
+                    for e in assistant("The tool call was blocked: " + reason):
+                        send(e)
+                    return settle(False)
+            continue
+        send(r)
+    settle(False)
+
+
+def prompt(cmd):
+    global running, history
+    text = cmd.get("message", "")
+    if text.startswith("/hello"):
+        send({"type": "extension_ui_request", "id": str(uuid.uuid4()), "method": "notify", "message": "hello from an extension", "notifyType": "info"})
+        return reply(cmd, {"disposition": "handled"})
+    if text.startswith("/ask"):
+        # A command that asks before Pi answers the prompt, as one of the MCP extension's does.
+        def ask():
+            wait = queue.Queue()
+            rid = str(uuid.uuid4())
+            answers[rid] = wait
+            send({"type": "extension_ui_request", "id": rid, "method": "select", "title": "Which one?", "options": ["one", "two"]})
+            got = wait.get()
+            said = "nothing chosen" if got.get("cancelled") else "chose " + str(got.get("value"))
+            send({"type": "extension_ui_request", "id": str(uuid.uuid4()), "method": "notify", "message": said, "notifyType": "info"})
+            reply(cmd, {"disposition": "handled"})
+        return threading.Thread(target=ask, daemon=True).start()
+    with state_lock:
+        if running:
+            return reply(cmd, error="Agent is already processing. Use steer or follow_up to queue messages.")
+    if model.get("provider") == "unknown":
+        return reply(cmd, error="No API key found for the selected model.\n\nSign in with /login, or set the provider's API key.")
+    words = text.split()
+    name = words[0].lower().strip(".,:") if words else ""
+    if not (fixtures / f"{name}-1.9.1.jsonl").exists() or name in ("abort",):
+        name = "text"
+    with state_lock:
+        running = True
+        queued = list(steering)
+        steering.clear()
+    aborting.clear()
+    history += 2 + len(queued)
+    save()
+    reply(cmd, {"disposition": "started"})
+    threading.Thread(target=replay, args=(name,), daemon=True).start()
+
+
+def main():
+    global model, thinking
+    for line in sys.stdin:
+        line = line.rstrip("\r\n")
+        if not line:
+            continue
+        cmd = json.loads(line)
+        kind = cmd.get("type")
+        log({"command": cmd})
+        if kind == "extension_ui_response":
+            wait = answers.pop(cmd.get("id"), None)
+            if wait:
+                wait.put(cmd)
+        elif kind == "get_state":
+            state = copy.deepcopy(responses["get_state"])
+            state.update(model=model, thinkingLevel=thinking, sessionId=sid, messageCount=history, isStreaming=running,
+                         sessionFile=None if opts.get("--no-session") else str(store / (sid + ".json")), pendingMessageCount=len(steering))
+            reply(cmd, state)
+        elif kind in ("get_available_models", "get_commands", "get_session_stats"):
+            data = copy.deepcopy(responses[kind])
+            if kind == "get_session_stats":
+                data.update(sessionId=sid, sessionFile=str(store / (sid + ".json")))
+            reply(cmd, data)
+        elif kind == "set_model":
+            found = [m for m in models if m["provider"] == cmd.get("provider") and m["id"] == cmd.get("modelId")]
+            if not found:
+                reply(cmd, error=f"Model not found: {cmd.get('provider')}/{cmd.get('modelId')}")
+            else:
+                model = copy.deepcopy(found[0])
+                reply(cmd, model)
+        elif kind == "set_thinking_level":
+            thinking = cmd.get("level")
+            reply(cmd)
+        elif kind == "prompt":
+            prompt(cmd)
+        elif kind == "steer":
+            with state_lock:
+                steering.append(cmd.get("message", ""))
+                now = list(steering)
+                live = running
+            if live:
+                send({"type": "queue_update", "steering": now, "followUp": []})
+            reply(cmd, {"disposition": "queued"})
+        elif kind == "clear_queue":
+            with state_lock:
+                taken = list(steering)
+                steering.clear()
+            send({"type": "queue_update", "steering": [], "followUp": []})
+            reply(cmd, {"steering": taken, "followUp": []})
+        elif kind == "compact":
+            send({"type": "compaction_start", "reason": "manual"})
+            if history == 0:
+                why = "Nothing to compact (session too small)"
+                send({"type": "compaction_end", "reason": "manual", "aborted": False, "willRetry": False, "errorMessage": "Compaction failed: " + why})
+                reply(cmd, error=why)
+            else:
+                result = {"summary": "A summary.", "firstKeptEntryId": "e1", "tokensBefore": 6424, "estimatedTokensAfter": 812, "details": {}}
+                if cmd.get("customInstructions"):
+                    result["summary"] = "A summary. " + cmd["customInstructions"]
+                send({"type": "compaction_end", "reason": "manual", "result": result, "aborted": False, "willRetry": False})
+                reply(cmd, result)
+        elif kind == "abort":
+            with state_lock:
+                live = running
+                if live:
+                    abort_ids.append(cmd.get("id"))
+            if live:
+                aborting.set()
+            else:
+                reply(cmd)
+        else:
+            reply(cmd, error=f"Unknown command: {kind}")
+
+
+main()

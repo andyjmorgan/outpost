@@ -72,9 +72,17 @@ const FeatureAgentPushIdentity = "agent_push_identity"
 // while the prompt cache is still warm. Machines hear it in directory.snapshot.warmCompaction.
 const FeatureWarmCompaction = "warm_compaction"
 
+// FeaturePi offers Pi in clients and MCP when the machine has a compatible CLI.
+const FeaturePi = "pi"
+
+// FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
+const FeatureActivityGroups = "activity_groups"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
-func inDirectory(name string) bool { return name == FeatureOpenCode || name == FeatureWarmCompaction }
+func inDirectory(name string) bool {
+	return name == FeatureOpenCode || name == FeaturePi || name == FeatureWarmCompaction
+}
 
 // FeatureDef describes a switch beyond on and off.
 type FeatureDef struct {
@@ -97,12 +105,15 @@ type FeatureDef struct {
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
+	FeaturePi:       {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	"file_actions": {PerUser: true, Label: "File actions",
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
 	FeatureWarmCompaction: {PerUser: true, Label: "Compact after scheduled runs",
 		Description: "Lets a named agent's schedule summarise the conversation after each run, while it is still cheap to read, so the next run starts small."},
 	"session_import": {PerUser: true, Label: "Import sessions",
 		Description: "Pick up conversations started outside Outpost."},
+	FeatureActivityGroups: {PerUser: true, Label: "Groups on Activity",
+		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
 	FeatureAgentPushIdentity: {PerUser: true, Label: "Agent icons in notifications",
 		Description: "Show who sent an agent's notification, with its name and icon, on iPhone. The agent's name passes through Outpost and Apple, and your phone fetches the icon."},
 }

@@ -380,7 +380,7 @@ enum PermissionMode: CaseIterable {
         switch Harness(harness) {
         case .claude: return true
         case .codex: return mode != .plan
-        case .gemini, .grok, .opencode:
+        case .gemini, .grok, .opencode, .pi:
             guard let listed = permissionModes, !listed.isEmpty else { return true }
             if mode == .plan { return listed.contains(.ask) }
             return listed.contains { $0.rawValue == mode.id }

@@ -49,6 +49,7 @@ import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList
 import { modesForHarness, resolveMode, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
 import { thisMachine } from "../desktop";
+import { isAbsolutePath, joinPath } from "../fabric/host";
 
 // Starting a session: which machine, which agent, how much it may do on its own, and where it
 // works. Everything below the machine comes from that machine over the encrypted channel.
@@ -63,8 +64,8 @@ interface Harness {
   modes: Mode[];
 }
 
-/** The agents the picker lists for a machine. Grok and OpenCode each require their server switch. */
-export function harnessesOf(info: HostInfo | null, grok: boolean, openCodeOn = false): Harness[] {
+/** The agents the picker lists for a machine. Grok, OpenCode and Pi each require their server switch. */
+export function harnessesOf(info: HostInfo | null, grok: boolean, openCodeOn = false, piOn = false): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   const agents: Harness[] = [
     {
@@ -97,6 +98,13 @@ export function harnessesOf(info: HostInfo | null, grok: boolean, openCodeOn = f
     agents.push({
       id: "opencode", name: "OpenCode", version: clean(openCode.version),
       installed: true, supported: true, modes: modesForHarness("opencode", openCode.permissionModes),
+    });
+  }
+  const pi = info?.host.pi;
+  if (piOn && pi?.version && pi.permissionModes?.length) {
+    agents.push({
+      id: "pi", name: "Pi", version: clean(pi.version),
+      installed: true, supported: true, modes: modesForHarness("pi", pi.permissionModes),
     });
   }
   const xai = info?.host.grok;
@@ -152,7 +160,7 @@ async function recentFolders(conn: HostConnection, info: HostInfo): Promise<stri
 }
 export const defaultSessionBranch = (short: string) => `outpost/session-${short}`;
 export const worktreePath = (repo: string, branch: string) =>
-  `${repo.replace(/\/+$/, "")}/${WORKTREES_DIR}/${branch.replace(/\/+$/, "").split("/").pop() || branch}`;
+  joinPath(joinPath(repo, WORKTREES_DIR), branch.replace(/\/+$/, "").split("/").pop() || branch);
 export const validBranch = (n: string) =>
   /^[A-Za-z0-9._/-]+$/.test(n) &&
   !n.startsWith("-") &&
@@ -184,7 +192,7 @@ function lastFolder(hostId: string): string | undefined {
   try {
     const all = JSON.parse(localStorage.getItem(LAST_FOLDER_KEY) ?? "{}");
     const p = all?.[hostId];
-    return typeof p === "string" && p.startsWith("/") ? p : undefined;
+    return typeof p === "string" && isAbsolutePath(p) ? p : undefined;
   } catch {
     return undefined;
   }
@@ -439,7 +447,8 @@ export function NewSessionDialog({
   const home = info?.host.home ?? "";
   const grokOffered = useFeature("grok");
   const openCodeOn = useFeature("opencode");
-  const harnesses = useMemo(() => harnessesOf(info, grokOffered, openCodeOn), [info, grokOffered, openCodeOn]);
+  const piOn = useFeature("pi");
+  const harnesses = useMemo(() => harnessesOf(info, grokOffered, openCodeOn, piOn), [info, grokOffered, openCodeOn, piOn]);
   const offered = harnesses.filter((h) => h.installed && h.supported);
   const preferred = preferencesReady || pickedHarness
     ? agentFor(pickedHarness, defaultHarness, offered.map((h) => h.id))
@@ -516,7 +525,7 @@ export function NewSessionDialog({
 
   // The folders inside the chosen one, and whether it is a git repository.
   useEffect(() => {
-    if (!conn || !folder.startsWith("/")) return;
+    if (!conn || !isAbsolutePath(folder)) return;
     let live = true;
     const timer = setTimeout(async () => {
       try {
@@ -602,7 +611,7 @@ export function NewSessionDialog({
     usable && !!mode &&
     // Not in the built-in default mode while the account's own is still being read.
     (preferencesReady || pickedMode !== undefined) &&
-    (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : folder.startsWith("/")) &&
+    (fromGitHub ? !!gh?.connected && !!ghFolder && !!ghChoice.base : isAbsolutePath(folder)) &&
     !busy &&
     !uploading &&
     !unsent &&

@@ -60,7 +60,7 @@ type Server struct {
 	Spawns *openurl.Service
 	// Enabled reports the server's switch (directory.snapshot's localMcp). Off: refused.
 	Enabled func() bool
-	// Grok is configured in the host environment. OpenCode follows the account directory.
+	// Grok is configured in the host environment. OpenCode and Pi follow the account directory.
 	Grok bool
 	// Directory lists the account's other machines; Dialer opens a channel to one of them (nil:
 	// this machine alone).
@@ -70,7 +70,10 @@ type Server struct {
 	Owner string
 	// GitHub lists the account's GitHub repositories or a repository's branches through the
 	// control plane (github.list; nil: not here).
-	GitHub         func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
+	GitHub func(ctx context.Context, p wire.GithubListParams) (json.RawMessage, error)
+	// Groups makes one of the account's groups calls through the control plane (groups.list,
+	// groups.create, groups.rename, groups.member; nil: not here). A refusal is its *wire.Error.
+	Groups         func(ctx context.Context, method string, params any) (json.RawMessage, error)
 	NotifyOperator func(context.Context, wire.HostNotifyOperatorParams) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
@@ -250,7 +253,8 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // Access: local traffic is always allowed, full-access sessions included, whatever the
 // outside-app MCP setting says.
 func (b backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
-	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled()}, nil
+	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled(),
+		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled()}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {
@@ -321,6 +325,55 @@ func (b backend) GitHubGet(ctx context.Context, _ mcptools.Caller, path string, 
 	}
 	raw, err := b.s.GitHub(ctx, p)
 	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+func (b backend) GroupsList(ctx context.Context, _ mcptools.Caller) (wire.GroupsListResult, error) {
+	var out wire.GroupsListResult
+	err := b.groups(ctx, wire.MethodGroupsList, wire.GroupsListParams{}, &out)
+	return out, err
+}
+
+func (b backend) GroupCreate(ctx context.Context, _ mcptools.Caller, requestKey, name string) (wire.ActivityGroup, error) {
+	var out wire.ActivityGroup
+	err := b.groups(ctx, wire.MethodGroupsCreate, wire.GroupsCreateParams{RequestKey: requestKey, Name: name}, &out)
+	return out, err
+}
+
+func (b backend) GroupRename(ctx context.Context, _ mcptools.Caller, id, name, revision string) (wire.ActivityGroup, error) {
+	var out wire.ActivityGroup
+	err := b.groups(ctx, wire.MethodGroupsRename, wire.GroupsRenameParams{ID: id, Name: name, Revision: revision}, &out)
+	return out, err
+}
+
+func (b backend) GroupMember(ctx context.Context, _ mcptools.Caller, hostID, sessionID, groupID string) error {
+	return b.groups(ctx, wire.MethodGroupsMember, wire.GroupsMemberParams{HostID: hostID, SessionID: sessionID, GroupID: wire.Opt(groupID)}, nil)
+}
+
+// groups makes one groups call over this machine's connection to the control plane, which
+// answers for the account the machine is enrolled to.
+func (b backend) groups(ctx context.Context, method string, params, out any) error {
+	if b.s.Groups == nil {
+		return errors.New("groups are not reachable from this machine")
+	}
+	raw, err := b.s.Groups(ctx, method, params)
+	var rpcErr *wire.Error
+	switch {
+	case errors.As(err, &rpcErr) && rpcErr.Code == wire.CodeMethodNotFound:
+		return errors.New("this Outpost server does not keep groups yet")
+	case errors.As(err, &rpcErr) && rpcErr.Code > 0:
+		ge := &mcptools.GroupError{Status: rpcErr.Code, Message: rpcErr.Message}
+		if rpcErr.Code == 409 && rpcErr.Data != nil {
+			var current wire.ActivityGroup
+			if data, merr := json.Marshal(rpcErr.Data); merr == nil && json.Unmarshal(data, &current) == nil {
+				ge.Current = &current
+			}
+		}
+		return ge
+	}
+	if err != nil || out == nil {
 		return err
 	}
 	return json.Unmarshal(raw, out)

@@ -1,0 +1,36 @@
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"system","content":"","sections":{}}}
+{"type":"message_end","message":{"role":"system","content":"","sections":{}}}
+{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"Say hello."}],"timestamp":1796975789699}}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"Say hello."}],"timestamp":1796975789699}}
+{"type":"message_start","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975789715,"errorMessage":"Connection error.: bad port","durationMs":13,"thinkingLevel":"off"}}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975789715,"errorMessage":"Connection error.: bad port","durationMs":13,"thinkingLevel":"off"}}
+{"type":"turn_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975789715,"errorMessage":"Connection error.: bad port","durationMs":13,"thinkingLevel":"off"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":true}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"Connection error.: bad port"}
+{"type":"entry_appended","entry":{"type":"context_edit","id":"e8756981","parentId":"84febe21","timestamp":"2026-12-11T07:56:29.735Z","targetId":"84febe21","replacement":null}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975791739,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975791739,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"turn_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975791739,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":true}
+{"type":"auto_retry_start","attempt":2,"maxAttempts":3,"delayMs":4000,"errorMessage":"Connection error.: bad port"}
+{"type":"entry_appended","entry":{"type":"context_edit","id":"7936c871","parentId":"a63277cf","timestamp":"2026-12-11T07:56:31.741Z","targetId":"a63277cf","replacement":null}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975795743,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975795743,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"turn_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975795743,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":true}
+{"type":"auto_retry_start","attempt":3,"maxAttempts":3,"delayMs":8000,"errorMessage":"Connection error.: bad port"}
+{"type":"entry_appended","entry":{"type":"context_edit","id":"b7746734","parentId":"aa999324","timestamp":"2026-12-11T07:56:35.744Z","targetId":"aa999324","replacement":null}}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_start","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975803751,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"message_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975803751,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"}}
+{"type":"turn_end","message":{"role":"assistant","content":[],"api":"openai-completions","provider":"dead","model":"gone","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"error","timestamp":1796975803751,"errorMessage":"Connection error.: bad port","durationMs":2,"thinkingLevel":"off"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"Connection error.: bad port"}
+{"type":"agent_settled","aborted":false}

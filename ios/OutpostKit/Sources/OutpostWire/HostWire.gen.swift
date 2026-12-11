@@ -9,6 +9,7 @@ public enum Harness: Codable, Hashable, Sendable {
     case antigravity
     case grok
     case opencode
+    case pi
     case unknown(String)
 
     public init(rawValue: String) {
@@ -18,6 +19,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case "antigravity": self = .antigravity
         case "grok": self = .grok
         case "opencode": self = .opencode
+        case "pi": self = .pi
         default: self = .unknown(rawValue)
         }
     }
@@ -29,6 +31,7 @@ public enum Harness: Codable, Hashable, Sendable {
         case .antigravity: "antigravity"
         case .grok: "grok"
         case .opencode: "opencode"
+        case .pi: "pi"
         case .unknown(let value): value
         }
     }
@@ -449,6 +452,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
     public var antigravity: ToolVersion?
     public var grok: ToolVersion?
     public var opencode: ToolVersion?
+    public var pi: ToolVersion?
     public var python: ToolVersion?
 
     enum CodingKeys: String, CodingKey {
@@ -468,10 +472,11 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         case antigravity
         case grok
         case opencode
+        case pi
         case python
     }
 
-    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, opencode: ToolVersion? = nil, python: ToolVersion? = nil) {
+    public init(deviceId: String, instanceId: String, startedAt: String, hostname: String, os: String, arch: String, user: String, home: String, agentVersion: String, `protocol`: Int, capabilities: [String], codex: ToolVersion? = nil, claude: ToolVersion? = nil, antigravity: ToolVersion? = nil, grok: ToolVersion? = nil, opencode: ToolVersion? = nil, pi: ToolVersion? = nil, python: ToolVersion? = nil) {
         self.deviceId = deviceId
         self.instanceId = instanceId
         self.startedAt = startedAt
@@ -488,6 +493,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.antigravity = antigravity
         self.grok = grok
         self.opencode = opencode
+        self.pi = pi
         self.python = python
     }
 
@@ -509,6 +515,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         self.antigravity = try c.decodeIfPresent(ToolVersion.self, forKey: .antigravity)
         self.grok = try c.decodeIfPresent(ToolVersion.self, forKey: .grok)
         self.opencode = try c.decodeIfPresent(ToolVersion.self, forKey: .opencode)
+        self.pi = try c.decodeIfPresent(ToolVersion.self, forKey: .pi)
         self.python = try c.decodeIfPresent(ToolVersion.self, forKey: .python)
     }
 
@@ -530,6 +537,7 @@ public struct HostHelloParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(antigravity, forKey: .antigravity)
         try c.encodeIfPresent(grok, forKey: .grok)
         try c.encodeIfPresent(opencode, forKey: .opencode)
+        try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(python, forKey: .python)
     }
 }
@@ -3791,7 +3799,7 @@ public struct FolderUse: Codable, Hashable, Sendable {
 }
 
 public struct SessionsImportableParams: Codable, Hashable, Sendable {
-    /// claude, codex, antigravity or grok. Required: one harness is listed at a time.
+    /// claude, codex, antigravity, grok or pi. Required: one harness is listed at a time.
     public var harness: String
     /// Text in the title or first prompt, or a native id.
     public var search: String?
@@ -5189,6 +5197,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var revision: Int
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
     public var openCode: Bool?
+    /// Offer Pi for new work in local MCP for this account. Absent is off.
+    public var pi: Bool?
     /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
     public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
@@ -5204,6 +5214,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case owner
         case revision
         case openCode
+        case pi
         case warmCompaction
         case localMcp
         case siblingAccess
@@ -5211,10 +5222,11 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
+        self.pi = pi
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
@@ -5227,6 +5239,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
+        self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
@@ -5239,6 +5252,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
+        try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
@@ -5322,6 +5336,219 @@ public struct GithubListResult: Codable, Hashable, Sendable {
     }
 
     public func encode(to encoder: Encoder) throws {
+    }
+}
+
+/// A group on Activity (docs/contract.md, section 10b).
+public struct ActivityGroup: Codable, Hashable, Sendable {
+    /// grp_ and 32 hex, minted by the server.
+    public var id: String
+    /// Trimmed, 1 to 64 characters, one line, no control characters.
+    public var name: String
+    /// rev_ and 32 hex, new on every rename.
+    public var revision: String
+    public var createdAt: String
+    public var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case revision
+        case createdAt
+        case updatedAt
+    }
+
+    public init(id: String, name: String, revision: String, createdAt: String, updatedAt: String) {
+        self.id = id
+        self.name = name
+        self.revision = revision
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.revision = try c.decode(String.self, forKey: .revision)
+        self.createdAt = try c.decode(String.self, forKey: .createdAt)
+        self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+    }
+}
+
+/// One session, on one machine, in one group.
+public struct ActivityGroupMember: Codable, Hashable, Sendable {
+    public var groupId: String
+    public var hostId: String
+    public var sessionId: String
+
+    enum CodingKeys: String, CodingKey {
+        case groupId
+        case hostId
+        case sessionId
+    }
+
+    public init(groupId: String, hostId: String, sessionId: String) {
+        self.groupId = groupId
+        self.hostId = hostId
+        self.sessionId = sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.groupId = try c.decode(String.self, forKey: .groupId)
+        self.hostId = try c.decode(String.self, forKey: .hostId)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(groupId, forKey: .groupId)
+        try c.encode(hostId, forKey: .hostId)
+        try c.encode(sessionId, forKey: .sessionId)
+    }
+}
+
+/// An empty object: {}.
+public struct GroupsListParams: Codable, Hashable, Sendable {
+
+    public init() {
+    }
+
+    public init(from decoder: Decoder) throws {
+    }
+
+    public func encode(to encoder: Encoder) throws {
+    }
+}
+
+public struct GroupsListResult: Codable, Hashable, Sendable {
+    public var groups: [ActivityGroup]
+    public var members: [ActivityGroupMember]
+
+    enum CodingKeys: String, CodingKey {
+        case groups
+        case members
+    }
+
+    public init(groups: [ActivityGroup], members: [ActivityGroupMember]) {
+        self.groups = groups
+        self.members = members
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.groups = try c.decodeLossyArray(ActivityGroup.self, forKey: .groups) ?? []
+        self.members = try c.decodeLossyArray(ActivityGroupMember.self, forKey: .members) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(groups, forKey: .groups)
+        try c.encode(members, forKey: .members)
+    }
+}
+
+public struct GroupsCreateParams: Codable, Hashable, Sendable {
+    /// Minted by the caller for each new group; a retry reuses it.
+    public var requestKey: String
+    public var name: String
+
+    enum CodingKeys: String, CodingKey {
+        case requestKey
+        case name
+    }
+
+    public init(requestKey: String, name: String) {
+        self.requestKey = requestKey
+        self.name = name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.requestKey = try c.decode(String.self, forKey: .requestKey)
+        self.name = try c.decode(String.self, forKey: .name)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(requestKey, forKey: .requestKey)
+        try c.encode(name, forKey: .name)
+    }
+}
+
+public struct GroupsRenameParams: Codable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    /// The group's current revision.
+    public var revision: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case revision
+    }
+
+    public init(id: String, name: String, revision: String) {
+        self.id = id
+        self.name = name
+        self.revision = revision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.revision = try c.decode(String.self, forKey: .revision)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(revision, forKey: .revision)
+    }
+}
+
+public struct GroupsMemberParams: Codable, Hashable, Sendable {
+    public var hostId: String
+    public var sessionId: String
+    /// The group to put the session in; absent or null takes it out of its group.
+    public var groupId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case hostId
+        case sessionId
+        case groupId
+    }
+
+    public init(hostId: String, sessionId: String, groupId: String? = nil) {
+        self.hostId = hostId
+        self.sessionId = sessionId
+        self.groupId = groupId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.hostId = try c.decode(String.self, forKey: .hostId)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(hostId, forKey: .hostId)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(groupId, forKey: .groupId)
     }
 }
 
@@ -9030,7 +9257,7 @@ public struct ToolsCheckResult: Codable, Hashable, Sendable {
 }
 
 public struct ToolsUpdateParams: Codable, Hashable, Sendable {
-    /// claude | codex | antigravity | grok | opencode
+    /// claude | codex | antigravity | grok | opencode | pi
     public var tool: String
 
     enum CodingKeys: String, CodingKey {

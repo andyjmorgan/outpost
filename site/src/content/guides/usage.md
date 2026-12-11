@@ -18,7 +18,7 @@ Grok reports one weekly plan window when available. With host v0.1.442 or later,
 
 ## Use another subscription on the same machine
 
-The usual CLI sign-in appears as **Default sign-in**. Claude Code and Codex support extra subscription profiles. Gemini, Grok and OpenCode use their usual CLI sign-in.
+The usual CLI sign-in appears as **Default sign-in**. Claude Code and Codex support extra subscription profiles. Gemini, Grok, OpenCode and Pi use their usual CLI sign-in.
 
 To add a subscription, create a directory named for it under the host's configuration directory and sign in there. On macOS or Linux, use the commands below for a profile called **Work**. Run the commands for the provider you use.
 
@@ -36,9 +36,9 @@ Restart the Outpost host after adding a directory. Choose **Subscription** when 
 
 ## Choose a default coding agent
 
-In **Preferences → New sessions start with**, set **Agent** to your preferred coding tool or **Most headroom**. Updated clients offer all available tools, including OpenCode when enabled in Labs. If the selected machine lacks your saved choice, Outpost falls back to the same selection used by Most headroom. Check the choice before starting.
+In **Preferences → New sessions start with**, set **Agent** to your preferred coding tool or **Most headroom**. Updated clients offer all available tools, including OpenCode and Pi when enabled in Labs. If the selected machine lacks your saved choice, Outpost falls back to the same selection used by Most headroom. Check the choice before starting.
 
-OpenCode has no subscription reading. It does not outrank a tool with reported allowance when Outpost selects by headroom.
+OpenCode and Pi have no subscription reading. Neither outranks a tool with reported allowance when Outpost selects by headroom.
 
 ## Delegate new work by headroom
 

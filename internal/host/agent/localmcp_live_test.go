@@ -5,6 +5,7 @@
 package agent_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -66,6 +67,13 @@ func TestLiveOpenCodeLocalMCP(t *testing.T) {
 		t.Skip("set OUTPOST_LIVE_OPENCODE=1 to run the OpenCode free-provider MCP smoke test")
 	}
 	checkLiveLocalMCP(t, wire.HarnessOpencode, "opencode/nemotron-3.5-lightning-free")
+}
+
+func TestLivePiLocalMCP(t *testing.T) {
+	if os.Getenv("OUTPOST_LIVE_PI") != "1" {
+		t.Skip("set OUTPOST_LIVE_PI=1 to run the Pi MCP smoke test")
+	}
+	checkLiveLocalMCP(t, wire.HarnessPi, cmp.Or(os.Getenv("OUTPOST_LIVE_PI_MODEL"), "lab/qwen3.6:35b-a3b"))
 }
 
 func checkLiveLocalMCP(t *testing.T, harness wire.Harness, model string) {

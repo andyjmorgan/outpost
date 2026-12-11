@@ -147,7 +147,7 @@ struct PhoneShell: View {
             }
 
             if navigation.drawerOpen {
-                Color.black.opacity(0.60).ignoresSafeArea()
+                Color.black.opacity(0.30).ignoresSafeArea()
                     .onTapGesture { withAnimation(drawerAnimation) { navigation.drawerOpen = false } }
                     .accessibilityHidden(true)
                     .transition(.opacity)
@@ -213,7 +213,8 @@ private struct NeedsYouStrip: ViewModifier {
             let waiting = app.waiting(excluding: navigation.openSession)
             if let first = waiting.first {
                 Button {
-                    navigation.open(hostId: first.hostId, session: first.session.id, agent: first.session.agent != nil)
+                    navigation.open(hostId: first.hostId, session: first.session.id, agent: first.session.agent != nil,
+                                    requestId: first.session.pendingRequest?.id)
                 } label: {
                     HStack(spacing: 8) {
                         Circle().fill(c.warning).frame(width: OPSize.dot, height: OPSize.dot).pulsing()
@@ -222,7 +223,7 @@ private struct NeedsYouStrip: ViewModifier {
                         Spacer(minLength: 4)
                         HStack(spacing: 4) {
                             if waiting.count > 1 {
-                                Text("+\(waiting.count - 1)").opFont(.micro).monospacedDigit()
+                                Text("+\(waiting.count - 1)").opFont(.caption2).monospacedDigit()
                                     .padding(.horizontal, 6).padding(.vertical, 1)
                                     .background(c.warning.opacity(0.15), in: Capsule())
                             }

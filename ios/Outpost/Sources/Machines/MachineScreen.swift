@@ -131,7 +131,7 @@ struct MachineDetail: View {
         }
         .sheet(isPresented: $importing) {
             let manager = app.transport.manager, hostId = model.hostId, prefs = app.preferences
-            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, backend: .init(
+            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, pi: app.transport.piOn, backend: .init(
                 list: { try await manager.connect(hostId).call(HostMethods.sessionsImportable, $0) },
                 send: { _ = try await manager.connect(hostId).call(HostMethods.command, $0) },
                 defaultMode: {
@@ -245,6 +245,7 @@ struct MachineDetail: View {
         if let v = model.version("antigravity") { items.append(SoftwareItem(kind: .gemini, version: v, latest: model.newer["antigravity"])) }
         if app.grok, let v = model.version("grok") { items.append(SoftwareItem(kind: .grok, version: v, latest: model.newer["grok"])) }
         if app.transport.openCodeOn, let v = model.version("opencode") { items.append(SoftwareItem(kind: .opencode, version: v, latest: model.newer["opencode"])) }
+        if app.transport.piOn, let v = model.version("pi") { items.append(SoftwareItem(kind: .pi, version: v, latest: model.newer["pi"])) }
         if let v = model.info?.host?.agentVersion, !v.isEmpty { items.append(SoftwareItem(kind: .agent, version: v)) }
         return items
     }

@@ -27,7 +27,8 @@ struct AgentsScreen: View {
     private var homes: [AgentMachine] {
         app.activity.hosts.filter(\.manageAgents).map {
             AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes,
-                         grok: app.grok && $0.grok, grokModes: $0.grokModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil)
+                         grok: app.grok && $0.grok, grokModes: $0.grokModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil,
+                         piModes: app.transport.piOn ? $0.piModes : nil)
         }
     }
 
@@ -39,11 +40,14 @@ struct AgentsScreen: View {
     var body: some View {
         AgentsList(items: items, loaded: app.activity.loaded, canCreate: !homes.isEmpty, offline: offline, model: model,
                    onFavorite: { app.setFavorite(!$0.favorite, hostId: $0.hostId, sessionId: $0.sessionId) },
-                   onOpen: { navigation.open(hostId: $0.hostId, session: $0.sessionId, agent: true) },
+                   onOpen: { item in
+                       let row = app.activity.rows.first { $0.hostId == item.hostId && $0.session.id == item.sessionId }
+                       navigation.open(hostId: item.hostId, session: item.sessionId, agent: true, requestId: row?.session.pendingRequest?.id)
+                   },
                    onEdit: edit,
                    onCreate: {
                        let prefs = app.preferences
-                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity", "grok", "opencode"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
+                       let defaults = Dictionary(uniqueKeysWithValues: ["claude", "codex", "antigravity", "grok", "opencode", "pi"].compactMap { h in prefs.defaultModel(for: h).map { (h, $0) } })
                        // An agent runs unattended, so it starts in full access, not the sessions' Default permissions.
                        model.create(machines: homes, mode: "full-access", defaultModels: defaults)
                    },

@@ -38,7 +38,6 @@ enum OPSize {
 
 /// Squared corners are deliberate: don't enlarge to iOS-typical radii.
 enum OPRadius {
-    static let xs: CGFloat = 3
     static let sm: CGFloat = 4
     static let md: CGFloat = 6
     static let lg: CGFloat = 8
@@ -46,13 +45,12 @@ enum OPRadius {
 }
 
 enum OPShadow {
-    case sm, lg, xl, xxl
+    case sm, lg, xxl
 
     var params: (opacity: Double, radius: CGFloat, y: CGFloat) {
         switch self {
         case .sm: (0.10, 1.5, 1)
         case .lg: (0.10, 7.5, 10)
-        case .xl: (0.10, 12.5, 20)
         case .xxl: (0.25, 25, 25)
         }
     }

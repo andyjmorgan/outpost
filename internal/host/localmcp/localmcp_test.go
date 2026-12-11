@@ -424,6 +424,46 @@ func TestLocalMCPOpenCodeUsesAccountChoice(t *testing.T) {
 	}
 }
 
+// Pi follows its own account choice, also under an open connection, and is off when an older
+// server leaves the field out. A CLI too old to report modes is never offered.
+func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	modes := []wire.SessionMode{wire.SessionModeAsk}
+	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
+		return wire.HostHelloParams{Pi: &wire.ToolVersion{Version: "1.9.1", PermissionModes: modes}}
+	}})
+	cs := connect(t, path)
+	harnesses := func() []string {
+		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
+		if err != nil || res.IsError {
+			t.Fatalf("machines: %v %+v", err, res)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var out mcptools.Machines
+		if err := json.Unmarshal(raw, &out); err != nil || len(out.Machines) != 1 {
+			t.Fatalf("machines: %s", raw)
+		}
+		return out.Machines[0].Harnesses
+	}
+	for _, step := range []struct{ pi, openCode *bool }{
+		{nil, nil}, {wire.Ptr(true), nil}, {wire.Ptr(false), wire.Ptr(true)}, {wire.Ptr(true), wire.Ptr(false)}, {nil, wire.Ptr(true)},
+	} {
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: step.pi, OpenCode: step.openCode, LocalMCP: true}); err != nil {
+			t.Fatal(err)
+		}
+		if got := harnesses(); slices.Contains(got, "pi") != (step.pi != nil && *step.pi) {
+			t.Fatalf("discovery with pi %v: %v", step.pi, got)
+		}
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: wire.Ptr(true), LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	modes = nil
+	if got := harnesses(); slices.Contains(got, "pi") {
+		t.Fatalf("a CLI without modes is offered: %v", got)
+	}
+}
+
 // Turning the switch off stops tool calls on connections already open.
 func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	var on atomic.Bool
@@ -727,5 +767,76 @@ func TestOrdinarySessionSelfWakesOverLocalSocket(t *testing.T) {
 	callOK(unattr, "agent_schedule", map[string]any{"machine": "box1", "session": namedID, "action": "get"}, &namedSched)
 	if len(namedSched.Wakes) != 1 {
 		t.Fatalf("unattributed named target failed: %+v", namedSched)
+	}
+}
+
+// The group tools go through the machine's own connection (groups.*), and read the control
+// plane's refusals: its codes, and with 409 the group as it is.
+func TestTheDeviceServerReachesTheAccountsGroups(t *testing.T) {
+	const canary = "CANARY-grp-31e0aa"
+	group := map[string]any{"id": "grp_1", "name": canary, "revision": "rev_1", "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
+	var asked []string
+	off, stale := false, false
+	srv := &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Owner: "alice",
+		Groups: func(_ context.Context, method string, params any) (json.RawMessage, error) {
+			raw, _ := json.Marshal(params)
+			asked = append(asked, method+" "+string(raw))
+			if off {
+				return nil, wire.Errorf(404, "groups are off for this account")
+			}
+			switch method {
+			case wire.MethodGroupsList:
+				return json.Marshal(map[string]any{"groups": []any{group}, "members": []any{map[string]string{"groupId": "grp_1", "hostId": "box1", "sessionId": "ses_1"}}})
+			case wire.MethodGroupsRename:
+				if stale {
+					// As it arrives off the socket: data decoded into a map.
+					return nil, &wire.Error{Code: 409, Message: "the group has changed", Data: group}
+				}
+				return json.Marshal(map[string]any{"id": "grp_1", "name": "Renamed", "revision": "rev_2"})
+			case wire.MethodGroupsMember:
+				return json.RawMessage(`{}`), nil
+			}
+			return nil, wire.Errorf(wire.CodeMethodNotFound, "method not found: %s", method)
+		}}
+	_, path := listen(t, srv)
+	cs := connect(t, path)
+	ctx := context.Background()
+	call := func(name string, args any) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.IsError {
+			text, _ := json.Marshal(res.Content)
+			return string(text), false
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		return string(raw), true
+	}
+	if out, ok := call("groups_list", map[string]any{}); !ok || !strings.Contains(out, `"sessions":[{"machine":`) || !strings.Contains(out, `"machineId":"box1","sessionId":"ses_1"`) {
+		t.Fatalf("list: %s", out)
+	}
+	if out, ok := call("group_rename", map[string]any{"id": "grp_1", "name": "Renamed"}); !ok || out != `{"id":"grp_1","name":"Renamed"}` {
+		t.Fatalf("rename: %s", out)
+	}
+	if out, ok := call("session_group", map[string]any{"machine": "box1", "session": "ses_1"}); !ok {
+		t.Fatalf("take out: %s", out)
+	}
+	if want := `groups.member {"hostId":"box1","sessionId":"ses_1","groupId":null}`; asked[len(asked)-1] != want {
+		t.Fatalf("asked %q, want %q", asked[len(asked)-1], want)
+	}
+	stale = true
+	if out, ok := call("group_rename", map[string]any{"id": "grp_1", "name": "Again"}); ok || !strings.Contains(out, "changed") || strings.Contains(out, canary) {
+		t.Fatalf("stale: %s", out)
+	}
+	off = true
+	if out, ok := call("group_create", map[string]any{"name": "New"}); ok || !strings.Contains(out, "Groups on Activity") {
+		t.Fatalf("off: %s", out)
+	}
+	// An older control plane does not know the calls.
+	off = false
+	if out, ok := call("group_create", map[string]any{"name": "New"}); ok || !strings.Contains(out, "does not keep groups") {
+		t.Fatalf("old server: %s", out)
 	}
 }

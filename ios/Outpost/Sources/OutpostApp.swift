@@ -131,9 +131,11 @@ final class Transport {
     }
 
     private(set) var openCodeOn = false
+    private(set) var piOn = false
 
     func refreshHarnessFeatures() async {
         openCodeOn = await relay.feature("opencode")
+        piOn = await relay.feature("pi")
     }
 
     var relay: RelayAPI { RelayAPI(server: server, accessToken: accessToken) }

@@ -231,6 +231,7 @@ final class MachineModel {
         case .gemini: info?.host?.antigravity?.version
         case .grok: info?.host?.grok?.version
         case .opencode: info?.host?.opencode?.version
+        case .pi: info?.host?.pi?.version
         }
         return raw.flatMap { $0.isEmpty ? nil : MachineText.cleanVersion($0) }
     }

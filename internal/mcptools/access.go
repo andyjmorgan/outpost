@@ -19,6 +19,7 @@ type Access struct {
 	// Optional harnesses the MCP tools may offer for new work.
 	Grok     bool `json:"grok,omitempty"`
 	OpenCode bool `json:"opencode,omitempty"`
+	Pi       bool `json:"pi,omitempty"`
 }
 
 // ErrGrokOff is the answer to a request for Grok where it is not switched on.
@@ -34,13 +35,18 @@ func (a Access) harness(name string) error {
 			return errors.New("OpenCode is not turned on for this Outpost yet. Use claude, codex or antigravity.")
 		}
 		return nil
+	case "pi":
+		if !a.Pi {
+			return errors.New("Pi is not turned on for this Outpost yet. Use claude, codex or antigravity.")
+		}
+		return nil
 	case "grok":
 		if a.Grok {
 			return nil
 		}
 		return ErrGrokOff
 	}
-	return errors.New("the agent is claude, codex, antigravity, grok or opencode")
+	return errors.New("the agent is claude, codex, antigravity, grok, opencode or pi")
 }
 
 // The plain answers a tool gives when the account's setting does not allow it.

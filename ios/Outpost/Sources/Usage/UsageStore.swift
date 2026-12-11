@@ -96,16 +96,17 @@ final class UsageStore {
               let info = try? await conn.call(HostMethods.hostInfo, NoParams()) else { return nil }
         let machine = names[host.hostId] ?? host.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? info.host?.hostname ?? host.name ?? "Unnamed machine"
         var found: [(Harness, String?, UsageReadResult)] = []
-        for harness in Harness.allCases where harness != .opencode || transport.openCodeOn {
+        for harness in Harness.allCases where (harness != .opencode || transport.openCodeOn) && (harness != .pi || transport.piOn) {
             let tool = switch harness {
             case .claude: info.host?.claude
             case .codex: info.host?.codex
             case .gemini: info.host?.antigravity
             case .grok: grok ? info.host?.grok : nil
             case .opencode: info.host?.opencode
+            case .pi: info.host?.pi
             }
             guard let tool, !tool.version.isEmpty else { continue }
-            let profiles: [String?] = [nil] + (harness == .gemini || harness == .grok || harness == .opencode ? [] : (tool.profiles ?? []).map { Optional($0) })
+            let profiles: [String?] = [nil] + (harness == .gemini || harness == .grok || harness == .opencode || harness == .pi ? [] : (tool.profiles ?? []).map { Optional($0) })
             for profile in profiles {
                 guard let usage = try? await conn.call(HostMethods.usageRead,
                     HarnessParams(harness: OutpostWire.Harness(rawValue: harness.rawValue), profile: profile),

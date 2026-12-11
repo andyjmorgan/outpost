@@ -23,6 +23,7 @@ final class NewSessionModel {
         case gemini = "antigravity"
         case grok
         case opencode
+        case pi
         var id: String { rawValue }
         var name: String {
             switch self {
@@ -31,6 +32,7 @@ final class NewSessionModel {
             case .gemini: "Gemini"
             case .grok: "Grok"
             case .opencode: "OpenCode"
+            case .pi: "Pi"
             }
         }
         var mark: String {
@@ -40,6 +42,7 @@ final class NewSessionModel {
             case .gemini: "HarnessGemini"
             case .grok: "HarnessGrok"
             case .opencode: "HarnessOpenCode"
+            case .pi: "HarnessPi"
             }
         }
     }
@@ -241,14 +244,15 @@ final class NewSessionModel {
         case .gemini: info?.antigravity
         case .grok: app.grok ? info?.grok : nil
         case .opencode: info?.opencode
+        case .pi: info?.pi
         }
     }
 
     var offeredHarnesses: [Harness] {
-        Harness.allCases.filter { $0 != .opencode || app.transport.openCodeOn }
+        Harness.allCases.filter { ($0 != .opencode || app.transport.openCodeOn) && ($0 != .pi || app.transport.piOn) }
     }
 
-    /// Gemini, Grok and OpenCode are offered when the machine advertises permission modes for them.
+    /// Gemini, Grok, OpenCode and Pi are offered when the machine advertises permission modes for them.
     func installed(_ h: Harness) -> Bool {
         guard offeredHarnesses.contains(h), let tool = tool(h) else { return false }
         return h == .claude || h == .codex || !(tool.permissionModes ?? []).isEmpty
@@ -352,7 +356,7 @@ final class NewSessionModel {
             switch h {
             case .claude: ["five_hour", "seven_day"].contains(limit.id)
             case .codex: true
-            case .opencode: false
+            case .opencode, .pi: false
             case .gemini: limit.id.hasPrefix("gemini-")
             case .grok: true
             }
@@ -549,7 +553,7 @@ final class NewSessionModel {
     var locked: Bool { busy || unanswered != nil }
 
     var canCreate: Bool {
-        if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) }
+        if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) && (unanswered.harness != .pi || app.transport.piOn) }
         let place = fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
             : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))

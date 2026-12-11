@@ -617,6 +617,46 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "groups.list",
+      "summary": "The account's groups on Activity and every membership, as GET /api/v1/groups answers. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GroupsListResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.create",
+      "summary": "Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsCreateParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ActivityGroup" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.rename",
+      "summary": "Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsRenameParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ActivityGroup" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "groups.member",
+      "summary": "Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GroupsMemberParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "host.wake.due",
       "summary": "Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.",
       "x-direction": "plane",
@@ -1024,7 +1064,7 @@
     },
     {
       "name": "tools.update",
-      "summary": "Run a CLI's own updater (claude, codex, antigravity, grok or opencode). A running session keeps its version; the next one gets the new one.",
+      "summary": "Run a CLI's own updater (claude, codex, antigravity, grok, opencode or pi). A running session keeps its version; the next one gets the new one.",
       "x-direction": "plane",
       "x-scope": "admin",
       "paramStructure": "by-name",
@@ -1067,7 +1107,7 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
-      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity", "grok", "opencode"], "description": "The coding agent a session runs." },
+      "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity", "grok", "opencode", "pi"], "description": "The coding agent a session runs." },
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, subject to the harness's supported modes." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },
       "TurnStatus": { "type": "string", "enum": ["queued", "starting", "running", "waiting", "completed", "interrupted", "failed"], "description": "A turn's status." },
@@ -1103,6 +1143,7 @@
           "antigravity": { "$ref": "#/components/schemas/ToolVersion" },
           "grok": { "$ref": "#/components/schemas/ToolVersion" },
           "opencode": { "$ref": "#/components/schemas/ToolVersion" },
+          "pi": { "$ref": "#/components/schemas/ToolVersion" },
           "python": { "$ref": "#/components/schemas/ToolVersion" }
         },
         "required": ["deviceId", "instanceId", "startedAt", "hostname", "os", "arch", "user", "home", "agentVersion", "protocol", "capabilities"],
@@ -2014,7 +2055,7 @@
       "SessionsImportableParams": {
         "type": "object",
         "properties": {
-          "harness": { "type": "string", "description": "claude, codex, antigravity or grok. Required: one harness is listed at a time." },
+          "harness": { "type": "string", "description": "claude, codex, antigravity, grok or pi. Required: one harness is listed at a time." },
           "search": { "type": "string", "description": "Text in the title or first prompt, or a native id." },
           "limit": { "type": "integer", "minimum": 0, "description": "Most sessions to return; 0 or absent for 100, at most 500." }
         },
@@ -2398,6 +2439,7 @@
           "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
+          "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
           "warmCompaction": { "type": "boolean", "description": "The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
           "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
@@ -2420,6 +2462,72 @@
         "type": "object",
         "description": "The web app's listing, as is: {repos: [...]} or {repo, branches: [...]}.",
         "additionalProperties": true
+      },
+      "ActivityGroup": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "A group on Activity (docs/contract.md, section 10b).",
+        "properties": {
+          "id": { "type": "string", "description": "grp_ and 32 hex, minted by the server." },
+          "name": { "type": "string", "description": "Trimmed, 1 to 64 characters, one line, no control characters." },
+          "revision": { "type": "string", "description": "rev_ and 32 hex, new on every rename." },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "name", "revision", "createdAt", "updatedAt"]
+      },
+      "ActivityGroupMember": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "One session, on one machine, in one group.",
+        "properties": {
+          "groupId": { "type": "string" },
+          "hostId": { "type": "string" },
+          "sessionId": { "type": "string" }
+        },
+        "required": ["groupId", "hostId", "sessionId"]
+      },
+      "GroupsListParams": {
+        "type": "object",
+        "description": "An empty object: {}."
+      },
+      "GroupsListResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "groups": { "type": "array", "items": { "$ref": "#/components/schemas/ActivityGroup" } },
+          "members": { "type": "array", "items": { "$ref": "#/components/schemas/ActivityGroupMember" } }
+        },
+        "required": ["groups", "members"]
+      },
+      "GroupsCreateParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "requestKey": { "type": "string", "description": "Minted by the caller for each new group; a retry reuses it." },
+          "name": { "type": "string" }
+        },
+        "required": ["requestKey", "name"]
+      },
+      "GroupsRenameParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "revision": { "type": "string", "description": "The group's current revision." }
+        },
+        "required": ["id", "name", "revision"]
+      },
+      "GroupsMemberParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "hostId": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "groupId": { "type": ["string", "null"], "description": "The group to put the session in; absent or null takes it out of its group." }
+        },
+        "required": ["hostId", "sessionId"]
       },
       "EmptyResult": {
         "type": "object",
@@ -3322,7 +3430,7 @@
       },
       "ToolsUpdateParams": {
         "type": "object",
-        "properties": { "tool": { "type": "string", "description": "claude | codex | antigravity | grok | opencode" } },
+        "properties": { "tool": { "type": "string", "description": "claude | codex | antigravity | grok | opencode | pi" } },
         "required": ["tool"]
       },
       "ToolsUpdateResult": {

@@ -13,6 +13,9 @@ import { createServer as createHttp } from 'node:http'
 import * as pw from 'playwright'
 import { startFront } from './front.mjs'
 import { checkActivityFilters } from './activity-filters.mjs'
+import { checkRequestNavigation } from './request-navigation.mjs'
+import { checkSidebar } from './sidebar.mjs'
+import { checkReading } from './reading.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -54,13 +57,13 @@ git('commit', '-q', '-m', 'first')
 // A stand-in for the registry the machine asks for the newest version of each agent: a newer
 // Codex and Gemini releases are out, Claude Code is current.
 const registry = createHttp((req, res) => {
-  const versions = { '/opencode-ai/latest': '1.19.7', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
+  const versions = { '/opencode-ai/latest': '1.19.7', '/@earendil-works/pi-coding-agent/latest': '1.9.2', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
   const version = /^\/manifests\/(linux|darwin)_(amd64|arm64)(_musl)?\.json$/.test(req.url) ? '1.5.25' : versions[req.url]
   if (!version) return res.writeHead(404).end()
   res.end(JSON.stringify({ version }))
 }).listen(0, '127.0.0.1')
 await new Promise((r) => registry.once('listening', r))
-const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_OPENCODE_VERSION_FILE: join(home, 'opencode-version'), FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:${join(root, 'internal/host/harness/opencode/testdata/fakecli')}:/usr/bin:/bin` }
+const env = { ...process.env, OUTPOST_ANTIGRAVITY_MANIFESTS: `http://127.0.0.1:${registry.address().port}/manifests`, FAKE_OPENCODE_VERSION_FILE: join(home, 'opencode-version'), FAKE_PI_VERSION_FILE: join(home, 'pi-version'), FAKE_AGY_VERSION_FILE: join(home, 'agy-version'), FAKE_CODEX_WORK_HOME: workProfile, OUTPOST_TOOLS_REGISTRY: `http://127.0.0.1:${registry.address().port}`, HOME: home, OUTPOST_CONFIG_DIR: join(home, 'config'), FAKE_CLAUDE_LOG: join(home, 'cli.log'), FAKE_CLAUDE_SCOPED_MODEL: 'Fable', FAKE_CODEX_LOG: join(home, 'codex.log'), FAKE_CODEX_ODD: '1', OUTPOST_MCP_URL: `http://127.0.0.1:${mcpService.address().port}/mcp`, PATH: `${join(root, 'internal/host/harness/claudecode/testdata/fakecli')}:${join(root, 'internal/host/harness/codex/testdata/fakecli')}:${join(root, 'internal/host/harness/antigravity/testdata/fakecli')}:${join(root, 'internal/host/harness/opencode/testdata/fakecli')}:${join(root, 'internal/host/harness/pi/testdata/fakecli')}:/usr/bin:/bin` }
 // A private tmux fixture keeps terminal navigation independent of the runner's sessions.
 const tmuxBin = join(home, 'tmux-bin')
 mkdirSync(tmuxBin)
@@ -206,23 +209,27 @@ for (const engine of engines) {
     continue
   }
   if (existsSync(env.FAKE_OPENCODE_VERSION_FILE)) unlinkSync(env.FAKE_OPENCODE_VERSION_FILE)
+  if (existsSync(env.FAKE_PI_VERSION_FILE)) unlinkSync(env.FAKE_PI_VERSION_FILE)
   if (existsSync(env.FAKE_AGY_VERSION_FILE)) unlinkSync(env.FAKE_AGY_VERSION_FILE)
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.stack ?? e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   const shot = async (name, options = {}) => shots && (await page.screenshot({ path: join(shots, `${engine}-${name}.png`), ...options }))
-  const openCodeShots = async (name) => {
+  // A harness's screens in both themes, as <harness>-<name>-<theme>.
+  const harnessShots = async (harness, name) => {
     if (!shots) return
     const wasDark = await page.evaluate(() => document.documentElement.classList.contains('dark'))
     for (const theme of ['light', 'dark']) {
       await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark')
-      await shot(`opencode-${name}-${theme}`, { animations: 'disabled' })
+      await shot(`${harness}-${name}-${theme}`, { animations: 'disabled' })
     }
     await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), wasDark)
   }
   try {
-    if (!checkoutTest) await checkActivityFilters(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkActivityFilters(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -322,6 +329,25 @@ for (const engine of engines) {
       return presence.slice(from).find((p) => p.state === state)
     }
 
+    if (process.env.OUTPOST_REQUEST_TEST) {
+      await page.goto(base + '/activity')
+      await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+      await chooseAgent(page, 'Claude Code')
+      await page.getByRole('button', { name: 'Folder', exact: true }).click()
+      await page.getByLabel('Folder path').fill(home)
+      await page.getByRole('treeitem', { name: 'work', exact: true }).click()
+      await page.getByRole('button', { name: 'Use this folder' }).click()
+      await page.getByLabel('Permissions').selectOption('ask')
+      await page.getByLabel('First prompt').fill('start')
+      await page.getByRole('button', { name: 'Create', exact: true }).click()
+      await page.getByRole('button', { name: 'Allow', exact: true }).click()
+      await page.locator('[data-session-status="idle"]').waitFor()
+      await checkRequestNavigation({ page, browser, base, sessionURL: page.url(), ok, shot })
+      ok('request navigation has no page errors', errors.length === 0, errors.join(' | '))
+      await browser.close()
+      continue
+    }
+
     // Sessions are the home screen. With a machine online and nothing started, it says so.
     await page.goto(base + '/')
     await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor()
@@ -351,66 +377,54 @@ for (const engine of engines) {
     await page.locator('[data-group], [data-sessions-empty]').first().waitFor()
     ok('activity is the home screen', page.url().endsWith('/activity'))
     if (engine === engines[0]) {
-      const pairs = page.getByTestId('usage-pair')
-      // Tap targets are 44px on phones; from 768px up the sidebar uses the compact scale.
-      const checkCentered = async (target) => {
-        await pairs.nth(2).waitFor()
-        return pairs.evaluateAll((buttons, target) => {
-          const box = buttons[0].closest('section').getBoundingClientRect()
-          const rects = buttons.map(b => b.getBoundingClientRect())
-          return rects.length === 3 && Math.abs(rects[0].left - box.left - (box.right - rects[2].right)) <= 1
-            && rects[2].right - rects[0].left === 160
-            && rects.every((r, i) => r.width >= target && r.height >= target && r.y === rects[0].y
-              && (!i || r.left - rects[i - 1].right === 8))
-        }, target)
-      }
-      const usageRegion = page.getByRole('region', { name: 'Usage' })
-      const usageTitle = usageRegion.getByRole('heading', { name: 'Usage', level: 2 })
-      await usageTitle.waitFor()
+      const footer = page.getByRole('navigation', { name: 'Utilities' })
+      const allUsage = footer.getByRole('button', { name: 'Usage', exact: true })
+      const checkFooter = async (count) => footer.locator('a, button').filter({ visible: true }).evaluateAll((buttons, count) => {
+        const box = buttons[0].closest('nav').getBoundingClientRect()
+        const rects = buttons.map(b => b.getBoundingClientRect())
+        return rects.length === count && rects.every(r => r.width >= 44 && r.height >= 44 && r.y === rects[0].y
+          && r.left >= box.left && r.right <= box.right)
+      }, count)
+      await allUsage.waitFor()
       await page.getByRole('heading', { name: 'Terminals', level: 2 }).waitFor()
       const headingStyles = await page.locator('#app-navigation .sidebar-heading').evaluateAll(elements => elements.map(el => {
         const s = getComputedStyle(el)
         return [s.fontSize, s.fontWeight, s.textTransform, s.letterSpacing].join(' ')
       }))
-      ok('Activity, Agents, Terminals and Usage share the same small uppercase heading', headingStyles.length === 4 && new Set(headingStyles).size === 1 && headingStyles[0].includes('uppercase'))
+      ok('Activity, Agents and Terminals share the same small uppercase heading', headingStyles.length === 3 && new Set(headingStyles).size === 1 && headingStyles[0].includes('uppercase'))
       const activityHeading = page.getByRole('heading', { name: 'Activity', level: 2 })
       ok('expanded Activity is a text link and cannot be folded', await activityHeading.getByRole('link', { name: 'Activity' }).isVisible()
         && await activityHeading.locator('svg').count() === 0 && await activityHeading.locator('..').locator('[aria-expanded]').count() === 0)
-      ok('three subscriptions form a centered 160px group on desktop', await checkCentered(28))
+      ok('desktop utilities form one row of five icon controls', await checkFooter(5))
       const footerColors = await page.locator('#app-navigation').evaluate(nav => ['Machines', 'Preferences']
         .map(name => getComputedStyle(nav.querySelector(`a[aria-label="${name}"]`)).color))
       const terminalColor = await page.getByRole('navigation', { name: 'Terminals' }).getByRole('button').last().evaluate(el => getComputedStyle(el).color)
       ok('Machines and Preferences rest in the same muted ink as a terminal row', footerColors.every(c => c === terminalColor))
       const fold = (name) => page.getByRole('button', { name, exact: true })
-      await fold('Hide Usage').click()
       await fold('Hide Terminals').click()
       await page.reload()
       await fold('Show Terminals').waitFor()
-      await fold('Show Usage').waitFor()
       const railTerminals = page.getByRole('navigation', { name: 'Terminals' })
-      ok('Usage and Terminals remember their own folded state', await pairs.first().isHidden()
-        && await railTerminals.getByRole('button').count() === 1)
+      ok('Terminals remembers its own folded state', await railTerminals.getByRole('button').count() === 1)
       await fold('Collapse navigation').click()
       await page.reload()
       await fold('Show Terminals').waitFor()
-      ok('the collapsed rail shows no usage wheels', await usageRegion.count() === 0)
+      ok('the collapsed rail keeps only its expand control in the footer', await footer.locator('a, button').count() === 1
+        && await footer.getByRole('button', { name: 'Expand navigation' }).isVisible())
       ok('folded Terminals keeps one shortcut in the icon rail after reload', await railTerminals.getByRole('button').count() === 1)
-      const agentsBox = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true }).boundingBox()
+      const activityBox = await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true }).boundingBox()
       const terminalsBox = await fold('Show Terminals').boundingBox()
-      ok('the terminal rail shortcut is the same size as the Agents icon', Math.abs(agentsBox.height - terminalsBox.height) <= 1 && Math.abs(agentsBox.width - terminalsBox.width) <= 1)
+      ok('the terminal rail shortcut is the same size as the Activity icon', Math.abs(activityBox.height - terminalsBox.height) <= 1 && Math.abs(activityBox.width - terminalsBox.width) <= 1)
       await fold('Show Terminals').press('Enter')
       await railTerminals.getByRole('button', { name: 'Show Terminals' }).waitFor({ state: 'detached' })
       ok('the terminal rail shortcut reveals machines', await railTerminals.getByRole('button').first().isVisible())
       await fold('Expand navigation').click()
       await fold('Hide Terminals').waitFor()
-      ok('expanding brings Usage back as it was left, folded', await fold('Show Usage').getAttribute('aria-expanded') === 'false')
-      await fold('Show Usage').click()
       const details = page.getByRole('dialog', { name: 'Usage' })
-      const allUsage = usageTitle.getByRole('button', { name: 'Usage', exact: true })
       await allUsage.focus()
       await allUsage.press('Enter')
       await details.getByTestId('usage-detail').nth(2).waitFor()
-      ok('the Usage heading opens all three accounts from the keyboard', await details.getByTestId('usage-detail').count() === 3)
+      ok('the Usage icon opens all three accounts from the keyboard', await details.getByTestId('usage-detail').count() === 3)
       await page.keyboard.press('Escape')
       await allUsage.and(page.locator(':focus')).waitFor()
       await page.setViewportSize({ width: 390, height: 844 })
@@ -418,27 +432,18 @@ for (const engine of engines) {
       await page.locator('#app-navigation').evaluate(async el => {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
-      ok('the phone drawer centers the same three tap targets under Usage', await usageTitle.isVisible() && await checkCentered(44))
-      await fold('Hide Usage').click()
-      ok('the phone drawer can fold Usage', await pairs.first().isHidden())
-      await fold('Show Usage').click()
-      if (shots) {
-        const drawer = await page.locator('#app-navigation').boundingBox()
-        const usage = await page.getByRole('region', { name: 'Usage' }).boundingBox()
-        await page.screenshot({ path: join(shots, 'agents-and-usage-text-headings.png'), animations: 'disabled',
-          clip: { x: drawer.x, y: usage.y - 84, width: drawer.width, height: drawer.y + drawer.height - usage.y + 84 } })
-      }
+      ok('the phone drawer has the same four utilities with 44px targets', await checkFooter(4))
+      if (shots) await footer.screenshot({ path: join(shots, 'phone-footer.png'), animations: 'disabled' })
       await allUsage.click()
       await details.getByTestId('usage-detail').nth(2).waitFor()
       ok('tapping Usage in the phone drawer opens the full list', await details.getByTestId('usage-detail').count() === 3)
       await page.keyboard.press('Escape')
       await details.waitFor({ state: 'detached' })
       ok('Escape closes the Usage list and leaves the phone drawer open', !(await page.locator('#app-navigation').evaluate(el => el.inert)))
-      await pairs.getByRole('meter', { name: /^Gemini/ }).click()
+      await allUsage.click()
       const google = details.getByRole('region', { name: /^Gemini ·/ })
       await google.getByRole('heading', { name: 'Gemini Models' }).waitFor()
-      await google.and(page.locator(':focus')).waitFor()
-      ok('the Google wheel opens its four windows alongside the other accounts', await google.getByRole('heading', { name: 'Claude and GPT models' }).isVisible()
+      ok('Usage keeps all four Google windows alongside the other accounts', await google.getByRole('heading', { name: 'Claude and GPT models' }).isVisible()
         && await google.getByRole('meter').count() === 4 && await details.getByTestId('usage-detail').count() === 3)
       await details.getByRole('button', { name: 'Close' }).click()
       ok('the phone drawer omits desktop terminals', await railTerminals.isHidden())
@@ -683,7 +688,12 @@ for (const engine of engines) {
     ok('the composer fits above the iPhone keyboard', await keyboardFits(470, 0, 'resize'))
     ok('the composer stays above the keyboard when Safari pans to the input', await keyboardFits(470, 260, 'scroll'))
     const jump = other.getByRole('button', { name: 'Jump to the latest message' })
-    const scrollUp = () => conversation.evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 120 })
+    const scrollUp = async () => {
+      await conversation.hover()
+      await other.mouse.wheel(0, -120)
+      await jump.waitFor()
+      await other.waitForTimeout(200)
+    }
     const atBottom = () => conversation.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop <= 1)
     ok('the open conversation follows the latest message as the keyboard moves', await atBottom() && !(await jump.isVisible()))
     await scrollUp()
@@ -746,7 +756,7 @@ for (const engine of engines) {
     await fp.waitForFunction(() => document.querySelector('aside').contains(document.activeElement))
     const opened = await drawer()
     ok('the phone drawer leaves New session on the Activity page', await fp.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'New session' }).count() === 0)
-    ok('the drawer opens directly on Activity', await fp.getByRole('link', { name: 'Activity', exact: true }).evaluate(link => link === document.activeElement)
+    ok('the drawer opens on Agents before Activity', await fp.getByRole('link', { name: 'Agents', exact: true }).evaluate(link => link === document.activeElement)
       && await fp.locator('aside img[src^="/brand/"], aside [aria-label="Close navigation"]').count() === 0)
     await fp.getByRole('button', { name: 'Close navigation' }).click({ position: { x: fp.viewportSize().width - 8, y: 80 } })
     await fp.waitForFunction(() => document.querySelector('aside').inert)
@@ -978,8 +988,9 @@ for (const engine of engines) {
     ok('the strip says so on every page, under the toast', (await strip.getAttribute('data-needs-you')) === '1' && toastBox.y >= stripBox.y + stripBox.height - 1, JSON.stringify({ stripBox, toastBox }))
     ok('and the tab says how many are waiting, for when it is behind another', (await page.title()) === '(1) Outpost', await page.title())
     await strip.click()
-    await page.waitForURL(waitingUrl)
+    await page.waitForURL(url => url.pathname === new URL(waitingUrl).pathname && url.searchParams.has('request'))
     await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+    await strip.waitFor({ state: 'detached' })
     ok('and opens the session, its request pinned', (await strip.count()) === 0)
     await waitToast.waitFor({ state: 'detached' })
     ok('the session on screen still counts in the tab', (await page.title()) === '(1) Outpost', await page.title())
@@ -1087,7 +1098,7 @@ for (const engine of engines) {
       await pinnedCard.getByRole('button', { name: 'Allow', exact: true }).waitFor()
       for (const deadline = Date.now() + 10000; Date.now() < deadline && !shell.notified.length; ) await desk.waitForTimeout(50)
       const sessionPath = new URL(waitingUrl).pathname
-      ok('a request raises a system notification that opens its session', shell.notified.length === 1 && shell.notified[0].path === sessionPath && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
+      ok('a request raises a system notification that opens its request', shell.notified.length === 1 && new URL(shell.notified[0].path, base).pathname === sessionPath && new URL(shell.notified[0].path, base).searchParams.has('request') && /Needs you/.test(shell.notified[0].body), JSON.stringify(shell.notified))
       for (const deadline = Date.now() + 5000; Date.now() < deadline && shell.attention.at(-1) !== 1; ) await desk.waitForTimeout(50)
       ok('and marks the tray icon', shell.attention.at(-1) === 1, JSON.stringify(shell.attention))
       await desk.waitForTimeout(500)
@@ -1136,7 +1147,7 @@ for (const engine of engines) {
     await page.locator('main').getByText('Question', { exact: true }).first().waitFor({ state: 'attached' })
     ok('and Activity lists it as a question, first', (await page.locator('[data-current-sessions] a').first().getAttribute('data-state')) === 'waiting')
     await afterRestart.click()
-    await page.waitForURL(waitingUrl)
+    await page.waitForURL(url => url.pathname === new URL(waitingUrl).pathname && url.searchParams.has('request'))
     await page.locator('[data-session-status="waiting"]').waitFor()
     await pinnedCard.getByText('Reply with a message below to answer.').waitFor()
     ok('the question is still open in the session, answered by a message', (await pinnedCard.getByText('Which database?').count()) === 1)
@@ -1147,6 +1158,8 @@ for (const engine of engines) {
     await page.locator('[data-session-status="idle"]').waitFor()
     ok('the answer reaches the resumed conversation and the session stops waiting', (await page.locator('[data-needs-you]').count()) === 0 && (await page.locator('[data-shape="request"][data-kind="question"][data-status="pending"]').count()) === 0)
     ok('and the question shows it was answered with that message', (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('Answered') && (await page.locator('[data-shape="request"][data-kind="question"][data-status="resolved"]').last().innerText()).includes('SQLite'))
+
+    await checkRequestNavigation({ page, browser, base, sessionURL: waitingUrl, ok, shot })
 
     // A session in a new git worktree: the branch and folder are made on the machine.
     const remote = join(home, 'published-' + engine + '.git')
@@ -1946,18 +1959,22 @@ for (const engine of engines) {
       await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
-    const setOpenCodeLab = async (on) => {
-      const toggle = page.getByRole('switch', { name: 'OpenCode', exact: true })
+    const setLab = async (feature, label, on) => {
+      const toggle = page.getByRole('switch', { name: label, exact: true })
       await toggle.waitFor()
       if (await toggle.isChecked() !== on) {
-        const saved = page.waitForResponse(r => r.url().endsWith('/api/v1/features/options/opencode') && r.request().method() === 'PUT' && r.ok())
+        const saved = page.waitForResponse(r => r.url().endsWith(`/api/v1/features/options/${feature}`) && r.request().method() === 'PUT' && r.ok())
         await toggle.click()
         await saved
       }
     }
+    const setOpenCodeLab = (on) => setLab('opencode', 'OpenCode', on)
+    const setPiLab = (on) => setLab('pi', 'Pi', on)
     await account()
     await setOpenCodeLab(true)
     if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-opencode-labs.png`) })
+    await setPiLab(true)
+    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-pi-labs.png`) })
     await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
@@ -2038,8 +2055,8 @@ for (const engine of engines) {
     const machineName = await page.getByRole('main').getByRole('heading', { level: 1 }).innerText()
     const machineBorder = await borderOf(page.getByRole('button', { name: 'Files', exact: true }))
     ok('Add and Compact use the same outline as Files', addBorder === machineBorder && compactBorder === machineBorder)
-    ok('the menu toggle and New session shortcut match the machine actions', await borderOf(sidebarStart) === machineBorder
-      && await borderOf(page.getByRole('button', { name: 'Collapse navigation' })) === machineBorder)
+    ok('the New session shortcut matches the machine actions', await borderOf(sidebarStart) === machineBorder)
+    ok('the footer collapse control has no outline', await page.getByRole('button', { name: 'Collapse navigation' }).evaluate(el => getComputedStyle(el).borderWidth) === '0px')
     // A terminal on the machine, over the same encrypted channel. It opens docked in the main area.
     await page.getByRole('button', { name: 'Terminal', exact: true }).click()
     const term = page.getByTestId('floating-terminal')
@@ -2129,12 +2146,22 @@ for (const engine of engines) {
     ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
     const openCodeUpdate = page.getByRole('button', { name: 'Update OpenCode' })
     await openCodeUpdate.waitFor()
-    await openCodeShots('machines')
+    await harnessShots('opencode', 'machines')
     await openCodeUpdate.click()
     await page.getByText('OpenCode updated to 1.19.7').waitFor()
     await page.reload()
     await page.getByTestId('version-opencode').filter({ hasText: '1.19.7' }).waitFor()
     ok('Machines updates OpenCode with its native updater and retains the new version', true)
+    const piUpdate = page.getByRole('button', { name: 'Update Pi', exact: true })
+    await piUpdate.waitFor()
+    ok('Machines shows the installed Pi and its newer release', await page.getByTestId('version-pi').innerText() === '1.9.1' && await piUpdate.innerText() === 'Update to 1.9.2')
+    await piUpdate.scrollIntoViewIfNeeded()
+    await harnessShots('pi', 'machines')
+    await piUpdate.click()
+    await page.getByText('Pi updated to 1.9.2').waitFor()
+    await page.reload()
+    await page.getByTestId('version-pi').filter({ hasText: '1.9.2' }).waitFor()
+    ok('Machines updates Pi with its native updater and retains the new version', true)
     const geminiVersion = page.getByTestId('version-antigravity')
     const geminiUpdate = page.getByRole('button', { name: 'Update Gemini' })
     await geminiUpdate.waitFor()
@@ -2209,26 +2236,24 @@ for (const engine of engines) {
     ok('a folder and what it holds are deleted after a confirmation', !existsSync(join(filesBox, 'sub')))
     await page.getByRole('button', { name: 'Close' }).first().click()
 
-    // Five subscriptions share four slots. Every seat remains reachable via overflow.
-    await page.getByRole('button', { name: 'Show all 5 subscriptions' }).click()
+    // All subscriptions remain in the modal, independent of the sidebar's width.
+    const usageButton = page.getByRole('button', { name: 'Usage', exact: true })
+    await usageButton.click()
     const usageDialog = page.getByRole('dialog', { name: 'Usage' })
     await usageDialog.getByTestId('usage-detail').nth(4).waitFor()
-    ok('overflow keeps all five accounts available', await usageDialog.getByTestId('usage-detail').count() === 5)
+    ok('Usage keeps all five accounts available', await usageDialog.getByTestId('usage-detail').count() === 5)
     ok('opening usage says when a limit resets', /Resets in \d/.test(await usageDialog.innerText()))
+    ok('named subscriptions keep their own details', await usageDialog.getByRole('region', { name: / · Personal$/ }).count() === 1)
     await shot('5e-usage')
     await page.keyboard.press('Escape')
-    const pairs = page.getByTestId('usage-pair')
-    ok('the last slot shows the number of hidden subscriptions', await pairs.count() === 3 && await page.getByRole('button', { name: 'Show all 5 subscriptions' }).innerText() === '+2')
-    const personal = page.getByRole('button', { name: /^Claude Code · .* · Personal usage$/ })
-    await personal.click()
-    await usageDialog.getByRole('region', { name: / · Personal$/ }).and(page.locator(':focus')).waitFor()
-    ok('a named subscription opens at its own details with all five accounts available', await usageDialog.getByTestId('usage-detail').count() === 5)
-    await usageDialog.getByRole('button', { name: 'Close' }).click()
+    await usageButton.and(page.locator(':focus')).waitFor()
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('the collapsed navigation hides the new-session shortcut', await sidebarStart.count() === 0)
-    ok('the collapsed rail leaves usage out', await page.getByRole('region', { name: 'Usage' }).count() === 0)
-    const railAgents = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agents', exact: true })
-    ok('the collapsed rail shows the Agents icon without its title', await railAgents.locator('svg').isVisible() && await railAgents.innerText() === '')
+    ok('the collapsed rail omits the utility icons', await page.getByRole('navigation', { name: 'Utilities' }).locator('a, button').count() === 1
+      && await usageButton.count() === 0)
+    const railAgents = page.getByRole('region', { name: 'Agents', exact: true })
+    ok('the collapsed rail replaces the Agents destination with a divider disclosure', await railAgents.locator('a[href="/agents"]').count() === 0
+      && await railAgents.getByRole('button', { name: /Show (all|active) agents/ }).locator('span.bg-border').count() === 2)
     const railActivity = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Activity', exact: true })
     ok('the collapsed rail shows the Activity icon without its title', await railActivity.locator('svg').isVisible() && await railActivity.innerText() === '')
     await page.waitForTimeout(300)
@@ -2651,25 +2676,30 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Standing prompt').fill(standing)
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     const navi = page.getByPlaceholder('Message Navi…')
+    await page.locator('#sidebar-idle-agents').getByRole('link', { name: 'Navi', exact: true }).waitFor()
+    ok('opening a newly created idle agent expands its normal list', await page.getByRole('button', { name: 'Show active agents' }).getAttribute('aria-expanded') === 'true')
     await navi.fill('the release checklist')
     await page.getByRole('button', { name: 'Send' }).click()
     await page.getByText('Looking at the release checklist', { exact: true }).waitFor()
     const naviMark = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Navi', exact: true }).getByRole('img')
     await naviMark.getByRole('status', { name: 'Approval' }).waitFor()
     ok('an agent waiting for approval shows dots with no outline', await naviMark.evaluate((icon) => getComputedStyle(icon).outlineStyle === 'none'))
-    await page.getByRole('button', { name: 'Hide Agents' }).click()
-    ok('folding Agents hides its rows and keeps the directory link', await naviMark.isHidden()
+    await page.getByRole('button', { name: 'Show active agents' }).click()
+    ok('folding Agents keeps the waiting agent and the directory link', await naviMark.isVisible()
       && await page.getByRole('heading', { name: 'Agents', exact: true }).getByRole('link').isVisible())
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
-    const agentsDirectory = page.getByRole('heading', { name: 'Agents', exact: true }).getByRole('link')
-    ok('the folded Agents section in the rail keeps only the directory link', await naviMark.isHidden()
-      && await agentsDirectory.getAttribute('href') === '/agents' && await agentsDirectory.locator('svg').isVisible())
+    const agentsDirectory = page.getByRole('navigation', { name: 'Main' }).locator('a[href="/agents"]')
+    ok('the folded Agents section in the rail keeps the active agent and divider', await naviMark.isVisible()
+      && await agentsDirectory.count() === 0 && await page.getByRole('button', { name: 'Show all agents' }).isVisible())
+    await page.getByRole('button', { name: 'Show all agents' }).press('Enter')
     await page.getByRole('button', { name: 'Expand navigation' }).click()
-    await page.getByRole('button', { name: 'Show Agents' }).click()
-    await naviMark.waitFor()
+    ok('the rail and full sidebar share the agents disclosure state', await page.getByRole('button', { name: 'Show active agents' }).getAttribute('aria-expanded') === 'true')
+    await page.getByRole('button', { name: 'Show active agents' }).click()
     await page.getByRole('button', { name: 'Allow', exact: true }).click()
     await page.locator('[data-session-status="idle"]').waitFor()
     await naviMark.getByRole('status').waitFor({ state: 'detached' })
+    await naviMark.waitFor({ state: 'hidden' })
+    ok('the open agent returns to the idle list when its work finishes', await naviMark.isHidden())
     const permanentUrl = page.url()
     const agentID = permanentUrl.split('/').pop()
     const doc = join(home, 'config', 'agents', agentID, 'AGENT.md')
@@ -2681,6 +2711,8 @@ for (const engine of engines) {
     await page.reload()
     const naviRow = page.getByRole('link', { name: 'Open Navi', exact: true })
     await naviRow.waitFor()
+    ok('leaving an idle agent hides it in the collapsed sidebar', await naviMark.isHidden())
+    await page.getByRole('button', { name: 'Show all agents' }).click()
     const activeNavLink = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]')
     ok('the directory selects only Agents in navigation', await activeNavLink.count() === 1 && await activeNavLink.getAttribute('href') === '/agents')
     await shot('named-agents')
@@ -2694,11 +2726,11 @@ for (const engine of engines) {
     ok('a favorite moves above Activity and appears only once in navigation',
       await shortcut.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('nav[aria-label="Main"] a[href="/activity"]')) & Node.DOCUMENT_POSITION_FOLLOWING))
       && await page.locator('#app-navigation').getByRole('link', { name: 'Navi', exact: true }).count() === 1)
-    await page.getByRole('button', { name: 'Hide Agents' }).click()
+    await page.getByRole('button', { name: 'Show active agents' }).click()
     await page.getByRole('button', { name: 'Collapse navigation' }).click()
     ok('favorite shortcuts stay visible above a folded Agents section in the rail', await shortcut.isVisible())
     await page.getByRole('button', { name: 'Expand navigation' }).click()
-    await page.getByRole('button', { name: 'Show Agents' }).click()
+    await page.getByRole('button', { name: 'Show all agents' }).click()
     // A separate browser profile starts with empty client storage.
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
     try {
@@ -2821,6 +2853,7 @@ for (const engine of engines) {
       const dp = await drained.newPage()
       dp.on('pageerror', (e) => errors.push(e.stack ?? e.message))
       await dp.goto(base + '/activity')
+      await dp.getByRole('button', { name: 'Show all agents', exact: true }).click()
       const agentLink = dp.locator('#app-navigation').getByRole('link', { name: renamed, exact: true })
       await agentLink.waitFor()
       await dp.locator('[data-group]').first().waitFor()
@@ -2970,11 +3003,11 @@ for (const engine of engines) {
     await chooseAgent(page, 'OpenCode')
     await permission.selectOption('ask')
     await page.getByLabel('First prompt').fill('Run pwd')
-    await openCodeShots('new-session')
+    await harnessShots('opencode', 'new-session')
     await createSession.click()
     const allowOnce = page.getByRole('button', { name: 'Allow once', exact: true })
     await allowOnce.waitFor()
-    await openCodeShots('approval')
+    await harnessShots('opencode', 'approval')
     await allowOnce.click()
     await page.getByText('done', { exact: true }).last().waitFor()
     await page.getByPlaceholder('Message OpenCode…').waitFor()
@@ -2987,7 +3020,7 @@ for (const engine of engines) {
     await agentDialog.getByLabel('Job', { exact: true }).fill('Review proposed changes')
     await agentDialog.getByLabel('Standing prompt').fill('Review the assigned files.')
     await agentPerm.selectOption('plan')
-    await openCodeShots('agent')
+    await harnessShots('opencode', 'agent')
     await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
@@ -3004,6 +3037,48 @@ for (const engine of engines) {
     await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
     ok('the picker hides an installed OpenCode when its switch is off', await page.getByRole('menuitemradio', { name: 'OpenCode' }).count() === 0)
 
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await chooseAgent(page, 'Pi')
+    await permission.selectOption('ask')
+    await page.getByLabel('First prompt').fill('bash Print two lines and fail')
+    await harnessShots('pi', 'new-session')
+    await createSession.click()
+    const piAllow = page.getByRole('button', { name: 'Allow', exact: true })
+    await piAllow.waitFor()
+    ok('a Pi command approval offers Allow, Deny and Deny and stop',
+      await page.getByRole('button', { name: 'Deny', exact: true }).isVisible() && await page.getByRole('button', { name: 'Deny and stop', exact: true }).isVisible())
+    await harnessShots('pi', 'approval')
+    await piAllow.click()
+    await page.getByText('The exit code is 3', { exact: false }).last().waitFor()
+    await page.getByPlaceholder('Message Pi…').waitFor()
+    await harnessShots('pi', 'reply')
+    ok('a mobile Pi session displays its approval and streams the completed reply', true)
+
+    await page.goto(base + '/agents')
+    await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
+    await agentDialog.getByRole('combobox', { name: 'Harness' }).selectOption('pi')
+    await agentDialog.getByLabel('Name', { exact: true }).fill('Pi reviewer')
+    await agentDialog.getByLabel('Job', { exact: true }).fill('Review proposed changes')
+    await agentDialog.getByLabel('Standing prompt').fill('Review the assigned files.')
+    await agentPerm.selectOption('plan')
+    await harnessShots('pi', 'agent')
+    await agentDialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
+    ok('the mobile agent editor saves a Pi agent in plan mode', true)
+    const existingPiAgent = page.url()
+
+    await page.goto(base + '/preferences')
+    await setPiLab(false)
+    await page.goto(existingPiAgent)
+    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
+    ok('an existing Pi agent stays accessible with the switch off', true)
+    await page.goto(base + '/activity')
+    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
+    await agentMenu(page).click()
+    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
+    ok('the picker hides an installed Pi when its switch is off', await page.getByRole('menuitemradio', { name: 'Pi', exact: true }).count() === 0)
+
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).
     // WebKit also reports a request the page itself abandoned by navigating away as a failure,
@@ -3012,7 +3087,7 @@ for (const engine of engines) {
     const real = errors.filter((e) => !(engine === 'webkit' && (e.startsWith('DataCloneError') || e.includes('due to access control checks') || e.includes('icons.example.test') || e.includes('Connection reset by peer'))))
     ok('no page errors', real.length === 0, real.join(' | '))
   } catch (e) {
-    ok('suite completed', false, e.message.split('\n')[0] + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
+    ok('suite completed', false, e.message + (errors.length ? ' | page: ' + errors.join(' | ') : ''))
     if (!page.isClosed()) await shot('failure')
   }
   await browser.close()

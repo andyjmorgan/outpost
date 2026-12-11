@@ -7,7 +7,7 @@ import { refusal, type Item, type Request } from '../outpost/sessions'
 import { usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
 import { TRANSCRIPT_TYPES, type Ctx } from './controls'
-import { Conversation } from './Conversation'
+import { Conversation, revealItem } from './Conversation'
 import { AgentNavigation, AgentStop, StatusMark, agentState, stoppable, type AgentSelection } from './SubagentCard'
 import { imagesIn } from './attachments'
 import { useAttachments } from './useAttachments'
@@ -73,6 +73,8 @@ export function SubagentCanvas({
   onClose,
   ctx,
   requests = noRequests,
+  focusRequest,
+  focusVisit,
   send,
   route,
   unavailable,
@@ -89,6 +91,8 @@ export function SubagentCanvas({
   onClose: () => void
   ctx: Ctx
   requests?: Map<string, Request>
+  focusRequest?: string
+  focusVisit?: string
   send?: (text: string, commandId: string, images: string[]) => Promise<void>
   /** How send reaches the agent: only direct takes images. */
   route?: ChildRoute
@@ -196,6 +200,16 @@ export function SubagentCanvas({
       pageAnchor.current = undefined
     } else if (bottom.current) el.scrollTop = el.scrollHeight
   }, [steps, messages, first])
+  const focused = useRef('')
+  useEffect(() => {
+    const visit = focusVisit + '\n' + focusRequest
+    if (!focusRequest || focused.current === visit) return
+    const request = steps.find(step => step.type === 'request' && step.body?.requestId === focusRequest)
+    if (!request) return
+    focused.current = visit
+    bottom.current = false
+    revealItem(request.id)
+  }, [focusRequest, focusVisit, steps])
   const loadEarlier = () => {
     bottom.current = false
     if (readTranscript) setBefore(messages[0]?.uuid ?? '')

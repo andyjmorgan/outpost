@@ -26,7 +26,7 @@ export interface Activity {
   rows: ActivityRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -52,15 +52,22 @@ export function sidebarAgents(rows: ActivityRow[]): ActivityRow[] {
     .sort((a, b) => Number(isBusyAgent(b.session)) - Number(isBusyAgent(a.session)) || a.title.localeCompare(b.title))
 }
 
-/** Promote only the three visible shortcuts. Starred overflow stays in the Agents list. */
+/** Promote every favorite. Keep only work and failures above the disclosure. */
 export function sidebarAgentGroups(rows: ActivityRow[]) {
   const agents = sidebarAgents(rows)
   const favorites = agents.filter((row) => row.session.agent?.favoritedAt).sort((a, b) => {
     const byTime = Date.parse(b.session.agent!.favoritedAt!) - Date.parse(a.session.agent!.favoritedAt!)
     return byTime || (rowKey(a) < rowKey(b) ? -1 : rowKey(a) > rowKey(b) ? 1 : 0)
-  }).slice(0, 3)
+  })
   const promoted = new Set(favorites.map(rowKey))
-  return { favorites, others: agents.filter((row) => !promoted.has(rowKey(row))) }
+  const active: ActivityRow[] = [], idle: ActivityRow[] = []
+  for (const row of agents) {
+    if (promoted.has(rowKey(row))) continue
+    const visible = isBusyAgent(row.session) || row.session.status === 'failed'
+    if (visible) active.push(row)
+    else idle.push(row)
+  }
+  return { favorites, active, idle }
 }
 
 /**
@@ -163,6 +170,7 @@ function start(): () => void {
       known = { ...known, [hostId]: {
         hostId, machine, gemini: supportsGemini(info.host), geminiModes: info.host.antigravity?.permissionModes,
         openCodeModes: info.host.opencode?.version ? info.host.opencode.permissionModes : undefined,
+        piModes: info.host.pi?.version ? info.host.pi.permissionModes : undefined,
         grok: supportsGrok(info.host), grokModes: info.host.grok?.permissionModes,
         manageAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.saveProfile')),
         favoriteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.setFavorite')),

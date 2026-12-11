@@ -883,7 +883,7 @@ export interface FolderUse {
 
 export interface SessionsImportableParams {
     /**
-     * claude, codex, antigravity or grok. Required: one harness is listed at a time.
+     * claude, codex, antigravity, grok or pi. Required: one harness is listed at a time.
      */
     harness: string;
     /**
@@ -1261,6 +1261,10 @@ export interface DirectorySnapshotParams {
      */
     owner: string;
     /**
+     * Offer Pi for new work in local MCP for this account. Absent is off.
+     */
+    pi?: boolean;
+    /**
      * This server bridges machine-to-machine channels (relay.dial) and answers github.list.
      * Older servers leave it out; a machine then treats siblingAccess as off and keeps its
      * agents' public Outpost entry.
@@ -1320,6 +1324,66 @@ export interface GithubListParams {
 
 export type Kind = "repos" | "branches";
 
+export interface GroupsListResult {
+    groups:  ActivityGroup[];
+    members: ActivityGroupMember[];
+}
+
+/**
+ * A group on Activity (docs/contract.md, section 10b).
+ */
+export interface ActivityGroup {
+    createdAt: string;
+    /**
+     * grp_ and 32 hex, minted by the server.
+     */
+    id: string;
+    /**
+     * Trimmed, 1 to 64 characters, one line, no control characters.
+     */
+    name: string;
+    /**
+     * rev_ and 32 hex, new on every rename.
+     */
+    revision:  string;
+    updatedAt: string;
+}
+
+/**
+ * One session, on one machine, in one group.
+ */
+export interface ActivityGroupMember {
+    groupId:   string;
+    hostId:    string;
+    sessionId: string;
+}
+
+export interface GroupsCreateParams {
+    name: string;
+    /**
+     * Minted by the caller for each new group; a retry reuses it.
+     */
+    requestKey: string;
+}
+
+export interface GroupsRenameParams {
+    id:   string;
+    name: string;
+    /**
+     * The group's current revision.
+     */
+    revision: string;
+}
+
+export interface GroupsMemberParams {
+    /**
+     * The group to put the session in; absent or null takes it out of its group.
+     */
+    groupId?:  null | string;
+    hostId:    string;
+    sessionId: string;
+}
+
 export interface AuthTokenParams {
     /**
      * An OIDC id token whose nonce is the base64url sha256 of the client's Noise static public
@@ -1372,7 +1436,8 @@ export interface HostHelloParams {
     /**
      * GOOS: linux, darwin
      */
-    os: string;
+    os:  string;
+    pi?: ToolVersion;
     /**
      * Wire protocol version (1).
      */
@@ -1698,7 +1763,7 @@ export interface SessionGit {
 /**
  * The coding agent a session runs.
  */
-export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode";
+export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode" | "pi";
 
 export interface SessionFailure {
     /**
@@ -2583,7 +2648,7 @@ export interface ToolStatus {
 
 export interface ToolsUpdateParams {
     /**
-     * claude | codex | antigravity | grok | opencode
+     * claude | codex | antigravity | grok | opencode | pi
      */
     tool: string;
 }
@@ -2727,6 +2792,11 @@ export type EmptyResult = Record<string, never>;
 export type GithubListResult = Record<string, never>;
 
 /**
+ * An empty object: {}.
+ */
+export type GroupsListParams = Record<string, never>;
+
+/**
  * Every method by name. params is undefined for a method without any and may be left out
  * when not required; result is void for a notification.
  */
@@ -2794,6 +2864,10 @@ export interface HostMethods {
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
     "github.list": { params: GithubListParams; result: GithubListResult };
+    "groups.list": { params: GroupsListParams; result: GroupsListResult };
+    "groups.create": { params: GroupsCreateParams; result: ActivityGroup };
+    "groups.rename": { params: GroupsRenameParams; result: ActivityGroup };
+    "groups.member": { params: GroupsMemberParams; result: EmptyResult };
     "host.wake.due": { params: HostWakeDueParams; result: void };
     "host.prove": { params: HostProveParams; result: HostProveResult };
     "host.relocate": { params: HostRelocateParams; result: void };

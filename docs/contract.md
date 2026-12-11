@@ -19,7 +19,7 @@ Protocol facts still open are listed in section 13. A part that is not built yet
 ## 1. Shape of the system
 
 ```
-browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp
+browser / phone  ⇄  Noise channel  ⇄  host agent  ⇄  claude CLI, codex app-server, agy acp, grok agent stdio, opencode acp, pi --mode rpc
                         ▲
                     relay (ciphertext)
 ```
@@ -140,7 +140,7 @@ Use `kind: "daily"` with an `HH:MM` local `time` and IANA `zone`. For `kind: "in
 
 ```ts
 Session {
-  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode', nativeId: string | null
+  id, harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode' | 'pi', nativeId: string | null
   agent?: { job: string, iconUrl: string, iconColor?: string, favoritedAt?: string, favoriteCleared?: boolean, revision: string }  // a named agent's permanent session
   title: string | null, cwd: string
   titleBy?: 'prompt' | 'harness' | 'user'   // where the title came from; a user's title is never overridden
@@ -587,15 +587,20 @@ as it is. Either way the new session shows the conversation's last 200 messages 
 said, not tool steps), after a notice saying where it came from. A conversation open in another
 process, or already an Outpost session (without `fork`), is refused with 409; a folder that is gone
 with 422. The host checks again when it imports; Codex and Grok also refuse a second writer
-themselves.
+themselves. Pi does not, so the host refuses a Pi conversation while a Pi it did not start runs in
+that conversation's folder.
 
 How each harness finds its conversations and tells whether one is open: Claude Code reads
 `projects/*/*.jsonl` and `sessions/<pid>.json` (pid alive, start time matching) in its config
 folder; Codex asks the app-server (`thread/list`, leaving out Outpost's own threads by originator)
 and checks the lock on `thread-writer-locks/<id>.lock`; Gemini asks ACP `session/list` and looks
 for a process holding the conversation's database open; Grok asks ACP `session/list` and checks the
-lock on its session lease. History comes from the transcript, `thread/turns/list`, or ACP
-`session/load` in a short-lived process.
+lock on its session lease; Pi reads its session files (`sessions/*/*.jsonl` in its agent folder,
+or the folder `PI_CODING_AGENT_SESSION_DIR` or the `sessionDir` setting names) and takes a
+conversation as open when the file was written in the last 10 seconds or a `pi` process that
+Outpost did not start has its folder as working folder (Linux and macOS; Pi renames its process,
+hiding which conversation it has). History comes from the transcript (for Pi, the branch from the
+last entry back to the root), `thread/turns/list`, or ACP `session/load` in a short-lived process.
 
 ### Forking
 
@@ -864,6 +869,40 @@ or task-stop method. The adapter disables experimental detached sub-agents. Fore
 sub-agents appear as steps in full-access sessions. Named-agent wakes, schedules and agent-message delivery use normal Outpost
 turns.
 
+**Pi** is a per-account Labs option, off by default. When enabled for the account, the server includes
+`"pi": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer Pi for new
+work. Hosted MCP includes it in `machines_list` and accepts it in `session_start` and `agent_create`.
+Local MCP reads the effective account value in `directory.snapshot.pi` (optional, absent is off).
+Changing the Labs option advances that owner’s directory revision, as for OpenCode. The server
+environment override (`OUTPOST_FEATURE_PI`) takes precedence. Turning the switch off preserves
+access to existing conversations and named agents. Host inventory reports the installed CLI
+independently of these switches.
+
+The Pi adapter (`pi`) runs one `pi --mode rpc` process per session. A compatible Pi 1.x
+installation (1.9.1 or later) advertises four permission modes in `host.info.host.pi.permissionModes`.
+An older or incompatible CLI reports its version only. `tools.update` invokes `pi update`. Pi uses
+the machine's own sign-ins (`~/.pi/agent`). `usage.read` returns the unsupported reason with no
+subscription limits. Only the default Outpost profile is registered.
+
+Pi has no permission system of its own. The adapter loads a bridge extension (`-e`, written fresh
+for each process) that asks the host about every tool call over Pi's RPC extension-dialog channel
+and blocks the call unless the host allows it. The policy is the host's, so a mode change applies to
+the next tool call without restarting the process. Ask runs reads and searches and asks before
+shell, edits and other tools. A codemode script runs, and each tool call it makes is decided by
+itself. Accept edits also permits edits inside the session folder, except
+under `.git`, `.pi` and `.agents`. Auto additionally permits tools that declare themselves
+non-destructive; shell still asks, as Pi has no risk classifier. Full access permits everything,
+which is Pi's own behaviour. Plan permits read-only tools and refuses anything else with a reason;
+Pi has no plan-approval step. Entering or leaving Plan replaces the process before the next turn
+(`PlanAtStart`). The bridge registers `outpost-local` with Pi's built-in MCP for the session, and
+MCP tools pass the same policy by their read-only and destructive hints. Dialogs from a person's own
+Pi extensions become ordinary questions. Project trust stays Pi's own: in RPC mode an untrusted
+project's `.pi` resources are skipped.
+
+A message can be steered into the running turn; one Pi had not read when the turn ended is
+answered next, in a turn of its own. The process can fork the whole conversation (`latest`). Pi has no background tasks. Named-agent wakes, schedules and agent-message delivery use
+normal Outpost turns.
+
 **Grok** runs one `grok agent stdio` process per open session, with the machine's own `grok login`
 and the CLI's self-update switched off (`GROK_DISABLE_AUTOUPDATER=1`). It speaks ACP, through the
 client Gemini uses, plus xAI's `_x.ai/…` extensions. The wire ID is `grok`. It needs Grok CLI 2.0.15
@@ -979,16 +1018,17 @@ session on it.
 
 The table gives the native permission mappings. Clients discover a host's supported
 Gemini modes in `host.info.host.antigravity.permissionModes` (Auto requires Antigravity CLI 1.5.4 or
-later; Plan is available whenever the host advertises `ask`) and its Grok modes in
-`host.info.host.grok.permissionModes` (all four, or none when the CLI is too old).
+later; Plan is available whenever the host advertises `ask`), its Grok modes in
+`host.info.host.grok.permissionModes` and its Pi modes in `host.info.host.pi.permissionModes` (each
+all four, or none when the CLI is too old).
 
-| Mode | Claude | Codex | Gemini | Grok | OpenCode |
-|---|---|---|---|---|---|
-| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask |
-| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits |
-| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches |
-| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands |
-| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules |
+| Mode | Claude | Codex | Gemini | Grok | OpenCode | Pi |
+|---|---|---|---|---|---|---|
+| `ask` | `default` | approval `untrusted`, sandbox read-only | ACP mode `default` | no launch flag | Workspace reads allowed, actions ask | Reads and searches run; shell, edits and other tools ask |
+| `accept-edits` | `acceptEdits` | approval `on-request`, sandbox workspace-write | ACP mode `accept-edits` | `--permission-mode acceptEdits` | Also allow workspace edits | Also edits in the session folder, except `.git`, `.pi` and `.agents` |
+| `auto` | `auto` | approval `on-request` with auto review, workspace-write | ACP mode `auto` | `--permission-mode auto` | Also allow web fetches | Also tools declared non-destructive; shell asks |
+| `full-access` | `bypassPermissions` | granular policy, danger-full-access | `--dangerously-skip-permissions` | `/always-approve on` | Allow tools and commands | Nothing asks |
+| plan | `plan` | not available | ACP mode `plan` | ACP mode `plan` | Read-only agent rules | Read-only tools; others refused |
 
 Because Gemini's `--dangerously-skip-permissions` is a launch flag of `agy acp`, moving a Gemini
 session into or out of `full-access` (with Plan off) restarts its process and resumes its native
@@ -1085,6 +1125,35 @@ server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
 name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
 chose to share (section 13).
+
+Groups on Activity are the one kind of session-adjacent data the server keeps (section 10b). It
+holds each group's name sealed, so a database dump, a backup or the database host's disk doesn't
+give it away. That protects the name at rest only: the server holds the key (`OUTPOST_DATA_KEY`),
+so it can read the name when it serves it. The server also holds, in the clear, opaque ids: which
+sessions (by machine and session id) are in which group, and so how many groups an account has and
+how many sessions each holds. Nothing about groups goes in logs, metrics, push payloads, URLs or
+shape reports.
+
+The MCP tools for groups (`groups_list`, `group_create`, `group_rename`, `session_group`) return
+group names to the agent or MCP client that calls them, hosted or local. What a tool returns goes
+into the model's context, so a name reaches the model provider (Anthropic, OpenAI or another)
+whenever an agent uses those tools, as session titles already do. The hosted MCP service holds a
+name only in memory, for the call that asked for it.
+
+`host.hello` never carries the machine's name, but the server still has it: the agent sends it
+once at enrolment (`name` in `POST /api/v1/devices/enrol`, the hostname unless set otherwise at
+`outpost-host enrol`), and a rename in an app sends the name the owner chose
+(`PATCH /api/v1/devices/{id}`). The relay gives both to the owner's clients and machines.
+
+What the server keeps in PostgreSQL for an account: its machines (id, OS, architecture, agent
+version, both names, Noise public key, level and connection state), its GitHub link (login,
+tokens, scope), its registered app installations (APNs device token and which alerts),
+preferences, wake timers, shared shape outlines and short-lived tickets, leases and seen
+alerts. Machine names, the GitHub login and tokens, APNs device tokens and each relay
+process's mesh token are sealed at rest with `OUTPOST_DATA_KEY` (AES-256-GCM, bound to their
+column and row); a device token is found by a keyed hash derived from the same key. A dump of
+the database without the key shows none of them. The server itself opens them to serve
+them, so this protects backups and the database's disk, not a compromised server.
 
 With Apple push enabled and an app installation registered, the relay includes
 `pushEnabled: true` in the account's host heartbeat replies. The host watches for new
@@ -1370,13 +1439,18 @@ They are not session content, so the server stores them (one JSON document per a
 serves them at `GET` / `PUT /api/v1/preferences`. Unknown keys are kept, so an older client does not
 erase a newer one's settings.
 
+The document never holds group data (section 10b) or group layout, such as which groups are
+folded, even to make layout follow a person between devices. Layout stays on the device. As a
+backstop the server refuses, with 422, a top-level key whose name contains "group" in any case
+(a key sent as null, which only removes one, is let through).
+
 ```ts
 Preferences {
   defaultMode: 'ask' | 'accept-edits' | 'auto' | 'full-access'   // default: 'full-access'
   quiet: boolean                                                 // default: true; folds a turn's steps and thinking into one run line
   wireDebug: boolean                                             // default: false
   shapeTelemetry: boolean                                        // default: false; section 13
-  defaultHarness?: Harness | 'lowest-usage'                      // Harness: 'claude' | 'codex' | 'antigravity' | 'grok'
+  defaultHarness?: Harness | 'lowest-usage'                      // Harness: 'claude' | 'codex' | 'antigravity' | 'grok' | 'opencode' | 'pi'
   defaultModel?: { claude?: string, codex?: string, antigravity?: string }
   followUp: 'steer' | 'queue'                                    // default: 'steer'
   workPhrases: boolean                                           // default: true; the cheeky line under a working run
@@ -1401,8 +1475,8 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok` and `opencode` each require their corresponding switch unless the value is
-already saved. Clients offer the enabled harnesses they can start.
+anything else (422). `grok`, `opencode` and `pi` each require their corresponding switch unless the
+value is already saved. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
 not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the
@@ -1424,7 +1498,7 @@ and anonymous requests receive 401.
 
 On success the response is **204 No Content**. Both clients clear their local sign-in.
 Outpost revokes the owner's GitHub grant, forgets the GitHub credentials, push installations,
-preferences, reported shapes and sightings, wake timers, socket tickets, presence leases and
+preferences, groups and their memberships, reported shapes and sightings, wake timers, socket tickets, presence leases and
 enrolled machines.
 Machine removal closes live hosts (4403) and their client channels across the relay. The
 owner's client sockets also close. Sessions and files stay on the machines.
@@ -1455,6 +1529,57 @@ can be retried while the user can still sign in. A Keycloak failure returns 502.
 finishes deletion. Clients treat 404 or 405 as an older server without account deletion
 and surface other failures.
 
+## 10b. Groups on Activity
+
+Groups arrange Activity: a named set of sessions that can span machines. The per-user Labs switch
+`activity_groups` must be on for the account; otherwise every call below is 404. Machines keep
+nothing about groups, and a machine of any version works with them.
+
+Who may call:
+
+- **The account's own app** (web, desktop, iOS) reads and writes.
+- **Outpost MCP** at the level the account allows (AGENTS.md, "MCP service"): a token the hosted
+  MCP service forwards is refused (403) while MCP is off, may read with `mcp`, and may write only
+  with `mcpSteer` too, the same level `session_send` needs. There is no MCP tool to delete a group.
+- **A machine's local MCP** reaches the same store for its own account over its device socket,
+  with `groups.list`, `groups.create`, `groups.rename` and `groups.member` (agent to control
+  plane, after `host.prove`; wire types `ActivityGroup` and `ActivityGroupMember`). They take and
+  return what the calls below do; `groups.member { hostId, sessionId, groupId? }` puts a session in
+  a group, or with no `groupId` takes it out. There is no delete. They fail with the same codes as
+  JSON-RPC errors (404, 409 with the current group as `data`, 422, which also covers parameters
+  that don't parse).
+- **Anyone else** gets 401 (no sign-in, a host token), or 404 for a group that isn't theirs.
+  Another account never learns that a group exists.
+
+```ts
+Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string }
+Member { groupId: string, hostId: string, sessionId: string }
+```
+
+- `id` is `grp_` and 32 hex, minted by the server, and carries no text from the person.
+  `revision` is `rev_` and 32 hex, new on every rename.
+- `name` is trimmed, 1 to 64 characters, one line, with no control characters; anything else is
+  422. It is sealed at rest (section 9).
+
+| Call | Purpose |
+|---|---|
+| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account and every membership. |
+| `POST /api/v1/groups { requestKey, name }` | Makes a group. `requestKey` is a UUID minted by the client; a repeat with the same key returns the same group (200) without making another. 201 for a new one. |
+| `PATCH /api/v1/groups/{id} { name, revision }` | Renames it. 409 when `revision` isn't the group's current one, with the current group as the body. |
+| `DELETE /api/v1/groups/{id} { revision }` | Deletes it and every membership in it, for good. 409 when the revision is stale. 204. |
+| `PUT /api/v1/groups/members/{hostId}/{sessionId} { groupId }` | Puts a session in a group, moving it out of any other: a session is in one group at most. `hostId` must be one of the account's machines and `groupId` one of its groups (404 otherwise). 204. |
+| `DELETE /api/v1/groups/members/{hostId}/{sessionId}` | Takes a session out of its group. 204, also when it was in none. |
+
+- **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
+  was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
+  drawn. Removing a machine deletes its memberships; deleting the account deletes everything.
+- **A session on an offline machine** isn't on Activity, as before, so it isn't drawn in its group
+  either. Its membership stays.
+- **Completed sessions** keep their membership. A session reopened comes back into its group.
+- **Named agents** are not put in groups. The server can't tell a named agent's chat from another
+  session, so the apps and the MCP tools refuse it before they call.
+- An account has at most 500 groups and 10,000 memberships; past that, a write is 422.
+
 ## 11. SQLite schema
 
 One file in the agent's state directory, WAL mode, pure-Go driver (the agent is built without cgo).
@@ -1481,6 +1606,21 @@ one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer toke
 schedule's task becomes the wake's message.
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
+
+### The server's tables for groups
+
+The relay's PostgreSQL schema is in `internal/server/store_pg.go`. Groups (section 10b) are two
+tables there, applied at start like the rest:
+
+```
+groups(id PK, owner, request_key, name, revision, created_at, updated_at, UNIQUE (owner, request_key))
+group_members(owner, host_id, session_id, group_id, PRIMARY KEY (owner, host_id, session_id))
+```
+
+`groups.name` is sealed with the server's `Sealer` (`v1:`, AES-256-GCM). Its associated data
+names the table and column, the owner and the group id, so a name copied to another row,
+column or account doesn't open. A server without `OUTPOST_DATA_KEY` doesn't start, so no name is
+ever written unsealed. `group_members` holds ids only.
 
 ## 12. Left out
 

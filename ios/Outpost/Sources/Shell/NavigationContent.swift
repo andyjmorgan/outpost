@@ -83,7 +83,7 @@ struct NavigationContent: View {
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(favorites) { row in
                                 FavoriteAgentTile(row: row, active: litSession == row.id) {
-                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true)
+                                    navigation.open(hostId: row.hostId, session: row.session.id, agent: true, requestId: row.session.pendingRequest?.id)
                                 }
                                 .contextMenu {
                                     let commands = SessionRowCommands(app: app, row: row)
@@ -307,7 +307,7 @@ struct NavigationContent: View {
                     Text(title).opFont(.overline)
                         .foregroundStyle(active ? c.foreground : c.faintForeground)
                     if badge > 0 {
-                        Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                        Text("\(badge)").opFont(.caption2).monospacedDigit().foregroundStyle(c.warning)
                             .padding(.horizontal, 5)
                             .background(c.warning.opacity(0.15), in: Capsule())
                             .accessibilityLabel("\(badge) need you")
@@ -359,7 +359,7 @@ struct NavigationContent: View {
                     Spacer(minLength: 0)
                 }
                 if !rail, badge > 0 {
-                    Text("\(badge)").opFont(.micro).monospacedDigit().foregroundStyle(c.warning)
+                    Text("\(badge)").opFont(.caption2).monospacedDigit().foregroundStyle(c.warning)
                         .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(c.warning.opacity(0.15), in: Capsule())
                         .accessibilityLabel("\(badge) need you")
@@ -389,7 +389,7 @@ struct NavigationContent: View {
 
     private func sessionRow(_ row: ActivityRow) -> some View {
         SidebarSessionRow(app: app, row: row, active: litSession == row.id, rail: rail, peeking: $peeking) {
-            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil)
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
         }
     }
 

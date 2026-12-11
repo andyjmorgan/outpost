@@ -242,9 +242,12 @@ The relay runs as several identical processes behind one address.
 - `OUTPOST_DATABASE_URL` must reach PostgreSQL directly or through a session-mode pooler:
   `LISTEN` doesn't work in transaction mode.
 - Every process needs the same feature settings and the same `OUTPOST_DATA_KEY`
-  (`openssl rand -base64 32`), which seals GitHub tokens in PostgreSQL
-  (`internal/server/sealer.go`). The server won't start without it; losing it means people
-  reconnect GitHub.
+  (`openssl rand -base64 32`), which seals GitHub tokens and logins, machine names, APNs device
+  tokens and mesh tokens in PostgreSQL (`internal/server/sealer.go`, `seal_store.go`). The
+  server won't start without it; losing it means people reconnect GitHub, re-register their
+  phones and rename their machines. A process writes names
+  and device tokens sealed only once every live process can read them (`relay_pods.seals`),
+  then seals the rows stored before.
 - Schema changes apply at start under an advisory lock and are additive.
 
 ### The web client's socket
@@ -393,6 +396,32 @@ The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses
 ./internal/host/agent ./internal/host/harness/opencode`. The smoke tests use a free model, temporary projects and a guarded
 local MCP socket. Record protocol fixtures from the real CLI and omit provider secrets,
 reasoning and identifying session content.
+
+## Pi
+
+Pi is a default-off per-account choice in **Preferences → Labs**, like OpenCode. Enrolled hosts
+receive it in `directory.snapshot.pi`. Setting `OUTPOST_FEATURE_PI` on the server forces it for
+everyone and hides the Labs option. Existing chats remain accessible when the switch is off.
+
+The host drives Pi 1.x (1.9.1 onward, npm `@earendil-works/pi-coding-agent`; the deprecated
+`@mariozechner/pi-coding-agent` is too old) with one `pi --mode rpc` process per session; Pi has
+no ACP mode. Inventory uses `pi --version`; software updates use `pi update`. Pi has no
+permission system: Outpost loads an extension into each Pi process that asks the host before
+every tool call, and the session's mode decides. Models and sign-ins are Pi's own (default
+profile `~/.pi/agent`). The policy is `decide` in `internal/host/harness/pi/policy.go`; the
+extension (`bridge.ts`) only asks, and blocks whatever the host does not allow.
+
+Session import reads Pi's JSONL session files directly (`import.go`) and shows the branch from the
+last entry back to the root, as Pi reopens it. Pi takes no lock and renames its process to `pi`,
+hiding its arguments, so a conversation counts as open while a `pi` that Outpost did not start
+runs in its folder (`open_*.go`), or its file was written in the last 10 seconds. Outpost
+reopens a conversation by its file, not its id: given an id, Pi asks at the terminal before it
+opens one kept outside the folder's own sessions.
+
+For the live tests, put `pi` and a build of `outpost-host` on PATH and run `OUTPOST_LIVE_PI=1 go
+test -count=1 -run TestLivePi ./internal/host/agent ./internal/host/harness/pi`. They need a model
+Pi can reach, named in `OUTPOST_LIVE_PI_MODEL` as `provider/id`. Record protocol fixtures from the
+real CLI and omit provider addresses, reasoning and identifying session content.
 
 ## iOS app
 

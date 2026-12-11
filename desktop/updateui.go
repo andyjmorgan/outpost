@@ -36,6 +36,20 @@ type updateUI struct {
 
 const checkLabel = "Check for updates…"
 
+// dialog gives update messages the app's owner and mark. On Windows SetIcon uses the
+// executable's icon resource; attaching the window also avoids an unowned dialog with a
+// generic taskbar icon. Errors keep their standard error symbol.
+func (ui *updateUI) dialog(kind application.DialogType) *application.MessageDialog {
+	d := &application.MessageDialog{MessageDialogOptions: application.MessageDialogOptions{DialogType: kind}}
+	if kind == application.InfoDialogType || kind == application.QuestionDialogType {
+		d.SetIcon(appIcon)
+	}
+	if window, ok := ui.app.Window.GetByName("main"); ok {
+		d.AttachToWindow(window)
+	}
+	return d
+}
+
 // Windows and Linux use the catalog updater. macOS uses Sparkle instead.
 func setupUpdates(app *application.App, notes *notifier, menu *application.Menu, getenv func(string) string) {
 	if ui, off := newUpdateUI(app, notes, getenv); ui != nil {
@@ -96,13 +110,13 @@ func (ui *updateUI) check(asked bool) {
 	if err != nil {
 		log.Printf("update check: %v", err)
 		if asked {
-			ui.app.Dialog.Error().SetTitle("Outpost could not check for updates").SetMessage(err.Error()).Show()
+			ui.dialog(application.ErrorDialogType).SetTitle("Outpost could not check for updates").SetMessage(err.Error()).Show()
 		}
 		return
 	}
 	if o == nil {
 		if asked {
-			ui.app.Dialog.Info().SetTitle("Outpost is up to date").SetMessage("You have " + ui.u.current + ", the newest release.").Show()
+			ui.dialog(application.InfoDialogType).SetTitle("Outpost is up to date").SetMessage("You have " + ui.u.current + ", the newest release.").Show()
 		}
 		return
 	}
@@ -138,7 +152,7 @@ func (ui *updateUI) prompt(o *offer) {
 	} else {
 		msg += "\n\nThis copy of Outpost can't update itself. Get the new one from the download page."
 	}
-	d := ui.app.Dialog.Question().SetTitle("Update Outpost").SetMessage(msg)
+	d := ui.dialog(application.QuestionDialogType).SetTitle("Update Outpost").SetMessage(msg)
 	d.AddButton(action).SetAsDefault().OnClick(func() { go ui.apply(o) })
 	d.AddButton("Later").SetAsCancel()
 	d.Show()
@@ -168,12 +182,12 @@ func (ui *updateUI) apply(o *offer) {
 	latest, err := ui.u.check(checkCtx)
 	checkCancel()
 	if err != nil {
-		ui.app.Dialog.Error().SetTitle("Outpost could not check for updates").SetMessage(err.Error()).Show()
+		ui.dialog(application.ErrorDialogType).SetTitle("Outpost could not check for updates").SetMessage(err.Error()).Show()
 		return
 	}
 	if latest == nil {
 		application.InvokeSync(func() { ui.item.SetHidden(true) })
-		ui.app.Dialog.Info().SetTitle("Outpost is up to date").SetMessage("No newer release is offered.").Show()
+		ui.dialog(application.InfoDialogType).SetTitle("Outpost is up to date").SetMessage("No newer release is offered.").Show()
 		return
 	}
 	if latest.Version() != o.Version() || latest.Format != o.Format {
@@ -194,14 +208,14 @@ func (ui *updateUI) apply(o *offer) {
 	ui.setItem("Update to "+o.Version()+"…", true)
 	if err != nil {
 		log.Printf("update to %s: %v", o.Version(), err)
-		ui.app.Dialog.Error().SetTitle("Outpost could not update").
+		ui.dialog(application.ErrorDialogType).SetTitle("Outpost could not update").
 			SetMessage(err.Error() + "\n\nNothing was installed.").Show()
 		return
 	}
 	msg, quit, err := installPackage(path, o)
 	if err != nil {
 		log.Printf("update to %s: %v", o.Version(), err)
-		ui.app.Dialog.Error().SetTitle("Outpost could not update").SetMessage(err.Error()).Show()
+		ui.dialog(application.ErrorDialogType).SetTitle("Outpost could not update").SetMessage(err.Error()).Show()
 		return
 	}
 	switch {
@@ -209,7 +223,7 @@ func (ui *updateUI) apply(o *offer) {
 		ui.app.Quit()
 	case msg != "":
 		// Quit once the message is read: a dialog does not hold the app open on every system.
-		d := ui.app.Dialog.Info().SetTitle("Update Outpost").SetMessage(msg)
+		d := ui.dialog(application.InfoDialogType).SetTitle("Update Outpost").SetMessage(msg)
 		ok := d.AddButton("OK").SetAsDefault().SetAsCancel()
 		if quit {
 			ok.OnClick(ui.app.Quit)

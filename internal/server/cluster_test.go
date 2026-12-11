@@ -1210,22 +1210,31 @@ func TestTelemetryCountsWhatCrossesProcesses(t *testing.T) {
 
 // A Labs change is an account change. Local MCP learns it on an already-connected host.
 func TestOpenCodeLabsFollowsTheOwner(t *testing.T) {
+	checkLabsFollowsTheOwner(t, FeatureOpenCode, func(p wire.DirectorySnapshotParams) *bool { return p.OpenCode })
+}
+
+func TestPiLabsFollowsTheOwner(t *testing.T) {
+	checkLabsFollowsTheOwner(t, FeaturePi, func(p wire.DirectorySnapshotParams) *bool { return p.Pi })
+}
+
+func checkLabsFollowsTheOwner(t *testing.T, feature string, field func(wire.DirectorySnapshotParams) *bool) {
+	t.Helper()
 	r := newCluster(t, 2)
 	r.enrol("alice", "box1")
 	f := startHost(t, r.h[0].srv.URL, "alice", "box1", newKey(t), answerGood)
 	first := f.snapshot(t)
-	if first.OpenCode == nil || *first.OpenCode {
+	if v := field(first); v == nil || *v {
 		t.Fatalf("default snapshot: %+v", first)
 	}
 	for _, step := range []struct {
 		body string
 		on   bool
 	}{{`{"on":true}`, true}, {`{"on":null}`, false}} {
-		if code, body := r.h[1].do("PUT", "/api/v1/features/options/opencode", "web:alice", step.body); code != 200 {
+		if code, body := r.h[1].do("PUT", "/api/v1/features/options/"+feature, "web:alice", step.body); code != 200 {
 			t.Fatalf("Labs change: %d %s", code, body)
 		}
 		next := f.snapshot(t)
-		if next.Revision <= first.Revision || next.OpenCode == nil || *next.OpenCode != step.on {
+		if v := field(next); next.Revision <= first.Revision || v == nil || *v != step.on {
 			t.Fatalf("snapshot: %+v", next)
 		}
 		first = next
@@ -1234,14 +1243,14 @@ func TestOpenCodeLabsFollowsTheOwner(t *testing.T) {
 			for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
 				code, body := r.h[1].do("GET", path, "web:"+user, "")
 				var values map[string]bool
-				if code != 200 || json.Unmarshal([]byte(body), &values) != nil || values["opencode"] != want {
+				if code != 200 || json.Unmarshal([]byte(body), &values) != nil || values[feature] != want {
 					t.Fatalf("%s %s: %d %s", user, path, code, body)
 				}
 			}
 		}
-		// Switch back to a normal default so this is a fresh OpenCode selection each time.
+		// Switch back to a normal default so this is a fresh selection each time.
 		r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"codex"}`)
-		code, body := r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"opencode"}`)
+		code, body := r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"`+feature+`"}`)
 		if step.on && code != 200 || !step.on && code != 422 {
 			t.Fatalf("default harness: %d %s", code, body)
 		}

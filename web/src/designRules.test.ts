@@ -15,6 +15,57 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('marks the last seen boundary with a neutral hairline and a caption', () => {
+    const marker = sources['./session/LastSeen.tsx']
+    expect(marker).toContain('role="separator" aria-label="Last seen"')
+    expect(marker).toContain('text-xs text-muted-foreground')
+    expect(marker.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
+    expect(marker).not.toContain('accent')
+  })
+
+  it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))
+    expect(navigation.indexOf('<CurrentSessions rows={active}')).toBeLessThan(navigation.indexOf('<SidebarDisclosure title="Agents"'))
+    expect(navigation.indexOf('<SidebarDisclosure title="Agents"')).toBeLessThan(navigation.indexOf('<CurrentSessions rows={idle}'))
+    expect(navigation.indexOf('<SidebarDestination title="Agents"')).toBeLessThan(navigation.indexOf('aria-label="Favorite agents"'))
+    expect(navigation).not.toContain('title="All agents"')
+    expect(navigation).toContain('max-w-52 flex-wrap justify-center')
+    expect(navigation).toContain('toggle={toggleAgents} divider')
+    expect(navigation).toContain('controls="sidebar-idle-agents"')
+    expect(navigation).toContain('sidebarAgentGroups(rows)')
+    const disclosure = sources['./components/SidebarDisclosure.tsx']
+    expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
+    expect(disclosure).toContain('<ChevronDown aria-hidden="true"')
+    expect(disclosure).toContain("!folded && 'rotate-180'")
+    expect(disclosure).not.toContain('ChevronRight')
+    expect(navigation).toContain('<SidebarDisclosure title="Terminals"')
+    expect(navigation).toContain('if (!machines.size) return null')
+  })
+
+  it('keeps the sidebar footer icon-only, with shared targets and tooltips', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    const footer = navigation.slice(navigation.indexOf('export function SidebarFooter'), navigation.indexOf('export function AppLayout'))
+    expect(footer).toContain('aria-label="Utilities"')
+    const utilities = footer.slice(footer.indexOf('{!rail && <>'), footer.indexOf('</>}'))
+    for (const control of ['<SidebarUsage />', 'name="Triggers"', '<MachinesLink', 'name="Preferences"']) {
+      expect(utilities).toContain(control)
+    }
+    expect(footer).toContain('<SidebarControl label={collapseLabel}')
+    expect(sources['./components/SidebarControl.tsx']).toContain('size-11')
+    expect(sources['./components/SidebarControl.tsx']).toContain('<Tooltip.Trigger asChild>')
+    expect(sources['./components/SidebarUsage.tsx']).not.toMatch(/SidebarDisclosure|usage-wheel|usage-pair|sidebar-heading/)
+  })
+
+  it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
+    const controls = sources['./session/controls.tsx']
+    expect(controls).toContain('if (agent || wake)')
+    expect(controls).toContain('data-outpost-wake={wake ? true : undefined}')
+    expect(controls).toContain('<Clock3 aria-hidden="true" className="size-4 shrink-0" />')
+    expect(controls).toContain("wake ? 'Outpost'")
+    expect(controls).toContain('<span className="shrink-0">Wake</span>')
+  })
+
   it('names the compact machine update action and confirms the restart', () => {
     const software = sources['./machine/Software.tsx']
     expect(software).toContain('aria-label="Update Outpost"')

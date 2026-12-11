@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
@@ -17,7 +17,7 @@ import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
-import { useAwaitingSignIn } from '../auth'
+import { accountSubject, useAwaitingSignIn } from '../auth'
 import { removeSessionWorktree, sessionWorktree } from '../outpost/sessionCleanup'
 import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
@@ -46,6 +46,10 @@ import { cn, DESKTOP, tilde, useMedia } from '../lib'
 import { savePreferences, usePreferences } from '../preferences'
 import { useHost } from './useHost'
 import { childRoute, offeredRoute, relayStatus } from '../session/subagentRoute'
+import { requestTarget } from '../session/requestTarget'
+import { RequestLocation } from '../session/requestVisibility'
+import { readingKey } from '../session/readingPosition'
+import { useConversationReading } from '../session/useConversationReading'
 
 export const SESSION_STATUS: Record<SessionStatus, { tone: Tone; label: string }> = {
   idle: { tone: 'muted', label: 'Idle' },
@@ -109,6 +113,9 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
 function SessionPage() {
   const mobileMenu = useContext(MobileMenuContext)
   const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
+  const location = useLocation()
+  const [search, setSearch] = useSearchParams()
+  const linkedRequest = search.get('request') || undefined
   const composer = composerOf(hostId + '\n' + sessionId)
   const host = useHost(hostId)
   const signingIn = useAwaitingSignIn()
@@ -199,7 +206,6 @@ function SessionPage() {
       cache.clear()
     }
   }, [])
-  const [away, setAway] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [boxWidth, setBoxWidth] = useState(320)
   useLayoutEffect(() => {
@@ -297,11 +303,17 @@ function SessionPage() {
   // The card that asked waits on this: refused or lost, it offers the choice again.
   const onAnswer = useCallback(
     (requestId: string, a: Answer) =>
-      command(hostId, 'request.answer', sessionId, { requestId, ...a }).catch((e) => {
+      command(hostId, 'request.answer', sessionId, { requestId, ...a }).then(() => {
+        if (linkedRequest === requestId) setSearch(params => {
+          const next = new URLSearchParams(params)
+          next.delete('request')
+          return next
+        }, { replace: true })
+      }).catch((e) => {
         toast.error(refusal(e))
         throw e
       }),
-    [hostId, sessionId],
+    [hostId, sessionId, linkedRequest, setSearch],
   )
   // What the session is waiting on, oldest first. The oldest is held above the composer, for a
   // browser that may answer it; where it was asked it is only marked.
@@ -314,7 +326,10 @@ function SessionPage() {
     },
     [snap.requests, snap.items],
   )
-  const pinnedRequest = canSteer ? waitingOn[0] : undefined
+  const target = requestTarget(linkedRequest ? snap.requests.get(linkedRequest) : undefined, items)
+  const pinnedRequest = canSteer ? (linkedRequest
+    ? (target.kind === 'parent' || (target.kind === 'missing' && !snap.hasMore) ? snap.requests.get(linkedRequest) : undefined)
+    : waitingOn[0]) : undefined
   // How a sub-agent's own steps are drawn when it is opened in a panel of its own.
   const agentCtx = useMemo<Ctx>(
     () => ({
@@ -327,63 +342,20 @@ function SessionPage() {
       pinned: pinnedRequest?.id,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snap.items, snap.requests, canSteer, pinnedRequest?.id],
+    [snap.items, snap.requests, canSteer, pinnedRequest?.id, onAnswer],
   )
 
-  // The conversation is the only thing that scrolls. It stays at the newest message while that
-  // grows, unless the person has scrolled up to read.
-  const pane = useRef<HTMLDivElement>(null)
+  const older = useCallback(() => view.older(), [view])
+  const { pane, away, restoring, toLatest, lastSeen } = useConversationReading(readingKey(accountSubject(), hostId, sessionId), snap, older)
   const top = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  const lastScrollTop = useRef(0)
-  const syncScrollPosition = useCallback((el: HTMLDivElement) => {
-    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop
-    // A reply can grow between our seek and its scroll event. Only an upward move
-    // away from the latest message means the reader has left it.
-    if (remaining < 80) pinned.current = true
-    else if (el.scrollTop < lastScrollTop.current) pinned.current = false
-    lastScrollTop.current = el.scrollTop
-    // scrollTop can be fractional even though scrollHeight and clientHeight are whole numbers.
-    setAway(remaining > 1)
-  }, [])
-  const toLatest = () => {
-    const el = pane.current
-    if (!el) return
-    pinned.current = true
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }
-  // Reading an older page adds height above: keep what the person was looking at in place.
-  const before = useRef<{ height: number; first?: string }>({ height: 0 })
-  useLayoutEffect(() => {
-    const el = pane.current
-    if (!el) return
-    const first = items[0]?.id
-    if (pinned.current) el.scrollTop = el.scrollHeight
-    else if (before.current.first && first !== before.current.first) el.scrollTop += el.scrollHeight - before.current.height
-    before.current = { height: el.scrollHeight, first }
-    syncScrollPosition(el)
-  }, [snap, syncScrollPosition])
-  // Content that changes height after render (an opened step, the keyboard) keeps the pin too.
-  useEffect(() => {
-    const el = pane.current
-    const inner = el?.firstElementChild
-    if (!el || !inner) return
-    const ro = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight
-      syncScrollPosition(el)
-    })
-    ro.observe(inner)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [syncScrollPosition])
   // Older items are read when the top of the list comes into view.
   useEffect(() => {
     const el = top.current
-    if (!el || !snap.hasMore) return
+    if (!el || !snap.hasMore || restoring) return
     const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void view.older(), { root: pane.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [view, snap.hasMore, items.length])
+  }, [view, snap.hasMore, items.length, restoring])
 
   // A session still setting up its worktree reports 'starting', but has no turn to stop or steer yet.
   const working = !session?.preparation && (session?.status === 'running' || session?.status === 'starting')
@@ -406,15 +378,21 @@ function SessionPage() {
   // they are still there to send again, and sending the same again reuses the same ids.
   const submit = async () => {
     if (!canSend) return
-    pinned.current = true
+    toLatest()
     const text = draft.trim()
     const images = sendable.map((a) => a.path!)
     const key = JSON.stringify([text, images])
     const ids = composer.sending?.key === key ? composer.sending : { key, id: crypto.randomUUID(), messageId: 'msg_' + crypto.randomUUID() }
     composer.sending = ids
     setSending(true)
+    const answeringMessage = linkedRequest && snap.requests.get(linkedRequest)?.answer === 'message'
     try {
       await command(hostId, 'turn.send', sessionId, { messageId: ids.messageId, text, images, delivery: queueing ? 'queue' : 'steer' }, ids.id)
+      if (answeringMessage) setSearch(params => {
+        const next = new URLSearchParams(params)
+        next.delete('request')
+        return next
+      }, { replace: true })
       if (composer.sending === ids) composer.sending = undefined
       // Cleared even if this page has gone: the next visit must not offer it again.
       if (composer.draft.trim() === text) composer.draft = ''
@@ -428,7 +406,7 @@ function SessionPage() {
   }
   // Both agents take /compact as a turn of its own: the conversation so far, summarised.
   const compact = async () => {
-    pinned.current = true
+    toLatest()
     try {
       await command(hostId, 'turn.send', sessionId, { messageId: 'msg_' + crypto.randomUUID(), text: '/compact', images: [], delivery: 'queue' })
     } catch (e) {
@@ -470,8 +448,41 @@ function SessionPage() {
   }
   const closeChild = () => {
     setSelected(null)
+    if (linkedRequest) setSearch(params => {
+      const next = new URLSearchParams(params)
+      next.delete('request')
+      return next
+    }, { replace: true })
     selected?.back?.()
   }
+  // A tap is consumed once. Streaming, closing the panel or answering elsewhere must not
+  // steal navigation. Read older pages until the request's own card and nearest agent exist.
+  const visit = location.key + '\n' + (linkedRequest ?? '')
+  const focus = useRef({ visit, done: false, pages: new Set<string>() })
+  useEffect(() => {
+    // Reset only for a committed navigation. A render during an answer can race the
+    // previous visit's effect, which must keep its already-consumed target.
+    if (focus.current.visit !== visit) focus.current = { visit, done: false, pages: new Set() }
+    if (!linkedRequest || snap.phase !== 'live' || focus.current.done) return
+    if (target.kind === 'missing' && snap.hasMore) {
+      const cursor = items[0]?.id
+      if (snap.loadingOlder || !conn) return
+      if (cursor && !focus.current.pages.has(cursor)) {
+        focus.current.pages.add(cursor)
+        void view.older()
+        return
+      }
+      toast.error('Couldn’t load the request’s conversation. Open it again to retry.')
+    } else if (target.kind === 'child') {
+      setSelected({ item: target.item, steps: [] })
+      // Remember the tab even while the layout is still measuring its available width.
+      side.show('agents')
+    } else {
+      setSelected(null)
+      if (target.kind === 'ended') toast('This request is no longer waiting.')
+    }
+    focus.current.done = true
+  }, [visit, linkedRequest, snap, target, items, conn, view, desktop, side])
   const childControls = !!machine?.capabilities?.includes('session.subagent.control')
   const childRoutes = !!machine?.capabilities?.includes('session.subagent.route')
   let child: React.ReactNode = null
@@ -509,6 +520,8 @@ function SessionPage() {
         sessionId={sessionId}
         nativeId={machine?.capabilities?.includes('claude.sessions.agentHistory') ? session?.nativeId : undefined}
         requests={snap.requests}
+        focusRequest={linkedRequest}
+        focusVisit={location.key}
         older={snap.hasMore ? () => void view.older() : undefined}
         route={offered}
         unavailable={session?.archivedAt ? 'Reopen this session to message its agents' : undefined}
@@ -524,6 +537,7 @@ function SessionPage() {
     )
   }
   return (
+    <RequestLocation.Provider value={hostId + '\n' + sessionId}>
     <SessionSenders rows={activity.rows}>
     <AgentNavigation.Provider value={{open:openChild,childControls,selected:selected?.item.id,linked:work.linked,harness:session?.harness,stop:canSteer ? stopChild : undefined}}>
     <div className="flex min-h-0 flex-1">
@@ -639,7 +653,7 @@ function SessionPage() {
       </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={pane} role="region" aria-label="Conversation" onScroll={(e) => syncScrollPosition(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+      <div ref={pane} role="region" aria-label="Conversation" tabIndex={0} aria-busy={restoring} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]">
         {/* Room under the last message for the controls that float over the bottom edge. */}
         <div className={cn(WIDTH, 'space-y-3 pb-12 pt-4')}>
           {/* While it is being retried the toast says so; this is for what trying again cannot fix. */}
@@ -677,7 +691,7 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
@@ -924,5 +938,6 @@ function SessionPage() {
     </div>
     </AgentNavigation.Provider>
     </SessionSenders>
+    </RequestLocation.Provider>
   )
 }

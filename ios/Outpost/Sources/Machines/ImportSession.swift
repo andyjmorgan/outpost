@@ -20,7 +20,7 @@ final class ImportSessionModel {
     }
 
     /// OpenCode has no importer yet.
-    static let importers: [Harness] = [.claude, .codex, .gemini, .grok]
+    static let importers: [Harness] = [.claude, .codex, .gemini, .grok, .pi]
     static let searchDelay: Duration = .milliseconds(300)
 
     let machine: String
@@ -44,7 +44,7 @@ final class ImportSessionModel {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private(set) var attempt: Attempt?
 
-    init(machine: String, host: HostHelloParams?, grok: Bool, backend: Backend, delay: Duration = searchDelay) {
+    init(machine: String, host: HostHelloParams?, grok: Bool, pi: Bool, backend: Backend, delay: Duration = searchDelay) {
         self.machine = machine
         home = host?.home
         self.backend = backend
@@ -54,6 +54,8 @@ final class ImportSessionModel {
         tools[.codex] = host?.codex
         if let t = host?.antigravity, !(t.permissionModes ?? []).isEmpty { tools[.gemini] = t }
         if grok, let t = host?.grok, !(t.permissionModes ?? []).isEmpty { tools[.grok] = t }
+        // Pi needs its Labs switch and a CLI the machine can drive (one that offers modes).
+        if pi, let t = host?.pi, !(t.permissionModes ?? []).isEmpty { tools[.pi] = t }
         self.tools = tools
         choices = Self.importers.filter { tools[$0] != nil }
     }

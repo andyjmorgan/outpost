@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"os"
 	"strings"
@@ -14,43 +15,56 @@ import (
 // lifecycle assertions always run against the in-memory implementation.
 func TestPushStore(t *testing.T) {
 	t.Run("memory", func(t *testing.T) { checkPushStore(t, &MemoryStore{}) })
-	t.Run("postgres", func(t *testing.T) {
-		dsn := os.Getenv("OUTPOST_TEST_DATABASE_URL")
-		if dsn == "" {
-			t.Skip("set OUTPOST_TEST_DATABASE_URL to test PostgreSQL")
-		}
-		ctx := t.Context()
-		pool, err := pgxpool.New(ctx, dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer pool.Close()
-		name := "push_test_" + strings.ToLower(rand.Text())
-		if _, err := pool.Exec(ctx, "CREATE SCHEMA "+name); err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if _, err := pool.Exec(ctx, "DROP SCHEMA "+name+" CASCADE"); err != nil {
-				t.Error(err)
+	for _, sealing := range []bool{false, true} {
+		t.Run(map[bool]string{false: "postgres", true: "postgres sealed"}[sealing], func(t *testing.T) {
+			store := isolatedPushStore(t)
+			if sealing {
+				store.sealer = testSealer(t)
+				store.sealing.Store(true)
 			}
-		}()
-		cfg, err := pgxpool.ParseConfig(dsn)
-		if err != nil {
-			t.Fatal(err)
+			checkPushStore(t, store)
+		})
+	}
+}
+
+// isolatedPushStore is a store on a private schema holding the server's tables.
+func isolatedPushStore(t *testing.T) *PostgresStore {
+	t.Helper()
+	dsn := os.Getenv("OUTPOST_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set OUTPOST_TEST_DATABASE_URL to test PostgreSQL")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	name := "push_test_" + strings.ToLower(rand.Text())
+	if _, err := pool.Exec(ctx, "CREATE SCHEMA "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), "DROP SCHEMA "+name+" CASCADE"); err != nil {
+			t.Error(err)
 		}
-		cfg.ConnConfig.RuntimeParams["search_path"] = name
-		isolated, err := pgxpool.NewWithConfig(ctx, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer isolated.Close()
-		for range 2 {
-			if _, err := isolated.Exec(ctx, schema); err != nil {
-				t.Fatal(err)
-			}
-		}
-		checkPushStore(t, &PostgresStore{pool: isolated})
 	})
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = name
+	isolated, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(isolated.Close)
+	for range 2 {
+		if _, err := isolated.Exec(ctx, schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &PostgresStore{pool: isolated}
 }
 
 func checkPushStore(t *testing.T, store pushStore) {

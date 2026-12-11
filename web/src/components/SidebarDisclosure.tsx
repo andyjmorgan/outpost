@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '../lib'
 
 /** Remember each sidebar choice independently, including the desktop icon rail. */
-export function useSidebarCollapsed(key: string) {
+export function useSidebarCollapsed(key: string, defaultCollapsed = false) {
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(key) === '1'
+      const saved = localStorage.getItem(key)
+      return saved === null ? defaultCollapsed : saved === '1'
     } catch {
-      return false
+      return defaultCollapsed
     }
   })
   const toggle = () => {
@@ -22,16 +23,18 @@ export function useSidebarCollapsed(key: string) {
   return [collapsed, toggle] as const
 }
 
-export function SidebarDisclosure({ title, folded, toggle, showTitle = false }: {
-  title: string; folded: boolean; toggle: () => void; showTitle?: boolean
+export function SidebarDisclosure({ title, folded, toggle, showTitle = false, label, controls, divider = false }: {
+  title: string; folded: boolean; toggle: () => void; showTitle?: boolean; label?: string; controls?: string; divider?: boolean
 }) {
-  const label = `${folded ? 'Show' : 'Hide'} ${title}`
+  const action = label ?? `${folded ? 'Show' : 'Hide'} ${title}`
   return (
-    <button type="button" aria-label={label} aria-expanded={!folded} title={label} onClick={toggle}
+    <button type="button" aria-label={action} aria-expanded={!folded} aria-controls={controls} title={action} onClick={toggle}
       className={cn('flex min-h-7 min-w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-elevated hover:text-foreground max-md:min-h-11 max-md:min-w-11',
-        showTitle && 'sidebar-heading w-full justify-between px-2')}>
+        showTitle && 'sidebar-heading w-full justify-between px-2', divider && 'w-full gap-1')}>
       {showTitle && title}
-      <ChevronRight aria-hidden="true" className={cn('size-3', !folded && 'rotate-90')} />
+      {divider && <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-border" />}
+      <ChevronDown aria-hidden="true" className={cn('size-3 shrink-0', !folded && 'rotate-180')} />
+      {divider && <span aria-hidden="true" className="h-px min-w-0 flex-1 bg-border" />}
     </button>
   )
 }

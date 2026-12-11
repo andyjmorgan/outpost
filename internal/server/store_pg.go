@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +18,10 @@ type PostgresStore struct {
 	pool *pgxpool.Pool
 	// sealer encrypts the secrets the store keeps (UseSealer). Nil stores them as they are.
 	sealer *Sealer
+	// sealing is set while every live process can read sealed values (seal_store.go), and
+	// swept once the rows stored before have been sealed.
+	sealing, swept atomic.Bool
+	warnOpen       sync.Once
 }
 
 const schema = `
@@ -98,6 +104,9 @@ CREATE TABLE IF NOT EXISTS directory (
 	owner    text PRIMARY KEY,
 	revision bigint NOT NULL DEFAULT 0
 );
+-- A sealed token can't be compared in SQL: registrations find one by its keyed hash.
+ALTER TABLE push_installations ADD COLUMN IF NOT EXISTS token_hash bytea;
+CREATE INDEX IF NOT EXISTS push_installations_token_hash ON push_installations (topic, environment, token_hash);
 -- Retire the machine-access log and erase its history on upgrade.
 DROP TABLE IF EXISTS access_events;`
 
@@ -141,7 +150,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7411001)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema)
+		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema+groupsSchema)
 		return err
 	})
 	if err != nil {
@@ -165,6 +174,13 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 		if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1 AND owner = $2 FOR UPDATE`, d.ID, d.Owner).Scan(&oldName); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if oldName != nil {
+			*oldName = p.openShown(*oldName, deviceNameContext("name", d.Owner, d.ID))
+		}
+		name, err := p.sealNew(d.Name, deviceNameContext("name", d.Owner, d.ID))
+		if err != nil {
+			return err
+		}
 		if oldName == nil {
 			// A new machine for this account. Two enrolled in the same instant may both be
 			// counted before either is stored, so the bound can be passed by a few: it is there
@@ -181,7 +197,7 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 		tag, err := tx.Exec(ctx, `
 		INSERT INTO devices (id, owner, os, arch, agent_version, name) VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version, name = EXCLUDED.name
-		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, d.Name)
+		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, name)
 		if err != nil {
 			return err
 		}
@@ -204,25 +220,34 @@ func (p *PostgresStore) Get(ctx context.Context, id string) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.openDevice(&d)
 	return &d, nil
 }
 
 func (p *PostgresStore) List(ctx context.Context, owner string) ([]Device, error) {
-	return listDevices(ctx, p.pool, owner)
+	return p.listDevices(ctx, p.pool, owner)
 }
 
-func listDevices(ctx context.Context, q interface {
+func (p *PostgresStore) listDevices(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, owner string) ([]Device, error) {
 	rows, err := q.Query(ctx, `SELECT `+deviceColumns()+` FROM devices WHERE owner = $1 ORDER BY enrolled_at`, owner)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) { return scanDevice(row) })
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Device, error) {
+		d, err := scanDevice(row)
+		p.openDevice(&d)
+		return d, err
+	})
 }
 
 func (p *PostgresStore) Rename(ctx context.Context, owner, id, name string) (bool, error) {
-	return p.changeAndBump(ctx, owner, `UPDATE devices SET display_name = $3 WHERE id = $1 AND owner = $2`, id, owner, name)
+	stored, err := p.sealNew(name, deviceNameContext("display_name", owner, id))
+	if err != nil {
+		return false, err
+	}
+	return p.changeAndBump(ctx, owner, `UPDATE devices SET display_name = $3 WHERE id = $1 AND owner = $2`, id, owner, stored)
 }
 
 func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, error) {
@@ -233,6 +258,9 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 			return err
 		}
 		found = true
+		if _, err := tx.Exec(ctx, `DELETE FROM group_members WHERE owner = $1 AND host_id = $2`, owner, id); err != nil {
+			return err
+		}
 		if err := bumpRevision(ctx, tx, owner); err != nil {
 			return err
 		}
@@ -279,7 +307,7 @@ func (p *PostgresStore) Directory(ctx context.Context, owner string) (rev int64,
 		if err := tx.QueryRow(ctx, `SELECT revision FROM directory WHERE owner = $1`, owner).Scan(&rev); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		devices, err = listDevices(ctx, tx, owner)
+		devices, err = p.listDevices(ctx, tx, owner)
 		return err
 	})
 	return rev, devices, err
