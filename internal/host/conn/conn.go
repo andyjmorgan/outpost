@@ -244,7 +244,17 @@ func (c *Client) NotifyOperator(ctx context.Context, p wire.HostNotifyOperatorPa
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	// The sender goes only to a relay that asked for it: one from before the switch refuses
+	// the fields, and an owner who has not turned it on keeps the agent's name off the relay.
+	if !s.agentIdentity.Load() {
+		p.AgentName, p.AgentIconURL = nil, nil
+	}
 	resp, err := s.call(ctx, wire.MethodHostNotifyOperator, p)
+	// Should a relay refuse the sender anyway, the alert matters more than who it is from.
+	if p.AgentName != nil && resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeBadParams {
+		p.AgentName, p.AgentIconURL = nil, nil
+		resp, err = s.call(ctx, wire.MethodHostNotifyOperator, p)
+	}
 	// A relay from before kinds refuses the field. It alerts the phone every time, which is
 	// the most a kind could ask for.
 	if p.Kind != nil && resp != nil && resp.Error != nil && resp.Error.Code == wire.CodeBadParams {
@@ -571,9 +581,12 @@ type session struct {
 
 	// primary is set once this is the socket the agent works on (Client.promote). A second
 	// socket opened for a move is not, until it takes over.
-	primary   atomic.Bool
-	activated sync.Once
-	released  sync.Once
+	primary atomic.Bool
+	// agentIdentity: the relay's last pong asked for the sender on operator alerts
+	// (pushAgentIdentity). Until a pong says so, the agent's name and icon stay here.
+	agentIdentity atomic.Bool
+	activated     sync.Once
+	released      sync.Once
 	// done is closed when the read loop has ended, with err.
 	done chan struct{}
 	// taken is closed when this socket, opened as a second one, took over while the first was
@@ -832,11 +845,16 @@ func (s *session) pingLoop() {
 			ctx, cancel := context.WithTimeout(s.ctx, s.c.cfg.PingEvery)
 			defer cancel()
 			resp, err := s.call(ctx, wire.MethodHostPing, wire.HostPingParams{At: now()})
-			if s.c.cfg.WatchLifecycle == nil || err != nil {
+			if err != nil {
 				return
 			}
 			var pong wire.HostPingResult
-			enabled := json.Unmarshal(resp.Result, &pong) == nil && wire.Val(pong.PushEnabled, false)
+			parsed := json.Unmarshal(resp.Result, &pong) == nil
+			s.agentIdentity.Store(parsed && wire.Val(pong.PushAgentIdentity, false))
+			if s.c.cfg.WatchLifecycle == nil {
+				return
+			}
+			enabled := parsed && wire.Val(pong.PushEnabled, false)
 			if enabled && stopWatching == nil {
 				var watchCtx context.Context
 				watchCtx, stopWatching = context.WithCancel(s.ctx)

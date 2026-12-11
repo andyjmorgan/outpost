@@ -777,6 +777,13 @@ func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(con
 		if p.Message == nil && p.Reason == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
 		}
+		// Who it is from, for the phone's title and picture. The relay is sent it only when it
+		// asked (conn.Client.NotifyOperator); the app's own clients know the session already.
+		if p.SessionID != nil && a.Sessions2 != nil {
+			if name, icon := a.Sessions2.PushSender(ctx, *p.SessionID); name != "" {
+				p.AgentName, p.AgentIconURL = &name, wire.Opt(icon)
+			}
+		}
 		kind := wire.NoticeKindSteer
 		if p.Kind != nil {
 			kind = *p.Kind

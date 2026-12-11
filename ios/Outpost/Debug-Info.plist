@@ -17,6 +17,10 @@
 	<string>Take a photo to attach to a message.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save an image from a session to your photos.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INSendMessageIntent</string>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>IBMPlexSans-Regular.ttf</string>

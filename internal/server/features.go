@@ -62,6 +62,12 @@ const FeatureGrok = "grok"
 // FeatureOpenCode offers OpenCode in clients and MCP when the machine has a compatible CLI.
 const FeatureOpenCode = "opencode"
 
+// FeatureAgentPushIdentity puts the sender on a phone alert from notify_operator: the named
+// agent's name as the title and its icon as the picture (or the harness's name and a generic
+// picture for any other session). The relay asks a machine for the name and icon only while
+// the owner has it on (host.ping pushAgentIdentity), and adds them to the push only then.
+const FeatureAgentPushIdentity = "agent_push_identity"
+
 // FeatureDef describes a switch beyond on and off.
 type FeatureDef struct {
 	// PerUser lets each person opt in or out in Preferences.
@@ -87,6 +93,8 @@ var featureDefs = map[string]FeatureDef{
 		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
 	"session_import": {PerUser: true, Label: "Import sessions",
 		Description: "Pick up conversations started outside Outpost."},
+	FeatureAgentPushIdentity: {PerUser: true, Label: "Agent icons in notifications",
+		Description: "Show who sent an agent's notification, with its name and icon, on iPhone. The agent's name passes through Outpost and Apple, and your phone fetches the icon."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

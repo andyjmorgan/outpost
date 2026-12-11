@@ -94,6 +94,9 @@ type pushAlert struct {
 	hostID    string
 	sessionID *string
 	requestID *string
+	// Who sent an operator alert, when the owner wants it shown (FeatureAgentPushIdentity).
+	agentName string
+	agentIcon string
 }
 
 // send reports whether Apple permanently rejected this registration. Never return
@@ -103,20 +106,7 @@ func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (i
 	if r.Environment == "sandbox" {
 		host = "api.sandbox.push.apple.com"
 	}
-	var text any = alert.text
-	if alert.reason != "" {
-		text = map[string]string{"loc-key": "notice." + string(alert.reason)}
-	}
-	payload := struct {
-		APS       map[string]any    `json:"aps"`
-		HostID    string            `json:"hostId,omitempty"`
-		SessionID *string           `json:"sessionId,omitempty"`
-		RequestID *string           `json:"requestId,omitempty"`
-		Attention wire.Attention    `json:"attention,omitempty"`
-		Reason    wire.NoticeReason `json:"reason,omitempty"`
-	}{APS: map[string]any{"alert": text, "sound": "default"}, HostID: alert.hostID,
-		SessionID: alert.sessionID, RequestID: alert.requestID, Attention: alert.attention, Reason: alert.reason}
-	body, err := json.Marshal(payload)
+	body, err := apnsPayload(alert)
 	if err != nil {
 		return false, err
 	}
@@ -155,4 +145,44 @@ func (a *APNS) send(ctx context.Context, r pushRegistration, alert pushAlert) (i
 	default:
 		return false, fmt.Errorf("APNs returned HTTP %d", resp.StatusCode)
 	}
+}
+
+// pushAgent is the sender a phone's notification service extension draws: the name, and the
+// icon to fetch when there is one. Without an icon it draws a generic picture.
+type pushAgent struct {
+	Name    string `json:"name"`
+	IconURL string `json:"iconUrl,omitempty"`
+}
+
+// apnsPayload is the JSON Apple delivers. With a sender (agentName, only ever on an alert
+// about a session) the alert gets a title, mutable-content so the app's extension can add the
+// picture, and a thread per session, which for a named agent is the agent. Without one it is
+// exactly what it always was.
+func apnsPayload(alert pushAlert) ([]byte, error) {
+	var text any = alert.text
+	if alert.reason != "" {
+		text = map[string]string{"loc-key": "notice." + string(alert.reason)}
+	}
+	aps := map[string]any{"alert": text, "sound": "default"}
+	var agent *pushAgent
+	if alert.agentName != "" && alert.sessionID != nil {
+		withTitle := map[string]string{"title": alert.agentName}
+		if alert.reason != "" {
+			withTitle["loc-key"] = "notice." + string(alert.reason)
+		} else {
+			withTitle["body"] = alert.text
+		}
+		aps["alert"], aps["mutable-content"], aps["thread-id"] = withTitle, 1, *alert.sessionID
+		agent = &pushAgent{Name: alert.agentName, IconURL: alert.agentIcon}
+	}
+	return json.Marshal(struct {
+		APS       map[string]any    `json:"aps"`
+		HostID    string            `json:"hostId,omitempty"`
+		SessionID *string           `json:"sessionId,omitempty"`
+		RequestID *string           `json:"requestId,omitempty"`
+		Attention wire.Attention    `json:"attention,omitempty"`
+		Reason    wire.NoticeReason `json:"reason,omitempty"`
+		Agent     *pushAgent        `json:"agent,omitempty"`
+	}{APS: aps, HostID: alert.hostID, SessionID: alert.sessionID, RequestID: alert.requestID,
+		Attention: alert.attention, Reason: alert.reason, Agent: agent})
 }
