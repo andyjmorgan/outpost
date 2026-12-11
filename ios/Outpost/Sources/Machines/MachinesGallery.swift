@@ -118,8 +118,8 @@ struct MachinesGallery: View {
         let tool = ToolVersion(version: "1.0", permissionModes: [.ask])
         let host = HostHelloParams(deviceId: "a", instanceId: "i", startedAt: "", hostname: "studio-mac", os: "darwin", arch: "arm64",
                                    user: "me", home: "/Users/me", agentVersion: "v0.1.80", protocol: 1, capabilities: ["sessions.importable"],
-                                   codex: tool, claude: tool, antigravity: tool, grok: tool)
-        let model = ImportSessionModel(machine: "studio-mac", host: host, grok: true, backend: .init(
+                                   codex: tool, claude: tool, antigravity: tool, grok: tool, pi: tool)
+        let model = ImportSessionModel(machine: "studio-mac", host: host, grok: true, pi: true, backend: .init(
             list: { _ in
                 try await Task.sleep(for: .milliseconds(400))
                 return SessionsImportableResult(sessions: sessions, live: sessions.isEmpty ? 0 : 2)

@@ -5,7 +5,8 @@ extension Outpost loads, as Pi does, before each recorded tool runs.
 A prompt's first word picks the recording (text, bash, edit, write, mcp, dialogs, fail, code;
 anything else is text). /hello is a command an extension handles, and /ask one that asks a
 question first. compact summarises once there has been a prompt. Steer, clear_queue and abort
-act on the replay. Environment: FAKE_PI_VERSION_FILE (version, written by `pi update`),
+act on the replay. Its own conversations are <agent dir>/sessions/<id>.json; --session also
+finds one the real CLI wrote, by id or by file. Environment: FAKE_PI_VERSION_FILE (version, written by `pi update`),
 FAKE_PI_LOG (arguments and commands received, a line each), FAKE_PI_NO_MODEL (no model
 signed in).
 """
@@ -67,6 +68,15 @@ store = Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi" / "age
 
 
 def stored(sid):
+    # A conversation the real CLI wrote (an imported one), named by its file or its id: its
+    # messages are counted.
+    for f in [Path(sid)] if sid.endswith(".jsonl") else store.glob("*/*_" + sid + ".jsonl"):
+        if not f.is_file():
+            continue
+        entries = [json.loads(l) for l in f.read_text().splitlines() if l]
+        if entries and entries[0].get("type") == "session" and (sid.endswith(".jsonl") or entries[0].get("id") == sid):
+            return {"id": entries[0]["id"],
+                    "messages": sum(1 for e in entries if e.get("type") == "message" and e["message"]["role"] in ("user", "assistant"))}
     p = store / (sid + ".json")
     return json.loads(p.read_text()) if p.exists() else None
 
@@ -77,7 +87,7 @@ if "--session" in opts:
     if s is None:
         print(f"No session found matching '{opts['--session']}'", file=sys.stderr)
         sys.exit(1)
-    sid, history = opts["--session"], s["messages"]
+    sid, history = s.get("id", opts["--session"]), s["messages"]
 elif "--session-id" in opts:
     sid = opts["--session-id"]
     s = stored(sid)

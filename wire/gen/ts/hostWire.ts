@@ -883,7 +883,7 @@ export interface FolderUse {
 
 export interface SessionsImportableParams {
     /**
-     * claude, codex, antigravity or grok. Required: one harness is listed at a time.
+     * claude, codex, antigravity, grok or pi. Required: one harness is listed at a time.
      */
     harness: string;
     /**

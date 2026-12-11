@@ -131,7 +131,7 @@ struct MachineDetail: View {
         }
         .sheet(isPresented: $importing) {
             let manager = app.transport.manager, hostId = model.hostId, prefs = app.preferences
-            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, backend: .init(
+            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, pi: app.transport.piOn, backend: .init(
                 list: { try await manager.connect(hostId).call(HostMethods.sessionsImportable, $0) },
                 send: { _ = try await manager.connect(hostId).call(HostMethods.command, $0) },
                 defaultMode: {

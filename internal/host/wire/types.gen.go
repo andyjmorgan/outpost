@@ -680,7 +680,7 @@ type FolderUse struct {
 }
 
 type SessionsImportableParams struct {
-	// claude, codex, antigravity or grok. Required: one harness is listed at a time.
+	// claude, codex, antigravity, grok or pi. Required: one harness is listed at a time.
 	Harness string `json:"harness"`
 	// Most sessions to return; 0 or absent for 100, at most 500.
 	Limit *int64 `json:"limit,omitempty"`
