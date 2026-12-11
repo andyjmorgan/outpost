@@ -15,7 +15,7 @@ final class PiTests: XCTestCase {
         let item = try XCTUnwrap(items.first { $0.kind == .pi })
         XCTAssertEqual(item.tool, "pi")
         XCTAssertEqual(item.name, "Pi")
-        XCTAssertEqual(item.latest, "0.72.1")
+        XCTAssertEqual(item.latest, "1.9.2")
         for scheme in [ColorScheme.light, .dark] {
             let view = ThemedRoot {
                 SoftwareList(items: items, busy: nil, canUpdate: true) { _ in }

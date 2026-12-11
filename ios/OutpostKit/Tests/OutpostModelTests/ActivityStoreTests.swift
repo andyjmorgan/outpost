@@ -129,7 +129,7 @@ struct ActivityStoreTests {
 
     @Test func piModesFollowMachineInventory() async {
         let installed = FakeMachine(hostId: "a", sessions: [])
-        installed.pi = ToolVersion(version: "0.70.0", permissionModes: [.ask, .acceptEdits, .auto, .fullAccess])
+        installed.pi = ToolVersion(version: "1.9.1", permissionModes: [.ask, .acceptEdits, .auto, .fullAccess])
         let old = FakeMachine(hostId: "b", sessions: [])
         old.pi = ToolVersion(version: "")
         let store = ActivityStore(backend: FakeBackend([installed, old]))
