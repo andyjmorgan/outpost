@@ -86,7 +86,7 @@ The agent can include up to 200 characters. Without a message, the note says “
 
 Open **Notes**, the bell at the bottom of the sidebar, to find an agent’s message after its alert disappears. On a phone browser, open the navigation drawer first. Use an updated web console or desktop v0.1.552 or later.
 
-The list keeps the latest 40 notes received by this browser or desktop app, newest first. Selecting an entry removes it from the list and opens its conversation when available. Choose **Clear** to empty the list. Opening the conversation another way does not clear the entry.
+The list keeps the latest 40 notes received by this browser or desktop app, newest first. Selecting an entry removes it from the list and opens its conversation when available. Choose **Clear** to empty the list. Opening the conversation elsewhere does not clear it.
 
 Notes stay in this browser’s or desktop app’s local storage; they do not sync across devices. Clearing that storage removes them. If storage is unavailable, the list lasts only while the page stays open. This list is separate from notes shown in the conversation.
 
