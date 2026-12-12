@@ -279,6 +279,38 @@ export async function checkActivityGroups(browser, ok, shots) {
     await card.first().waitFor()
     assert.deepEqual(errors, [])
     ok('Activity shows sessions as cards from a tablet up, and as rows on a phone', true)
+
+    // A phone arranges from a toggle: grips on rows and headings that drag on first touch, no menus.
+    await page.setViewportSize({ width: 390, height: 844 })
+    const arrange = page.getByRole('button', { name: 'Arrange', exact: true })
+    await arrange.click()
+    assert.equal(await arrange.getAttribute('aria-pressed'), 'true')
+    await page.locator('main [data-touch-grip]').first().waitFor()
+    assert.equal(await page.locator('main [aria-label^="More for "]').count(), 0, 'no menus while arranging')
+    await shot('arrange')
+    // A touch on a grip drags at once; the browser is told not to scroll there.
+    assert.equal(await page.locator('main [data-touch-grip]').first().evaluate(el => getComputedStyle(el).touchAction), 'none')
+    const touchDrag = async (from, to) => {
+      const a = await from.boundingBox()
+      const b = await to.boundingBox()
+      const at = (x, y) => ({ pointerType: 'touch', pointerId: 7, isPrimary: true, button: 0, buttons: 1, bubbles: true, clientX: x, clientY: y })
+      await from.dispatchEvent('pointerdown', at(a.x + a.width / 2, a.y + a.height / 2))
+      for (const f of [0.3, 0.7, 1]) {
+        const [x, y] = [a.x + (b.x + 40 - a.x) * f, a.y + (b.y + b.height / 2 - a.y) * f]
+        await page.evaluate(e => window.dispatchEvent(new PointerEvent('pointermove', e)), at(x, y))
+      }
+      await page.evaluate(e => window.dispatchEvent(new PointerEvent('pointerup', { ...e, buttons: 0 })), at(b.x + 40, b.y + b.height / 2))
+    }
+    const homepage = page.locator('main [data-touch-grip]').locator('xpath=..').filter({ hasText: 'Update the homepage' }).locator('[data-touch-grip]')
+    await touchDrag(homepage, section('Docs').getByRole('button', { name: /^Docs / }))
+    await until(() => members.some(m => m.sessionId === 'b' && m.groupId === groups.find(x => x.name === 'Docs').id), 'a touch drag from a grip moves the row')
+    await arrange.click()
+    assert.equal(await page.locator('main [data-touch-grip]').count(), 0)
+    assert.ok(await page.locator('main [aria-label^="More for "]').count() > 0)
+    // Grouped by status there is nothing to arrange.
+    await page.setViewportSize({ width: 1280, height: 900 })
+    assert.deepEqual(errors, [])
+    ok('a phone arranges from a toggle, dragging a row by its grip on first touch', true)
   } catch (error) {
     if (errors.length) console.error('Activity groups browser errors:', errors)
     if (shots) await page.screenshot({ path: join(shots, `${browser.browserType().name()}-groups-failed.png`) }).catch(() => {})

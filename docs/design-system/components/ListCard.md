@@ -48,6 +48,15 @@ Groups on Activity are in the person's own order, the same on every device; a ne
 - The group's menu has Move up and Move down (Lucide `arrow-up`, `arrow-down`) after Rename…, each left out at its end of the list. That is the way on touch.
 - Complete all… in the same menu completes everything open in the group after a confirmation that says how many, names what is waiting on the person or working, and that each can be reopened. Its button is `primary`: nothing is lost.
 
+## Arranging on a phone
+
+Below 768px, grouped by the person's groups, Activity's header has Arrange (Lucide `grip-vertical`, icon only) to the left of Group. Source: `web/src/pages/ActivityGroupBy.tsx`.
+
+- Arrange is a toggle. Off, it is an outline button like its neighbours. On, it is inverted: a `foreground` fill and border with `background` text. This is the one filled button, kept for a toggle that changes what the page does.
+- While on, every row and group heading leads with a `grip-vertical` (16px, `muted-foreground`, a 28 by 44px target) and the row and heading menus are hidden. A drag starts the moment a grip is touched, with no hold, so iOS never offers to select text. The grips turn off text selection and the iOS callout.
+- Rows drop onto groups and headings reorder as on desktop: the same copy, fill and line.
+- Not shown when grouped by status.
+
 ## Cards on Activity
 
 Activity can show its sessions as cards instead of rows, from a Rows/Cards `Segmented` of two icons (Lucide `rows-3` and `layout-grid`) first among the header's actions, as tall as its buttons. Phones have no toggle and always show rows. It is the one place where things that aren't waiting on the person are cards. Source: `web/src/session/SessionCard.tsx`.
