@@ -5,6 +5,7 @@ import type { Session } from '../outpost/sessions'
 import { inAnHour, reminderLabel, tomorrowMorning } from './reminders'
 import type { SessionMark } from './sessionMarks'
 import type { Group } from './groups'
+import { DESKTOP, useMedia } from '../lib'
 
 const hint = 'ml-auto pl-3 font-mono text-[11px] text-faint-foreground'
 const NONE = ':none'
@@ -35,6 +36,7 @@ export function SessionRowMenu({ title, mark, complete, reminder, groups, onMark
   /** Left out, it cannot be marked complete or reopened just now. */
   onArchive?: () => void
 }) {
+  const desktop = useMedia(DESKTOP)
   const now = new Date()
   const hour = inAnHour(now)
   const morning = tomorrowMorning(now)
@@ -57,21 +59,21 @@ export function SessionRowMenu({ title, mark, complete, reminder, groups, onMark
         <DropdownMenuItem onSelect={() => onMark({ flagged: !mark.flagged })}>
           {mark.flagged ? <><FlagOff /> Remove flag</> : <><Flag /> Flag</>}
         </DropdownMenuItem>
-        {groups && (
+        {groups && (desktop ? (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger><Layers /> Move to group</DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-56">
-              <DropdownMenuRadioGroup value={groups.current ?? NONE} onValueChange={(id) => groups.onMove(id === NONE ? null : id)}>
-                {groups.list.map((g) => (
-                  <DropdownMenuRadioItem key={g.id} value={g.id}><span className="truncate">{g.name}</span></DropdownMenuRadioItem>
-                ))}
-                <DropdownMenuRadioItem value={NONE}>None</DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={groups.onNew}><Plus /> New group…</DropdownMenuItem>
+              <GroupItems groups={groups} />
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-        )}
+        ) : (
+          // A phone has no room beside the menu: the groups are listed in it, like Remind me.
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="pb-1 text-[11px] font-medium text-faint-foreground">Move to group</DropdownMenuLabel>
+            <GroupItems groups={groups} />
+          </>
+        ))}
         {onRemind && (
           <>
             <DropdownMenuSeparator />
@@ -124,5 +126,21 @@ export function ReminderMark({ reminder, withTime = false }: { reminder: NonNull
       <AlarmClock aria-label="Reminder" className="size-3" />
       <span className={withTime ? undefined : 'hidden @min-[700px]/activity:inline'}>{reminderLabel(at, new Date())}</span>
     </span>
+  )
+}
+
+/** Move to group's choices: the groups, None, then New group… under a hairline. */
+function GroupItems({ groups }: { groups: RowGroups }) {
+  return (
+    <>
+      <DropdownMenuRadioGroup value={groups.current ?? NONE} onValueChange={(id) => groups.onMove(id === NONE ? null : id)}>
+        {groups.list.map((g) => (
+          <DropdownMenuRadioItem key={g.id} value={g.id}><span className="truncate">{g.name}</span></DropdownMenuRadioItem>
+        ))}
+        <DropdownMenuRadioItem value={NONE}>None</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={groups.onNew}><Plus /> New group…</DropdownMenuItem>
+    </>
   )
 }
