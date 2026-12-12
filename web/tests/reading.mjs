@@ -180,6 +180,18 @@ export async function checkReading(browser, ok, shots) {
     const restoredOffset = await pane.evaluate((el, id) => el.querySelector(`[data-reading-id="${id}"]`).getBoundingClientRect().top - el.getBoundingClientRect().top, original.anchor.id)
     assert.ok(Math.abs(restoredOffset - original.anchor.offset) <= 1)
     ok('different conversations have independent positions and browser reloads retain the original conversation history', true)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const digest = 'cd60ac0@sha256:' + '0123456789abcdef'.repeat(4)
+    await page.evaluate(hash => {
+      window.readingFixture.update('m30', `<agent-message from="DevOps" machine="minigpu">\n${hash}\n</agent-message>`)
+      window.readingFixture.update('m27', `<outpost-notification>\nThis is a wake up call issued by outpost\n</outpost-notification>\n\n${hash}`)
+    }, digest)
+    for (const selector of ['[data-agent-message]', '[data-outpost-wake]']) {
+      const body = pane.locator(selector).getByText(digest, { exact: true })
+      assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1), selector)
+    }
+    ok('long digests wrap inside agent messages and wake reminders without scrolling the conversation sideways', await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     assert.deepEqual(errors, [])
   } catch (error) {
     console.error('Reading fixture:', errors, await page.evaluate(() => ({ focused: document.hasFocus(), visible: document.visibilityState, stored: window.readingFixture?.stored(), text: document.body.innerText.slice(0,200) })))
