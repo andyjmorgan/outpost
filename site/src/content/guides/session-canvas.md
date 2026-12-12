@@ -48,4 +48,6 @@ The new session inherits the conversation through that turn, the agent, its sett
 
 In an updated web console or desktop v0.1.559 or later, a fork also joins the original session’s [Activity group](/docs/web-console/#group-related-work) while **Groups on Activity** is enabled. If adding it fails, the fork still exists; move it into the group from Activity.
 
+Native iOS builds with [Activity groups](/docs/ios/#group-related-sessions-on-ios) also put forks in their source’s group. If the new session is ungrouped, use its **Move to group** action.
+
 Codex can fork from eligible completed turns. Claude Code, Grok and Pi offer their latest completed reply while the session is idle. Grok and Pi copy the whole conversation and cannot fork an earlier reply. The fork control requires steering access.

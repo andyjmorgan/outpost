@@ -93,7 +93,7 @@ Choose **Favorite** from an agent’s conversation menu. On the web, you can als
 
 In the updated web console and desktop app, all favorites appear under **Agents**, above Activity, in rows of three. Other working, waiting or failed agents stay visible below them. Use the chevron to show or hide idle agents. Opening an idle agent reveals it there; it does not make the agent active.
 
-Native iOS keeps up to three favorite shortcuts. Additional favorites remain in its Agents list.
+Supporting native iOS builds show every favorite in rows of three too. Older builds keep up to three sidebar shortcuts; additional favorites remain in **Agents**. See [native navigation](/docs/ios/#find-work-and-send-a-prompt).
 
 Favorites are stored on each agent’s home machine and sync to connected web, desktop and iOS clients through the encrypted channel. Changing a favorite requires admin access and a host that supports favorites. The full **Agents** directory continues to list every agent.
 

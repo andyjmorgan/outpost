@@ -58,17 +58,29 @@ In an updated web console or desktop v0.1.550 or later, turn on **Preferences �
 
 A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
 
+On an updated phone browser, the row menu lists the groups directly under **Move to group**. Select one there; a second menu does not open beside it.
+
 Sessions without a group appear first, followed by your groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
 
 With an updated web console or desktop v0.1.559 or later and supporting server, groups follow your account’s saved order. A new group goes first. An empty group stays where you put it and is folded by default. Drag a group heading with a mouse or pen to reorder it, or use **Move up** and **Move down** in its menu, including on touchscreens.
 
-While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**; dragging scrolls the page.
+While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**, or the phone controls below.
 
 The sidebar follows the same group order and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
 
 These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout change does not save, it may revert. Try again when connected. A failed group reorder or fold is undone too.
 
 Groups and memberships also follow your account. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+
+### Arrange groups on a phone
+
+In the updated web console on a phone, choose **Groups** on Activity, then tap **Arrange**, the grip icon beside the grouping control. It appears only in the grouped view at phone width.
+
+Drag a row by its grip onto another group, or onto the ungrouped sessions to remove it from its group. Drag a group heading’s grip to reorder groups. Drag from the grip without a long press.
+
+While **Arrange** is on, grips replace row and group menus. Tap it again to restore the menus. On a wider touchscreen, use **Move to group** and the group menu’s **Move up** or **Move down**.
+
+The native iPhone and iPad app uses different gestures. See [grouping work on iOS](/docs/ios/#group-related-sessions-on-ios).
 
 ### Finish work in a group
 

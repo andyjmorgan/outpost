@@ -91,6 +91,10 @@ Use the filter button in Activity to choose machines or GitHub repositories. Eac
 
 On iPad, the sidebar lists every open session while favorite agents and the Activity heading stay in place. The phone drawer shows the latest 10 sessions. **Machines** marks hosts that cannot reconnect; offline hosts wait quietly until they return.
 
+With the updated native sidebar, [favorite agents](/docs/agents/#keep-favorite-agents-close) appear first in rows of three, followed by working, waiting or failed agents. Use the idle divider to reveal the others. At a wide iPad window size, the sidebar stays visible; narrow windows use the drawer.
+
+At the bottom, **Usage** opens subscription limits and **Notes** opens recent agent messages. The **Settings** menu contains **Triggers**, **Machines** and **Preferences**. These controls need a supporting native build. If they are missing, check for an app update or use the [web console in Safari](#open-a-session-in-safari).
+
 When starting a session, search the repository and branch pickers instead of scrolling a long list. The app remembers whether you last used a folder or GitHub on each machine.
 
 Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
@@ -104,6 +108,22 @@ A reminder brings you back to a conversation; it does not start an agent turn. K
 Open **Triggers** to inspect [schedules and pending wakes](/docs/agents/#see-what-will-run). Supporting builds can edit or pause a schedule and cancel a wake there.
 
 If the agent picker offers Grok, you can start sessions and named agents with it. First [install and sign in to Grok on the host](/docs/grok/). If these controls are missing, check your installed iOS build; updating the host alone does not update the app.
+
+### Group related sessions on iOS
+
+Keep an investigation and its test session together across machines. Each session still runs on its own host. These controls need a native build with Activity groups and a supporting server.
+
+1. Turn on **Preferences → Labs → Groups on Activity**.
+2. On Activity, open **Group**, the stacked-squares button, and choose **Groups**.
+3. Press and hold an ordinary session. Under **Move to group**, choose a group or **New group…**. Choose **No group** to leave it ungrouped.
+
+Press and hold a row, then drag it onto a group to move it. Drop it on the ungrouped sessions to remove it. Press and hold a group heading, then drag it onto another heading to change the order. The native app uses these gestures rather than the web console’s **Arrange** button.
+
+Group order and folds follow your account, as does the **Status** or **Groups** choice. The sidebar shares the group order and folds but leaves out empty groups and completed sessions. Its phone drawer still shows up to 10 session rows across the open sections.
+
+Press and hold a group heading for **Rename…**, **Complete all…** or **Delete…**. Completing a group acts on its open sessions shown under the current filters. Check the confirmation count and any warning about stopping work; sessions can be reopened. Deleting a group keeps its sessions.
+
+A fork joins the original session’s group while Groups is enabled. If it starts but does not join, use **Move to group** on its row. See [forks and shared working folders](/docs/session-canvas/#fork-from-a-reply) before starting parallel work.
 
 ## Import a CLI conversation
 
