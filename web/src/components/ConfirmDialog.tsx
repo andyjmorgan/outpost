@@ -17,6 +17,7 @@ export function ConfirmDialog({
   onConfirm,
   children,
   className,
+  tone = 'danger',
 }: {
   open: boolean
   title: string
@@ -30,6 +31,8 @@ export function ConfirmDialog({
   children?: ReactNode
   /** Added to the dialog's box: z-[70] to show it over a side sheet (z-[60]). */
   className?: string
+  /** What confirming is: undoes nothing (`primary`), or destroys (`danger`, the default). */
+  tone?: 'danger' | 'primary'
 }) {
   // The confirm button takes no press for a moment after the dialog opens: a second tap on
   // whatever opened it must not land on it.
@@ -49,7 +52,7 @@ export function ConfirmDialog({
         )}
         <DialogFooter>
           <Button variant="outline" autoFocus disabled={busy} onClick={onCancel}>{cancelLabel}</Button>
-          <Button variant="danger" disabled={busy || !armed} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</Button>
+          <Button variant={tone} disabled={busy || !armed} onClick={onConfirm}>{busy ? 'Working…' : confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

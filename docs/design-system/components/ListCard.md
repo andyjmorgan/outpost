@@ -23,7 +23,7 @@ Use the card for a table inside a page that has other content, such as the sessi
 Activity, Agents, Machines and Triggers list their rows on the page itself, with no card around them. The same file holds those parts.
 
 - `PageRows`: the list, with a hairline between rows.
-- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open. `aside` is a short summary at the heading's right in `faint-foreground` ("1 open PR · active 2m"), `menu` a `RowMenu` after it for a section the person made, and `waiting` puts a `warning` dot and "2 waiting" after the count while the section is folded.
+- `RowGroup`: rows under a heading that folds. `label`, `count`, `open` and `onToggle`; the page keeps whether it is open. `aside` is a short summary at the heading's right in `faint-foreground` ("1 open PR"), never a time, which would change with every session in the section, `menu` a `RowMenu` after it for a section the person made, and `waiting` puts a `warning` dot and "2 waiting" after the count while the section is folded.
 - `PageRow`: one row. `mark` (a plain mark in a 36px box, with no tinted fill), `title`, optional `sub`, `narrow` (the line shown under the title when the list is narrower than 700px), `columns` (`RowColumn` elements, shown from 700px), `status` (a tone and a word, drawn as a StatusPill) and `menu`. Give it `to` for a link or `onOpen` for a button, and a `label` that says what following it does.
 - `RowColumn`: a column of a wide list. `fixed` makes a narrow one.
 - `RowMenu`: the row's actions behind an ellipsis button, 28px and 44px below 768px. `title` names the row; children are DropdownMenu items.
@@ -37,6 +37,16 @@ Grouped by the person's groups, an Activity row or card can be dragged onto a gr
 - The whole row is the handle, with no grip. A press that moves 3px or more is a drag; less is a click. Mouse and pen only; on touch Move to group in the row's menu does the same. Escape cancels.
 - While dragging, a copy of the title follows the pointer: 14px weight 500 on `card`, a `border-strong` hairline, `radius-lg`, and no shadow.
 - The section under the pointer fills with `elevated`, as a row under the pointer does, with `radius-xl` corners and no outline.
+
+## Reordering groups
+
+Groups on Activity are in the person's own order, the same on every device; a new group goes first. Source: `web/src/session/useGroupDrag.tsx`.
+
+- A group's heading is the handle. On hover a `grip-vertical` (14px, `muted-foreground`) shows in the gutter to its left, without moving the heading. A press that moves 3px or more is a drag; less folds or opens the group, as before. Mouse and pen only; Escape cancels.
+- While dragging, the group stays in place at 40% opacity, and a copy of its heading follows the pointer: the grip and the name, 14px weight 500 on `card`, a `border-strong` hairline, `radius-lg`, no shadow.
+- Where it would land is a 2px `foreground` line, fully rounded, across the list between two groups. Not sage: nothing is chosen yet.
+- The group's menu has Move up and Move down (Lucide `arrow-up`, `arrow-down`) after Rename…, each left out at its end of the list. That is the way on touch.
+- Complete all… in the same menu completes everything open in the group after a confirmation that says how many, names what is waiting on the person or working, and that each can be reopened. Its button is `primary`: nothing is lost.
 
 ## Cards on Activity
 

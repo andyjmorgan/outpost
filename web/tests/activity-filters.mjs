@@ -16,7 +16,9 @@ export async function fixtureBundle() {
     plugins: [{ name: 'activity-fixture', enforce: 'pre', resolveId(source, importer) {
       if (['SessionsPage.tsx', 'NewSessionDialog.tsx'].some(file => importer === join(root, 'src/pages', file)) && source === '../session/activity') return entry
       // Server calls go straight to the page's routes, with no sign-in.
-      if ((importer === join(root, 'src/features.ts') && source === './auth') || (importer === join(root, 'src/session/groups.ts') && source === '../auth')) return join(root, 'tests/fixture-auth.ts')
+      if ((importer === join(root, 'src/features.ts') && source === './auth') || (importer === join(root, 'src/session/groups.ts') && source === '../auth') || (importer === join(root, 'src/preferences.ts') && source === './auth')) return join(root, 'tests/fixture-auth.ts')
+      // Commands from Activity are recorded, not sent.
+      if (importer === join(root, 'src/pages/SessionsPage.tsx') && source === '../outpost/sessions') return join(root, 'tests/fixture-sessions.ts')
     } }],
     define: { 'process.env.NODE_ENV': '"production"' },
     build: { write: false, minify: false, lib: { entry, formats: ['iife'], name: 'activityFixture' } },

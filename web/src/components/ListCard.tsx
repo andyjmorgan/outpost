@@ -1,6 +1,6 @@
-import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
+import type { CSSProperties, HTMLAttributes, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, EllipsisVertical, LoaderCircle, type LucideIcon } from 'lucide-react'
+import { ChevronRight, EllipsisVertical, GripVertical, LoaderCircle, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib'
 import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -140,7 +140,7 @@ export function PageRows({ container = 'rows', children }: { container?: Contain
  * heading's right (a summary), `menu` after it, and `waiting` puts a dot and a count on a folded
  * heading for rows that wait on the person.
  */
-export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, drop, dropping = false, children }: {
+export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, drop, dropping = false, reorder, children }: {
   id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container
   aside?: ReactNode; menu?: ReactNode; waiting?: number
   /** Children drawn as they are rather than as rows, such as cards. */
@@ -148,6 +148,8 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
   /** Rows can be dragged onto it: what a drop here is called (`data-drop`). `dropping` while one is over it, which fills it like a row under the pointer. */
   drop?: string
   dropping?: boolean
+  /** The heading can be dragged to reorder (`data-group-order`): its pointer handler, and whether this group is the one being dragged. */
+  reorder?: { handle: { onPointerDown: (e: ReactPointerEvent) => void }; lifted: boolean }
   children: ReactNode
 }) {
   const heading = (
@@ -165,9 +167,17 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
       {aside && <span className="ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground">{aside}</span>}
     </button>
   )
+  const head = menu ? <div className="flex items-center">{heading}{menu}</div> : heading
   return (
-    <section aria-label={label} data-group={id} data-drop={drop} className={cn(drop && 'rounded-xl', dropping && 'bg-elevated')}>
-      {menu ? <div className="flex items-center">{heading}{menu}</div> : heading}
+    <section aria-label={label} data-group={id} data-drop={drop} data-group-order={reorder ? id : undefined}
+      className={cn(drop && 'rounded-xl', dropping && 'bg-elevated', reorder?.lifted && 'opacity-40')}>
+      {reorder ? (
+        <div {...reorder.handle} className="group/heading relative">
+          {/* The grip sits in the gutter, so the heading keeps its place. */}
+          <GripVertical aria-hidden="true" data-group-grip className="absolute top-1/2 -left-4 size-3.5 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/heading:opacity-100 max-md:hidden" />
+          {head}
+        </div>
+      ) : head}
       {open && (plain ? children : <PageRows container={container}>{children}</PageRows>)}
     </section>
   )

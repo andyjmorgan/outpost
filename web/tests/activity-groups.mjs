@@ -20,6 +20,7 @@ export async function checkActivityGroups(browser, ok, shots) {
   let members = [{ groupId: groups[0].id, hostId: 'macbook', sessionId: 'c' }]
   const keys = new Map()
   const calls = []
+  let preferences = {}
   try {
     await page.route('https://activity-fixture.test/**', async route => {
       const request = route.request()
@@ -29,11 +30,27 @@ export async function checkActivityGroups(browser, ok, shots) {
       const json = (status, value) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) })
       if (path === '/api/v1/features') return json(200, { activity_groups: true })
       if (path.startsWith('/api/v1/groups')) calls.push(`${method} ${path}`)
+      if (path === '/api/v1/preferences') {
+        if (method === 'PUT') preferences = { ...preferences, ...body }
+        return json(200, preferences)
+      }
       if (path === '/api/v1/groups' && method === 'GET') return json(200, { groups, members })
+      if (path === '/api/v1/groups/order' && method === 'PUT') {
+        const at = id => { const i = body.order.indexOf(id); return i < 0 ? -1 : i }
+        groups.sort((a, b) => at(a.id) - at(b.id))
+        return route.fulfill({ status: 204 })
+      }
+      const fold = path.match(/^\/api\/v1\/groups\/(grp_[0-9a-f]{32})\/folded$/)
+      if (fold) {
+        const g = groups.find(x => x.id === fold[1])
+        if (body.folded === null) delete g.folded
+        else g.folded = body.folded
+        return route.fulfill({ status: 204 })
+      }
       if (path === '/api/v1/groups' && method === 'POST') {
         if (keys.has(body.requestKey)) return json(200, keys.get(body.requestKey))
         const g = { id: `grp_${hex(++next)}`, name: body.name.trim(), revision: `rev_${hex(next)}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
-        groups.push(g)
+        groups.unshift(g)
         keys.set(body.requestKey, g)
         return json(201, g)
       }
@@ -80,6 +97,11 @@ export async function checkActivityGroups(browser, ok, shots) {
     // A pointer that jumps straight from the submenu's trigger to an item closes the submenu,
     // as a person's never does; the items are clicked where they are.
     const pick = item => item.dispatchEvent('click')
+    // Waits for the stand-in server to have seen something.
+    const until = async (done, what) => {
+      for (let i = 0; i < 100 && !done(); i++) await page.waitForTimeout(20)
+      assert.ok(done(), what)
+    }
     const moveTo = async (title, group) => {
       await rowMenu(title).click()
       await page.getByRole('menuitem', { name: 'Move to group' }).click()
@@ -96,13 +118,14 @@ export async function checkActivityGroups(browser, ok, shots) {
     await page.getByRole('menuitemradio', { name: 'Groups', exact: true }).click()
     assert.equal((await groupBy.innerText()).trim(), 'Groups')
     assert.equal(await page.evaluate(() => localStorage.getItem('outpost.activityGroupBy')), 'groups')
+    await until(() => preferences.activity?.groupBy === 'groups', 'the choice is the account\'s')
     // Sessions in no group first, without a heading; then Release; then Old work, folded, with nothing open.
     await section('Release').waitFor()
     assert.deepEqual(await sections(), ['Release', 'Old work'])
     assert.equal(await page.locator('main [aria-label^="More for "]').count(), 4)
     assert.equal(await heading('Old work').getAttribute('aria-expanded'), 'false')
     assert.match(await section('Old work').innerText(), /No open sessions/)
-    assert.match(await section('Release').innerText(), /active /)
+    assert.doesNotMatch(await section('Release').innerText(), /active /, 'a group heading shows no time')
     ok('Activity groups by the person\'s groups from the Group menu, sessions in no group first', true)
 
     // New group… from a row's menu makes the group and moves the row into it.
@@ -114,7 +137,7 @@ export async function checkActivityGroups(browser, ok, shots) {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await section('Docs').waitFor()
     assert.ok(members.some(m => m.sessionId === 'a' && m.groupId === groups.find(x => x.name === 'Docs').id), 'the server holds the move')
-    // Docs' session is running, so Docs comes first.
+    // A new group goes first.
     assert.deepEqual(await sections(), ['Docs', 'Release', 'Old work'])
     await moveTo('Update the homepage', 'Release')
     await section('Release').getByText('Update the homepage').waitFor()
@@ -122,8 +145,9 @@ export async function checkActivityGroups(browser, ok, shots) {
     await page.waitForFunction(() => !document.querySelector('main section[aria-label="Release"]')?.textContent?.includes('Update the homepage'))
     ok('a row moves into a new group, another group and out again', true)
 
-    // A folded group says what waits on the person.
+    // A folded group says what waits on the person, and the fold is the account's.
     await heading('Release').click()
+    await until(() => groups.find(x => x.name === 'Release').folded === true, 'the fold is the account\'s')
     await page.evaluate(() => window.setWaiting('c'))
     await section('Release').locator('[data-group-waiting]').waitFor()
     assert.equal((await section('Release').locator('[data-group-waiting]').innerText()).trim(), '1 waiting')
@@ -175,6 +199,50 @@ export async function checkActivityGroups(browser, ok, shots) {
     await page.waitForFunction(() => document.querySelector('main [data-drop="ungrouped"]')?.textContent?.includes('Explore a local project'))
     assert.ok(!members.some(m => m.sessionId === 'd'))
     ok('a row dragged onto a group moves into it, and back out onto the sessions in no group', true)
+
+    // Reorder: Move down and Move up in a group's menu; the first has no Move up.
+    const actions = name => page.getByRole('button', { name: `Actions for ${name}`, exact: true })
+    await actions('Docs').click()
+    assert.equal(await page.getByRole('menuitem', { name: 'Move up' }).count(), 0, 'the first group has no Move up')
+    await page.getByRole('menuitem', { name: 'Move down' }).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('main section[data-group]')].map(el => el.getAttribute('aria-label')).join() === 'Old work,Docs')
+    assert.deepEqual(groups.map(g => g.name), ['Old work', 'Docs'], 'the server holds the order')
+    // Drag a heading: a grip shows in the gutter on hover; a 2px line shows where it lands.
+    await heading('Docs').hover()
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('main section[aria-label="Docs"] [data-group-grip]')).opacity === '1')
+    const docs = await heading('Docs').boundingBox()
+    const top = await section('Old work').boundingBox()
+    await page.mouse.move(docs.x + 30, docs.y + docs.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(top.x + 200, top.y + 2, { steps: 8 })
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const line = page.locator('[data-group-drop-line]')
+    const lineBox = await line.boundingBox()
+    assert.ok(Math.abs(lineBox.y + 1 - top.y) <= 4 && lineBox.height === 2, JSON.stringify({ lineBox, top }))
+    assert.match(await section('Docs').getAttribute('class'), /opacity-40/)
+    assert.equal((await page.locator('[data-drag-ghost]').innerText()).trim(), 'Docs')
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await shot('reorder')
+    await page.mouse.up()
+    await page.waitForFunction(() => [...document.querySelectorAll('main section[data-group]')].map(el => el.getAttribute('aria-label')).join() === 'Docs,Old work')
+    assert.deepEqual(groups.map(g => g.name), ['Docs', 'Old work'])
+    assert.equal(await heading('Docs').getAttribute('aria-expanded'), 'true', 'the drag folded nothing')
+    ok('groups reorder from their menu and by dragging a heading, and the server keeps the order', true)
+
+    // Complete all asks first, then completes everything open in the group.
+    await actions('Docs').click()
+    await page.getByRole('menuitem', { name: 'Complete all…' }).click()
+    const confirm = page.getByRole('dialog')
+    assert.match(await confirm.innerText(), /Complete 1 session\?/)
+    assert.match(await confirm.innerText(), /Each can be reopened/)
+    await shot('complete-all')
+    await page.waitForTimeout(400)
+    await confirm.getByRole('button', { name: 'Complete', exact: true }).click()
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'))
+    const sent = await page.evaluate(() => window.commands.filter(c => c[1] === 'session.archive').map(c => [c[2], c[3].archived]))
+    assert.deepEqual(sent, [['a', true]])
+    assert.deepEqual(errors, [])
+    ok('Complete all completes what is open in a group, after asking', true)
 
     // Cards: the toggle before Group, three to a row at this width, 112px tall, remembered here.
     const view = page.locator('[data-activity-view]')

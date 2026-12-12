@@ -113,8 +113,26 @@ describe('design rules', () => {
     expect(drag).toContain('rounded-lg border border-border-strong bg-card')
     expect(drag).not.toMatch(/shadow-|Grip/)
     const list = sources['./components/ListCard.tsx']
-    expect(list).toContain("className={cn(drop && 'rounded-xl', dropping && 'bg-elevated')}")
-    expect(Object.entries(sources).filter(([, text]) => /GripVertical|GripHorizontal/.test(text)).map(([file]) => file)).toEqual([])
+    expect(list).toContain("className={cn(drop && 'rounded-xl', dropping && 'bg-elevated', reorder?.lifted && 'opacity-40')}")
+    // A row has no grip; only a group's heading, which reorders groups, shows one.
+    expect(Object.entries(sources).filter(([, text]) => /GripVertical|GripHorizontal/.test(text)).map(([file]) => file).sort())
+      .toEqual(['./components/ListCard.tsx', './session/useGroupDrag.tsx'])
+  })
+
+  it('reorders groups by their heading: a grip in the gutter on hover, a 2px foreground line where it lands, Move up and down in the menu', () => {
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain('absolute top-1/2 -left-4 size-3.5 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/heading:opacity-100')
+    const drag = sources['./session/useGroupDrag.tsx']
+    expect(drag).toContain('const THRESHOLD = 3')
+    expect(drag).toContain('h-0.5 rounded-full bg-foreground')
+    expect(drag).toContain('rounded-lg border border-border-strong bg-card')
+    expect(drag).not.toMatch(/shadow-|accent/)
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page).toContain('<ArrowUp /> Move up')
+    expect(page).toContain('<ArrowDown /> Move down')
+    // A group heading says no time: it moved with every session in the group.
+    expect(page).not.toContain('active ${')
+    expect(page).toContain('tone="primary"')
   })
 
   it('opens one level of submenu, with New group… last under a hairline', () => {

@@ -178,6 +178,9 @@ export async function savePreferences(patch: Partial<Preferences>): Promise<void
   }
 }
 
+/** Calls fn whenever the preferences change here; returns how to stop. */
+export const subscribePreferences = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn))
+
 export function usePreferences(): Preferences {
   return useSyncExternalStore(
     (fn) => (listeners.add(fn), () => listeners.delete(fn)),

@@ -220,6 +220,7 @@ export async function checkSidebarGroups(browser, ok, shots) {
   const hex = n => n.toString(16).padStart(32, '0')
   const group = (n, name) => ({ id: `grp_${hex(n)}`, name, revision: `rev_${hex(n)}`, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' })
   const groups = [group(1, 'Harnesses'), group(2, 'Security'), group(3, 'Nothing open')]
+  const folds = []
   const members = [
     { groupId: groups[0].id, hostId: 'fixture', sessionId: 'Pi support' },
     { groupId: groups[1].id, hostId: 'fixture', sessionId: 'Seal identifying strings' },
@@ -232,6 +233,11 @@ export async function checkSidebarGroups(browser, ok, shots) {
       const json = value => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) })
       if (path === '/api/v1/features') return json({ activity_groups: true })
       if (path === '/api/v1/groups') return json({ groups, members })
+      const fold = path.match(/^\/api\/v1\/groups\/(grp_[0-9a-f]{32})\/folded$/)
+      if (fold) {
+        folds.push([fold[1], JSON.parse(route.request().postData()).folded])
+        return route.fulfill({ status: 204 })
+      }
       if (path === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: js })
       if (path === '/fixture.css') return route.fulfill({ contentType: 'text/css', body: css })
       if (/^\/harness\/[a-z-]+\.svg$/.test(path)) return route.fulfill({ contentType: 'image/svg+xml', body: readFileSync(join(import.meta.dirname, '../public', path)) })
@@ -252,8 +258,8 @@ export async function checkSidebarGroups(browser, ok, shots) {
       await page.evaluate(() => document.documentElement.classList.remove('dark'))
     }
     const headings = () => list.locator('section[data-sidebar-group]').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
-    // Groups with nothing open stay on the page only; groups follow their latest activity, as on the page.
-    assert.deepEqual((await headings()).sort(), ['Harnesses', 'Security'])
+    // Groups with nothing open stay on the page only; the rest are in the account's order.
+    assert.deepEqual(await headings(), ['Harnesses', 'Security'])
     const titles = await list.locator('a').evaluateAll(els => els.map(el => el.getAttribute('aria-label')))
     assert.ok(titles.indexOf('Pi support') > titles.indexOf('Design: Activity groups'), 'sessions in no group come first')
     await shot('open')
@@ -263,7 +269,7 @@ export async function checkSidebarGroups(browser, ok, shots) {
     await heading.click()
     assert.equal(await heading.getAttribute('aria-expanded'), 'false')
     assert.equal(await security.locator('a').count(), 0)
-    assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem('outpost.activityFolded') ?? '{}')[id], groups[1].id), true, 'the fold is the page\'s')
+    assert.deepEqual(folds, [[groups[1].id, true]], 'the fold is the group\'s, for every device and the page')
     await shot('folded')
     assert.deepEqual(errors, [])
     ok('the sidebar groups Activity like the page, and a group folds in both', true)
