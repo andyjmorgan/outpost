@@ -360,9 +360,13 @@ final class SessionScreenModel {
 
     func markOpened(_ requestId: String) { openedLinks.insert(requestId) }
 
+    /// Puts a fork where its source is, such as in the source's group.
+    @ObservationIgnored var forked: (@MainActor (String) async -> Void)?
+
     func fork(newSessionId: String, fromItemId: String?, title: String) async -> String? {
         do {
             _ = try await commands.fork(newSessionId: newSessionId, fromItemId: fromItemId, title: title)
+            await forked?(newSessionId)
             return nil
         } catch {
             return Self.describe(error)

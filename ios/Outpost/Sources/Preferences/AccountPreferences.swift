@@ -45,6 +45,28 @@ final class AccountPreferences {
     var mcpSteer: Bool { mcp && bool("mcpSteer") == true }
     var mcpRevision: Int { values["mcpRevision"]?.intValue ?? 0 }
 
+    /// Activity's layout: by status or by the person's groups.
+    var activityByGroups: Bool { values["activity"]?["groupBy"]?.stringValue == "groups" }
+    var activityCards: Bool { values["activity"]?["view"]?.stringValue == "cards" }
+
+    /// The status sections and "ungrouped" that were folded or opened away from their default. Groups keep their own.
+    var activityFolded: [String: Bool] {
+        guard case .object(let folded)? = values["activity"]?["folded"] else { return [:] }
+        return folded.reduce(into: [:]) { out, entry in
+            if ["active", "idle", "complete", "ungrouped"].contains(entry.key), case .bool(let on) = entry.value { out[entry.key] = on }
+        }
+    }
+
+    /// Saves the whole layout, as the web does, so one device's change never drops another key.
+    func setActivity(byGroups: Bool? = nil, cards: Bool? = nil, folded: [String: Bool]? = nil) async throws {
+        let layout: JSONValue = .object([
+            "groupBy": .string((byGroups ?? activityByGroups) ? "groups" : "status"),
+            "view": .string((cards ?? activityCards) ? "cards" : "rows"),
+            "folded": .object((folded ?? activityFolded).mapValues { .bool($0) }),
+        ])
+        try await save(["activity": layout])
+    }
+
     /// The model last picked for `harness` in the new-session dialog; nil is the agent's own default.
     func defaultModel(for harness: String) -> String? {
         values["defaultModel"]?[harness]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }

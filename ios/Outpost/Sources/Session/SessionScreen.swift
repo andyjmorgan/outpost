@@ -25,6 +25,9 @@ struct SessionScreen: View {
             if model == nil {
                 let m = SessionScreenModel(hostId: hostId, sessionId: sessionId, manager: app.transport.manager)
                 m.linkedRequestId = requestId
+                m.forked = { [app, hostId, sessionId] id in
+                    if app.groupsOn { await app.groups.joinSource(hostId: hostId, from: sessionId, to: id) }
+                }
                 model = m
                 m.start()
             }

@@ -15,6 +15,15 @@ final class AppModel {
     let usage: UsageStore
     let favorites = FavoriteAgents()
     let marks = SessionMarks()
+    let groups: GroupsStore
+    let notes = AgentNotes()
+    /// The account's activity_groups switch.
+    private(set) var groupsOn = false {
+        didSet {
+            if groupsOn, !oldValue { Task { await groups.reload() } }
+            if !groupsOn { groups.forget() }
+        }
+    }
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {
@@ -39,6 +48,7 @@ final class AppModel {
         activity = ActivityStore(backend: transport.manager)
         preferences = AccountPreferences(transport: transport)
         usage = UsageStore(transport: transport)
+        groups = GroupsStore(backend: .relay(transport.relay))
         machineNames = namesStore.all
         activity.renamed = machineNames
         usage.names = machineNames
@@ -69,7 +79,15 @@ final class AppModel {
                 _ = try? await MCPAccess.apply(plan, on: conn)
             }
             let reported = ShapeReports()
+            let activity = activity, notes = notes
             await transport.manager.whenConnected { hostId, conn in
+                Task { @MainActor in
+                    for await notice in await conn.notifications(HostNotifications.operatorNotice) {
+                        let row = notice.sessionId.flatMap { id in activity.rows.first { $0.hostId == hostId && $0.session.id == id } }
+                        let machine = activity.hosts.first { $0.hostId == hostId }?.machine ?? activity.hostnames[hostId] ?? "A machine"
+                        notes.remember(AgentNotes.note(notice, hostId: hostId, machine: machine, row: row))
+                    }
+                }
                 guard await reported.claim(hostId) else { return }
                 guard await preferences.refresh(), await MainActor.run(body: { preferences.shapeTelemetry }) else {
                     await reported.release(hostId)
@@ -118,7 +136,11 @@ final class AppModel {
 
     func refreshFeatures() async {
         await transport.refreshHarnessFeatures()
-        if let features = try? await transport.relay.features() { grok = features["grok"] == true }
+        if let features = try? await transport.relay.features() {
+            grok = features["grok"] == true
+            groupsOn = features["activity_groups"] == true
+        }
+        if groupsOn { await groups.reload() }
     }
 
     func pause() {
@@ -131,6 +153,8 @@ final class AppModel {
         pause()
         network.cancel()
         MachineModel.forgetAll()
+        groups.forget()
+        notes.clear()
         AccountPreferences.forgetCache()
         SessionScreenModel.forgetDrafts()
         DiagramRenderer.shared.forgetCached()

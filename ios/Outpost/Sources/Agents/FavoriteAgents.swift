@@ -24,7 +24,7 @@ final class FavoriteAgents {
         let legacy = pending.compactMap { id in
             agents.first { $0.id == id && $0.session.agent?.favoritedAt == nil && $0.session.agent?.favoriteCleared != true }
         }
-        return Array((starred + legacy).prefix(3))
+        return starred + legacy
     }
 
     func migrate(account: String?, hosts: [String], manager: ConnectionManager) async {
