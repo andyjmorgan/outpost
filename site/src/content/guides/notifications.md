@@ -70,7 +70,7 @@ Ask an agent in any Outpost coding session to tell you when it needs attention o
 | at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
 | away from the computer | Your phone is alerted. | Your phone is alerted. |
 
-A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. In the web console and desktop app, the same note stays under **Notes** in the sidebar until you open it or clear the list.
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. The web console and desktop app also keep [recent notes in the sidebar](#find-recent-notes).
 
 The native iOS app receives agent notes through push notifications and can show them as foreground banners. Its active status alone does not count as displaying a note.
 
@@ -81,6 +81,14 @@ Three limits apply:
 - the alert types you select on your phone apply to automatic session alerts only; a registered phone receives notes of both kinds
 
 The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
+
+## Find recent notes
+
+Open **Notes**, the bell at the bottom of the sidebar, to find an agent’s message after its alert disappears. On a phone browser, open the navigation drawer first. Use an updated web console or desktop v0.1.552 or later.
+
+The list keeps the latest 40 notes received by this browser or desktop app, newest first. Selecting an entry removes it from the list and opens its conversation when available. Choose **Clear** to empty the list. Opening the conversation elsewhere does not clear it.
+
+Notes stay in this browser’s or desktop app’s local storage; they do not sync across devices. Clearing that storage removes them. If storage is unavailable, the list lasts only while the page stays open. This list is separate from notes shown in the conversation.
 
 ## Read a note in the conversation
 

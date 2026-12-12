@@ -67,6 +67,26 @@ The coordinator can start a fresh session with `session_start` or send work to a
 
 The coding CLIs use the account signed in on each selected host and consume its normal allowance. A separate service hosting the coordinating agent can have its own usage terms. The [Usage panel](/docs/usage/) shows the subscription windows your coding CLIs report.
 
+## Check capacity before delegating
+
+Let a coordinating agent check subscription limits before choosing where to send work. For example:
+
+> Compare Claude and Codex capacity on devbox and the build host. Tell me which sign-in has room for a test run and when its tightest limit resets. Wait for me to choose before starting.
+
+Turn on **Preferences → Labs → Usage in Outpost MCP**. It starts off and applies to both local and hosted MCP. Use a supporting hosted MCP service, or `outpost-local` on host v0.1.553 or later. The `usage_read` tool needs read access only; the usual connection settings still apply. While the switch is off, the tool remains listed but refuses a call with “Usage in MCP is not turned on” and a link to Labs.
+
+`usage_read` accepts these optional filters:
+
+| Filter | What it selects |
+| --- | --- |
+| `machine` | A machine name or ID from `machines_list`. Omit it to ask every online machine. |
+| `harness` | `claude`, `codex`, `antigravity` (Gemini), `grok`, `opencode` or `pi`. Omit it to ask each installed coding tool the machine reports. |
+| `profile` | One subscription profile from `machines_list`; also pass `harness`. Omit it to ask the default sign-in and every extra profile. |
+
+Each row names the machine, coding tool and any profile, with the plan, reported usage windows, percentages used, reset times and reading time where available. A missing reading includes a reason, such as unsupported usage or an offline machine. OpenCode and Pi have no subscription reading. Check the reading time and compare every relevant window; an unknown allowance does not mean unused capacity.
+
+The result omits the provider’s account key. Unlike the app’s [Usage panel](/docs/usage/), it keeps separate rows for machines using the same subscription, so do not add those allowances together. Reading usage does not start work or select a coding agent: the caller still chooses explicitly when delegating.
+
 ## Keep related sessions in a group
 
 With **Groups on Activity** enabled under **Preferences → Labs**, an MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.
