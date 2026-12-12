@@ -421,7 +421,12 @@ for (const engine of engines) {
       await page.keyboard.press('Escape')
       await allUsage.and(page.locator(':focus')).waitFor()
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.getByRole('button', { name: 'Open navigation' }).click()
+      const opener = page.getByRole('button', { name: 'Open navigation' })
+      const menu = await opener.boundingBox()
+      const filters = await page.getByRole('button', { name: 'Filters', exact: true }).boundingBox()
+      ok('the phone menu matches the 32px Activity actions', menu.width === 32 && menu.height === 32
+        && menu.y === filters.y && menu.width === filters.width && menu.height === filters.height)
+      await opener.click()
       await page.locator('#app-navigation').evaluate(async el => {
         await Promise.all(el.getAnimations().map(anim => anim.finished))
       })
