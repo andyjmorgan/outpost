@@ -24,7 +24,7 @@ Outpost Cloud forwards encrypted session records. It can see which account and m
 
 The service also keeps machine names, account settings and optional integration details. Updated servers encrypt machine names, GitHub usernames and tokens, and push tokens at rest with a server-held key. This protects stored data; the service can still read it. It is separate from the end-to-end encryption of your conversations.
 
-Optional [session groups](/docs/mcp/#keep-related-sessions-in-a-group) also live on the server. Their names are encrypted at rest; membership records contain machine and session identifiers. Group names are not end-to-end encrypted.
+Optional [session groups](/docs/mcp/#keep-related-sessions-in-a-group) also live on the server. Their names are encrypted at rest; membership records contain machine and session identifiers. Group order, folded groups and [Activity layout choices](/docs/web-console/#group-related-work) are saved with your account too. This information is readable by the service, not end-to-end encrypted session content.
 
 ## How a browser trusts a machine
 

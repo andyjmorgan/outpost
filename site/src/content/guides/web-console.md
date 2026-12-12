@@ -14,6 +14,22 @@ Open the [web console](https://dash.agentoutpost.app/) in a browser, or use the 
 
 Under **Activity**, open a session or choose **New**. Under **Machines**, select a host to see its status and tools. If you have not connected a host yet, follow the [quickstart](/docs/).
 
+## Start from a remembered workspace
+
+To return to the same project, try **Preferences → Labs → New session layout**. It needs an updated web console or desktop v0.1.561 or later. This optional layout gives you a wider dialog on a computer and a full-screen form on a phone. It does not change the native iOS dialog.
+
+1. Choose **New** on Activity. On the first visit, **Workspace** is expanded.
+2. Select a machine, then a **Folder** or a **GitHub** repository when available. Choose the source branch and whether to [use a separate worktree](/docs/github/).
+3. Check the coding tool, model and permissions, write the task, then choose **Create**.
+
+After a successful start, this browser or desktop app remembers your last machine and keeps a workspace for each machine, separately for each account. It remembers the folder or repository, source branch, worktree choice and selected group. Workspace memory stays on this device.
+
+Next time, the prompt is blank and the location and branches appear in a summary. Choose **Expand** or the location to edit the workspace. Select the branch summary, labelled **Edit new branch**, to open the branch field.
+
+Outpost generates a fresh branch name for a new worktree. If a saved choice is unavailable, the controls reopen so you can correct it. Workspace memory does not save your prompt, permissions or generated branch and worktree path.
+
+With **Groups on Activity** enabled too, choose a group before creating the session. If the session starts but cannot join its group, use **Move to group** on Activity to fix its membership.
+
 ## Organize the sidebar
 
 The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows up to 10 open sessions; open Activity for the full list. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
@@ -42,17 +58,27 @@ In an updated web console or desktop v0.1.550 or later, turn on **Preferences �
 
 A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
 
-Sessions without a group appear first. Groups with open sessions follow, then empty groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
+Sessions without a group appear first, followed by your groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
+
+With an updated web console or desktop v0.1.559 or later and supporting server, groups follow your account’s saved order. A new group goes first. An empty group stays where you put it and is folded by default. Drag a group heading with a mouse or pen to reorder it, or use **Move up** and **Move down** in its menu, including on touchscreens.
 
 While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**; dragging scrolls the page.
 
-The sidebar follows the same groups and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
+The sidebar follows the same group order and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
 
-Groups and memberships follow your account. The grouping choice and folded sections stay on this device. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout change does not save, it may revert. Try again when connected. A failed group reorder or fold is undone too.
+
+Groups and memberships also follow your account. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+
+### Finish work in a group
+
+Choose **Complete all…** in the group heading’s menu to complete the open sessions shown in that group. Check the confirmation count, especially if filters are active. It warns when working or waiting sessions will stop. You can reopen each session later.
+
+If some sessions cannot be completed, Outpost reports how many failed. Retry when their machines are online. Deleting a group only removes its grouping; it does not complete or delete the sessions.
 
 ## Choose rows or cards
 
-With **Groups on Activity** enabled, use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**, and this device remembers your choice. Phone layouts always use rows.
+With **Groups on Activity** enabled, use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**. Updated web and desktop clients save the choice with your account, as described above. Phone layouts always use rows.
 
 Cards show the coding agent’s mark, session state, machine, repository and latest pull request. Open a card to enter its conversation. Its three-dot menu keeps the same actions as a row, with the flag beside it and any reminder time near the title.
 
@@ -129,5 +155,6 @@ Use the guide for the task you want to try:
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
+- [New session layout](#start-from-a-remembered-workspace) to return to a saved workspace with a fresh prompt
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.

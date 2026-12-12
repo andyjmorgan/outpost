@@ -45,6 +45,12 @@ Reload an old browser tab, or update your desktop app or [iPhone and iPad app fr
 
 If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
 
+## If Files, Import or Compact after run is missing
+
+These features no longer have Labs switches. Older installed apps may still hide them after the service update. Reload the web console, update the [desktop app](/docs/desktop/#update-the-app), or check the [App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701) for an iOS update. Updating the host alone does not update your apps.
+
+Each feature still needs a supporting host, app and access level. Check the requirements for [Files](/docs/files/), [importing a CLI session](/docs/import-sessions/) or [compacting after a scheduled run](/docs/agents/#compact-after-a-scheduled-run). Availability on iPhone still depends on the installed native build.
+
 ## If a Claude session keeps showing Starting
 
 On older hosts, sending a slash command such as `/btw` during a running turn could leave later messages queued behind a turn that never starts. Host v0.1.475 fixes this. Update the host, stop any stuck turn, then choose [Reload harness](/docs/web-console/#reload-after-configuration-changes) once it is idle. Check pending work before resending an instruction.
