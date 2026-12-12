@@ -89,7 +89,7 @@ The wider view keeps your session list beside the conversation. Read a diff with
 
 Use the filter button in Activity to choose machines or GitHub repositories. Each category has its own search. Apply the selection to narrow your sessions; the badge shows how many filters are active.
 
-On iPad, the sidebar lists every open session while favorite agents and the Activity heading stay in place. The phone drawer shows the latest 10 sessions. **Machines** marks hosts that cannot reconnect; offline hosts wait quietly until they return.
+On iPad, the sidebar lists every open session while favorite agents and the Activity heading stay in place. The phone drawer shows up to 10 open sessions. **Machines** marks hosts that cannot reconnect; offline hosts wait quietly until they return.
 
 With the updated native sidebar, [favorite agents](/docs/agents/#keep-favorite-agents-close) appear first in rows of three, followed by working, waiting or failed agents. Use the idle divider to reveal the others. At a wide iPad window size, the sidebar stays visible; narrow windows use the drawer.
 
