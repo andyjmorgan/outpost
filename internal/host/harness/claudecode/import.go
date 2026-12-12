@@ -238,6 +238,7 @@ func (r *importRecord) assistantText() string {
 
 type importInfo struct {
 	cwd, branch, model                  string
+	cwds                                []string // every folder it worked in, oldest first, each once
 	custom, ai, lastPrompt, firstPrompt string
 	main, side                          bool // saw a main-thread / sidechain message
 }
@@ -251,8 +252,41 @@ func (i *importInfo) title() string {
 
 func (i *importInfo) importableAt(path string, fi os.FileInfo, live map[string]liveProc, now time.Time) session.Importable {
 	id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-	return session.Importable{NativeID: id, Title: cutTitle(i.title()), Cwd: i.cwd, Branch: i.branch, Model: i.model,
+	return session.Importable{NativeID: id, Title: cutTitle(i.title()), Cwd: i.folder(), Branch: i.branch, Model: i.model,
 		UpdatedAt: fi.ModTime().UTC(), Live: now.Sub(fi.ModTime()) < importRecentWrite || live[id].running()}
+}
+
+// folder is where an imported conversation carries on: the last folder it worked in that is
+// still there. A conversation often ends in a worktree Claude made (<repo>/.claude/worktrees/<name>)
+// and removed since; its repository is the next best place. The CLI finds a conversation by its
+// id from any folder. When none is left, the last folder, which the list shows as gone.
+func (i *importInfo) folder() string {
+	for k := len(i.cwds) - 1; k >= 0; k-- {
+		if isDir(i.cwds[k]) {
+			return i.cwds[k]
+		}
+	}
+	for k := len(i.cwds) - 1; k >= 0; k-- {
+		if root := worktreeRepo(i.cwds[k]); root != "" && isDir(root) {
+			return root
+		}
+	}
+	return i.cwd
+}
+
+// worktreeRepo is the repository a Claude worktree folder belongs to, or "" for another folder.
+func worktreeRepo(dir string) string {
+	dir = filepath.Clean(dir)
+	marker := string(filepath.Separator) + filepath.Join(".claude", "worktrees") + string(filepath.Separator)
+	if k := strings.Index(dir+string(filepath.Separator), marker); k > 0 {
+		return dir[:k]
+	}
+	return ""
+}
+
+func isDir(dir string) bool {
+	fi, err := os.Stat(dir)
+	return err == nil && fi.IsDir()
 }
 
 func cutTitle(s string) string {
@@ -287,6 +321,9 @@ func (i *importInfo) see(line []byte, head bool) {
 		return
 	}
 	i.cwd = cmp.Or(r.Cwd, i.cwd)
+	if r.Cwd != "" && !slices.Contains(i.cwds, r.Cwd) {
+		i.cwds = append(i.cwds, r.Cwd)
+	}
 	i.branch = cmp.Or(r.GitBranch, i.branch)
 	switch r.Type {
 	case "user":
