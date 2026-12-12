@@ -20,6 +20,9 @@ type Access struct {
 	Grok     bool `json:"grok,omitempty"`
 	OpenCode bool `json:"opencode,omitempty"`
 	Pi       bool `json:"pi,omitempty"`
+	// MCPUsage is ignored. An MCP service from before the switch was removed still reads it and
+	// treats a missing field as off, so answers still send it.
+	MCPUsage bool `json:"mcp_usage,omitempty"`
 }
 
 // ErrGrokOff is the answer to a request for Grok where it is not switched on.

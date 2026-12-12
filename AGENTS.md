@@ -234,6 +234,7 @@ The relay runs as several identical processes behind one address.
 | Address other processes dial | `--mesh-advertise` | `OUTPOST_MESH_ADVERTISE` | none |
 | Wait after failing readiness | `--drain-settle` | `OUTPOST_DRAIN_SETTLE` | 5s |
 | Time machines and clients get to move | `--drain-grace` | `OUTPOST_DRAIN_GRACE` | 30s |
+| Client sockets per account, per process | `--max-client-sockets` | `OUTPOST_MAX_CLIENT_SOCKETS` | 64 (below zero: none) |
 
 - Advertise the pod IP (`$(POD_IP):9443` from the downward API), not the service name. Keep the
   mesh port inside the cluster with a network policy that admits only relay pods.
@@ -425,6 +426,11 @@ real CLI and omit provider addresses, reasoning and identifying session content.
 
 ## iOS app
 
+Agent Outpost is publicly available for iPhone and iPad on the [App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701)
+(app ID `6842008701`, bundle ID `com.andyjmorgan.outpost`). Use this listing for public installation
+links; reserve TestFlight references for beta builds. App Store availability does not establish
+which features a particular installed build supports.
+
 `ios/` is a native SwiftUI app (iOS 18) generated from `ios/project.yml` with xcodegen; the
 `.xcodeproj` isn't checked in. Transport and models are the Swift package `ios/OutpostKit`, tested
 with Swift Testing (`swift test`).
@@ -437,7 +443,7 @@ with Swift Testing (`swift test`).
 - Colours are in code (`OutpostColors`, light and dark, through `\.op`), not an asset catalog.
 - Layout switches on measured window width (768 pt and up is regular), never the size class. The
   phone uses a drawer over one `NavigationStack`; the regular layout is a custom sidebar that
-  collapses to the web's icon rail. iPhone is portrait only.
+  collapses to its own icon rail. iPhone is portrait only.
 - **Design direction (owner):** terse over verbose, outline over fill, small and crisp over
   bubbles. Actions are coloured text in a coloured outline (sage to go, red to stop or delete,
   neutral to cancel), never filled. Fewest words that work. 12–13 pt in panels and controls,

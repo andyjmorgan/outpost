@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -654,4 +655,121 @@ sending:
 	if _, k, p := fine.frame(t); k != sc.KindTransport || string(p) != "still here" {
 		t.Fatalf("the other machine got %d %q", k, p)
 	}
+}
+
+// An account may hold only so many client sockets at one process. The one past the limit is
+// refused before it is accepted, other accounts are not affected, and a socket that closes
+// gives its place back.
+func TestTheRelayLimitsSocketsPerAccount(t *testing.T) {
+	c := newCluster(t, 1)
+	c.s[0].MaxClientSockets = 2
+	a1 := c.mux(0, 0, "alice")
+	c.mux(0, 0, "alice")
+	if m, code := openMux(t, c.h[0].srv.URL, c.h[0].ticket("web:alice"), nil); m != nil || code != http.StatusTooManyRequests {
+		t.Fatalf("a third socket for alice: %v %d", m, code)
+	}
+	c.mux(0, 0, "bob")
+	a1.ws.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, "alice's closed socket to be given back", func() bool {
+		c.s[0].mu.Lock()
+		defer c.s[0].mu.Unlock()
+		return c.s[0].muxOwners["alice"] == 1
+	})
+	c.mux(0, 0, "alice")
+}
+
+// The default limit applies when none is set, and a negative one turns it off.
+func TestTheSocketLimitDefaults(t *testing.T) {
+	s := &Server{}
+	for range DefaultMaxClientSockets {
+		if !s.holdSocket("alice") {
+			t.Fatal("refused under the default limit")
+		}
+	}
+	if s.holdSocket("alice") {
+		t.Fatal("took one past the default limit")
+	}
+	s.dropSocket("alice")
+	if !s.holdSocket("alice") {
+		t.Fatal("a socket given back was not reusable")
+	}
+	s = &Server{MaxClientSockets: -1}
+	for range DefaultMaxClientSockets + 1 {
+		if !s.holdSocket("alice") {
+			t.Fatal("refused with no limit")
+		}
+	}
+}
+
+// A refused dial sets nothing up for its channel, and a client that dials faster than it
+// takes its refusals loses the socket rather than costing the relay a goroutine each.
+func TestRefusalsAreBounded(t *testing.T) {
+	accepted := make(chan *websocket.Conn, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		accepted <- ws
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+	closed := make(chan error, 1)
+	go func() {
+		for {
+			if _, _, err := client.Read(ctx); err != nil {
+				closed <- err
+				return
+			}
+		}
+	}()
+	ws := <-accepted
+	mctx, mcancel := context.WithCancel(ctx)
+	defer mcancel()
+	m := &muxSocket{s: &Server{}, ws: ws, ctx: mctx, cancel: mcancel, chans: map[uint32]*muxChan{},
+		refusals: make(chan []byte, 1)}
+	// Nothing writes the refusals here: the first waits, the second finds the queue full.
+	if !m.dial(1, []byte(`not json`)) {
+		t.Fatal("a refused dial broke the numbering")
+	}
+	if len(m.chans) != 0 || m.active != 0 || m.s.stats.muxChannels.Load() != 0 || len(m.refusals) != 1 {
+		t.Fatalf("a refused dial left %d channels, %d active, %d counted, %d refusals queued",
+			len(m.chans), m.active, m.s.stats.muxChannels.Load(), len(m.refusals))
+	}
+	if mctx.Err() != nil {
+		t.Fatal("the socket closed with room for the refusal")
+	}
+	m.dial(2, []byte(`not json`))
+	if mctx.Err() == nil {
+		t.Fatal("the socket stayed open with its refusals queue full")
+	}
+	select {
+	case err := <-closed:
+		if websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Fatalf("the socket closed with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the client was not told")
+	}
+}
+
+// Refused dials a client reads in time are each told, and the socket stays open.
+func TestManyRefusalsAreEachTold(t *testing.T) {
+	c := newCluster(t, 1)
+	m := c.mux(0, 0, "alice")
+	for ch := uint32(1); ch <= muxRefusing; ch++ {
+		m.send(ch, sc.KindDial, `not json`)
+	}
+	for ch := uint32(1); ch <= muxRefusing; ch++ {
+		m.want(ch, sc.KindClose, sc.ReasonProtocolError)
+	}
+	m.dial(muxRefusing+1, "nobody")
+	m.want(muxRefusing+1, sc.KindClose, sc.ReasonHostOffline)
 }

@@ -45,7 +45,9 @@ type directoryState struct {
 	Revision int64  `json:"revision"`
 	OpenCode bool   `json:"openCode,omitempty"`
 	Pi       bool   `json:"pi,omitempty"`
-	// WarmCompaction is the account's warm_compaction Labs switch.
+	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
+	// This host does not. The server always sends both true.
+	MCPUsage       bool      `json:"mcpUsage,omitempty"`
 	WarmCompaction bool      `json:"warmCompaction,omitempty"`
 	LocalMCP       bool      `json:"localMcp"`
 	SiblingAccess  bool      `json:"siblingAccess"`
@@ -177,6 +179,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
 		OpenCode:       p.OpenCode != nil && *p.OpenCode,
 		Pi:             p.Pi != nil && *p.Pi,
+		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
@@ -304,14 +307,6 @@ func (d *Directory) Switches() (localMCP, siblingAccess bool) {
 		return false, false
 	}
 	return d.st.LocalMCP, d.st.SiblingAccess
-}
-
-// WarmCompactionEnabled reports the account's warm_compaction Labs switch from the current
-// connection: off while the relay has not confirmed it.
-func (d *Directory) WarmCompactionEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.WarmCompaction
 }
 
 // OpenCodeEnabled reports the account's Labs setting from the current connection.

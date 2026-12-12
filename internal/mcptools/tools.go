@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -64,6 +65,7 @@ var places = map[string]Place{
 	"machines_list":        Both,
 	"sessions_list":        Both,
 	"session_read":         Both,
+	"usage_read":           Both,
 	"folders_list":         Both,
 	"agent_schedule":       Both,
 	"agent_wake":           Both,
@@ -127,6 +129,11 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"When waitingOn is set the session does nothing until that is answered: session_answer answers it. " +
 			"Take machineId and id from sessions_list. With steer access each step also carries what came of it (what a command printed, " +
 			"what a tool answered) and the agent's thinking is included; with view access only, it is the messages and one line per step."}, s.sessionRead)
+	tool(s, srv, place, &mcp.Tool{Name: "usage_read", Title: "Read usage limits", Annotations: readOnly(),
+		Description: "Subscription usage limits on the user's machines. For each machine, coding agent and profile: the plan, each limit window (its name, the percent used, and when it resets) and when the numbers were fetched. When there are no numbers, the reason. " +
+			"Pass machine to ask one machine (an id or name from machines_list); otherwise every online machine is asked. " +
+			"Pass harness (claude, codex, antigravity, grok, opencode or pi) to ask one agent, and profile for one sign-in; otherwise every agent and profile on the machine is asked. " +
+			"Needs view access."}, s.usageRead)
 	tool(s, srv, place, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)
@@ -160,6 +167,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"Pass branch to give the session a git worktree of its own on a new branch, leaving the folder's checkout untouched. " +
 			"To start from GitHub instead of a folder, pass github (owner/name), from (an existing source branch) and branch (a new branch name). " +
 			"Find repositories and source branches with github_repos_list and github_branches_list. The host clones and fetches using the account's GitHub connection, then prepares a worktree in the background. " +
+			"A session started from another session joins that session's group on Activity; pass group to choose one, or none. " +
 			"Answers with the new session; follow it with session_read."}, s.sessionStart)
 	tool(s, srv, place, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
@@ -1012,6 +1020,7 @@ type SessionStartInput struct {
 	From        string `json:"from,omitempty" jsonschema:"with github: required existing source branch name from github_branches_list (not a tag, commit or 'published main'); with folder and branch: a local revision or 'published main' to fetch main's upstream, defaulting to the current commit"`
 	Model       string `json:"model,omitempty" jsonschema:"a model id the agent offers; its default when left out"`
 	Effort      string `json:"effort,omitempty" jsonschema:"reasoning effort, where the model takes one: low, medium, high…"`
+	Group       string `json:"group,omitempty" jsonschema:"a group id from groups_list to put the new session in, or none for no group; left out, a session started from another session joins that session's group"`
 }
 
 var startModes = []string{"ask", "accept-edits", "auto", "full-access"}
@@ -1068,6 +1077,10 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 	if err := access.harness(in.Agent); err != nil {
 		return nil, SessionRead{}, err
 	}
+	group, err := s.startGroup(ctx, u, strings.TrimSpace(in.Group))
+	if err != nil {
+		return nil, SessionRead{}, err
+	}
 	c, h, early, err := s.reachGated(ctx, u, in.Machine)
 	if c == nil {
 		return nil, early, err
@@ -1116,13 +1129,63 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 		}
 		return nil, SessionRead{}, err
 	}
+	grouped := ""
+	if group != "" {
+		if err := s.b.GroupMember(ctx, u, h.ID, id, group); err != nil {
+			grouped = "started, but it could not be put in its group (" + err.Error() + "); session_group can do that"
+		}
+	}
 	select {
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 	}
 	out, err := s.read(ctx, c, h, id, 3, true)
 	if err != nil {
-		return nil, SessionRead{Session: Session{Machine: h.Name, MachineID: h.ID, ID: id}, Entries: []SessionEntry{}, Error: "started, but the session could not be read back: " + err.Error()}, nil
+		out = SessionRead{Session: Session{Machine: h.Name, MachineID: h.ID, ID: id}, Entries: []SessionEntry{}, Error: "started, but the session could not be read back: " + err.Error()}
+	}
+	if grouped != "" {
+		out.Error = strings.TrimPrefix(out.Error+"; "+grouped, "; ")
 	}
 	return nil, out, nil
+}
+
+// startGroup is the group a new session goes in (docs/contract.md, section 10b): the one named,
+// none for "none", or else the calling session's when outpost-local knows it. A group named
+// must exist; the caller's is looked up quietly, so with groups off a start goes on as before.
+func (s *Tools) startGroup(ctx context.Context, u Caller, named string) (string, error) {
+	if named == "none" {
+		return "", nil
+	}
+	if named != "" {
+		list, err := s.b.GroupsList(ctx, u)
+		if groupStatus(err, http.StatusNotFound) {
+			return "", ErrGroupsOff
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, g := range list.Groups {
+			if g.ID == named {
+				return named, nil
+			}
+		}
+		return "", errors.New("no such group; groups_list shows them, or pass none")
+	}
+	if s.LocalTarget == nil {
+		return "", nil
+	}
+	machine, session, ok := s.LocalTarget()
+	if !ok || machine == "" || session == "" {
+		return "", nil
+	}
+	list, err := s.b.GroupsList(ctx, u)
+	if err != nil {
+		return "", nil
+	}
+	for _, m := range list.Members {
+		if m.HostID == machine && m.SessionID == session {
+			return m.GroupID, nil
+		}
+	}
+	return "", nil
 }

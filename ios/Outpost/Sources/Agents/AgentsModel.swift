@@ -25,9 +25,8 @@ struct AgentsBackend: Sendable {
     var cancelWake: @Sendable (_ hostId: String, _ sessionId: String, _ id: String) async throws -> Void
     var delete: @Sendable (_ hostId: String, _ id: String) async throws -> Void
     var models: @Sendable (_ hostId: String, _ harness: String) async throws -> [CatalogModel]
-    var warmCompaction: @Sendable () async -> Bool = { false }
 
-    static func live(_ manager: ConnectionManager, relay: RelayAPI) -> AgentsBackend {
+    static func live(_ manager: ConnectionManager) -> AgentsBackend {
         AgentsBackend(
             readDefinition: { hostId, id in
                 try await manager.connect(hostId).call(HostMethods.agentsReadDefinition, AgentIdParams(id: id))
@@ -59,8 +58,7 @@ struct AgentsBackend: Sendable {
             models: { hostId, harness in
                 try await manager.connect(hostId)
                     .call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: harness)), timeout: .seconds(60)).models
-            },
-            warmCompaction: { await relay.feature("warm_compaction") }
+            }
         )
     }
 
@@ -173,11 +171,10 @@ final class AgentsModel {
         let backend = backend
         let definition = Task { item.manageProfile ? try await backend.readDefinition(item.hostId, item.sessionId) : nil }
         let schedule = Task { item.manageSchedule ? try await backend.readSchedule(item.hostId, item.sessionId) : nil }
-        let compact = Task { item.compactSchedules ? await backend.warmCompaction() : false }
         do {
             let profile = try await definition.value.map { AgentProfileForm(definition: $0, session: session, machine: item.hostId) }
             editor = AgentEditorModel(editing: item, profile: profile, revision: try await definition.value?.revision,
-                                      schedule: try await schedule.value, offerCompact: await compact.value, backend: backend)
+                                      schedule: try await schedule.value, offerCompact: item.compactSchedules, backend: backend)
             if let tab, editor?.tabbed == true { editor?.tab = tab }
             return nil
         } catch {
@@ -226,7 +223,7 @@ final class AgentEditorModel: Identifiable {
     var draft: AgentProfileForm
     let schedule: AgentScheduleState?
     let savedSchedule: AgentSchedule?
-    /// Offer Compact after run: the account's Labs switch is on and the machine keeps the setting.
+    /// Offer Compact after run: the machine keeps the setting.
     let offerCompact: Bool
     let initialTiming: ScheduleDraft
     var timing: ScheduleDraft

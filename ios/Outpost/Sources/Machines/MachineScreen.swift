@@ -43,8 +43,6 @@ struct MachineDetail: View {
     @State private var trusting = false
     @State private var browsing = false
     @State private var updatingHost = false
-    @State private var fileActionsOn = false
-    @State private var importOn = false
     @State private var importing = false
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -123,12 +121,6 @@ struct MachineDetail: View {
                 }
             }
         }
-        .task {
-            let relay = app.transport.relay
-            async let files = relay.feature("file_actions")
-            async let imports = relay.feature("session_import")
-            (fileActionsOn, importOn) = await (files, imports)
-        }
         .sheet(isPresented: $importing) {
             let manager = app.transport.manager, hostId = model.hostId, prefs = app.preferences
             ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, grok: app.grok, pi: app.transport.piOn, backend: .init(
@@ -143,7 +135,7 @@ struct MachineDetail: View {
         }
         .sheet(isPresented: $browsing) {
             let manager = app.transport.manager, hostId = model.hostId
-            let allowed = FileActionsAllowed(on: fileActionsOn, scopes: model.scopes,
+            let allowed = FileActionsAllowed(scopes: model.scopes,
                                              capabilities: Set(model.info?.host?.capabilities ?? []))
             FilesSheet(start: model.home ?? "/", home: model.home,
                        list: { path in
@@ -207,7 +199,7 @@ struct MachineDetail: View {
         Menu {
             Button("Rename…") { renaming = true }
             Button("Copy Name") { UIPasteboard.general.string = title }
-            if ImportSessionModel.offered(on: importOn, connected: model.connected, scopes: model.scopes,
+            if ImportSessionModel.offered(connected: model.connected, scopes: model.scopes,
                                           capabilities: Set(model.info?.host?.capabilities ?? [])) {
                 Button("Import Session…") { importing = true }
             }

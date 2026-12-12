@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react'
+import { GripVertical, Layers } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { GROUP_BYS, setActivityGroupBy, type GroupBy } from '../session/activityLayout'
@@ -21,5 +21,15 @@ export function ActivityGroupBy({ value }: { value: GroupBy }) {
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/** Arrange, on a phone in Groups: shows the grips that drag sessions and groups. Inverted while on. */
+export function ActivityArrange({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Button variant="outline" data-activity-arrange aria-pressed={on} aria-label="Arrange" title="Arrange" onClick={() => onChange(!on)}
+      className={on ? 'border-foreground bg-foreground text-background hover:bg-foreground hover:text-background' : undefined}>
+      <GripVertical aria-hidden="true" />
+    </Button>
   )
 }

@@ -11,7 +11,7 @@ Outpost has two parts: a host that runs your agents and an interface that lets y
 | Part | Where it runs | What it does |
 | --- | --- | --- |
 | Outpost host | Each computer where agents will work | Runs coding tools beside your projects and stores session history |
-| Desktop app or web console | The same computer, another computer or your phone's browser | Shows the work and lets you send instructions or answer requests |
+| Outpost app or web console | A computer, iPhone, iPad or browser | Shows the work and lets you send instructions or answer requests |
 
 Install a host on each computer where agents will work. The desktop app can install one on this computer after you sign in. Closing the app leaves the host working.
 
@@ -71,7 +71,9 @@ Open the [web console](https://dash.agentoutpost.app/) or [install the desktop a
 
 Connecting to a new host may ask you to sign in again, even if Outpost already shows you as signed in. This is a security check for the end-to-end encrypted connection: the host needs fresh proof that this app or browser’s encryption key belongs to your account. Follow the sign-in prompt using the same account, then return to the machine. See [why a new host may need another sign-in](/docs/security/#why-a-new-host-may-ask-you-to-sign-in-again).
 
-The desktop app is available for macOS, Windows and Linux. After you sign in it can install a host on that computer, and it connects to your other hosts. You can also use the web console from a phone. See [iPhone and iPad access](/docs/ios/) for Safari and the native iOS app.
+The desktop app is available for macOS, Windows and Linux. After you sign in it can install a host on that computer, and it connects to your other hosts.
+
+On iPhone or iPad, [get Agent Outpost from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701) and sign in with the same account. You can also use Safari. See the [iPhone and iPad guide](/docs/ios/) for setup and notifications.
 
 ## Start a session
 

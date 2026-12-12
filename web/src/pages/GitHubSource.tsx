@@ -12,23 +12,28 @@ import { GitHubConnectionError, githubBranches, githubRepos, type GitHubRepo } f
 export interface GitHubChoice {
   repo: string;
   base: string;
+  /** A remembered or reselected branch must still exist before it can be used. */
+  preferredBase?: string;
+  error?: string;
 }
 
 export function GitHubSource({
   value,
   onChange,
   onConnectionLost,
+  composer = false,
 }: {
   value: GitHubChoice;
   onChange: (v: GitHubChoice) => void;
   onConnectionLost: () => void;
+  composer?: boolean;
 }) {
   const [picking, setPicking] = useState(!value.repo);
   const [query, setQuery] = useState("");
   const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
   const [listError, setListError] = useState("");
   const [branches, setBranches] = useState<{ repo: string; list: string[] } | null>(null);
-  const [branchError, setBranchError] = useState("");
+  const branchLabel = composer ? "Start from" : "Branch";
 
   // Recently pushed repositories, or those matching what is typed.
   useEffect(() => {
@@ -62,17 +67,23 @@ export function GitHubSource({
   useEffect(() => {
     if (!value.repo) return;
     let live = true;
-    setBranchError("");
+    const { repo, preferredBase } = value;
     githubBranches(value.repo).then(
       (res) => {
         if (!live) return;
         setBranches({ repo: value.repo, list: res.branches });
-        if (!res.branches.includes(value.base)) onChange({ repo: value.repo, base: res.branches[0] ?? "" });
+        if (composer && !res.branches.length) {
+          onChange({ repo, base: "", error: "This repository has no branches." });
+        } else if (preferredBase && !res.branches.includes(preferredBase)) {
+          onChange({ repo, base: "", preferredBase, error: "Your previous branch is unavailable. Choose a starting point." });
+        } else if (!res.branches.includes(value.base)) {
+          onChange({ repo, base: preferredBase || res.branches[0] || "" });
+        }
       },
       (e: Error) => {
         if (!live) return;
         if (e instanceof GitHubConnectionError) onConnectionLost();
-        else setBranchError(e.message);
+        else onChange({ ...value, error: e.message });
       },
     );
     return () => {
@@ -97,7 +108,7 @@ export function GitHubSource({
         </button>
       </Row>
       {picking && (
-        <div className="space-y-1.5 px-4 py-2">
+        <div className="space-y-1.5 px-4 py-2 md:col-span-2">
           <Input
             aria-label="Search repositories"
             placeholder="Search"
@@ -125,7 +136,7 @@ export function GitHubSource({
                     role="option"
                     aria-selected={r.fullName === value.repo}
                     onClick={() => {
-                      if (r.fullName !== value.repo) onChange({ repo: r.fullName, base: r.defaultBranch });
+                      if (r.fullName !== value.repo) onChange({ repo: r.fullName, base: composer ? "" : r.defaultBranch });
                       setPicking(false);
                     }}
                     className={
@@ -144,19 +155,22 @@ export function GitHubSource({
       )}
       {value.repo && (
         <Row
-          label="Branch"
-          hint={branchError ? <span className="text-danger">{branchError}</span> : undefined}
+          label={branchLabel}
+          hint={value.error ? <span className="text-danger">{value.error}</span> : undefined}
         >
           {list ? (
             <FilterPick
-              label="Branch"
+              label={branchLabel}
               mono
               value={value.base}
               onChange={(base) => onChange({ repo: value.repo, base })}
-              options={list.map((b, i): [string, string] => [b, i === 0 ? `${b} (default)` : b])}
+              options={[
+                ...(!value.base && composer ? [["", "Choose"] as [string, string]] : []),
+                ...list.map((b, i): [string, string] => [b, i === 0 ? `${b} (default)` : b]),
+              ]}
             />
           ) : (
-            <span className="text-xs text-muted-foreground">{branchError ? "—" : "Loading…"}</span>
+            <span className="text-xs text-muted-foreground">{value.error ? "—" : "Loading…"}</span>
           )}
         </Row>
       )}

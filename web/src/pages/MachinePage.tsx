@@ -15,7 +15,6 @@ import { SessionRow } from '../session/SessionRow'
 import { sessionTitle } from './SessionPage'
 import { FolderPanel } from './FolderPanel'
 import { fileActions } from './FileActions'
-import { useFeature } from '../features'
 import { useHost } from './useHost'
 import { useAwaitingSignIn } from '../auth'
 import { tilde } from '../lib'
@@ -61,8 +60,8 @@ export function MachinePage() {
   const info = host.status === 'ready' ? host.info : null
   const canSteer = info?.scopes.includes('steer') ?? false
   const canTerminal = info?.scopes.includes('terminal') ?? false
-  const actions = fileActions(useFeature('file_actions'), info?.scopes, info?.host?.capabilities)
-  const canImport = offersImport(useFeature('session_import'), info?.scopes, info?.host?.capabilities)
+  const actions = fileActions(info?.scopes, info?.host?.capabilities)
+  const canImport = offersImport(info?.scopes, info?.host?.capabilities)
   const h = info?.host
   const title = relay || h?.hostname ? machineLabel(relay, h?.hostname) : 'Machine'
   // Renamed: the machine's own name stays in view underneath.

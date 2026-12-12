@@ -24,7 +24,7 @@ Outpost Cloud forwards encrypted session records. It can see which account and m
 
 The service also keeps machine names, account settings and optional integration details. Updated servers encrypt machine names, GitHub usernames and tokens, and push tokens at rest with a server-held key. This protects stored data; the service can still read it. It is separate from the end-to-end encryption of your conversations.
 
-Optional [session groups](/docs/mcp/#keep-related-sessions-in-a-group) also live on the server. Their names are encrypted at rest; membership records contain machine and session identifiers. Group names are not end-to-end encrypted.
+Optional [session groups](/docs/mcp/#keep-related-sessions-in-a-group) also live on the server. Their names are encrypted at rest; membership records contain machine and session identifiers. Group order, folded groups and [Activity layout choices](/docs/web-console/#group-related-work) are saved with your account too. This information is readable by the service, not end-to-end encrypted session content.
 
 ## How a browser trusts a machine
 
@@ -64,7 +64,7 @@ Desktop notification text is passed from the app to your operating system’s no
 
 Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay receives that text, and Apple does too when the note is sent to a phone. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
 
-If you enable **Agent icons in notifications** in Labs, the relay and Apple also receive the sender’s name and any icon URL. The phone fetches the icon from its host, which can see the phone’s IP address. This option starts off; session titles are never included. See [notification sender details](/docs/notifications/#show-who-sent-an-iphone-notification).
+A phone alert from an agent also carries the sender’s name and any icon URL to the relay and to Apple. The phone fetches the icon from its host, which can see the phone’s IP address. Session titles are never included. See [notification sender details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
 ## Delete your account
 

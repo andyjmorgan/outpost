@@ -262,6 +262,7 @@ func TestMCPGolden(t *testing.T) {
 		t.Fatalf("groups over the machine's socket: %s", listed)
 	}
 	g.tool(cs, "out", "session_group", mcptools.SessionGroupInput{Machine: r.hostID, Session: id})
+	g.tool(cs, "claude", "usage_read", map[string]any{"machine": r.hostID, "harness": "claude"})
 	g.tool(cs, "", "session_complete", session)
 	g.tool(cs, "archived", "sessions_list", map[string]any{"machine": r.hostID, "archived": true})
 	g.tool(cs, "unknown session", "session_read", map[string]any{"machine": r.hostID, "session": "ses_nope"})

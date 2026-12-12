@@ -655,7 +655,7 @@ function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
   const steer = note.kind === 'steer' && !note.failed && !note.running
   const message = note.message.trim() ? note.message : ''
   return (
-    <div data-shape="operator_note" data-status={item.status} data-kind={note.kind} className="ml-[5px] border-l border-border pl-3">
+    <div data-shape="operator_note" data-status={item.status} data-kind={note.kind} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
       <div className={cn('flex items-center gap-2 text-xs font-medium', note.failed ? 'text-danger' : steer ? 'text-warning' : 'text-foreground')}>
         {steer ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
@@ -691,7 +691,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
                 {!mcp && agent?.machine ? <span className="shrink-0 font-mono">{agent.machine}</span> : null}
                 {agent?.reply ? <StatusPill tone="info">Reply</StatusPill> : null}
               </div>
-              {body.trim() ? <div className="mt-1 whitespace-pre-wrap text-[13px] leading-5"><LinkedText>{body}</LinkedText></div> : null}
+              {body.trim() ? <div className="mt-1 whitespace-pre-wrap wrap-anywhere text-[13px] leading-5"><LinkedText>{body}</LinkedText></div> : null}
             </div>
             <MessageMeta
               text={body}

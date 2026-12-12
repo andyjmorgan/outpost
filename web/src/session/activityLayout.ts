@@ -1,9 +1,14 @@
-// How Activity is laid out on this device: rows or cards, grouped by status or by the person's
-// groups, and which sections are folded. Kept in local storage only, never in the account's preferences
-// (docs/contract.md, section 10a), and shared between this browser's tabs. A section is keyed by
-// its id: a status (`active`, `idle`, `complete`) or a group's `grp_` id, never by a name.
+// How Activity is laid out: rows or cards, grouped by status or by the person's groups, and which
+// of its own sections are folded. It is the account's `activity` preference (docs/contract.md,
+// section 10a), so it follows the person to every device, with a copy in local storage so the page
+// draws at once before the preferences are read. A section is keyed by its id: a status
+// (`active`, `idle`, `complete`) or `ungrouped`. A group's fold is kept with the group
+// (section 10b); setActivityFolded passes one there.
 
 import { useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
+import { getPreferences, savePreferences, subscribePreferences } from '../preferences'
+import { setGroupFolded } from './groups'
 
 export const GROUP_BYS = ['status', 'groups'] as const
 export type GroupBy = (typeof GROUP_BYS)[number]
@@ -11,52 +16,57 @@ export type GroupBy = (typeof GROUP_BYS)[number]
 export const VIEWS = ['rows', 'cards'] as const
 export type View = (typeof VIEWS)[number]
 
+/** The sections the preference may fold: not groups, which keep their own. */
+const SECTIONS = ['active', 'idle', 'complete', 'ungrouped']
+
 const GROUP_BY = 'outpost.activityGroupBy'
 const VIEW = 'outpost.activityView'
 const FOLDED = 'outpost.activityFolded'
 
 type Folded = Readonly<Record<string, boolean>>
-const EMPTY: Folded = {}
+interface Layout { groupBy: GroupBy; view: View; folded: Folded }
+
 const listeners = new Set<() => void>()
-let folded: Folded | null = null
-let groupBy: GroupBy | null = null
-let view: View | null = null
+let local: Layout | null = null
 
-function readFolded(): Folded {
-  if (folded) return folded
+const groupByOf = (v: unknown): GroupBy | undefined => ((GROUP_BYS as readonly unknown[]).includes(v) ? (v as GroupBy) : undefined)
+const viewOf = (v: unknown): View | undefined => ((VIEWS as readonly unknown[]).includes(v) ? (v as View) : undefined)
+const foldedOf = (v: unknown): Folded | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).filter(([id, on]) => SECTIONS.includes(id) && typeof on === 'boolean'))
+    : undefined
+
+function stored(key: string): string | null {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(FOLDED) ?? '{}')
-    folded = stored && typeof stored === 'object' && !Array.isArray(stored)
-      ? Object.fromEntries(Object.entries(stored).filter(([, v]) => typeof v === 'boolean')) as Folded
-      : EMPTY
+    return localStorage.getItem(key)
   } catch {
-    folded = EMPTY
+    return null // Storage is off: the defaults.
   }
-  return folded
 }
 
-function readGroupBy(): GroupBy {
-  if (groupBy) return groupBy
-  let stored: string | null = null
+function readLocal(): Layout {
+  if (local) return local
+  let folded: Folded | undefined
   try {
-    stored = localStorage.getItem(GROUP_BY)
+    folded = foldedOf(JSON.parse(stored(FOLDED) ?? '{}'))
   } catch {
-    // Storage is off: Status, as before.
+    folded = undefined
   }
-  groupBy = (GROUP_BYS as readonly string[]).includes(stored ?? '') ? (stored as GroupBy) : 'status'
-  return groupBy
+  local = { groupBy: groupByOf(stored(GROUP_BY)) ?? 'status', view: viewOf(stored(VIEW)) ?? 'rows', folded: folded ?? {} }
+  return local
 }
 
-function readView(): View {
-  if (view) return view
-  let stored: string | null = null
-  try {
-    stored = localStorage.getItem(VIEW)
-  } catch {
-    // Storage is off: rows, as before.
-  }
-  view = (VIEWS as readonly string[]).includes(stored ?? '') ? (stored as View) : 'rows'
-  return view
+// The account's choice where it has made one, else this device's copy. Kept until either changes,
+// so each read hands React the same objects.
+let memo: { account: unknown; local: Layout; out: Layout } | null = null
+function layout(): Layout {
+  const account = getPreferences().activity
+  const here = readLocal()
+  if (memo && memo.account === account && memo.local === here) return memo.out
+  const a = (account && typeof account === 'object' ? account : {}) as Record<string, unknown>
+  const out = { groupBy: groupByOf(a.groupBy) ?? here.groupBy, view: viewOf(a.view) ?? here.view, folded: foldedOf(a.folded) ?? here.folded }
+  memo = { account, local: here, out }
+  return out
 }
 
 function changed() {
@@ -66,9 +76,7 @@ function changed() {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== FOLDED && e.key !== GROUP_BY && e.key !== VIEW && e.key !== null) return
-    folded = null
-    groupBy = null
-    view = null
+    local = null
     changed()
   })
 }
@@ -77,45 +85,68 @@ function write(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // Private browsing or a full quota: the choice lasts for this page only.
+    // Private browsing or a full quota: the account still has it.
   }
 }
 
-export function setActivityGroupBy(by: GroupBy) {
-  groupBy = by
-  write(GROUP_BY, by)
+/** Changes the layout here at once, keeps a copy on this device, and saves it to the account. */
+function save(change: Partial<Layout>) {
+  const next = { ...layout(), ...change }
+  local = next
+  write(GROUP_BY, next.groupBy)
+  write(VIEW, next.view)
+  write(FOLDED, JSON.stringify(next.folded))
   changed()
+  void savePreferences({ activity: { groupBy: next.groupBy, view: next.view, folded: next.folded } }).catch(() => {
+    // Offline or refused: this device keeps it, and the next change tries again.
+  })
 }
 
-export function setActivityView(next: View) {
-  view = next
-  write(VIEW, next)
-  changed()
+export function setActivityGroupBy(groupBy: GroupBy) {
+  save({ groupBy })
+}
+
+export function setActivityView(view: View) {
+  save({ view })
 }
 
 /** Folds or opens one section. A section back at its default is forgotten. */
 export function setActivityFolded(id: string, fold: boolean, byDefault: boolean) {
-  const next: Record<string, boolean> = { ...readFolded() }
-  if (fold === byDefault) delete next[id]
-  else next[id] = fold
-  folded = next
-  write(FOLDED, JSON.stringify(next))
-  changed()
+  if (id.startsWith('grp_')) {
+    void setGroupFolded(id, fold === byDefault ? null : fold).catch((e: Error) => toast.error(e.message))
+    return
+  }
+  const folded: Record<string, boolean> = { ...layout().folded }
+  if (fold === byDefault) delete folded[id]
+  else folded[id] = fold
+  save({ folded })
+}
+
+/** Whether a section is folded: a group by its own fold, the rest by `folded`, else by default. */
+export function sectionFolded(s: { id: string; group?: { folded?: boolean }; foldedByDefault?: boolean }, folded: Folded): boolean {
+  if (s.group) return s.group.folded ?? !!s.foldedByDefault
+  return folded[s.id] ?? !!s.foldedByDefault
 }
 
 const subscribe = (fn: () => void) => {
   listeners.add(fn)
-  return () => void listeners.delete(fn)
+  const stop = subscribePreferences(fn)
+  return () => {
+    listeners.delete(fn)
+    stop()
+  }
 }
 
+const EMPTY: Folded = {}
+
 export function useActivityGroupBy(): GroupBy {
-  return useSyncExternalStore(subscribe, readGroupBy, () => 'status' as GroupBy)
+  return useSyncExternalStore(subscribe, () => layout().groupBy, () => 'status' as GroupBy)
 }
 
 export function useActivityFolded(): Folded {
-  return useSyncExternalStore(subscribe, readFolded, () => EMPTY)
+  return useSyncExternalStore(subscribe, () => layout().folded, () => EMPTY)
 }
 
 export function useActivityView(): View {
-  return useSyncExternalStore(subscribe, readView, () => 'rows' as View)
+  return useSyncExternalStore(subscribe, () => layout().view, () => 'rows' as View)
 }

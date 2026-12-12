@@ -33,14 +33,20 @@ const REASONS: Record<NoticeReason, string> = {
   reminder: 'Reminder',
 }
 
+/** The words a notice shows: the body on its own, and the line a toast uses. */
+export function describeNotice(n: OperatorNotice, session?: { title: string; path: string }) {
+  const steer = n.kind === 'steer'
+  const title = session?.title ?? 'Your agent'
+  const path = session ? requestPath(session.path, n.requestId) : undefined
+  const words = n.reason ? REASONS[n.reason] : n.message
+  const body = words ?? (steer ? 'Needs your attention' : 'Sent you a note')
+  return { title, body, text: `${body} · ${n.machine}`, steer, path }
+}
+
 /** Shows a notice where the person is. Says where: 'app', 'computer' or nowhere. */
 export function showOperatorNotice(n: OperatorNotice, env: NoticeEnv): 'app' | 'computer' | null {
-  const steer = n.kind === 'steer'
   const session = n.sessionId ? env.session(n.hostId, n.sessionId) : undefined
-  const title = session?.title ?? 'Your agent'
-  const path = session && requestPath(session.path, n.requestId)
-  const words = n.reason ? REASONS[n.reason] : n.message
-  const text = `${words ?? (steer ? 'Needs your attention' : 'Sent you a note')} · ${n.machine}`
+  const { title, text, steer, path } = describeNotice(n, session)
   if (env.active()) {
     env.toast({ id: n.id, title, text, steer, path })
     // Without a session the server has nothing to match this to, and alerts the phone.

@@ -18,7 +18,8 @@ import { isDesktop, onDesktopOpen, withdrawDesktopNotice } from '../desktop'
 import { notifyNearby } from './desktopNotice'
 import { alertSeen, alertSeenOnArrival } from '../outpost/alerts'
 import { presence } from '../outpost/presence'
-import { showOperatorNotice } from './operatorNotice'
+import { describeNotice, showOperatorNotice } from './operatorNotice'
+import { rememberNote } from './notes'
 import { showAttention } from './attentionBadge'
 import { requestIsVisible, requestKey, useVisibleRequests } from './requestVisibility'
 
@@ -142,6 +143,9 @@ export function NeedsYou() {
   useEffect(
     () =>
       onOperatorNotice((n) => {
+        const row = n.sessionId ? rowsNow.current.find((x) => x.hostId === n.hostId && x.session.id === n.sessionId) : undefined
+        const described = describeNotice(n, row && { title: row.title, path: chatPath(row.hostId, row.session) })
+        rememberNote({ id: n.id, title: described.title, body: described.body, steer: described.steer, path: described.path, machine: n.machine, at: n.at })
         showOperatorNotice(n, {
           active: () => presence().active(),
           desktop: isDesktop,

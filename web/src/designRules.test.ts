@@ -15,6 +15,19 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('gives New session a collapsible workspace and keeps the shared dialog controls', () => {
+    const dialog = sources['./pages/NewSessionDialog.tsx']
+    const composer = sources['./pages/SessionComposer.tsx']
+    expect(dialog).toContain('md:max-w-[50rem]')
+    expect(dialog).toContain('max-md:h-[var(--app-height,100dvh)]')
+    expect(dialog).toContain('<Button variant="primary" type="submit"')
+    expect(dialog).toContain('<Switch')
+    expect(dialog).toContain('focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15')
+    expect(composer).toContain('<Segmented aria-label="Work in"')
+    expect(composer).toContain('aria-expanded={expanded}')
+    expect(composer).toContain('hidden={!expanded}')
+  })
+
   it('marks the last seen boundary with a neutral hairline and a caption', () => {
     const marker = sources['./session/LastSeen.tsx']
     expect(marker).toContain('role="separator" aria-label="Last seen"')
@@ -23,7 +36,18 @@ describe('design rules', () => {
     expect(marker).not.toContain('accent')
   })
 
-  it('groups sidebar agents above Activity, with active agents above the disclosure and a divider in the rail', () => {
+  it('heads sidebar Activity groups in sentence case with a down-to-expand chevron at the end, sharing the page folds', () => {
+    const navigation = sources['./components/AppLayout.tsx']
+    const groups = navigation.slice(navigation.indexOf('data-sidebar-groups'), navigation.indexOf('</section>', navigation.indexOf('data-sidebar-group=')))
+    expect(groups).toContain('text-[11px] font-medium text-muted-foreground')
+    expect(groups).not.toContain('uppercase')
+    expect(groups).toContain("<ChevronDown aria-hidden=\"true\" className={cn('size-3 shrink-0'")
+    expect(groups).toContain("open && 'rotate-180'")
+    expect(groups).not.toContain('ChevronRight')
+    expect(groups).toContain('setActivityFolded(')
+  })
+
+  it('groups sidebar agents above Activity, with active agents above the disclosure', () => {
     const navigation = sources['./components/AppLayout.tsx']
     expect(navigation.indexOf('<section aria-label="Agents"')).toBeLessThan(navigation.indexOf('<SidebarDestination title="Activity"'))
     expect(navigation.indexOf('<CurrentSessions rows={active}')).toBeLessThan(navigation.indexOf('<SidebarDisclosure title="Agents"'))
@@ -37,9 +61,11 @@ describe('design rules', () => {
     const disclosure = sources['./components/SidebarDisclosure.tsx']
     expect(disclosure.match(/className="h-px min-w-0 flex-1 bg-border"/g)).toHaveLength(2)
     expect(disclosure).toContain('<ChevronDown aria-hidden="true"')
-    expect(disclosure).toContain("!folded && 'rotate-180'")
+    expect(disclosure).toContain('const pointsUp = growsUp ? folded : !folded')
+    expect(disclosure).toContain("pointsUp && 'rotate-180'")
     expect(disclosure).not.toContain('ChevronRight')
-    expect(navigation).toContain('<SidebarDisclosure title="Terminals"')
+    expect(navigation).toContain('<SidebarDisclosure title="Terminals" folded={folded} toggle={toggle} showTitle growsUp />')
+    expect(navigation).not.toContain('toggle={toggleAgents} divider growsUp')
     expect(navigation).toContain('if (!machines.size) return null')
   })
 
@@ -47,11 +73,12 @@ describe('design rules', () => {
     const navigation = sources['./components/AppLayout.tsx']
     const footer = navigation.slice(navigation.indexOf('export function SidebarFooter'), navigation.indexOf('export function AppLayout'))
     expect(footer).toContain('aria-label="Utilities"')
-    const utilities = footer.slice(footer.indexOf('{!rail && <>'), footer.indexOf('</>}'))
-    for (const control of ['<SidebarUsage />', 'name="Triggers"', '<MachinesLink', 'name="Preferences"']) {
-      expect(utilities).toContain(control)
-    }
-    expect(footer).toContain('<SidebarControl label={collapseLabel}')
+    expect(footer).toContain('<SidebarUsage />')
+    expect(footer).toContain('<SidebarNotes onOpen={onOpen} />')
+    expect(footer).not.toContain('Collapse navigation')
+    expect(navigation).toContain('w-64')
+    expect(navigation).not.toContain('md:w-16')
+    expect(navigation).not.toContain('outpost-sidebar-collapsed')
     expect(sources['./components/SidebarControl.tsx']).toContain('size-11')
     expect(sources['./components/SidebarControl.tsx']).toContain('<Tooltip.Trigger asChild>')
     expect(sources['./components/SidebarUsage.tsx']).not.toMatch(/SidebarDisclosure|usage-wheel|usage-pair|sidebar-heading/)
@@ -65,7 +92,7 @@ describe('design rules', () => {
     expect(groupBy).toContain("{ status: 'Status', groups: 'Groups' }")
     const page = sources['./pages/SessionsPage.tsx']
     expect(page.indexOf('<ActivityGroupBy')).toBeLessThan(page.indexOf('<ActivityFilters'))
-    expect(page).toContain('if (g.bare) return cards ? <div key={g.id}>{rows}</div> : <PageRows')
+    expect(page).toContain('{cards ? rows : <PageRows container="activity">{rows}</PageRows>}')
     const list = sources['./components/ListCard.tsx']
     expect(list).toContain('ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground')
     expect(list).toContain('{!open && waiting > 0 && (')
@@ -83,10 +110,56 @@ describe('design rules', () => {
     const card = sources['./session/SessionCard.tsx']
     expect(card).toContain('h-28 min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card')
     expect(card).toContain('hover:bg-elevated')
+    // The mark leads; the flag sits on the right, before the menu.
+    expect(card.indexOf('<SessionIcon session={s} size="inline"')).toBeLessThan(card.indexOf('{title}</span>'))
+    expect(card.indexOf('{flagged && <FlagMark />}')).toBeGreaterThan(card.indexOf('{marks}'))
+    expect(card.indexOf('{flagged && <FlagMark />}')).toBeLessThan(card.indexOf('{action}'))
     expect(card).toContain('grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3')
     expect(card).not.toMatch(/shadow-/)
-    // Cards are Activity's alone.
-    expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx').map(([file]) => file)).toEqual([])
+    // Cards are Activity's alone (and the gallery's, which shows each state).
+    expect(Object.entries(sources).filter(([file, text]) => /<SessionCard\b/.test(text) && file !== './pages/SessionsPage.tsx' && file !== './pages/SessionCardsGallery.tsx').map(([file]) => file)).toEqual([])
+  })
+
+  it('drags a session by its whole row: a hairline copy with no shadow, and an elevated fill on the group under it', () => {
+    const drag = sources['./session/useRowDrag.tsx']
+    expect(drag).toContain('const THRESHOLD = 3')
+    expect(drag).toContain('rounded-lg border border-border-strong bg-card')
+    expect(drag).not.toMatch(/shadow-|Grip/)
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain("className={cn(drop && 'rounded-xl', dropping && 'bg-elevated', reorder?.lifted && 'opacity-40')}")
+    // A row shows a grip only while arranging on a phone; a group's heading also on hover.
+    expect(Object.entries(sources).filter(([, text]) => /GripVertical|GripHorizontal/.test(text)).map(([file]) => file).sort())
+      .toEqual(['./components/ListCard.tsx', './pages/ActivityGroupBy.tsx', './session/useGroupDrag.tsx'])
+  })
+
+  it('arranges on a phone from an inverted toggle: grips that drag at once, and no menus', () => {
+    const toggle = sources['./pages/ActivityGroupBy.tsx']
+    expect(toggle).toContain('aria-pressed={on}')
+    expect(toggle).toContain("'border-foreground bg-foreground text-background")
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain('touch-none select-none')
+    expect(list).toContain('[-webkit-touch-callout:none]')
+    for (const hook of ['./session/useRowDrag.tsx', './session/useGroupDrag.tsx'])
+      expect(sources[hook]).toContain("e.pointerType === 'touch' && !(e.target as HTMLElement).closest('[data-touch-grip]')")
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page).toContain('const arrange = arranging && !wide && groupBy === "groups"')
+    expect(page).toContain('menu={g.group && !arrange && (')
+  })
+
+  it('reorders groups by their heading: a grip in the gutter on hover, a 2px foreground line where it lands, Move up and down in the menu', () => {
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain('absolute top-1/2 -left-4 size-3.5 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/heading:opacity-100')
+    const drag = sources['./session/useGroupDrag.tsx']
+    expect(drag).toContain('const THRESHOLD = 3')
+    expect(drag).toContain('h-0.5 rounded-full bg-foreground')
+    expect(drag).toContain('rounded-lg border border-border-strong bg-card')
+    expect(drag).not.toMatch(/shadow-|accent/)
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page).toContain('<ArrowUp /> Move up')
+    expect(page).toContain('<ArrowDown /> Move down')
+    // A group heading says no time: it moved with every session in the group.
+    expect(page).not.toContain('active ${')
+    expect(page).toContain('tone="primary"')
   })
 
   it('opens one level of submenu, with New group… last under a hairline', () => {
@@ -94,7 +167,10 @@ describe('design rules', () => {
     expect(menu).toContain('data-[state=open]:bg-elevated')
     expect(menu).toContain('<ChevronRight className="ml-auto" />')
     const row = sources['./session/SessionRowMenu.tsx']
-    expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/DropdownMenuSubContent>/)
+    expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/>\s*\)\s*\}\s*$/)
+    // A phone lists the groups in the menu under a label; only a desktop opens the submenu beside it.
+    expect(row).toContain('{groups && (desktop ? (')
+    expect(row).toContain('text-faint-foreground">Move to group</DropdownMenuLabel>')
     // One level: no file opens a submenu inside another.
     expect(Object.entries(sources).filter(([, text]) => /<DropdownMenuSubContent(?:(?!<\/DropdownMenuSubContent>)[\s\S])*<DropdownMenuSub>/.test(text)).map(([file]) => file)).toEqual([])
   })

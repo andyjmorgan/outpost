@@ -11,7 +11,7 @@ import (
 // conversation is compacted while the prompt cache is still warm (reading it costs a tenth of
 // writing it), so the next run starts from a short summary: it neither writes the whole history
 // back into an expired cache nor reads it again on every call. It is the person's choice per
-// schedule, under the account's warm_compaction switch; the next run's timing does not matter.
+// schedule; the next run's timing does not matter.
 
 // compactInstructions follow the harness's compact command.
 const compactInstructions = "Keep, nearly word for word, the latest scheduled assignment and the report you gave for it. " +
@@ -77,15 +77,13 @@ func (s *Service) compactTurnEnded(ctx context.Context, sessionID, turnID, statu
 
 // compactDecision is everything compactIfWarm decides on, read under the session lock.
 type compactDecision struct {
-	enabled, capable, named, idle, sameTurn, scheduleOn bool
-	used                                                int64
+	capable, named, idle, sameTurn, scheduleOn bool
+	used                                       int64
 }
 
 // compactReason says why a compaction is skipped, or "" to go ahead.
 func (d compactDecision) skip() string {
 	switch {
-	case !d.enabled:
-		return "the warm_compaction switch is off"
 	case !d.named:
 		return "not a named agent"
 	case !d.capable:
@@ -108,7 +106,7 @@ func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal i
 	if s.closing.Load() {
 		return nil
 	}
-	d := compactDecision{enabled: s.WarmCompaction != nil && s.WarmCompaction()}
+	d := compactDecision{}
 	command := ""
 	read := func() (bool, error) {
 		l := s.session(sessionID)

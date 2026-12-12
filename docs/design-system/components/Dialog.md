@@ -20,3 +20,11 @@ Use it for a short task that needs an answer before work continues: confirming, 
 - Title in sentence case, no full stop: "Fork session".
 - Put the confirming `primary` button last, after `outline` Cancel.
 - Don't nest dialogs. Don't put a second close control in the footer.
+
+## New session
+
+The New session layout in Labs can use up to 800px on desktop. Below 768px it fills the visible window above the keyboard. Keep the title and optional name in the header, permissions and actions in the footer, and scrolling inside the body.
+
+Keep the machine, group and Folder/GitHub choice visible when available. Start with the workspace open for a first session. For a remembered workspace, show the location and branches in a summary that opens for editing. Give the space back to the prompt when it receives focus. Keep invalid choices open until resolved.
+
+Use the shared settings rows, segmented control, switches, input focus and primary action in both themes. Keep the agent, model, subscription, usage and attachment control with the prompt.

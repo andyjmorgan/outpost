@@ -34,6 +34,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/groups", s.createGroup)
 	mux.HandleFunc("PATCH /api/v1/groups/{id}", s.renameGroup)
 	mux.HandleFunc("DELETE /api/v1/groups/{id}", s.deleteGroup)
+	mux.HandleFunc("PUT /api/v1/groups/order", s.setGroupOrder)
+	mux.HandleFunc("PUT /api/v1/groups/{id}/folded", s.setGroupFolded)
 	mux.HandleFunc("PUT /api/v1/groups/members/{host}/{session}", s.setGroupMember)
 	mux.HandleFunc("DELETE /api/v1/groups/members/{host}/{session}", s.removeGroupMember)
 	mux.HandleFunc("GET /api/v1/features/options", s.getFeatureOptions)

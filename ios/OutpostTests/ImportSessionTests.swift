@@ -37,12 +37,11 @@ final class ImportSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testOfferedOnlyWithSwitchSteerAndCapability() {
-        XCTAssertTrue(ImportSessionModel.offered(on: true, connected: true, scopes: ["view", "steer"], capabilities: ["sessions.importable"]))
-        XCTAssertFalse(ImportSessionModel.offered(on: false, connected: true, scopes: ["steer"], capabilities: ["sessions.importable"]))
-        XCTAssertFalse(ImportSessionModel.offered(on: true, connected: true, scopes: ["view"], capabilities: ["sessions.importable"]))
-        XCTAssertFalse(ImportSessionModel.offered(on: true, connected: true, scopes: ["steer"], capabilities: []))
-        XCTAssertFalse(ImportSessionModel.offered(on: true, connected: false, scopes: ["steer"], capabilities: ["sessions.importable"]))
+    func testOfferedOnlyWithSteerAndCapability() {
+        XCTAssertTrue(ImportSessionModel.offered(connected: true, scopes: ["view", "steer"], capabilities: ["sessions.importable"]))
+        XCTAssertFalse(ImportSessionModel.offered(connected: true, scopes: ["view"], capabilities: ["sessions.importable"]))
+        XCTAssertFalse(ImportSessionModel.offered(connected: true, scopes: ["steer"], capabilities: []))
+        XCTAssertFalse(ImportSessionModel.offered(connected: false, scopes: ["steer"], capabilities: ["sessions.importable"]))
     }
 
     @MainActor

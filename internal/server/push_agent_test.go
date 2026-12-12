@@ -50,8 +50,8 @@ func TestAPNSPayloadSender(t *testing.T) {
 	}
 }
 
-// The relay takes the sender from any agent, checks it, and puts it on the push only while
-// the owner has agent_push_identity on; its pongs say whether to send it at all.
+// The relay takes the sender from any agent, checks it, and puts it on the push. A ping
+// always asks for it. It is not a Labs switch.
 func TestNotifyOperatorSender(t *testing.T) {
 	a, _ := testAPNS(t)
 	sent := make(chan string, 8)
@@ -103,22 +103,11 @@ func TestNotifyOperatorSender(t *testing.T) {
 	withSender := fmt.Sprintf(`{"message":"Deploy finished.","sessionId":%q,"kind":"info","agentName":"DevOps","agentIconUrl":%q}`, id, icon)
 	plain := `{"aps":{"alert":"Deploy finished.","sound":"default"},"hostId":"machine","sessionId":"` + id + `"}`
 
-	// Off by default: the pong asks for nothing, and a sender sent anyway (an agent that has
-	// not heard yet) is accepted and left off the push.
-	if pong := call(1, ""); strings.Contains(pong, "pushAgentIdentity") {
-		t.Fatalf("asked for the sender with the switch off: %s", pong)
+	// On for everyone: the pong asks for the sender. A person cannot turn it off in Labs.
+	if code, _ := h.do("PUT", "/api/v1/features/options/agent_push_identity", "web:alice", `{"on":false}`); code != 404 {
+		t.Fatalf("still a Labs switch: %d", code)
 	}
-	if res := call(2, withSender); !strings.Contains(res, `"result":{}`) {
-		t.Fatalf("refused the sender: %s", res)
-	}
-	if got := push(); got != plain {
-		t.Fatalf("switch off:\n got %s\nwant %s", got, plain)
-	}
-
-	if code, body := h.do("PUT", "/api/v1/features/options/"+FeatureAgentPushIdentity, "web:alice", `{"on":true}`); code != 200 {
-		t.Fatalf("turning it on: %d %s", code, body)
-	}
-	if pong := call(3, ""); !strings.Contains(pong, `"pushAgentIdentity":true`) {
+	if pong := call(1, ""); !strings.Contains(pong, `"pushAgentIdentity":true`) {
 		t.Fatalf("pong: %s", pong)
 	}
 	if res := call(4, withSender); !strings.Contains(res, `"result":{}`) {
@@ -127,9 +116,9 @@ func TestNotifyOperatorSender(t *testing.T) {
 	want := `{"aps":{"alert":{"body":"Deploy finished.","title":"DevOps"},"mutable-content":1,"sound":"default","thread-id":"` + id + `"},"hostId":"machine","sessionId":"` + id +
 		`","agent":{"name":"DevOps","iconUrl":"` + icon + `"}}`
 	if got := push(); got != want {
-		t.Fatalf("switch on:\n got %s\nwant %s", got, want)
+		t.Fatalf("sender:\n got %s\nwant %s", got, want)
 	}
-	// No sender: as before, switch or not.
+	// No sender: the push is as it was.
 	if res := call(5, fmt.Sprintf(`{"message":"Deploy finished.","sessionId":%q,"kind":"info"}`, id)); !strings.Contains(res, `"result":{}`) {
 		t.Fatal(res)
 	}

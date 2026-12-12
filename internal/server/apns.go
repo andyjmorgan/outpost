@@ -94,7 +94,7 @@ type pushAlert struct {
 	hostID    string
 	sessionID *string
 	requestID *string
-	// Who sent an operator alert, when the owner wants it shown (FeatureAgentPushIdentity).
+	// Who sent an operator alert. Every ping asks the agent to send it.
 	agentName string
 	agentIcon string
 }

@@ -1,6 +1,6 @@
 // The person's groups on Activity (docs/contract.md, section 10b): named sets of sessions that
-// can span machines. The server keeps them for the account, so every device shows the same
-// groups; a session is in one group at most. Read once while something on screen needs them,
+// can span machines. The server keeps them for the account, in the account's order and with
+// their folds, so every device shows the same groups; a session is in one group at most. Read once while something on screen needs them,
 // and changed here first so the page answers at once, then put right from the server's answer.
 
 import { useSyncExternalStore } from 'react'
@@ -13,6 +13,8 @@ export interface Group {
   revision: string
   createdAt: string
   updatedAt: string
+  /** Folded on every device; absent is the apps' default (folded while nothing in it is open). */
+  folded?: boolean
 }
 
 export interface Member {
@@ -90,7 +92,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 export async function createGroup(name: string, requestKey: string): Promise<Group> {
   const r = await ok(await api('/api/v1/groups', json('POST', { requestKey, name })))
   const group = (await r.json()) as Group
-  if (!state.groups.some((g) => g.id === group.id)) publish({ ...state, groups: [...state.groups, group] })
+  // A new group goes first, as the server puts it.
+  if (!state.groups.some((g) => g.id === group.id)) publish({ ...state, groups: [group, ...state.groups] })
   return group
 }
 
@@ -125,6 +128,48 @@ export async function setGroupMember(hostId: string, sessionId: string, groupId:
     publish({ ...state, members: back })
     throw e
   }
+}
+
+/** Puts the groups in this order (every group's id), here at once and then on the server. */
+export async function setGroupOrder(ids: string[]): Promise<void> {
+  const before = state.groups
+  const at = new Map(ids.map((id, i) => [id, i]))
+  publish({ ...state, groups: [...state.groups].sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1)) })
+  try {
+    await ok(await api('/api/v1/groups/order', json('PUT', { order: ids })))
+  } catch (e) {
+    publish({ ...state, groups: before })
+    throw e
+  }
+}
+
+/** The order with one group moved up (-1) or down (1) a place; null when it is already at that end. */
+export function movedGroup(ids: string[], id: string, by: -1 | 1): string[] | null {
+  const i = ids.indexOf(id)
+  const j = i + by
+  if (i < 0 || j < 0 || j >= ids.length) return null
+  const next = [...ids]
+  ;[next[i], next[j]] = [next[j], next[i]]
+  return next
+}
+
+/** Folds or opens a group on every device; null is back to the default. */
+export async function setGroupFolded(id: string, folded: boolean | null): Promise<void> {
+  const before = state.groups
+  publish({ ...state, groups: state.groups.map((g) => (g.id === id ? { ...g, folded: folded ?? undefined } : g)) })
+  try {
+    await ok(await api(`/api/v1/groups/${encodeURIComponent(id)}/folded`, json('PUT', { folded })))
+  } catch (e) {
+    publish({ ...state, groups: before })
+    throw e
+  }
+}
+
+/** Puts a fork in the group of the session it was made from, if that one is in a group. */
+export async function joinSourceGroup(hostId: string, from: string, to: string): Promise<void> {
+  if (!state.loaded) await reloadGroups()
+  const group = state.members[rowKey({ hostId, session: { id: from } })]
+  if (group) await setGroupMember(hostId, to, group)
 }
 
 /** The groups, read from the server while `on` (the Labs switch) and something shows them. */

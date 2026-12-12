@@ -25,6 +25,7 @@ import { SESSION_STATUS } from './SessionPage'
 import { NamedAgentsGallery } from './NamedAgentsGallery'
 import { Link } from 'react-router-dom'
 import { BackgroundTasksGallery } from './BackgroundTasksGallery'
+import { SessionCardsGallery } from './SessionCardsGallery'
 
 // Every reply here shows the fork button, so it is seen beside copy; in a session it is only
 // offered where the agent can branch.
@@ -554,6 +555,10 @@ export function GalleryPage() {
               </span>
             ))}
           </div>
+        </Section>
+
+        <Section title="Activity cards" note="Each state a card on Activity can show: working, held up, failed, background tasks, many repositories and pull requests, reminders, flags and pins, setup, reconnecting, complete, and text too long to fit.">
+          <div data-testid="gallery-session-cards"><SessionCardsGallery /></div>
         </Section>
 
         {SHAPES.map((s) => (

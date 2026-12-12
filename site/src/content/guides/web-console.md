@@ -14,13 +14,29 @@ Open the [web console](https://dash.agentoutpost.app/) in a browser, or use the 
 
 Under **Activity**, open a session or choose **New**. Under **Machines**, select a host to see its status and tools. If you have not connected a host yet, follow the [quickstart](/docs/).
 
+## Start from a remembered workspace
+
+To return to the same project, try **Preferences → Labs → New session layout**. It needs an updated web console or desktop v0.1.561 or later. This optional layout gives you a wider dialog on a computer and a full-screen form on a phone. It does not change the native iOS dialog.
+
+1. Choose **New** on Activity. On the first visit, **Workspace** is expanded.
+2. Select a machine, then a **Folder** or a **GitHub** repository when available. Choose the source branch and whether to [use a separate worktree](/docs/github/).
+3. Check the coding tool, model and permissions, write the task, then choose **Create**.
+
+After a successful start, this browser or desktop app remembers your last machine and keeps a workspace for each machine, separately for each account. It remembers the folder or repository, source branch, worktree choice and selected group. Workspace memory stays on this device.
+
+Next time, the prompt is blank and the location and branches appear in a summary. Choose **Expand** or the location to edit the workspace. Select the branch summary, labelled **Edit new branch**, to open the branch field.
+
+Outpost generates a fresh branch name for a new worktree. If a saved choice is unavailable, the controls reopen so you can correct it. Workspace memory does not save your prompt, permissions or generated branch and worktree path.
+
+With **Groups on Activity** enabled too, choose a group before creating the session. If the session starts but cannot join its group, use **Move to group** on Activity to fix its membership.
+
 ## Organize the sidebar
 
-The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows the latest 10. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
+The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity section lists every open ordinary session. On a phone, it shows up to 10 open sessions; open Activity for the full list. Use the Agents chevron to show idle agents; working, waiting and failed agents remain visible. Agents and Terminals remember whether you left them expanded.
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
 
-The bottom icon row opens **Usage**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. These controls are hidden in the collapsed desktop rail; expand the sidebar to reach them. On a phone, open the navigation drawer.
+The bottom icon row opens **Usage**, **Notes**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer. Use [Notes](/docs/notifications/#find-recent-notes) to return to an agent’s message after its alert disappears.
 
 ## Find sessions across projects
 
@@ -30,9 +46,47 @@ Within each category, a session can match any selected item. When both categorie
 
 The filter button’s badge shows the number of active selections. Choose **Reset all** in the panel to remove them, or **Clear filters** if nothing matches.
 
+## Group related work
+
+Keep a bug investigation and its test session together in a group named “Checkout fix”, even when they run on different machines. Each session keeps running on its original host. Groups contain ordinary sessions; named agents stay in **Agents**.
+
+In an updated web console or desktop v0.1.550 or later, turn on **Preferences → Labs → Groups on Activity**. It starts off. On Activity, open the grouping button, initially labelled **Status**, and choose **Groups**.
+
+1. Open a session’s three-dot menu and choose **Move to group → New group…**.
+2. Enter a name and choose **Create**. Outpost creates the group and adds that session.
+3. For the other session, choose **Move to group** and select the same group.
+
+A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
+
+Sessions without a group appear first, followed by your groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
+
+With an updated web console or desktop v0.1.559 or later and supporting server, groups follow your account’s saved order. A new group goes first. An empty group stays where you put it and is folded by default. Drag a group heading with a mouse or pen to reorder it, or use **Move up** and **Move down** in its menu, including on touchscreens.
+
+While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**; dragging scrolls the page.
+
+The sidebar follows the same group order and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
+
+These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout change does not save, it may revert. Try again when connected. A failed group reorder or fold is undone too.
+
+Groups and memberships also follow your account. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+
+### Finish work in a group
+
+Choose **Complete all…** in the group heading’s menu to complete the open sessions shown in that group. Check the confirmation count, especially if filters are active. It warns when working or waiting sessions will stop. You can reopen each session later.
+
+If some sessions cannot be completed, Outpost reports how many failed. Retry when their machines are online. Deleting a group only removes its grouping; it does not complete or delete the sessions.
+
+## Choose rows or cards
+
+With **Groups on Activity** enabled, use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**. Updated web and desktop clients save the choice with your account, as described above. Phone layouts always use rows.
+
+Cards show the coding agent’s mark, session state, machine, repository and latest pull request. Open a card to enter its conversation. Its three-dot menu keeps the same actions as a row, with the flag beside it and any reminder time near the title.
+
+While a host reconnects, working dots disappear because Outpost cannot confirm what the session is doing.
+
 ## Keep track of a session
 
-Open the three-dot menu on an Activity row. **Pin to top** keeps the session above other rows in its Active, Idle or Complete group. **Flag** marks work you want to find again with **Flagged only**. Pins and flags stay in this browser or desktop app; they do not sync to your other devices.
+Open the three-dot menu on an Activity row or card. **Pin to top** keeps the session above others in its current section, whether you group by status or by your own groups. **Flag** marks work you want to find again with **Flagged only**. Pins and flags stay in this browser or desktop app; they do not sync to your other devices.
 
 When available, **Fork…** starts another conversation from the session’s current history. **Mark complete** and **Reopen** are in the same menu. See [forks](/docs/session-canvas/) and [finishing a session](/docs/tasks-and-subagents/#finish-a-session).
 
@@ -40,7 +94,7 @@ To clear old completed conversations, choose a retention period under **Preferen
 
 ## Set a reminder for yourself
 
-In the Activity row menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.
+In the Activity row or card menu, use **Remind me** to choose **In an hour**, **Tomorrow** at 09:00 or **Custom…**. Times use this device’s time zone. You can change the time or choose **Clear reminder** before it is due.
 
 A reminder notifies you to return to the session. It does not send the agent a prompt or start a turn. After it fires, the row shows **Reminder**; opening the session clears it when you have steering access. You can also choose **Dismiss reminder**.
 
@@ -100,10 +154,7 @@ Use the guide for the task you want to try:
 
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
-- [File actions](/docs/files/) to transfer, rename or delete files on a host
-- [Import sessions](/docs/import-sessions/) to continue a closed CLI conversation in Outpost
-- [Compact after scheduled runs](/docs/agents/#compact-after-a-scheduled-run) to summarize a Claude Code agent’s long conversation after scheduled work
-- [Agent icons in notifications](/docs/notifications/#show-who-sent-an-iphone-notification) to identify an agent’s note on your phone
-- [Groups through MCP](/docs/mcp/#keep-related-sessions-in-a-group) to organize related sessions across machines
+- [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
+- [New session layout](#start-from-a-remembered-workspace) to return to a saved workspace with a fresh prompt
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.

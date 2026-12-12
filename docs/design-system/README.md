@@ -111,6 +111,9 @@ One note per component is in [components/](components/). Each names its source f
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- Arrange on Activity on a phone: an inverted toggle in the header that shows grips on rows and group headings, which drag on first touch: [ListCard](components/ListCard.md#arranging-on-a-phone) (2026-12-12).
+- The optional New session layout gives the prompt an 800px dialog on desktop and the full visible window on phones, with a collapsible workspace. See [Dialog](components/Dialog.md#new-session) (2026-12-12).
+
 - A neutral "Last seen" divider and a local reading position per conversation in the web and desktop canvas: [Conversation messages](conversation-messages.md#last-seen) (2026-12-11).
 
 - Seven text colours were moved to reach 4.5:1 contrast: `muted-foreground`, `faint-foreground`, `success`, `warning`, `danger`, `plum` and `term-note`; nine values across the two themes (2026-12-09).
@@ -131,13 +134,15 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - Machine software has a compact Update action beside the Outpost version, followed by a restart confirmation: [Button](components/Button.md#machine-updates) (2026-12-10).
 - Outpost wakes use the agent-message layout with a clock, "Outpost" and "Wake", showing and copying the reminder without its notification envelope: [Conversation messages](conversation-messages.md) (2026-12-11).
 - A `notify_operator` call is drawn as the note, on its own rule outside the folded run: [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-11).
-- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents. The icon rail stacks favorites and omits the heading: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
-
-- The sidebar footer is one row of icon controls, including Usage, with hover and focus tooltips; the phone drawer shares the row and the collapsed desktop rail keeps only the expand control: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
-
-- The Terminals menu uses down to expand and up to collapse, matching Agents. Hide the entire section when there are no open terminals or discoverable tmux sessions: [Sidebar navigation](sidebar-navigation.md#terminals) (2026-12-11).
+- Sidebar agents sit together above Activity: the Agents heading, all favorites centered three per row, active agents, then a divider chevron for idle agents (down to expand, up to collapse). Selecting an idle agent reveals it by expanding the list, without promoting it among active agents: [Sidebar navigation](sidebar-navigation.md) (2026-12-11).
+- The sidebar stays one width. Its footer is one row of icon controls — Usage, Triggers, Machines, Preferences and Notes — with hover and focus tooltips. The phone drawer shares the row: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-11).
+- The Terminals menu is pinned above the footer and grows upward, so its chevron points up to expand and down to collapse. Agents stays down to expand and up to collapse. Hide the entire section when there are no open terminals or discoverable tmux sessions: [Sidebar navigation](sidebar-navigation.md#terminals) (2026-12-11).
+- With Activity grouped by Groups, the sidebar's Activity list shows each group with something open under a heading that folds with the page, its chevron down to expand and up to collapse: [Sidebar navigation](sidebar-navigation.md#activity-groups) (2026-12-11).
 
 Two things in the export were left out of this copy because the code had already caught up: its notes on the Outpost palette and on the older button style. The spacing notes in `tokens.json` were corrected to the current button (6px gap and 10px padding; 4px and 8px for small).
 - Activity can be grouped by status or by the person's own groups, from a Group menu on its header whose button shows the current choice ("Status", "Groups") with no chevron. Sessions in no group come first without a heading. A group's heading carries a summary on its right, a menu, and a waiting dot while folded: [ListCard](components/ListCard.md#rows-on-the-page) (2026-12-11).
 - A menu can open one level of submenu, with what makes a new choice last: [DropdownMenu](components/DropdownMenu.md) (2026-12-11).
 - Activity can show sessions as cards, from a Rows/Cards toggle on its header, from a tablet up. It is the one exception to "rows, not cards": [ListCard](components/ListCard.md#cards-on-activity) (2026-12-11).
+- A session can be dragged onto a group on Activity: the whole row is the handle, the copy that follows has a `border-strong` hairline and no shadow, and the group under it fills with `elevated`: [ListCard](components/ListCard.md#dragging-into-a-group) (2026-12-11).
+- Groups on Activity are in the person's order: a group's heading is dragged by a hover grip in its gutter, a 2px `foreground` line shows where it lands, and its menu has Move up, Move down and Complete all…. A group's heading shows no time: [ListCard](components/ListCard.md#reordering-groups) (2026-12-12).
+- An Activity card leads with the agent's mark, with the same working dots, ! and task count as a row, and keeps the flag on the right beside its menu. A session whose machine is reconnecting shows no working dots, on rows and cards: [ListCard](components/ListCard.md#cards-on-activity) (2026-12-11).

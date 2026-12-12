@@ -41,9 +41,15 @@ The desktop app checks for newer releases and asks before installing one. These 
 
 ## If machines appear online but will not open
 
-Reload an old browser tab, or update your desktop or iOS app. The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
+Reload an old browser tab, or update your desktop app or [iPhone and iPad app from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
 
 If the problem remains after updating, check the [machine’s connection and sign-in status](/docs/web-console/#when-a-machine-cannot-reconnect).
+
+## If Files, Import or Compact after run is missing
+
+These features no longer have Labs switches. Older installed apps may still hide them after the service update. Reload the web console, update the [desktop app](/docs/desktop/#update-the-app), or check the [App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701) for an iOS update. Updating the host alone does not update your apps.
+
+Each feature still needs a supporting host, app and access level. Check the requirements for [Files](/docs/files/), [importing a CLI session](/docs/import-sessions/) or [compacting after a scheduled run](/docs/agents/#compact-after-a-scheduled-run). Availability on iPhone still depends on the installed native build.
 
 ## If a Claude session keeps showing Starting
 

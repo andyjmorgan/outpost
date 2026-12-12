@@ -130,7 +130,7 @@ Each named chat also has one independent recurring assignment. The encrypted `ag
 
 A schedule with `paused: true` is kept but not run: the host withdraws its control-plane timer and reports no `nextAt`, so the control plane holds nothing for it. Saving it again with `paused` false resumes it from the next occurrence after now; an interval keeps its phase. A stray delivery of a paused schedule's old timer runs nothing. Hosts that understand the flag advertise `agents.pauseSchedule`; an older host drops it and saves the schedule running, so clients offer pause only where it is advertised.
 
-A schedule with `compactAfter: true` asks the host to compact the conversation after each run it starts, while the prompt cache is still warm. It acts only when the account's `warm_compaction` Labs switch is on (`directory.snapshot.warmCompaction`, optional, absent is off; changing it advances the owner's directory revision as OpenCode does). The run must also have completed, and after a settle time of one minute the chat must be idle with nothing new in it. The harness must be able to compact on request (Claude Code, with `/compact` and instructions), and the context must be at least 100K tokens. When the next run comes does not matter: compacting while the cache is warm saves the cold write of a later run and the repeated reads of an earlier one. The compaction is a scheduled turn in the chat. The host keeps the request only in memory, so a restart in between skips it. Hosts that understand the flag advertise `agents.compactAfter`; an older host drops it, so clients offer it only where it is advertised.
+A schedule with `compactAfter: true` asks the host to compact the conversation after each run it starts, while the prompt cache is still warm. It is not a switch. `directory.snapshot.warmCompaction` is always true; an older host treats a missing field as off. The run must also have completed, and after a settle time of one minute the chat must be idle with nothing new in it. The harness must be able to compact on request (Claude Code, with `/compact` and instructions), and the context must be at least 100K tokens. When the next run comes does not matter: compacting while the cache is warm saves the cold write of a later run and the repeated reads of an earlier one. The compaction is a scheduled turn in the chat. The host keeps the request only in memory, so a restart in between skips it. Hosts that understand the flag advertise `agents.compactAfter`; an older host drops it, so clients offer it only where it is advertised.
 
 `GET /api/v1/timers` (signed-in clients) returns `{ machines: [{ device, count, nextAt }] }`: for each of the account's machines with a timer, how many it has and the soonest due time. It is everything the control plane knows of a machine's schedules, wakes and reminders. The Triggers page shows it for machines whose own lists it cannot read, such as offline ones.
 
@@ -1117,10 +1117,10 @@ resumed (`thread/resume`).
 Session content is encrypted. An explicit `notify_operator` call can supply a separate
 lock-screen message that the relay forwards to Apple. A notice Outpost sends itself (a session
 reminder) carries a `reason` instead: the push holds only the key `notice.<reason>` (`aps.alert.loc-key`),
-and the phone words it from the app's own strings, so no text reaches the server or Apple. An
-owner who turns on "Agent icons in notifications" (Preferences → Labs) also lets the relay see,
-on those alerts, the sending named agent's name and icon URL, or for any other session the
-harness's name ([Who sent it](#who-sent-it)). The
+and the phone words it from the app's own strings, so no text reaches the server or Apple. A
+phone alert from `host.notifyOperator` also lets the relay see, on those alerts, the sending
+named agent's name and icon URL, or for any other session the harness's name
+([Who sent it](#who-sent-it)). The
 server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
 name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
@@ -1350,11 +1350,10 @@ the phone whoever is in an app, as it always did.
 
 #### Who sent it
 
-With the per-user switch `agent_push_identity` on (Labs: "Agent icons in notifications", off
-by default), a phone alert from `host.notifyOperator` shows who sent it.
+A phone alert from `host.notifyOperator` shows who sent it.
 
-- While the owner has it on and Apple push is on, the relay's `host.ping` reply carries
-  `pushAgentIdentity: true`. Only then does the agent add the sender to `host.notifyOperator`:
+- While Apple push is on, the relay's `host.ping` reply carries
+  `pushAgentIdentity: true`. The agent adds the sender to `host.notifyOperator`:
 
   ```ts
   { ..., agentName?: string,     // 1–64 characters, one line; needs sessionId
@@ -1365,9 +1364,8 @@ by default), a phone alert from `host.notifyOperator` shows who sent it.
   other session sends its harness's name (`Claude Code`, `Codex`, `Gemini`, `Grok`, `OpenCode`)
   and no icon. A session's title is never sent. This covers reminders too.
 - The relay accepts the fields from any agent, refuses one out of these limits with `422`, and
-  puts them on the push only if the owner's switch is still on. A relay from before the switch
-  never asks, so it never sees them. Should a relay refuse them anyway, the agent sends the
-  alert again without them.
+  puts them on the push. A relay from before the sender never asks, so it never sees them.
+  Should a relay refuse them anyway, the agent sends the alert again without them.
 - Any https icon host is accepted. The relay never fetches the icon: the phone does, under
   its own limits, from the URL the owner gave the agent, which the apps already load.
 - The push then carries a title, `mutable-content` and a thread per session, plus `agent`:
@@ -1378,8 +1376,8 @@ by default), a phone alert from `host.notifyOperator` shows who sent it.
    "hostId": "…", "sessionId": "…", "agent": {"name": "DevOps", "iconUrl": "https://…"}}
   ```
 
-  A reminder keeps its `loc-key` beside the `title`. Without a sender, or with the switch off,
-  the push is exactly as above.
+  A reminder keeps its `loc-key` beside the `title`. Without a sender the push has no title
+  and no `agent`.
 - The iOS app's notification service extension shows it as a message from the agent, with its
   icon and the app's icon as a badge. It fetches the icon over https only, within 5 seconds and
   1 MB. With no `iconUrl` it draws a generic icon. If the icon can't be fetched or decoded, or
@@ -1432,6 +1430,17 @@ in) or `none` (no windows reported).
   `account/rateLimits/updated`) update the cached answer; nothing is pushed to clients, which ask
   again. A failed refresh keeps the last good answer.
 
+**Outpost MCP** reads the same limits with `usage_read` (view scope, the same as `session_read`).
+It is not a switch. `GET /api/v1/mcp-access` still sends `"mcp_usage": true`, and
+`directory.snapshot.mcpUsage` is always true: an older MCP service or host treats a missing
+field as off.
+
+`usage_read` takes an optional machine (an id or name; empty asks every online machine), harness
+(`claude`, `codex`, `antigravity`, `grok`, `opencode` or `pi`) and profile. It answers one row per
+machine, harness and profile: the plan, each window's name, percent used and reset time, when the
+numbers were fetched, and a reason when there are no numbers. It carries no account keys, tokens,
+account emails or account ids. `accountKey` from `usage.read` is left out.
+
 ## 10a. User preferences
 
 Preferences belong to the account, not to a machine or a browser, so they follow you to every device.
@@ -1439,10 +1448,11 @@ They are not session content, so the server stores them (one JSON document per a
 serves them at `GET` / `PUT /api/v1/preferences`. Unknown keys are kept, so an older client does not
 erase a newer one's settings.
 
-The document never holds group data (section 10b) or group layout, such as which groups are
-folded, even to make layout follow a person between devices. Layout stays on the device. As a
-backstop the server refuses, with 422, a top-level key whose name contains "group" in any case
-(a key sent as null, which only removes one, is let through).
+The document never holds group data (section 10b): which groups there are, their order and
+which are folded are kept with the groups. As a backstop the server refuses, with 422, a
+top-level key whose name contains "group" in any case (a key sent as null, which only removes
+one, is let through). `activity` holds the rest of Activity's layout, so it follows the person
+between devices.
 
 ```ts
 Preferences {
@@ -1459,6 +1469,11 @@ Preferences {
   mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
   sessionRetentionDays: 0 | 7 | 14 | 30 | 90                     // default: 0 (never); "Tidy-up", section 5
   sessionRetentionRevision?: number                              // set by the server on each change to sessionRetentionDays
+  activity?: {                                                   // Activity's layout; no server default
+    groupBy?: 'status' | 'groups'                                // clients: 'status'
+    view?: 'rows' | 'cards'                                      // clients: 'rows'
+    folded?: { active?, idle?, complete?, ungrouped?: boolean }  // a section left out is at the client's default
+  }
 }
 ```
 
@@ -1552,7 +1567,7 @@ Who may call:
   Another account never learns that a group exists.
 
 ```ts
-Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string }
+Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string, folded?: boolean }
 Member { groupId: string, hostId: string, sessionId: string }
 ```
 
@@ -1563,13 +1578,23 @@ Member { groupId: string, hostId: string, sessionId: string }
 
 | Call | Purpose |
 |---|---|
-| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account and every membership. |
+| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account, in the account's order, and every membership. |
 | `POST /api/v1/groups { requestKey, name }` | Makes a group. `requestKey` is a UUID minted by the client; a repeat with the same key returns the same group (200) without making another. 201 for a new one. |
 | `PATCH /api/v1/groups/{id} { name, revision }` | Renames it. 409 when `revision` isn't the group's current one, with the current group as the body. |
 | `DELETE /api/v1/groups/{id} { revision }` | Deletes it and every membership in it, for good. 409 when the revision is stale. 204. |
+| `PUT /api/v1/groups/order { order: string[] }` | Puts the groups in this order. Ids of groups since deleted are ignored; groups the list leaves out (made since) go first, as they were. 422 for an id twice or not of the form. 204. |
+| `PUT /api/v1/groups/{id}/folded { folded: boolean \| null }` | Folds or opens the group on every device; `null` is back to the apps' default (folded while nothing in it is open). Leaves `revision` alone. 204. |
 | `PUT /api/v1/groups/members/{hostId}/{sessionId} { groupId }` | Puts a session in a group, moving it out of any other: a session is in one group at most. `hostId` must be one of the account's machines and `groupId` one of its groups (404 otherwise). 204. |
 | `DELETE /api/v1/groups/members/{hostId}/{sessionId}` | Takes a session out of its group. 204, also when it was in none. |
 
+- **Order.** A new group goes first. Groups made before there was an order are newest first.
+  The order and the folds are layout: they change no `revision` and are not on the machine wire
+  (`ActivityGroup` has neither), though `groups.list` answers in the same order.
+- **A fork** made in the apps joins the group of the session it was forked from.
+- **A session started from a session** joins its group: outpost-local's `session_start` looks up
+  the calling session's membership and, after the start, puts the new session in the same group.
+  `group` names another group, or `none`. Through the hosted service nothing is joined unless
+  `group` names one. A failed join leaves the session started and says so.
 - **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
   was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
   drawn. Removing a machine deletes its memberships; deleting the account deletes everything.
@@ -1708,6 +1733,7 @@ ticket request or on the upgrade (below).
 |---|---|---|
 | 101 | Open. | |
 | 401 | The ticket is missing, spent or expired. | Get a new ticket and try again. |
+| 429 | The account already has as many sockets open at that process as it may (64 unless the operator sets another limit). The ticket was spent. | Close a socket you no longer need, then try again with a new ticket. |
 | 503 | That process is restarting. The ticket was not spent. | Try again at once with the same ticket. |
 
 The relay's first message is `relay.hello` (below). Read it before dialling.
@@ -1750,6 +1776,10 @@ any channel.
 
 Several channels to the same machine are allowed. A socket may have 64 channels open at once
 (`maxChannels` in `relay.hello`). A channel the client has closed no longer counts.
+
+A dial refused at once (`too_many_channels`, `protocol_error`) waits for its close frame in a
+queue of 64 per socket. A client that dials faster than it reads those refusals fills the queue,
+and the relay closes the socket with code 1008.
 
 A channel does not end silently: unless the client closed it or the socket has gone, its last
 frame is a close frame with a reason.

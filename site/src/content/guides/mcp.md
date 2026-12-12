@@ -67,6 +67,26 @@ The coordinator can start a fresh session with `session_start` or send work to a
 
 The coding CLIs use the account signed in on each selected host and consume its normal allowance. A separate service hosting the coordinating agent can have its own usage terms. The [Usage panel](/docs/usage/) shows the subscription windows your coding CLIs report.
 
+## Check capacity before delegating
+
+Let a coordinating agent check subscription limits before choosing where to send work. For example:
+
+> Compare Claude and Codex capacity on devbox and the build host. Tell me which sign-in has room for a test run and when its tightest limit resets. Wait for me to choose before starting.
+
+A coordinating agent reads those limits with `usage_read`. It needs read access only. Use a supporting hosted MCP service, or `outpost-local` on host v0.1.553 or later. The usual connection settings still apply.
+
+`usage_read` accepts these optional filters:
+
+| Filter | What it selects |
+| --- | --- |
+| `machine` | A machine name or ID from `machines_list`. Omit it to ask every online machine. |
+| `harness` | `claude`, `codex`, `antigravity` (Gemini), `grok`, `opencode` or `pi`. Omit it to ask each installed coding tool the machine reports. |
+| `profile` | One subscription profile from `machines_list`; also pass `harness`. Omit it to ask the default sign-in and every extra profile. |
+
+Each row names the machine, coding tool and any profile, with the plan, reported usage windows, percentages used, reset times and reading time where available. A missing reading includes a reason, such as unsupported usage or an offline machine. OpenCode and Pi have no subscription reading. Check the reading time and compare every relevant window; an unknown allowance does not mean unused capacity.
+
+The result omits the provider’s account key. Unlike the app’s [Usage panel](/docs/usage/), it keeps separate rows for machines using the same subscription, so do not add those allowances together. Reading usage does not start work or select a coding agent: the caller still chooses explicitly when delegating.
+
 ## Keep related sessions in a group
 
 With **Groups on Activity** enabled under **Preferences → Labs**, an MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.
@@ -78,7 +98,15 @@ With **Groups on Activity** enabled under **Preferences → Labs**, an MCP clien
 | `group_rename` | Rename a group |
 | `session_group` | Move a session into a group, or remove it from its group |
 
-Reading needs view access; changes need steering access. The tools are available through a supporting hosted MCP service or `outpost-local` on host v0.1.535 or later. There is no MCP tool for deleting a group. If a rename conflicts with another edit, read the current group before trying again.
+Reading needs view access; changes need steering access. The tools are available through a supporting hosted MCP service or `outpost-local` on host v0.1.535 or later. There is no MCP tool for deleting a group; use the [group heading’s menu on Activity](/docs/web-console/#group-related-work). Deleting a group keeps its sessions. If a rename conflicts with another edit, read the current group before trying again.
+
+### Start a session in the right group
+
+With Groups enabled and `outpost-local` on host v0.1.560 or later, `session_start` puts a new session in the calling session’s group when you omit `group`. For example, an investigation in “Checkout fix” can start a test session on another machine and keep it in the same group.
+
+Pass a group ID from `groups_list` as `group` to choose another group, or `group: "none"` to leave the new session ungrouped. A supporting hosted MCP service accepts the same input but has no calling session: pass an explicit group ID to join a group.
+
+An invalid group ID, or a named group while Groups is off, stops the request before a session starts. If the session starts but joining the group fails, the result says so in `error`. Keep that running session and fix its membership with `session_group`; repeating `session_start` would create another session.
 
 Group names and memberships are stored with your account on the server. Names use server-managed encryption at rest, rather than the encrypted session channel. Keep that distinction in mind when naming a group. See [what Outpost Cloud sees](/docs/security/#what-outpost-cloud-sees).
 

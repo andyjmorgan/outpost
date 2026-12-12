@@ -18,6 +18,10 @@ loading above your reading position keep the message in place. Each browser prof
 its own progress; clearing browser storage forgets it. The desktop app uses the same canvas
 and keeps its progress locally too.
 
+## Read a note from your agent
+
+When an agent sends you a notification, updated web and desktop apps show its message in the conversation, outside folded tool steps. **Notified you** marks an information note; **Needs you** marks one asking for attention. See [notification states and delivery rules](/docs/notifications/#read-a-note-in-the-conversation).
+
 ## Ask for a diagram
 
 Try “Draw the steps from a browser login to the first API call as a Mermaid sequence diagram.” Ask the agent to put the diagram in a fenced `mermaid` block in its reply. The web console renders it in your browser when the block is complete. Select the diagram to enlarge it.
@@ -41,5 +45,7 @@ When a supported image-generation tool returns an image, it replaces the waiting
 Suppose an agent has diagnosed a failing test and you want to explore two fixes. Select **Fork from here** beside an eligible reply, give the new session a name and confirm **Fork**. Send the second assignment there. The **Forked from** link takes you back to the original conversation.
 
 The new session inherits the conversation through that turn, the agent, its settings and its working directory. Both sessions can edit the same files. For separate checkouts, [start sessions in separate Git worktrees](/docs/github/).
+
+In an updated web console or desktop v0.1.559 or later, a fork also joins the original session’s [Activity group](/docs/web-console/#group-related-work) while **Groups on Activity** is enabled. If adding it fails, the fork still exists; move it into the group from Activity.
 
 Codex can fork from eligible completed turns. Claude Code, Grok and Pi offer their latest completed reply while the session is idle. Grok and Pi copy the whole conversation and cannot fork an earlier reply. The fork control requires steering access.

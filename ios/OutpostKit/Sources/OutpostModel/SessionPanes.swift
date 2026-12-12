@@ -164,14 +164,14 @@ public struct FileText: Equatable, Sendable {
     }
 }
 
-/// Which file changes the Files browser offers on a machine: only with the `file_actions` switch,
-/// the `files` scope, and the machine answering the method (older agents have no files.rename).
+/// Which file changes the Files browser offers on a machine: the `files` scope, and the machine
+/// answering the method (older agents have no files.rename).
 public struct FileActionsAllowed: Equatable, Sendable {
     public var rename: Bool
     public var remove: Bool
 
-    public init(on: Bool, scopes: Set<String>, capabilities: Set<String>) {
-        let files = on && scopes.contains("files")
+    public init(scopes: Set<String>, capabilities: Set<String>) {
+        let files = scopes.contains("files")
         rename = files && capabilities.contains("files.rename")
         remove = files && capabilities.contains("files.remove")
     }

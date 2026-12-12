@@ -27,7 +27,15 @@ Use **Agents → Add** to create a Gemini agent. Creating one through MCP also n
 
 For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
 
-You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. This setting does not recolor bitmap images.
+## Choose an icon for apps and notifications
+
+Open **Edit agent** and set **Icon URL** to a direct image URL. For an icon that works in the apps and iPhone notifications, use an HTTPS PNG, 256 × 256 pixels and under 512 KiB. The native iOS app only loads icons smaller than 512 KiB.
+
+PNG and JPEG images can appear in notifications. SVG icons display in the web, desktop and iOS apps, but an SVG notification icon falls back to a plain alert. Export an SVG as a PNG and use that PNG’s URL if you want the same icon everywhere.
+
+You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. PNG and JPEG images keep their own colors.
+
+Phone alerts show the sender. This needs host v0.1.515 or later, a supporting iOS build and server support. Check the [notification icon limits and privacy details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
 ## Schedule an assignment
 
@@ -41,7 +49,7 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 After scheduled work, Outpost can summarize a Claude Code agent’s conversation for its next run. For example, a daily reviewer can retain its findings and open commitments without rereading every old tool result.
 
-Turn on **Compact after scheduled runs** under **Preferences → Labs**, then enable **Compact after run** in that agent’s schedule. Both choices start off. The control needs host v0.1.517 or later, steering access and a supporting web, desktop or native iOS build.
+Enable **Compact after run** in that agent’s schedule. It starts off. The control needs host v0.1.517 or later, steering access and a supporting web, desktop or native iOS build.
 
 After a successful scheduled run, the host waits one minute. It compacts only if the conversation remains idle and unchanged, has no pending question or background work, and uses at least 100,000 context tokens by default. A message or wake does not trigger this. Other coding tools, including Pi, do not use this automatic compaction.
 

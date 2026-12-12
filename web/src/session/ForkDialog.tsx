@@ -5,6 +5,8 @@ import { Button } from '../ui/components/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { Input } from '../ui/components/input'
 import { command, forkName, refusal } from '../outpost/sessions'
+import { useFeature } from '../features'
+import { joinSourceGroup } from './groups'
 
 /**
  * Names and makes a fork of a session: from one reply when fromItemId is given, otherwise
@@ -23,12 +25,15 @@ export function ForkDialog({ hostId, sessionId, title, fromItemId, machine, onCl
 }) {
   const [name, setName] = useState(() => forkName(title))
   const [busy, setBusy] = useState(false)
+  const groupsOn = useFeature('activity_groups')
   const fork = async () => {
     if (!name.trim() || busy) return
     const id = 'ses_' + crypto.randomUUID()
     setBusy(true)
     try {
       await command(hostId, 'session.fork', sessionId, { sessionId: id, ...(fromItemId && { fromItemId }), title: name.trim() })
+      // A fork belongs where its source does (docs/contract.md, section 10b).
+      if (groupsOn) void joinSourceGroup(hostId, sessionId, id).catch(() => toast.error('The fork could not be put in its group.'))
       onForked(id)
     } catch (e) {
       toast.error(refusal(e))

@@ -41,7 +41,7 @@ sent while Pi is working steers the current turn. Compact uses Pi's own compacti
 a conversation too short to summarise. You can fork from the latest completed reply. Pi has no
 background tasks. A question from one of your own Pi extensions appears as a question in the chat.
 
-With host v0.1.527 or later and **Import sessions** also on in Labs, you can continue a conversation you had in the Pi CLI.
+With host v0.1.527 or later and **Pi** turned on, you can continue a conversation you had in the Pi CLI.
 Outpost shows its current branch, the one Pi would reopen, and its name when you gave it one.
 Quit Pi in that folder first. [Continue a CLI conversation](/docs/import-sessions/)
 

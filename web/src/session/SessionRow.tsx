@@ -41,7 +41,8 @@ export function sessionState(s: Session, stale = false): { tone: Tone; label: st
   switch (s.status) {
     case 'running':
     case 'starting':
-      return { ...SESSION_STATUS[s.status], live: true }
+      // Not while its machine is reconnecting: what it is doing now is not known.
+      return { ...SESSION_STATUS[s.status], live: !stale }
     case 'failed':
       return { tone: 'danger', label: s.lastError?.class === 'usage_limit' ? 'Usage limit' : 'Failed', live: false }
     default:

@@ -8,7 +8,7 @@ description: Read your coding agents’ usage windows and choose an agent by ava
 
 ## Read usage and reset times
 
-Select the **Usage** icon at the bottom of the expanded web console sidebar or phone drawer. It opens a panel with all your accounts; the icon is hidden in the collapsed rail. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
+Select the **Usage** icon at the bottom of the web console sidebar or phone drawer. It opens a panel with all your accounts. Each signed-in account shows the limits its provider reports, the percentage used and the next reset time where available. A short usage window and a weekly window can reset at different times.
 
 While the page is visible, the web console checks your online machines for readings every five minutes. The host also caches readings, so usage can be about 10 minutes old. Machines signed into the same provider seat share one row showing the freshest reading. When a host cannot identify the seat, its reading stays separate. If usage is missing, check that a machine is online and its CLI is authenticated.
 
@@ -48,4 +48,6 @@ The web console, desktop app and supporting native iOS builds also include Grok 
 
 Outpost compares each subscription’s fullest account-wide usage window. For example, if Claude is 20% through its five-hour allowance but 80% through its weekly allowance, its tightest window has 20% left. If Codex has at least 45% left in each window, Outpost selects Codex. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
 
-An agent with a reported allowance takes priority over an unknown reading. Ties use the picker’s existing order. An existing conversation stays with the agent that started it. When [delegating through MCP](/docs/mcp/), the caller selects the coding agent explicitly.
+An agent with a reported allowance takes priority over an unknown reading. Ties use the picker’s existing order. An existing conversation stays with the agent that started it.
+
+When delegating through MCP, the caller selects the coding agent explicitly. It can [check capacity with `usage_read`](/docs/mcp/#check-capacity-before-delegating) before making that choice. The app’s Usage panel does not depend on that tool.

@@ -56,7 +56,7 @@ export function ScheduleFields({ draft, onChange, state, removedWakes = [], onRe
   /** Wakes to cancel when the dialog is saved. */
   removedWakes?: string[]
   onRemoveWake?: (id: string) => void
-  /** Offer Compact after run: the account's Labs switch is on and the machine keeps the setting. */
+  /** Offer Compact after run: the machine keeps the setting. */
   offerCompact?: boolean
 }) {
   const change = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })

@@ -15,7 +15,7 @@ type AgentScheduleInput struct {
 	Machine  string    `json:"machine" jsonschema:"home machine ID or name"`
 	Session  string    `json:"session" jsonschema:"permanent named-agent session ID"`
 	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a schedule; cancel to remove the schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read (needs the account's Labs switch). For a one-off run use agent_wake."`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read. For a one-off run use agent_wake."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
@@ -25,7 +25,7 @@ type deviceAgentScheduleInput struct {
 	Machine  string    `json:"machine,omitempty" jsonschema:"home machine ID or name; for action get, omit both machine and session to list this session's pending wakes"`
 	Session  string    `json:"session,omitempty" jsonschema:"permanent named-agent session ID; for action get, omit both machine and session to list this session's pending wakes"`
 	Action   string    `json:"action" jsonschema:"get to read the schedule and pending wakes; set to save a named agent's schedule; cancel to remove a named agent's schedule"`
-	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read (needs the account's Labs switch). For a one-off run use agent_wake."`
+	Schedule *Schedule `json:"schedule,omitempty" jsonschema:"For set, use interval with an RFC3339 first run at and positive integer hours, or daily with HH:MM time and IANA zone. Optional task is the assignment. Optional compactAfter compacts the conversation after each run while it is cheap to read. For a one-off run use agent_wake."`
 	Revision *string   `json:"revision,omitempty" jsonschema:"revision returned by get; send on edits to detect intervening changes"`
 }
 
@@ -38,7 +38,7 @@ type Schedule struct {
 	Zone  string `json:"zone,omitempty"`
 	Task  string `json:"task,omitempty"`
 	// CompactAfter compacts the conversation after each run this schedule starts, while the
-	// prompt cache is warm, when the account's warm_compaction Labs switch is on.
+	// prompt cache is warm.
 	CompactAfter bool `json:"compactAfter,omitempty"`
 }
 

@@ -14,7 +14,7 @@ In updated web, desktop and native iOS clients, **Needs you** and request alerts
 
 On your computer, install the [desktop app](/docs/desktop/) and allow notifications in your operating system. In Outpost, open **Preferences → Notifications** and enable **Notify me on this computer**. It is on by default and applies only to that computer. macOS asks for permission after sign-in.
 
-On iPhone or iPad, allow notifications in the native Outpost app. Sign in with the same account as your other devices. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
+On iPhone or iPad, [install Agent Outpost from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701), sign in with the same account as your other devices and allow notifications when prompted. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
 
 Use desktop v0.1.384 or later for the behavior below. Reload the web console when it offers an update. Some rules also need host agent v0.1.382 or later on the machine running the session; those say so. These rules describe the hosted Outpost service; other servers need the corresponding notification and presence support enabled.
 
@@ -70,7 +70,7 @@ Ask an agent in any Outpost coding session to tell you when it needs attention o
 | at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
 | away from the computer | Your phone is alerted. | Your phone is alerted. |
 
-A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later.
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. The web console and desktop app also keep [recent notes in the sidebar](#find-recent-notes).
 
 The native iOS app receives agent notes through push notifications and can show them as foreground banners. Its active status alone does not count as displaying a note.
 
@@ -82,13 +82,46 @@ Three limits apply:
 
 The agent can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
 
+## Find recent notes
+
+Open **Notes**, the bell at the bottom of the sidebar, to find an agent’s message after its alert disappears. On a phone browser, open the navigation drawer first. Use an updated web console or desktop v0.1.552 or later.
+
+The list keeps the latest 40 notes received by this browser or desktop app, newest first. Selecting an entry removes it from the list and opens its conversation when available. Choose **Clear** to empty the list. Opening the conversation elsewhere does not clear it.
+
+Notes stay in this browser’s or desktop app’s local storage; they do not sync across devices. Clearing that storage removes them. If storage is unavailable, the list lasts only while the page stays open. This list is separate from notes shown in the conversation.
+
+## Read a note in the conversation
+
+Updated web and desktop apps keep a note sent by the agent visible in the conversation, outside folded tool steps. Supporting native iOS builds do the same. You can read its message without expanding the tool call.
+
+| Label | What happened |
+| --- | --- |
+| Notifying you | The call is still sending |
+| Notified you | The agent sent a note for your information |
+| Needs you | The agent sent a note asking for your attention |
+| Not sent | The call failed; any reported reason appears with the note |
+
+These labels describe the agent’s notification call. They do not confirm that a particular device displayed the alert or that you read it. The [routing rules above](#ask-an-agent-to-notify-you) still decide where it appears.
+
 ## Show who sent an iPhone notification
 
-Turn on **Agent icons in notifications** under **Preferences → Labs** to identify notes sent by agents. It starts off. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
+A note sent by an agent shows who sent it. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
 
 This needs a supporting iOS build, host v0.1.515 or later and server support. If an icon cannot load or the phone cannot display it, the notification still arrives in its ordinary form. Web and desktop notices keep their existing appearance.
 
-With this option on, Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address. Leave the option off to keep sender details out of phone notifications.
+Use a PNG or JPEG for a named agent’s notification icon. SVG icons can display inside the apps, but the notification extension cannot decode them. An SVG notification icon falls back to a plain alert. See [choosing an icon for apps and notifications](/docs/agents/#choose-an-icon-for-apps-and-notifications).
+
+Notification icons have these limits:
+
+| Requirement | Limit |
+| --- | --- |
+| Icon URL | HTTPS, at most 512 bytes, with no username or password in the URL. The final image response must also use HTTPS. |
+| Download | At most five seconds and 1 MiB. The phone must receive a successful image response. |
+| Image | A raster image the phone can decode. It becomes a PNG with a longest side of at most 256 pixels. |
+
+The recommended 256 × 256 PNG under 512 KiB also fits the native app’s smaller file limit. The icon’s own colors are used; **Icon color** does not tint this PNG.
+
+Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address.
 
 ## What notification routing shares
 

@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react'
-import { useFeature } from '../features'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from './AgentProfileDialog'
 import { cancelWake, deleteAgent, readProfile, readSchedule, saveProfile, saveSchedule } from './profiles'
@@ -32,7 +31,6 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const [editor, setEditor] = useState<Editor>()
   const [opening, setOpening] = useState<string>()
   const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
-  const warmCompaction = useFeature('warm_compaction')
 
   const edit = async (row: ActivityRow, host: Host, tab?: Editor['tab']) => {
     setOpening(rowKey(row))
@@ -64,7 +62,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const dialogs: ReactNode = (
     <>
       {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} initialTab={editor.tab}
-        machines={[machineChoice(editor.host)]} offerCompact={warmCompaction && !!editor.host.compactSchedules}
+        machines={[machineChoice(editor.host)]} offerCompact={!!editor.host.compactSchedules}
         onClose={() => setEditor(undefined)}
         onDelete={editor.host.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
         onSave={async (draft, schedule, removedWakes = []) => {

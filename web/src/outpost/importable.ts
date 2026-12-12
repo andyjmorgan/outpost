@@ -7,9 +7,9 @@ import { command, type CommandArgs } from './sessions'
 
 export type { ImportableSession }
 
-/** Whether the machine page offers Import: the switch is on, this browser may steer, and the machine lists sessions to import. */
-export function offersImport(on: boolean, scopes: readonly string[] | undefined, capabilities: readonly string[] | undefined): boolean {
-  return on && !!scopes?.includes('steer') && !!capabilities?.includes('sessions.importable')
+/** Whether the machine page offers Import: this browser may steer, and the machine lists sessions to import. */
+export function offersImport(scopes: readonly string[] | undefined, capabilities: readonly string[] | undefined): boolean {
+  return !!scopes?.includes('steer') && !!capabilities?.includes('sessions.importable')
 }
 
 /** The command's arguments: the new session's id, the conversation it takes over (or copies, with fork), and its permission mode. */

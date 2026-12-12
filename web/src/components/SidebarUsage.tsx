@@ -55,7 +55,7 @@ function UsageDetails({ a, now }: { a: Account; now: number }) {
   </section>
 }
 
-export function SidebarUsage({ rail = false }: { rail?: boolean }) {
+export function SidebarUsage() {
   const accounts = useAccounts()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -67,7 +67,7 @@ export function SidebarUsage({ rail = false }: { rail?: boolean }) {
   const worst = Math.max(0, ...(accounts ?? []).flatMap(a => a.usage.limits.map(l => clamp(l.usedPercent))))
   const warning = worst >= 90 ? 'Limit nearly exhausted' : worst >= 75 ? 'Approaching a limit' : undefined
   return <>
-    <SidebarControl label={warning ? `Usage: ${warning}` : 'Usage'} rail={rail}>
+    <SidebarControl label={warning ? `Usage: ${warning}` : 'Usage'}>
       <button ref={trigger} type="button" aria-label="Usage" aria-description={warning}
         aria-haspopup="dialog" onClick={() => setOpen(true)} className={sidebarControl}>
         <span className={sidebarIcon}>

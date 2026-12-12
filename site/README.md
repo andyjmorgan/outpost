@@ -15,6 +15,8 @@ The landing page is `src/pages/index.astro`. Add guides under `src/content/guide
 
 Desktop downloads come from the release catalog in R2 (`desktopCatalogURL` in `src/config.ts`), which the desktop workflow updates after each desktop release. The home page's `DesktopDownloads` component reads it in the browser, so a desktop release needs no site change. Until it loads, or when it can't, every download goes to the GitHub list of `desktop-*` releases. The package labels live in the component; a package the catalog doesn't list is left out. The catalog's format is `internal/desktoprelease` in the repository. The desktop guide links to this download section so package URLs have one source.
 
+The iPhone and iPad app is on the [App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). Homepage actions use `appStoreURL` in `src/config.ts`; guide links use the same canonical listing. These links are separate from the desktop release catalog. Keep native feature checks tied to the installed build.
+
 ## Production
 
 Cloudflare Workers Static Assets serves `dist/` on the exact host `agentoutpost.app`. The console has its own deployment at `dash.agentoutpost.app`. To test the same asset routing locally, run `npm run build` followed by `npm exec -- wrangler dev --local`.

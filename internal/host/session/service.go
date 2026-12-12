@@ -49,11 +49,9 @@ type Service struct {
 	Notify func(context.Context, wire.HostNotifyOperatorParams) error
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
-	LocalMCP func() []string
-	// WarmCompaction says the account's warm_compaction switch is on (nil: off).
-	WarmCompaction func() bool
-	compactMu      sync.Mutex
-	compactAfter   map[string]string // session → message of a scheduled run to compact after
+	LocalMCP     func() []string
+	compactMu    sync.Mutex
+	compactAfter map[string]string // session → message of a scheduled run to compact after
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
 	// public entry goes.

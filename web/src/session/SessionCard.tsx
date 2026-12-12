@@ -1,16 +1,18 @@
 import type { ReactNode } from 'react'
 import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { StatusPill } from '../components/StatusPill'
+import { SessionIcon } from '../components/HarnessIcon'
 import { absoluteTime, cn, relativeTime } from '../lib'
 import type { Session } from '../outpost/sessions'
 import { sessionState, short } from './SessionRow'
+import { FlagMark } from './SessionRowMenu'
 
 /**
- * One session as a card, for Activity's Cards view: its title, its state and when it last moved,
+ * One session as a card, for Activity's Cards view: its agent's mark and title, its state and when it last moved,
  * and where it runs (machine, first repository, latest pull request, with a count of the rest).
  * A design-system exception to "rows, not cards", for this view only.
  */
-export function SessionCard({ session: s, title, machine, stale, onOpen, lead, marks, action }: {
+export function SessionCard({ session: s, title, machine, stale, onOpen, flagged = false, marks, action }: {
   /** Taken so a card and a row take the same props; a card does not show it. */
   folder?: string
   session: Session
@@ -18,14 +20,17 @@ export function SessionCard({ session: s, title, machine, stale, onOpen, lead, m
   machine?: string
   stale?: boolean
   onOpen: () => void
-  /** A small icon before the title, such as a flag. */
-  lead?: ReactNode
+  /** Flagged on this device: the flag sits on the right, beside the menu. */
+  flagged?: boolean
   /** Small icons after the title, such as pinned or a reminder. */
   marks?: ReactNode
   /** The ⋯ menu. */
   action?: ReactNode
 }) {
   const st = sessionState(s, stale)
+  // As on a row: a ! on the mark for a hold-up or a failure, and a count of background tasks.
+  const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
+  const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
   const machineName = stale ? 'Reconnecting…' : machine
   const repos = s.repositories ?? []
   const prs = s.pullRequests ?? []
@@ -39,10 +44,13 @@ export function SessionCard({ session: s, title, machine, stale, onOpen, lead, m
       {/* The whole card opens the session. What is drawn over it lets the pointer through, but for the menu. */}
       <button type="button" onClick={onOpen} aria-label={title} className="absolute inset-0 cursor-pointer rounded-xl focus-visible:-outline-offset-2" />
       <div className="pointer-events-none flex min-w-0 items-center gap-1.5">
-        {lead}
+        {/* The agent's mark, as on a row: working dots under it, a ! or a task count on its corner. */}
+        <SessionIcon session={s} size="inline" dim={s.status === 'idle'} working={st.live} count={tasks} attention={attention} />
         <span className="truncate text-sm font-medium leading-5" title={title}>{title}</span>
         {marks}
-        <span className="pointer-events-auto relative ml-auto flex shrink-0 [&_.list-row-action]:size-7">{action}</span>
+        <span className="ml-auto" />
+        {flagged && <FlagMark />}
+        <span className="pointer-events-auto relative flex shrink-0 [&_.list-row-action]:size-7">{action}</span>
       </div>
       <div className="pointer-events-none flex items-center gap-2 pr-1.5 text-xs">
         <StatusPill tone={st.tone} className={cn(st.tone === 'muted' && 'font-medium', st.tone === 'accent' && 'text-foreground', st.live && '[&>svg]:animate-pulse')}>{st.label}</StatusPill>

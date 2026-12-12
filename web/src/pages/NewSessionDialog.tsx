@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import {
   ChevronRight,
+  Command,
+  CornerDownLeft,
   ImagePlus,
   Loader2,
   LoaderCircle,
+  Pencil,
   Plus,
+  Shield,
   X,
 } from "lucide-react";
 import {
@@ -20,6 +25,9 @@ import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
 import { AgentPick } from "../components/AgentPick";
 import { FolderPanel } from "./FolderPanel";
+import { ComposerTools, ComposerWorkspace } from "./SessionComposer";
+import { lastMachine, readWorkspace, rememberWorkspace, type Workspace } from "./sessionWorkspace";
+import { setGroupMember, useGroups } from "../session/groups";
 import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
@@ -44,7 +52,7 @@ import {
   supportsGrok,
 } from "../outpost/hosts";
 import { pinnedHosts } from "../outpost/keystore";
-import { cn, tilde } from "../lib";
+import { cn, DESKTOP, tilde, trackKeyboardViewport } from "../lib";
 import { FilterPick, Pick, plain, Row, Switch } from "../components/SettingsList";
 import { modesForHarness, resolveMode, type Mode } from "../session/modes";
 import { getPreferences, loadPreferences, savePreferences, usePreferences } from "../preferences";
@@ -242,6 +250,7 @@ interface Start {
   folder: string;
   /** The GitHub repository it starts from, if it does. */
   github?: string;
+  workspace?: Workspace;
   harness: Harness["id"];
   model: string;
 }
@@ -282,6 +291,18 @@ export function NewSessionDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const composer = useFeature("new_session_ui");
+  const groupsOn = useFeature("activity_groups") && composer;
+  const { groups, loaded: groupsLoaded } = useGroups(groupsOn);
+  const [previousHost] = useState(() => composer ? initialHostId ?? lastMachine() : undefined);
+  const [saved, setSaved] = useState(() => readWorkspace(previousHost));
+  const [expanded, setExpanded] = useState(!saved);
+  const [pickedGroup, setPickedGroup] = useState<string>();
+  const wantedGroup = pickedGroup ?? saved?.groupId;
+  const groupId = groupsOn && (!groupsLoaded || groups.some(g => g.id === wantedGroup))
+    ? wantedGroup || undefined : undefined;
+  const promptField = useRef<HTMLTextAreaElement>(null);
+  const branchField = useRef<HTMLInputElement>(null);
   const signingIn = useAwaitingSignIn();
   const [machines, setMachines] = useState<MachineRow[] | null>(null);
   const [hostId, setHostId] = useState<string | undefined>(initialHostId);
@@ -310,14 +331,18 @@ export function NewSessionDialog({
     publishedMain?: string;
     branches: string[];
   } | null>(null);
-  const [useWorktree, setUseWorktree] = useState(false);
+  const [useWorktree, setUseWorktree] = useState(saved?.worktree ?? false);
+  const [checkedFolder, setCheckedFolder] = useState<string>();
   // Where the session works: a folder on the machine, or a GitHub repository the machine
   // clones into its own folder (only when the server has GitHub, the account is connected,
   // and the machine can clone).
-  const [last] = useState(lastOrigin);
-  const [origin, setOrigin] = useState<"folder" | "github">(last.origin);
-  const [gh, setGh] = useState<GitHubStatus | null>(null);
-  const [ghChoice, setGhChoice] = useState<GitHubChoice>({ repo: last.repo ?? "", base: "" });
+  const [last] = useState<LastOrigin>(() => composer ? { origin: "folder" } : lastOrigin());
+  const [origin, setOrigin] = useState<"folder" | "github">(saved?.origin ?? last.origin);
+  const [gh, setGh] = useState<GitHubStatus | null>();
+  const [ghChoice, setGhChoice] = useState<GitHubChoice>({
+    repo: saved?.repo ?? last.repo ?? "", base: "",
+    preferredBase: saved?.origin === "github" ? saved.base : undefined,
+  });
   const githubFeature = useFeature("github");
   useEffect(() => {
     if (githubFeature) githubStatus().then(setGh, () => setGh(null));
@@ -328,7 +353,7 @@ export function NewSessionDialog({
       .padStart(6, "0"),
   );
   const [worktreeName, setWorktreeName] = useState<string | null>(null);
-  const [source, setSource] = useState<string | null>(null);
+  const [source, setSource] = useState<string | null>(saved?.origin === "folder" ? saved.base ?? null : null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   function chooseSource(value: string | null) {
     setSource(value);
@@ -381,6 +406,13 @@ export function NewSessionDialog({
               a.label.localeCompare(b.label),
           );
         setMachines(rows);
+        if (previousHost) {
+          // Don't start on a different computer just because the previous one went offline.
+          const online = rows.find(r => r.online && r.hostId === previousHost);
+          setHostId(online?.hostId);
+          if (!online) setExpanded(true);
+          return;
+        }
         // In the desktop app, the computer it runs on comes first when it is online.
         setHostId((cur) => cur ?? rows.find((r) => r.online && r.hostId === self)?.hostId ?? rows.find((r) => r.online)?.hostId);
       },
@@ -400,8 +432,7 @@ export function NewSessionDialog({
     // Images already sent went to the machine that was chosen before.
     unattach(new Set(held.current.map((a) => a.id)));
     setRepo(null);
-    chooseSource(null);
-    setUseWorktree(false);
+    setCheckedFolder(undefined);
     setRecent([]);
     setPath("");
     return whenBack(hostId, () => setLinkTry((n) => n + 1));
@@ -427,7 +458,7 @@ export function NewSessionDialog({
         setLink({ hostId, conn, info });
         // A start that may have happened keeps its note until it is settled.
         if (!unanswered.current) setError(null);
-        setPath((p) => p || (lastFolder(hostId) ?? info.host.home ?? "/"));
+        setPath((p) => p || (saved?.folder ?? lastFolder(hostId) ?? info.host.home ?? "/"));
         const folders = await recentFolders(conn, info).catch(() => []);
         if (!live) return;
         setRecent(folders);
@@ -546,6 +577,8 @@ export function NewSessionDialog({
           });
       } catch {
         if (live) setRepo(null);
+      } finally {
+        if (live) setCheckedFolder(folder);
       }
     }, 200);
     return () => {
@@ -593,7 +626,7 @@ export function NewSessionDialog({
   const images = attachments.filter((a) => a.path).map((a) => a.path!);
 
   // Behind the github feature flag, and only when the account's GitHub integration is connected.
-  const githubOffered = canOfferGitHub(githubFeature, gh, info?.host.capabilities);
+  const githubOffered = canOfferGitHub(githubFeature, gh ?? null, info?.host.capabilities);
   const fromGitHub = githubOffered && origin === "github";
   const repoHere = !fromGitHub && repo?.dir === folder ? repo : null;
   const branch = worktreeName ?? defaultSessionBranch(short);
@@ -603,11 +636,26 @@ export function NewSessionDialog({
   const sourceBranch = source ?? (localBranch === "main" && published ? published : localBranch);
   const usePublished = !!published && sourceBranch === published;
   const worktreeOn = useWorktree && !!repoHere;
+  const missingSource = composer && worktreeOn && !usePublished && !repoHere.branches.includes(sourceBranch);
+  const missingWorktree = composer && !fromGitHub && useWorktree && !repoHere;
+  const missingGitHub = composer && origin === "github" && !githubOffered;
   const branchError = (worktreeOn || fromGitHub) && !validBranch(branch);
+  const unavailableGitHub = missingGitHub && !!info && (!githubFeature || gh !== undefined);
+  const unavailableMachine = !!(composer && previousHost && machines && !hostId);
+  const mustExpand = composer && (
+    branchError || missingSource || unavailableGitHub || unavailableMachine || !!fetchError ||
+    (missingWorktree && checkedFolder === folder) ||
+    (fromGitHub && (!gh?.connected || !ghChoice.repo || !!ghChoice.error))
+  );
+  const showWorkspace = expanded || mustExpand;
+  useEffect(() => {
+    if (composer && (error || here?.error || mustExpand)) setExpanded(true);
+  }, [composer, error, here?.error, mustExpand]);
   const ghFolder = fromGitHub && ghChoice.repo && home ? githubFolder(home, ghChoice.repo) : "";
   const cwd = worktreeOn ? worktreePath(repoHere!.root, branch) : fromGitHub ? (ghFolder && worktreePath(ghFolder, branch)) : folder;
   const canCreate =
     !!conn &&
+    !missingSource && !missingWorktree && !missingGitHub &&
     usable && !!mode &&
     // Not in the built-in default mode while the account's own is still being read.
     (preferencesReady || pickedMode !== undefined) &&
@@ -680,6 +728,13 @@ export function NewSessionDialog({
         },
         folder: fromGitHub ? "" : folder,
         github: fromGitHub ? ghChoice.repo : undefined,
+        workspace: composer ? {
+          origin, folder: fromGitHub ? saved?.folder : folder,
+          repo: ghChoice.repo || undefined,
+          worktree: worktreeOn,
+          base: fromGitHub ? ghChoice.base : worktreeOn ? sourceBranch : undefined,
+          groupId,
+        } : undefined,
         harness: harness.id,
         model: model.trim(),
       });
@@ -709,6 +764,14 @@ export function NewSessionDialog({
       return;
     }
     pending();
+    if (start.workspace) {
+      rememberWorkspace(start.hostId, start.workspace);
+      // Membership is a separate write. Its failure must never retry a successful start.
+      if (start.workspace.groupId) {
+        void setGroupMember(start.hostId, sessionId, start.workspace.groupId)
+          .catch(() => toast.error("Session started. Couldn’t add it to the group. You can move it on Activity."));
+      }
+    }
     if (start.folder) rememberFolder(start.hostId, start.folder);
     rememberOrigin(start.github ? { origin: "github", repo: start.github } : { origin: "folder" });
     // Remember the agent's model for next time; a failure to save is not worth stopping for.
@@ -728,12 +791,314 @@ export function NewSessionDialog({
       ? " It may have started anyway: Create asks again with the same settings."
       : "");
 
+  const online = machines?.filter(m => m.online) ?? [];
+  function changeHost(id: string) {
+    if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
+    setPickedModel(undefined);
+    setPickedProfile("");
+    setHostId(id);
+    const workspace = composer ? readWorkspace(id) : undefined;
+    chooseSource(workspace?.origin === "folder" ? workspace.base ?? null : null);
+    setUseWorktree(workspace?.worktree ?? false);
+    if (composer) {
+      setPickedGroup(undefined);
+      setSaved(workspace);
+      setOrigin(workspace?.origin ?? "folder");
+      setGhChoice({
+        repo: workspace?.repo ?? "", base: "",
+        preferredBase: workspace?.origin === "github" ? workspace.base : undefined,
+      });
+      setExpanded(true);
+    }
+  }
+
+  function changeOrigin(next: "folder" | "github") {
+    if (origin === "github" && next === "folder" && ghChoice.base) {
+      setGhChoice({ repo: ghChoice.repo, base: "", preferredBase: ghChoice.base });
+    }
+    setFetchError(null);
+    setOrigin(next);
+    setExpanded(true);
+  }
+
+  // Both layouts use the same fields, including the machine-dependent choices and fallbacks.
+  const machineField = machines === null ? (
+    <span className="text-muted-foreground">Finding…</span>
+  ) : online.length > 1 || (composer && !hostId && online.length > 0) ? (
+    <Pick
+      label="Machine"
+      value={hostId ?? ""}
+      onChange={changeHost}
+      options={[
+        ...(composer && !hostId ? [["", "Choose"] as [string, string]] : []),
+        ...online.map((m): [string, string] => [m.hostId, m.label]),
+      ]}
+    />
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate font-medium">
+        {machines.find((m) => m.hostId === hostId)?.label ?? "—"}
+      </span>
+      {!composer && hostId && <span className="size-1.5 shrink-0 rounded-full bg-success" />}
+    </span>
+  );
+  const usageHint = (
+    <span id="new-session-agent-usage" className={cn(
+      "flex min-w-0 flex-wrap items-baseline gap-y-1 text-xs leading-4 text-muted-foreground tabular-nums",
+      !composer && "justify-end pt-1",
+    )}>
+      {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
+        {pool.name} <Remaining usedPercent={pool.usedPercent} />
+      </span>) : <span className="whitespace-nowrap">
+        {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
+      </span>}
+      {measured?.fableUsedPercent !== undefined && (
+        <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
+          Fable <Remaining usedPercent={measured.fableUsedPercent} />
+        </span>
+      )}
+    </span>
+  );
+  const agentField = (
+    <AgentPick
+      label="Agent"
+      describedBy="new-session-agent-usage"
+      disabled={!info || offered.length === 0}
+      value={harnessId}
+      options={offered.map((h): [HarnessID, string] => [h.id, h.name])}
+      onChange={(id) => {
+        const agent = offered.find((h) => h.id === id);
+        if (agent) chooseHarness(agent);
+      }}
+      shown={{ agent: usable ? harness.id : undefined, text: harnessId && info ? harness.name : "Choose" }}
+      menuClassName="z-[70] min-w-52"
+    />
+  );
+  const subscription = profiles.length > 0 && (
+    <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
+      setPickedHarness(harness.id);
+      setPickedProfile(name);
+      setPickedModel(undefined);
+    }} options={[["", "Default sign-in"], ...profiles.map((name): [string, string] => [name, name])]} />
+  );
+  const permissions = (
+    <Pick
+      label="Permissions"
+      value={mode?.id ?? ""}
+      onChange={setModeId}
+      danger={mode?.yolo}
+      disabled={!harnessId || harness.modes.length === 0}
+      options={[
+        ...(!mode ? [["", "Choose permissions"] as [string, string]] : []),
+        ...harness.modes.map((m): [string, string] => [m.id, m.label]),
+      ]}
+    />
+  );
+  const modelField = (
+    modelList === "failed" ? (
+      <input
+        aria-label="Model"
+        placeholder="Default"
+        className={plain + " font-mono text-xs"}
+        autoCapitalize="off"
+        value={model}
+        onChange={(e) => setModel(e.target.value)}
+      />
+    ) : (
+      <Pick
+        label="Model"
+        value={model}
+        onChange={setModel}
+        disabled={!modelList}
+        options={[
+          ...(autoGemini ? [] : [["", "Default"] as [string, string]]),
+          ...(modelList ?? []).map(
+            (m) => [m.id, m.label] as [string, string],
+          ),
+        ]}
+      />
+    )
+  );
+  const nameField = (
+    <input
+      aria-label="Name"
+      placeholder={composer ? "Add name" : "Optional"}
+      className={cn(plain, composer && "h-11 text-left text-foreground md:h-8")}
+      value={name}
+      onChange={(e) => setName(e.target.value)}
+    />
+  );
+  const branchRow = (
+    <Row
+      label="New branch"
+      hint={
+        branchError ? (
+          <span className="text-danger">
+            {fromGitHub || composer ? "Not a valid branch name." : "That is not a branch name git would take."}
+          </span>
+        ) : undefined
+      }
+    >
+      <input
+        ref={branchField}
+        aria-label="New branch"
+        className={plain + " font-mono text-xs"}
+        spellCheck={false}
+        autoCapitalize="off"
+        value={branch}
+        onChange={(e) => setWorktreeName(e.target.value)}
+      />
+    </Row>
+  );
+  const baseRow = repoHere && (
+    <Row label="Start from" hint={
+      missingSource ? <span className="text-danger">That branch is unavailable. Choose a starting point.</span>
+        : composer ? undefined
+        : usePublished ? "Fetch the latest published commit on Create." : "Use the commit on this machine."
+    }>
+      <FilterPick
+        label="Start from"
+        mono
+        value={sourceBranch}
+        onChange={chooseSource}
+        options={[
+          ...(missingSource ? [[sourceBranch, "Choose"] as [string, string]] : []),
+          ...(published && upstream ? [[published, `Latest published · ${upstream}`] as [string, string]] : []),
+          ...repoHere.branches.map((b): [string, string] => [b, b === "main" ? "Local main" : b]),
+        ]}
+      />
+    </Row>
+  );
+  const attachButton = (
+    <Button
+      variant="ghost"
+      size="iconSm"
+      className={composer ? "max-md:size-11" : "absolute right-1 top-1"}
+      aria-label="Attach an image"
+      title="Attach an image"
+      disabled={!conn || !home || busy}
+      onClick={() => picker.current?.click()}
+    >
+      <ImagePlus />
+    </Button>
+  );
+
+  const workspaceFields = (
+    <>
+      {unavailableMachine && (
+        <Callout tone="warning" className="mx-4 my-2 md:col-span-2">Your last machine is unavailable. Choose another machine.</Callout>
+      )}
+      {unavailableGitHub && (
+        <div className="px-4 py-2 md:col-span-2">
+          <Callout tone="warning">
+            Your last repository is unavailable.
+            <Button className="ml-2" onClick={() => changeOrigin("folder")}>Use folder</Button>
+          </Callout>
+        </div>
+      )}
+      {fromGitHub && !gh?.connected && (
+        <div className="px-4 py-2 md:col-span-2">
+          <Callout tone="info">
+            <p className="mb-2">GitHub needs a fresh sign-in{gh?.login ? ` for @${gh.login}` : ""}.</p>
+            <GitHubSignInButton reconnect />
+          </Callout>
+        </div>
+      )}
+      {fromGitHub && gh?.connected && (
+        <>
+          <GitHubSource
+            value={ghChoice}
+            onChange={setGhChoice}
+            composer={composer}
+            onConnectionLost={() => {
+              setGh({ ...gh, connected: false, needsReconnect: true });
+              setGhChoice({ repo: "", base: "" });
+            }}
+          />
+          {ghChoice.repo && branchRow}
+        </>
+      )}
+      {!fromGitHub && !missingGitHub && (
+        <>
+          <Row label="Folder">
+            <button
+              type="button"
+              disabled={!conn}
+              onClick={() => setBrowsing(true)}
+              aria-label="Folder"
+              className="flex min-w-0 cursor-pointer items-center gap-1 text-right disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="min-w-0 truncate font-mono text-xs">
+                {conn
+                  ? tilde(folder, home) || "Choose"
+                  : hostId
+                    ? signingIn
+                      ? "Waiting for sign-in…"
+                      : "Connecting…"
+                    : "—"}
+              </span>
+              <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
+            </button>
+          </Row>
+          {repoHere && (
+            <Row
+              label="New worktree"
+              hint={
+                useWorktree
+                  ? composer ? undefined : `Starts in ${cwd ? tilde(cwd, home) : "—"}`
+                  : repoHere.current && `On ${repoHere.current}`
+              }
+            >
+              <Switch
+                label="Work in a new worktree"
+                on={useWorktree}
+                onChange={(on) => {
+                  setFetchError(null);
+                  setUseWorktree(on);
+                }}
+              />
+            </Row>
+          )}
+          {missingWorktree && checkedFolder === folder && (
+            <Callout tone="warning" className="m-4 md:col-span-2">
+              A worktree isn’t available in this folder.
+              <Button className="ml-2" onClick={() => setUseWorktree(false)}>Use folder</Button>
+            </Callout>
+          )}
+          {worktreeOn && (
+            <>
+              {composer ? baseRow : branchRow}
+              {composer ? branchRow : baseRow}
+              {fetchError && usePublished && (
+                <div className="px-4 py-2 md:col-span-2" role="alert">
+                  <Callout tone="danger">
+                    <p className="font-medium break-words">Couldn’t fetch {upstream}</p>
+                    <p className="text-xs text-muted-foreground">{fetchError}</p>
+                  </Callout>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {composer && (worktreeOn || fromGitHub) && cwd && !branchError && (
+        <div className="px-4 py-2 font-mono text-[11.5px] text-muted-foreground [overflow-wrap:anywhere] md:col-span-2">{tilde(cwd, home)}</div>
+      )}
+    </>
+  );
+
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
+        ref={composer ? trackKeyboardViewport : undefined}
         aria-describedby={undefined}
-        className="sm:max-w-md"
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        className={composer
+          ? "max-w-none max-md:top-[var(--app-top,0px)] max-md:h-[var(--app-height,100dvh)] max-md:max-h-none max-md:w-full max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] md:h-[31rem] md:max-w-[50rem]"
+          : "sm:max-w-md"}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          if (composer && !expanded && window.matchMedia(DESKTOP).matches) promptField.current?.focus();
+        }}
       >
         <form
           className="contents"
@@ -742,10 +1107,19 @@ export function NewSessionDialog({
             void create();
           }}
         >
-          <DialogHeader>
-            <DialogTitle>New session</DialogTitle>
+          <DialogHeader className={composer ? "max-md:py-0 max-md:[&>button]:size-11" : undefined}>
+            <div className="flex items-center gap-3">
+              <DialogTitle className="shrink-0">New session</DialogTitle>
+              {composer && (
+                <fieldset disabled={busy || unresolved} className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">
+                  <span className="mr-1 h-4 w-px shrink-0 bg-border" />
+                  <Pencil aria-hidden className="size-3.5 shrink-0" />
+                  {nameField}
+                </fieldset>
+              )}
+            </div>
           </DialogHeader>
-          <DialogBody className="space-y-3 p-0">
+          <DialogBody className={composer ? "flex flex-col space-y-0 p-0" : "space-y-3 p-0"}>
             <fieldset disabled={unresolved || busy} className="contents">
               {machines?.length === 0 && (
                 <div className="px-4 pt-3">
@@ -754,252 +1128,59 @@ export function NewSessionDialog({
                   </Callout>
                 </div>
               )}
-              <div className="divide-y divide-border border-b border-border">
-                <Row label="Machine">
-                  {machines === null ? (
-                    <span className="text-muted-foreground">Finding…</span>
-                  ) : (machines.filter((m) => m.online).length ?? 0) > 1 ? (
-                    <Pick
-                      label="Machine"
-                      value={hostId ?? ""}
-                      onChange={(id) => {
-                        if (defaultHarness === "lowest-usage") setPickedHarness(undefined);
-                        setPickedModel(undefined);
-                        setPickedProfile("");
-                        setHostId(id);
-                      }}
-                      options={machines
-                        .filter((m) => m.online)
-                        .map((m) => [m.hostId, m.label])}
-                    />
-                  ) : (
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-medium">
-                        {machines.find((m) => m.hostId === hostId)?.label ?? "—"}
-                      </span>
-                      {hostId && (
-                        <span className="size-1.5 shrink-0 rounded-full bg-success" />
-                      )}
-                    </span>
-                  )}
-                </Row>
-                <Row label="Agent" hint={
-                  <span id="new-session-agent-usage" className="flex flex-wrap items-baseline justify-end gap-y-1 pt-1 text-xs leading-4 text-muted-foreground tabular-nums">
-                    {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
-                      {pool.name} <Remaining usedPercent={pool.usedPercent} />
-                    </span>) : <span className="whitespace-nowrap">
-                      {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
-                    </span>}
-                    {measured?.fableUsedPercent !== undefined && (
-                      <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
-                        Fable <Remaining usedPercent={measured.fableUsedPercent} />
-                      </span>
-                    )}
-                  </span>
-                }>
-                  <AgentPick
-                    label="Agent"
-                    describedBy="new-session-agent-usage"
-                    disabled={!info || offered.length === 0}
-                    value={harnessId}
-                    options={offered.map((h): [HarnessID, string] => [h.id, h.name])}
-                    onChange={(id) => {
-                      const agent = offered.find((h) => h.id === id);
-                      if (agent) chooseHarness(agent);
-                    }}
-                    shown={{ agent: usable ? harness.id : undefined, text: harnessId && info ? harness.name : "Choose" }}
-                    menuClassName="z-[70] min-w-52"
-                  />
-                  </Row>
-                {profiles.length > 0 && (
-                  <Row label="Subscription">
-                    <Pick label="Subscription" value={profile ?? ""} onChange={(name) => {
-                      setPickedHarness(harness.id);
-                      setPickedProfile(name);
-                      setPickedModel(undefined);
-                    }} options={[["", "Default sign-in"], ...profiles.map((name): [string, string] => [name, name])]} />
-                  </Row>
-                )}
-                <Row label="Permissions" hint={mode?.hint}>
-                  <Pick
-                    label="Permissions"
-                    value={mode?.id ?? ""}
-                    onChange={setModeId}
-                    danger={mode?.yolo}
-                    disabled={!harnessId || harness.modes.length === 0}
-                    options={[
-                      ...(!mode ? [["", "Choose permissions"] as [string, string]] : []),
-                      ...harness.modes.map((m): [string, string] => [m.id, m.label]),
-                    ]}
-                  />
-                </Row>
-                {githubOffered && (
-                  <Row label="Work in">
-                    <Pick
-                      label="Work in"
-                      value={origin}
-                      onChange={(v) => setOrigin(v as "folder" | "github")}
-                      options={[["folder", "Folder"], ["github", "GitHub"]]}
-                    />
-                  </Row>
-                )}
-                {fromGitHub && !gh?.connected && (
-                  <div className="px-4 py-2">
-                    <Callout tone="info">
-                      <p className="mb-2">GitHub needs a fresh sign-in{gh?.login ? ` for @${gh.login}` : ""}.</p>
-                      <GitHubSignInButton reconnect />
-                    </Callout>
-                  </div>
-                )}
-                {fromGitHub && gh?.connected && (
-                  <>
-                    <GitHubSource value={ghChoice} onChange={setGhChoice} onConnectionLost={() => {
-                      setGh({ ...gh, connected: false, needsReconnect: true });
-                      setGhChoice({ repo: "", base: "" });
-                    }} />
-                    {ghChoice.repo && (
-                      <Row
-                        label="New branch"
-                        hint={
-                          branchError ? (
-                            <span className="text-danger">Not a valid branch name.</span>
-                          ) : undefined
-                        }
-                      >
-                        <input
-                          aria-label="New branch"
-                          className={plain + " font-mono text-xs"}
-                          spellCheck={false}
-                          autoCapitalize="off"
-                          value={branch}
-                          onChange={(e) => setWorktreeName(e.target.value)}
-                        />
-                      </Row>
-                    )}
-                  </>
-                )}
-                {!fromGitHub && (
-                <Row label="Folder">
-                  <button
-                    type="button"
-                    disabled={!conn}
-                    onClick={() => setBrowsing(true)}
-                    aria-label="Folder"
-                    className="flex min-w-0 cursor-pointer items-center gap-1 text-right disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <span className="min-w-0 truncate font-mono text-xs">
-                      {conn
-                        ? tilde(folder, home) || "Choose"
-                        : hostId
-                          ? signingIn
-                            ? "Waiting for sign-in…"
-                            : "Connecting…"
-                          : "—"}
-                    </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-faint-foreground" />
-                  </button>
-                </Row>
-                )}
-                {repoHere && (
-                  <Row
-                    label="New worktree"
-                    hint={
-                      useWorktree
-                        ? `Starts in ${cwd ? tilde(cwd, home) : "—"}`
-                        : repoHere.current
-                          ? `On ${repoHere.current}`
-                          : undefined
-                    }
-                  >
-                    <Switch
-                      label="Work in a new worktree"
-                      on={useWorktree}
-                      onChange={(on) => {
-                        setFetchError(null);
-                        setUseWorktree(on);
-                      }}
-                    />
-                  </Row>
-                )}
-                {repoHere && useWorktree && (
-                  <>
-                    <Row
-                      label="New branch"
-                      hint={
-                        branchError ? (
-                          <span className="text-danger">
-                            That is not a branch name git would take.
-                          </span>
-                        ) : undefined
-                      }
-                    >
-                      <input
-                        aria-label="New branch"
-                        className={plain + " font-mono text-xs"}
-                        spellCheck={false}
-                        autoCapitalize="off"
-                        value={branch}
-                        onChange={(e) => setWorktreeName(e.target.value)}
-                      />
-                    </Row>
-                    <Row label="Start from" hint={usePublished ? "Fetch the latest published commit on Create." : "Use the commit on this machine."}>
-                      <FilterPick
-                        label="Start from"
-                        mono
-                        value={sourceBranch}
-                        onChange={chooseSource}
-                        options={[
-                          ...(published && upstream ? [[published, `Latest published · ${upstream}`] as [string, string]] : []),
-                          ...repoHere.branches.map((b): [string, string] => [b, b === "main" ? "Local main" : b]),
-                        ]}
-                      />
-                    </Row>
-                    {fetchError && usePublished && (
-                      <div className="px-4 py-2" role="alert">
-                        <Callout tone="danger">
-                          <p className="font-medium break-words">Couldn’t fetch {upstream}</p>
-                          <p className="text-xs text-muted-foreground">{fetchError}</p>
-                        </Callout>
-                      </div>
-                    )}
-                  </>
-                )}
-                <Row label="Model">
-                  {modelList === "failed" ? (
-                    <input
-                      aria-label="Model"
-                      placeholder="Default"
-                      className={plain + " font-mono text-xs"}
-                      autoCapitalize="off"
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                    />
-                  ) : (
-                    <Pick
-                      label="Model"
-                      value={model}
-                      onChange={setModel}
-                      disabled={!modelList}
+              {composer ? (
+                <ComposerWorkspace
+                  machine={machineField}
+                  group={groupsOn && (
+                    <FilterPick
+                      label="Group"
+                      disabled={!groupsLoaded}
+                      value={groupId ?? ""}
+                      onChange={setPickedGroup}
                       options={[
-                        ...(autoGemini ? [] : [["", "Default"] as [string, string]]),
-                        ...(modelList ?? []).map(
-                          (m) => [m.id, m.label] as [string, string],
-                        ),
+                        ["", groupsLoaded ? "Ungrouped" : "Loading…"],
+                        ...[...groups].sort((a, b) => a.name.localeCompare(b.name)).map((g): [string, string] => [g.id, g.name]),
                       ]}
                     />
                   )}
-                </Row>
-                <Row label="Name">
-                  <input
-                    aria-label="Name"
-                    placeholder="Optional"
-                    className={plain}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </Row>
-              </div>
-              <div className="px-4 pb-3">
+                  githubOffered={githubOffered}
+                  github={fromGitHub}
+                  onSource={changeOrigin}
+                  expanded={showWorkspace}
+                  required={mustExpand}
+                  onExpand={setExpanded}
+                  location={origin === "github" ? ghChoice.repo : conn ? tilde(folder, home) : "Connecting…"}
+                  base={fromGitHub ? ghChoice.base : worktreeOn ? usePublished ? upstream : sourceBranch : repoHere?.current}
+                  branch={worktreeOn || fromGitHub ? branch : undefined}
+                  onEditBranch={() => {
+                    setExpanded(true);
+                    requestAnimationFrame(() => { branchField.current?.focus(); branchField.current?.select(); });
+                  }}
+                >
+                  {workspaceFields}
+                </ComposerWorkspace>
+              ) : (
+                <div className="divide-y divide-border border-b border-border">
+                  <Row label="Machine">{machineField}</Row>
+                  <Row label="Agent" hint={usageHint}>{agentField}</Row>
+                  {subscription && <Row label="Subscription">{subscription}</Row>}
+                  <Row label="Permissions" hint={mode?.hint}>{permissions}</Row>
+                  {githubOffered && (
+                    <Row label="Work in">
+                      <Pick
+                        label="Work in"
+                        value={origin}
+                        onChange={(v) => setOrigin(v as "folder" | "github")}
+                        options={[["folder", "Folder"], ["github", "GitHub"]]}
+                      />
+                    </Row>
+                  )}
+                  {workspaceFields}
+                  <Row label="Model">{modelField}</Row>
+                  <Row label="Name">{nameField}</Row>
+                </div>
+              )}
+              <div className={cn("px-4 pb-3", composer && "flex flex-auto flex-col pt-1 md:pb-4")}>
                 {here?.error && (
                   <Callout tone="danger" className="mb-3">
                     {here.error}
@@ -1039,7 +1220,9 @@ export function NewSessionDialog({
                   </ul>
                 )}
                 <div
-                  className="relative"
+                  className={composer
+                    ? "flex flex-auto flex-col rounded-lg border border-border bg-elevated transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15"
+                    : "relative"}
                   onDragOver={(e) =>
                     e.dataTransfer.types.includes("Files") && e.preventDefault()
                   }
@@ -1051,9 +1234,11 @@ export function NewSessionDialog({
                   }}
                 >
                   <textarea
+                    ref={promptField}
+                    onFocus={() => { if (composer && !mustExpand) setExpanded(false); }}
                     aria-label="First prompt"
-                    placeholder="First prompt"
-                    rows={3}
+                    placeholder={composer ? "What would you like to work on?" : "First prompt"}
+                    rows={composer ? 2 : 3}
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     onKeyDown={(e) => {
@@ -1067,7 +1252,9 @@ export function NewSessionDialog({
                       e.preventDefault();
                       attach(files);
                     }}
-                    className="block w-full resize-y rounded-lg border border-border bg-elevated py-2 pl-2.5 pr-9 text-[13px] leading-5 outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"
+                    className={composer
+                      ? "block min-h-16 w-full flex-1 resize-none bg-transparent p-3 text-[13px] leading-5 outline-none placeholder:text-faint-foreground md:p-4"
+                      : "block w-full resize-y rounded-lg border border-border bg-elevated py-2 pl-2.5 pr-9 text-[13px] leading-5 outline-none transition-[border-color,box-shadow] placeholder:text-faint-foreground focus:border-accent focus:ring-[3px] focus:ring-accent/15"}
                   />
                   <input
                     ref={picker}
@@ -1080,17 +1267,9 @@ export function NewSessionDialog({
                       e.target.value = "";
                     }}
                   />
-                  <Button
-                    variant="ghost"
-                    size="iconSm"
-                    className="absolute right-1 top-1"
-                    aria-label="Attach an image"
-                    title="Attach an image"
-                    disabled={!conn || !home || busy}
-                    onClick={() => picker.current?.click()}
-                  >
-                    <ImagePlus />
-                  </Button>
+                  {composer ? (
+                    <ComposerTools agent={agentField} model={modelField} subscription={subscription} usage={usageHint} attach={attachButton} />
+                  ) : attachButton}
                 </div>
                 {unsent && (
                   <p className="mt-1.5 text-xs text-danger">
@@ -1114,13 +1293,24 @@ export function NewSessionDialog({
               recent={recent}
               onClose={() => setBrowsing(false)}
               onChoose={(p) => {
-                if (p !== folder) chooseSource(null);
+                if (p !== folder) {
+                  chooseSource(null);
+                  if (composer) setUseWorktree(false);
+                  setCheckedFolder(undefined);
+                }
                 setPath(p);
                 setBrowsing(false);
               }}
             />
           )}
-          <DialogFooter>
+          <DialogFooter className={composer ? "max-md:px-3 max-md:py-1 max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))]" : undefined}>
+            {composer && (
+              <fieldset disabled={busy || unresolved} className="mr-auto flex min-w-0 flex-1 items-center gap-1">
+                <Shield aria-hidden className={cn("size-3.5 shrink-0", mode?.yolo ? "text-danger" : "text-muted-foreground")} />
+                <div className="flex min-w-0 max-w-full items-center md:max-w-44 [&_select]:[field-sizing:content] max-md:[&_select]:h-11">{permissions}</div>
+                <span className="ml-1 hidden text-xs text-muted-foreground md:inline">{mode?.hint}</span>
+              </fieldset>
+            )}
             {fetchError && worktreeOn && usePublished ? (
               <Button variant="outline" onClick={() => chooseSource("main")}>Use local main</Button>
             ) : (
@@ -1129,6 +1319,7 @@ export function NewSessionDialog({
             <Button variant="primary" type="submit" disabled={!canCreate} aria-label={fetchError && worktreeOn && usePublished ? "Retry fetch" : undefined}>
               {busy && <Loader2 className="animate-spin" />}
               {fetchError && worktreeOn && usePublished ? "Retry" : "Create"}
+              {composer && !busy && <span aria-hidden className="hidden items-center text-muted-foreground md:flex"><Command /><CornerDownLeft /></span>}
             </Button>
           </DialogFooter>
         </form>

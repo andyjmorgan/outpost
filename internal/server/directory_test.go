@@ -228,6 +228,14 @@ func (r *dirRig) conn(id string) *hostConn {
 	return r.s.hosts[id]
 }
 
+func TestSnapshotCarriesMCPUsage(t *testing.T) {
+	s := &Server{LocalMCP: true}
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false)
+	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
+		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
+	}
+}
+
 func TestAMachineProvesItsKeyAndIsSentItsDirectory(t *testing.T) {
 	r := newDirRig(t, nil)
 	r.enrol("alice", "box1")
