@@ -92,12 +92,9 @@ func (s *Server) pushEnabled(h *hostConn) bool {
 	return ok && err == nil
 }
 
-// agentPushIdentity reports whether owner wants the sender's name and icon on a phone alert.
-func (s *Server) agentPushIdentity(owner string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return s.featureFor(ctx, owner, FeatureAgentPushIdentity)
-}
+// agentPushIdentity is not a switch. Older agents send the sender only when a ping asks, so
+// every ping asks.
+func (s *Server) agentPushIdentity(string) bool { return true }
 
 // What to do with an alert.
 type pushRoute int
@@ -284,8 +281,6 @@ func (s *Server) notifyOperator(h *hostConn, msg *wire.Message) {
 	if p.SessionID != nil {
 		alert.hostID = h.id
 	}
-	// The sender goes on the push only while the owner wants it: an agent may still send it
-	// for a moment after they turn the switch off.
 	if p.AgentName != nil && s.agentPushIdentity(h.owner) {
 		alert.agentName, alert.agentIcon = *p.AgentName, wire.Val(p.AgentIconURL, "")
 	}

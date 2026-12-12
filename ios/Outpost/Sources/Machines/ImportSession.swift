@@ -60,8 +60,8 @@ final class ImportSessionModel {
         choices = Self.importers.filter { tools[$0] != nil }
     }
 
-    static func offered(on: Bool, connected: Bool, scopes: Set<String>, capabilities: Set<String>) -> Bool {
-        on && connected && scopes.contains("steer") && capabilities.contains("sessions.importable")
+    static func offered(connected: Bool, scopes: Set<String>, capabilities: Set<String>) -> Bool {
+        connected && scopes.contains("steer") && capabilities.contains("sessions.importable")
     }
 
     var sessions: [ImportableSession] { result?.sessions ?? [] }

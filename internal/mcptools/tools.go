@@ -132,7 +132,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Subscription usage limits on the user's machines. For each machine, coding agent and profile: the plan, each limit window (its name, the percent used, and when it resets) and when the numbers were fetched. When there are no numbers, the reason. " +
 			"Pass machine to ask one machine (an id or name from machines_list); otherwise every online machine is asked. " +
 			"Pass harness (claude, codex, antigravity, grok, opencode or pi) to ask one agent, and profile for one sign-in; otherwise every agent and profile on the machine is asked. " +
-			"Needs view access, and the account's Usage in Outpost MCP switch."}, s.usageRead)
+			"Needs view access."}, s.usageRead)
 	tool(s, srv, place, &mcp.Tool{Name: "folders_list", Title: "List folders", Annotations: readOnly(),
 		Description: "The folders the user's sessions have worked in on each machine, most recent first: where a new session is most likely wanted. " +
 			"A folder not listed can still be used with session_start by its full path."}, s.foldersList)

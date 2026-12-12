@@ -72,9 +72,8 @@ type HostLifecycleParams struct {
 
 type HostPingResult struct {
 	At string `json:"at"`
-	// The owner wants the sender's name and icon on a phone alert (the agent_push_identity
-	// switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
-	// sends neither.
+	// Always true while Apple push is on. The agent adds the sender to host.notifyOperator only
+	// when this is set. Absent, an older agent sends neither.
 	PushAgentIdentity *bool `json:"pushAgentIdentity,omitempty"`
 	// True when this account has an Apple push registration on the relay.
 	PushEnabled *bool `json:"pushEnabled,omitempty"`
@@ -958,11 +957,11 @@ type DirectorySnapshotParams struct {
 	OpenCode *bool `json:"openCode,omitempty"`
 	// Offer Pi for new work in local MCP for this account. Absent is off.
 	Pi *bool `json:"pi,omitempty"`
-	// The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is
-	// off.
+	// Always sent true. An older host or MCP service treats a missing field as off and then
+	// refuses usage_read.
 	MCPUsage *bool `json:"mcpUsage,omitempty"`
-	// The account's warm_compaction Labs switch: schedules marked compactAfter may compact
-	// after their runs. Absent is off.
+	// Always sent true. An older host treats a missing field as off and then skips
+	// compact-after.
 	WarmCompaction *bool `json:"warmCompaction,omitempty"`
 	// Named agents may use the on-device Outpost MCP server (the server's kill switch).
 	LocalMCP bool `json:"localMcp"`
@@ -1850,9 +1849,8 @@ type AgentScheduleSpec struct {
 	// drops it and saves the schedule running.
 	Paused *bool `json:"paused,omitempty"`
 	// After a run this schedule started, compact the conversation while the prompt cache is
-	// still warm, when the account's warm_compaction switch is on, the harness can and the
-	// context is large. Only hosts advertising agents.compactAfter understand it; an older host
-	// drops it.
+	// still warm, when the harness can and the context is large. Only hosts advertising
+	// agents.compactAfter understand it; an older host drops it.
 	CompactAfter *bool `json:"compactAfter,omitempty"`
 }
 

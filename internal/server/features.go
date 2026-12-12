@@ -62,22 +62,8 @@ const FeatureGrok = "grok"
 // FeatureOpenCode offers OpenCode in clients and MCP when the machine has a compatible CLI.
 const FeatureOpenCode = "opencode"
 
-// FeatureAgentPushIdentity puts the sender on a phone alert from notify_operator: the named
-// agent's name as the title and its icon as the picture (or the harness's name and a generic
-// picture for any other session). The relay asks a machine for the name and icon only while
-// the owner has it on (host.ping pushAgentIdentity), and adds them to the push only then.
-const FeatureAgentPushIdentity = "agent_push_identity"
-
-// FeatureWarmCompaction lets a named agent's schedule compact the conversation after each run
-// while the prompt cache is still warm. Machines hear it in directory.snapshot.warmCompaction.
-const FeatureWarmCompaction = "warm_compaction"
-
 // FeaturePi offers Pi in clients and MCP when the machine has a compatible CLI.
 const FeaturePi = "pi"
-
-// FeatureMCPUsage lets Outpost MCP report the account's subscription usage limits (usage_read).
-// Machines hear it in directory.snapshot.mcpUsage. Off unless the person turns it on.
-const FeatureMCPUsage = "mcp_usage"
 
 // FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
 const FeatureActivityGroups = "activity_groups"
@@ -85,7 +71,14 @@ const FeatureActivityGroups = "activity_groups"
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi || name == FeatureWarmCompaction || name == FeatureMCPUsage
+	return name == FeatureOpenCode || name == FeaturePi
+}
+
+// notAFlag are names that used to be switches. The behaviour is on. The name is not announced,
+// and an environment setting cannot put it back on the list.
+var notAFlag = map[string]bool{
+	"file_actions": true, "session_import": true, "warm_compaction": true,
+	"mcp_usage": true, "agent_push_identity": true,
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -110,17 +103,8 @@ type FeatureDef struct {
 var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:       {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
-	FeatureMCPUsage: {PerUser: true, Label: "Usage in Outpost MCP", Description: "Report this account's subscription usage limits through Outpost MCP."},
-	"file_actions": {PerUser: true, Label: "File actions",
-		Description: "Rename, delete, upload and download files in a machine's file browser. Deleting is permanent."},
-	FeatureWarmCompaction: {PerUser: true, Label: "Compact after scheduled runs",
-		Description: "Lets a named agent's schedule summarise the conversation after each run, while it is still cheap to read, so the next run starts small."},
-	"session_import": {PerUser: true, Label: "Import sessions",
-		Description: "Pick up conversations started outside Outpost."},
 	FeatureActivityGroups: {PerUser: true, Label: "Groups on Activity",
 		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
-	FeatureAgentPushIdentity: {PerUser: true, Label: "Agent icons in notifications",
-		Description: "Show who sent an agent's notification, with its name and icon, on iPhone. The agent's name passes through Outpost and Apple, and your phone fetches the icon."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).
@@ -216,7 +200,7 @@ func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
 	out := Features{FeaturePresence: true, FeatureClientMux: true}
 	// What the environment said holds whatever anyone chose.
 	for k, on := range s.Features {
-		if on {
+		if on && !notAFlag[k] {
 			out[k] = true
 		}
 	}

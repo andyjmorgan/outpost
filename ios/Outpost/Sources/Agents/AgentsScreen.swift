@@ -10,7 +10,7 @@ struct AgentsScreen: View {
     init(app: AppModel, navigation: AppNavigation) {
         self.app = app
         self.navigation = navigation
-        _model = State(initialValue: AgentsModel(backend: .live(app.transport.manager, relay: app.transport.relay)))
+        _model = State(initialValue: AgentsModel(backend: .live(app.transport.manager)))
     }
 
     private var hosts: [String: ActivityHost] {

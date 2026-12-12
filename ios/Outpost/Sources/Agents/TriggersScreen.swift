@@ -18,7 +18,7 @@ struct TriggersScreen: View {
     init(app: AppModel, navigation: AppNavigation) {
         self.app = app
         self.navigation = navigation
-        _agents = State(initialValue: AgentsModel(backend: .live(app.transport.manager, relay: app.transport.relay)))
+        _agents = State(initialValue: AgentsModel(backend: .live(app.transport.manager)))
     }
 
     enum Confirm: Identifiable {

@@ -323,13 +323,11 @@ func (s *Server) pushOnce(owner string) error {
 		return nil
 	}
 	openCode, pi := s.featureFor(ctx, owner, FeatureOpenCode), s.featureFor(ctx, owner, FeaturePi)
-	warm := s.featureFor(ctx, owner, FeatureWarmCompaction)
-	mcpUsage := s.featureFor(ctx, owner, FeatureMCPUsage)
 	var wg sync.WaitGroup
 	for _, h := range targets {
 		wg.Go(func() {
 			// Full state every time: a machine left out has been removed.
-			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, pi, warm, mcpUsage)) == nil {
+			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, pi)) == nil {
 				h.snapshotRev.Store(rev)
 				h.snapshotSent.Store(true)
 			}
@@ -341,9 +339,11 @@ func (s *Server) pushOnce(owner string) error {
 
 // snapshotFor is the directory as the machine self sees it: every other machine of the owner
 // with a proven key.
-func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, pi, warmCompaction, mcpUsage bool) wire.DirectorySnapshotParams {
+func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, pi bool) wire.DirectorySnapshotParams {
+	// Warm compaction and usage in MCP are not switches. Older hosts still gate on the fields
+	// and treat a missing one as off, so every snapshot sends them.
 	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
-		OpenCode: wire.Ptr(openCode), Pi: wire.Ptr(pi), MCPUsage: wire.Ptr(mcpUsage), WarmCompaction: wire.Ptr(warmCompaction), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
+		OpenCode: wire.Ptr(openCode), Pi: wire.Ptr(pi), MCPUsage: wire.Ptr(true), WarmCompaction: wire.Ptr(true), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
 	for _, d := range devices {
 		if d.ID == self || len(d.NoisePub) != 32 {
 			continue

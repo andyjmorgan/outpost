@@ -41,7 +41,7 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 After scheduled work, Outpost can summarize a Claude Code agent’s conversation for its next run. For example, a daily reviewer can retain its findings and open commitments without rereading every old tool result.
 
-Turn on **Compact after scheduled runs** under **Preferences → Labs**, then enable **Compact after run** in that agent’s schedule. Both choices start off. The control needs host v0.1.517 or later, steering access and a supporting web, desktop or native iOS build.
+Enable **Compact after run** in that agent’s schedule. It starts off. The control needs host v0.1.517 or later, steering access and a supporting web, desktop or native iOS build.
 
 After a successful scheduled run, the host waits one minute. It compacts only if the conversation remains idle and unchanged, has no pending question or background work, and uses at least 100,000 context tokens by default. A message or wake does not trigger this. Other coding tools, including Pi, do not use this automatic compaction.
 

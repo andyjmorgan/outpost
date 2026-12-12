@@ -5,7 +5,7 @@ import UserNotifications
 
 /// Shows an agent's notification as a message from the agent: its name, and its icon as the
 /// picture with Outpost's icon as a badge (a communication notification). The relay sends the
-/// sender only to owners who turned on "Agent icons in notifications"; any other push, and any
+/// sender on a session push; any other push, and any
 /// failure here, is delivered exactly as it arrived.
 final class NotificationService: UNNotificationServiceExtension {
     private let lock = NSLock()

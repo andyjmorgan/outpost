@@ -334,9 +334,8 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if resolveFeature(s.Features, featureChoices(saved), FeaturePi) {
 		out["pi"] = true
 	}
-	if resolveFeature(s.Features, featureChoices(saved), FeatureMCPUsage) {
-		out["mcp_usage"] = true
-	}
+	// Not a switch. An MCP service from before it was removed still refuses usage_read without it.
+	out["mcp_usage"] = true
 	writeJSON(w, out)
 }
 

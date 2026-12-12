@@ -97,11 +97,11 @@ These labels describe the agent’s notification call. They do not confirm that 
 
 ## Show who sent an iPhone notification
 
-Turn on **Agent icons in notifications** under **Preferences → Labs** to identify notes sent by agents. It starts off. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
+A note sent by an agent shows who sent it. A named agent’s note can show its name and icon; an ordinary session uses the coding tool’s name and a generic Outpost picture. Session titles are not sent.
 
 This needs a supporting iOS build, host v0.1.515 or later and server support. If an icon cannot load or the phone cannot display it, the notification still arrives in its ordinary form. Web and desktop notices keep their existing appearance.
 
-With this option on, Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address. Leave the option off to keep sender details out of phone notifications.
+Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address.
 
 ## What notification routing shares
 

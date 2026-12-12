@@ -230,13 +230,9 @@ func (r *dirRig) conn(id string) *hostConn {
 
 func TestSnapshotCarriesMCPUsage(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	off := s.snapshotFor("alice", "box", 1, nil, false, false, false, false)
-	if off.MCPUsage == nil || *off.MCPUsage {
-		t.Fatalf("off: %+v", off.MCPUsage)
-	}
-	on := s.snapshotFor("alice", "box", 2, nil, false, false, false, true)
-	if on.MCPUsage == nil || !*on.MCPUsage {
-		t.Fatalf("on: %+v", on.MCPUsage)
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false)
+	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
+		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
 	}
 }
 
