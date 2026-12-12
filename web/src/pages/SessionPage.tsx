@@ -37,7 +37,6 @@ import { useGit } from '../session/git'
 import { effortLabel, modeOf, SessionSettings } from '../session/SessionSettings'
 import { FolderPanel } from './FolderPanel'
 import { fileActions } from './FileActions'
-import { useFeature } from '../features'
 import { CommandField } from '../session/CommandField'
 import { SessionSheet } from '../session/SessionSheet'
 import { FailureNote, type Ctx } from '../session/controls'
@@ -123,7 +122,7 @@ function SessionPage() {
   const view = useMemo(() => new SessionView(sessionId), [sessionId])
   const conn = host.status === 'ready' ? host.conn : undefined
   const machine = host.status === 'ready' ? host.info.host : undefined
-  const fileOps = fileActions(useFeature('file_actions'), host.status === 'ready' ? host.info.scopes : undefined, machine?.capabilities)
+  const fileOps = fileActions(host.status === 'ready' ? host.info.scopes : undefined, machine?.capabilities)
   const home = machine?.home ?? ''
   useEffect(() => {
     if (conn) view.attach(conn)

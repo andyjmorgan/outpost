@@ -581,15 +581,15 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	}
 	// The MCP service reads the Outpost MCP setting: off until turned on, and steering only
 	// counts while MCP itself is on.
-	if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != `{"defaultMode":"ask","enabled":false,"fullAccess":false,"steer":false}`+"\n" {
+	if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || body != `{"defaultMode":"ask","enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}`+"\n" {
 		t.Fatalf("mcp access by default: %d %s", code, body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":false,"fullAccess":false,"steer":false}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}`+"\n" {
 		t.Fatalf("steer without mcp: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"mcp_usage":true,"steer":true}`+"\n" {
 		t.Fatalf("mcp and steer: %s", body)
 	}
 	_, before := h.do("GET", "/api/v1/preferences", "web:alice", "")
@@ -619,7 +619,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 	if code != 200 || !strings.Contains(body, `"mcpFullAccess":true`) || b3.McpRevision != b2.McpRevision {
 		t.Fatalf("the old full access key: %d %s", code, body)
 	}
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"steer":true}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); body != `{"defaultMode":"ask","enabled":true,"fullAccess":true,"mcp_usage":true,"steer":true}`+"\n" {
 		t.Fatalf("mcp access with steering: %s", body)
 	}
 	_, body = h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcpSteer":false}`)
@@ -632,7 +632,7 @@ func TestPreferencesBelongToTheAccount(t *testing.T) {
 		t.Fatalf("turning MCP off left full access: %s", body)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true}`)
-	if _, body := h.do("GET", "/api/v1/mcp-access", "web:bob", ""); body != `{"enabled":false,"fullAccess":false,"steer":false}`+"\n" {
+	if _, body := h.do("GET", "/api/v1/mcp-access", "web:bob", ""); body != `{"enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}`+"\n" {
 		t.Fatalf("bob's mcp access: %s", body)
 	}
 	// A value a known key cannot have is refused, and null puts a key back to its default.
@@ -672,21 +672,21 @@ func TestMCPAccessCarriesOnlyASavedDefaultMode(t *testing.T) {
 		return strings.TrimSpace(body)
 	}
 	// Unset: no defaultMode, though the preferences document shows full access.
-	if got := access(); got != `{"enabled":false,"fullAccess":false,"steer":false}` {
+	if got := access(); got != `{"enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}` {
 		t.Fatalf("unset: %s", got)
 	}
 	for _, mode := range []string{"ask", "accept-edits", "auto", "full-access"} {
 		h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":"`+mode+`"}`)
-		if got := access(); got != `{"defaultMode":"`+mode+`","enabled":false,"fullAccess":false,"steer":false}` {
+		if got := access(); got != `{"defaultMode":"`+mode+`","enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}` {
 			t.Fatalf("%s: %s", mode, got)
 		}
 	}
 	// A full-access default grants nothing: fullAccess follows steering alone.
-	if got := access(); got != `{"defaultMode":"full-access","enabled":false,"fullAccess":false,"steer":false}` {
+	if got := access(); got != `{"defaultMode":"full-access","enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}` {
 		t.Fatalf("full-access default without the grant: %s", got)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"mcp":true,"mcpSteer":true}`)
-	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":true,"steer":true}` {
+	if got := access(); got != `{"defaultMode":"full-access","enabled":true,"fullAccess":true,"mcp_usage":true,"steer":true}` {
 		t.Fatalf("full-access default with steering: %s", got)
 	}
 	// A stored value the server does not know (an older or newer client wrote it) is left out.
@@ -694,7 +694,7 @@ func TestMCPAccessCarriesOnlyASavedDefaultMode(t *testing.T) {
 		if err := store.SetPreferences(context.Background(), "alice", json.RawMessage(`{"defaultMode":`+bad+`,"mcp":true,"mcpSteer":true}`)); err != nil {
 			t.Fatal(err)
 		}
-		if got := access(); got != `{"enabled":true,"fullAccess":true,"steer":true}` {
+		if got := access(); got != `{"enabled":true,"fullAccess":true,"mcp_usage":true,"steer":true}` {
 			t.Fatalf("invalid %s: %s", bad, got)
 		}
 	}
@@ -703,7 +703,7 @@ func TestMCPAccessCarriesOnlyASavedDefaultMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.do("PUT", "/api/v1/preferences", "web:alice", `{"defaultMode":null}`)
-	if got := access(); got != `{"enabled":false,"fullAccess":false,"steer":false}` {
+	if got := access(); got != `{"enabled":false,"fullAccess":false,"mcp_usage":true,"steer":false}` {
 		t.Fatalf("after a reset: %s", got)
 	}
 }
@@ -891,7 +891,7 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 
 // The hosted MCP service receives the server's switches with the account's access level.
 func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
-	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok, FeatureMCPUsage} {
+	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok} {
 		for _, enabled := range []bool{false, true} {
 			var env []string
 			if enabled {
@@ -907,7 +907,7 @@ func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
 					t.Fatalf("%s %s=%v: %d %s", path, feature, enabled, code, body)
 				}
 				if path == "/api/v1/mcp-access" {
-					want := map[string]bool{"enabled": false, "fullAccess": false, "steer": false}
+					want := map[string]bool{"enabled": false, "fullAccess": false, "steer": false, "mcp_usage": true}
 					if enabled {
 						want[feature] = true
 					}
@@ -968,46 +968,22 @@ func TestPiFollowsEachPersonsLabsChoice(t *testing.T) {
 	}
 }
 
-// Usage in MCP follows the person who turned it on, on the features list and on mcp-access.
-func TestMCPUsageFollowsEachPersonsLabsChoice(t *testing.T) {
-	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}).Handler())
-	t.Cleanup(srv.Close)
-	h := &harness{t, srv}
-	if code, body := h.do("GET", "/api/v1/features/options", "web:alice", ""); code != 200 || !strings.Contains(body, `"name":"mcp_usage"`) || !strings.Contains(body, `"label":"Usage in Outpost MCP"`) {
-		t.Fatalf("Labs options: %d %s", code, body)
-	}
-	on := func(user string) (features, access bool) {
-		for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
-			var values map[string]bool
-			if code, body := h.do("GET", path, "web:"+user, ""); code != 200 || json.Unmarshal([]byte(body), &values) != nil {
-				t.Fatalf("%s %s: %d %s", user, path, code, body)
-			}
-			if path == "/api/v1/features" {
-				features = values[FeatureMCPUsage]
-			} else {
-				access = values[FeatureMCPUsage]
-			}
+// Usage in MCP is on for the MCP service, and it is not a flag.
+func TestMCPUsageIsOnForEveryone(t *testing.T) {
+	check := func(features Features) {
+		t.Helper()
+		srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: features}).Handler())
+		t.Cleanup(srv.Close)
+		h := &harness{t, srv}
+		if code, body := h.do("GET", "/api/v1/features", "web:alice", ""); code != 200 || strings.Contains(body, `"mcp_usage"`) {
+			t.Fatalf("still a flag: %d %s", code, body)
 		}
-		return features, access
+		if code, body := h.do("GET", "/api/v1/mcp-access", "web:alice", ""); code != 200 || !strings.Contains(body, `"mcp_usage":true`) {
+			t.Fatalf("mcp access: %d %s", code, body)
+		}
 	}
-	if f, a := on("alice"); f || a {
-		t.Fatal("on before opting in")
-	}
-	if code, body := h.do("PUT", "/api/v1/features/options/"+FeatureMCPUsage, "web:alice", `{"on":true}`); code != 200 || !strings.Contains(body, `"choice":true`) {
-		t.Fatalf("opt in: %d %s", code, body)
-	}
-	if f, a := on("alice"); !f || !a {
-		t.Fatal("still off after opting in")
-	}
-	if f, a := on("bob"); f || a {
-		t.Fatal("on for someone who did not opt in")
-	}
-	if code, body := h.do("PUT", "/api/v1/features/options/"+FeatureMCPUsage, "web:alice", `{"on":null}`); code != 200 {
-		t.Fatalf("reset: %d %s", code, body)
-	}
-	if f, a := on("alice"); f || a {
-		t.Fatal("still on after the reset")
-	}
+	check(nil)
+	check(Features{"mcp_usage": false})
 }
 
 // Every harness a session can run may be the default agent, and the most headroom; nothing

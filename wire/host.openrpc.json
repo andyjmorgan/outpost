@@ -1225,7 +1225,7 @@
           "at": { "type": "string", "format": "date-time" },
           "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." },
           "pushRequestLinks": { "type": "boolean", "description": "This relay accepts an opaque requestId in host.lifecycle." },
-          "pushAgentIdentity": { "type": "boolean", "description": "The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither." }
+          "pushAgentIdentity": { "type": "boolean", "description": "Always true while Apple push is on. The agent adds the sender to host.notifyOperator only when this is set. Absent, an older agent sends neither." }
         },
         "required": ["at"],
         "additionalProperties": false
@@ -2440,8 +2440,8 @@
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
-          "mcpUsage": { "type": "boolean", "description": "The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is off." },
-          "warmCompaction": { "type": "boolean", "description": "The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off." },
+          "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
+          "warmCompaction": { "type": "boolean", "description": "Always sent true. An older host treats a missing field as off and then skips compact-after." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
           "siblingAccess": { "type": "boolean", "description": "Machines may reach each other directly (the server's kill switch)." },
           "relay": { "type": "boolean", "description": "This server bridges machine-to-machine channels (relay.dial) and answers github.list. Older servers leave it out; a machine then treats siblingAccess as off and keeps its agents' public Outpost entry." },
@@ -3335,7 +3335,7 @@
           "zone": { "type": "string", "description": "daily: an IANA zone." },
           "task": { "type": "string", "description": "Optional assignment text." },
           "paused": { "type": "boolean", "description": "Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running." },
-          "compactAfter": { "type": "boolean", "description": "After a run this schedule started, compact the conversation while the prompt cache is still warm, when the account's warm_compaction switch is on, the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it." }
+          "compactAfter": { "type": "boolean", "description": "After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it." }
         },
         "required": ["kind"]
       },

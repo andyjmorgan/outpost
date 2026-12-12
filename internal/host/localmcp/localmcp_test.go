@@ -464,9 +464,9 @@ func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
 	}
 }
 
-// usage_read follows the account's mcp_usage switch on a connection already open. Absent is
-// off. The provider seat is not part of the answer.
-func TestLocalMCPUsageFollowsTheAccountSwitch(t *testing.T) {
+// usage_read reports limits with no switch. A snapshot that says otherwise changes nothing.
+// The provider seat is not part of the answer.
+func TestLocalMCPUsageDoesNotFollowASwitch(t *testing.T) {
 	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
 	r := rpc.NewRouter()
 	r.Handle(wire.MethodUsageRead, rpc.Typed(func(_ *rpc.Call, p *wire.HarnessParams) (wire.UsageReadResult, error) {
@@ -497,21 +497,16 @@ func TestLocalMCPUsageFollowsTheAccountSwitch(t *testing.T) {
 	if !slices.Contains(names, "usage_read") {
 		t.Fatal("usage_read is not listed")
 	}
-	if body, isErr := call(); !isErr || !strings.Contains(body, "Usage in MCP is not turned on") {
-		t.Fatalf("before a snapshot: %s", body)
-	}
-	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", LocalMCP: true}); err != nil {
-		t.Fatal(err)
-	}
-	if body, isErr := call(); !isErr || !strings.Contains(body, "Usage in MCP is not turned on") {
-		t.Fatalf("field absent: %s", body)
-	}
-	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", MCPUsage: wire.Ptr(true), LocalMCP: true}); err != nil {
-		t.Fatal(err)
-	}
 	body, isErr := call()
 	if isErr || strings.Contains(body, "seat-secret") || strings.Contains(body, "accountKey") || !strings.Contains(body, `"plan":"max"`) || !strings.Contains(body, `"profile":"work"`) || !strings.Contains(body, `"name":"Session"`) {
-		t.Fatalf("on: %s", body)
+		t.Fatalf("before a snapshot: %s", body)
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", MCPUsage: wire.Ptr(false), LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	body, isErr = call()
+	if isErr || strings.Contains(body, "seat-secret") || !strings.Contains(body, `"plan":"max"`) {
+		t.Fatalf("snapshot false: %s", body)
 	}
 }
 

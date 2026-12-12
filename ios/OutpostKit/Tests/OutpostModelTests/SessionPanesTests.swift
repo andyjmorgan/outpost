@@ -4,17 +4,15 @@ import Testing
 import OutpostWire
 
 struct SessionPanesTests {
-    @Test func fileActionsNeedTheSwitchTheScopeAndTheMethod() {
+    @Test func fileActionsNeedTheScopeAndTheMethod() {
         let all: Set<String> = ["files.rename", "files.remove"]
-        #expect(FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: all) == .init(on: true, scopes: ["files"], capabilities: all))
-        let allowed = FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: all)
+        #expect(FileActionsAllowed(scopes: ["view", "files"], capabilities: all) == .init(scopes: ["files"], capabilities: all))
+        let allowed = FileActionsAllowed(scopes: ["view", "files"], capabilities: all)
         #expect(allowed.rename && allowed.remove)
-        let off = FileActionsAllowed(on: false, scopes: ["view", "files"], capabilities: all)
-        #expect(!off.rename && !off.remove)
-        let viewOnly = FileActionsAllowed(on: true, scopes: ["view"], capabilities: all)
+        let viewOnly = FileActionsAllowed(scopes: ["view"], capabilities: all)
         #expect(!viewOnly.rename && !viewOnly.remove)
         // An agent from before files.rename.
-        let older = FileActionsAllowed(on: true, scopes: ["view", "files"], capabilities: ["files.remove"])
+        let older = FileActionsAllowed(scopes: ["view", "files"], capabilities: ["files.remove"])
         #expect(!older.rename && older.remove)
     }
 

@@ -11,12 +11,11 @@ import (
 )
 
 func TestWarmCompactionDecision(t *testing.T) {
-	ok := compactDecision{enabled: true, capable: true, named: true, idle: true, sameTurn: true, scheduleOn: true, used: compactMin}
+	ok := compactDecision{capable: true, named: true, idle: true, sameTurn: true, scheduleOn: true, used: compactMin}
 	if reason := ok.skip(); reason != "" {
 		t.Fatalf("a large, quiet conversation was skipped: %s", reason)
 	}
 	for name, change := range map[string]func(*compactDecision){
-		"switch off":         func(d *compactDecision) { d.enabled = false },
 		"harness cannot":     func(d *compactDecision) { d.capable = false },
 		"ordinary session":   func(d *compactDecision) { d.named = false },
 		"schedule unticked":  func(d *compactDecision) { d.scheduleOn = false },
@@ -33,21 +32,19 @@ func TestWarmCompactionDecision(t *testing.T) {
 }
 
 // After a run its schedule marked, the host sends the harness's compact command once the settle
-// time has passed; with the account's switch off, or after a run another schedule started, it
-// sends nothing.
+// time has passed. A schedule that is not marked sends nothing.
 func TestAMarkedScheduledRunIsCompactedAfterward(t *testing.T) {
 	oldSettle, oldMin := compactSettle, compactMin
 	compactSettle, compactMin = 20*time.Millisecond, 0
 	t.Cleanup(func() { compactSettle, compactMin = oldSettle, oldMin })
 
 	for _, tc := range []struct {
-		name             string
-		switchOn, ticked bool
-		want             bool
+		name   string
+		ticked bool
+		want   bool
 	}{
-		{"ticked, switch on", true, true, true},
-		{"ticked, switch off", false, true, false},
-		{"not ticked", true, false, false},
+		{"ticked", true, true},
+		{"not ticked", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, true)
@@ -57,7 +54,6 @@ func TestAMarkedScheduledRunIsCompactedAfterward(t *testing.T) {
 			tm := timers{}
 			r.svc.ChangeWake = tm.change
 			r.svc.CanWake = func(string) bool { return true }
-			r.svc.WarmCompaction = func() bool { return tc.switchOn }
 			anchor := time.Now().UTC().Add(6 * time.Hour).Truncate(time.Second)
 			def := AgentSchedule{Kind: "interval", At: anchor.Format(time.RFC3339Nano), Hours: 24, Task: "nightly run", CompactAfter: tc.ticked}
 			if _, err := r.svc.schedule(r.ctx, id, &scheduleEdit{Schedule: &def}, "delegate"); err != nil {

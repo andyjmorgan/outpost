@@ -81,11 +81,10 @@ describe('the import command', () => {
     expect(importAttempt(a, 'claude', { nativeId: 'n9' }, false, 'ask')).not.toBe(a)
   })
 
-  it('is offered only with the switch, steering and the capability', () => {
-    expect(offersImport(true, ['view', 'steer'], ['sessions.importable'])).toBe(true)
-    expect(offersImport(false, ['view', 'steer'], ['sessions.importable'])).toBe(false)
-    expect(offersImport(true, ['view'], ['sessions.importable'])).toBe(false)
-    expect(offersImport(true, ['view', 'steer'], ['sessions.folders'])).toBe(false)
-    expect(offersImport(true, undefined, undefined)).toBe(false)
+  it('is offered only with steering and the capability', () => {
+    expect(offersImport(['view', 'steer'], ['sessions.importable'])).toBe(true)
+    expect(offersImport(['view'], ['sessions.importable'])).toBe(false)
+    expect(offersImport(['view', 'steer'], ['sessions.folders'])).toBe(false)
+    expect(offersImport(undefined, undefined)).toBe(false)
   })
 })

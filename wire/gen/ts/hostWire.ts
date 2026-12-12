@@ -111,9 +111,8 @@ export type Attention = "approval" | "question" | "failed" | "completed" | "clea
 export interface HostPingResult {
     at: string;
     /**
-     * The owner wants the sender's name and icon on a phone alert (the agent_push_identity
-     * switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
-     * sends neither.
+     * Always true while Apple push is on. The agent adds the sender to host.notifyOperator only
+     * when this is set. Absent, an older agent sends neither.
      */
     pushAgentIdentity?: boolean;
     /**
@@ -1253,8 +1252,8 @@ export interface DirectorySnapshotParams {
      */
     localMcp: boolean;
     /**
-     * The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is
-     * off.
+     * Always sent true. An older host or MCP service treats a missing field as off and then
+     * refuses usage_read.
      */
     mcpUsage?: boolean;
     /**
@@ -1288,8 +1287,8 @@ export interface DirectorySnapshotParams {
      */
     siblings: DirectorySibling[];
     /**
-     * The account's warm_compaction Labs switch: schedules marked compactAfter may compact
-     * after their runs. Absent is off.
+     * Always sent true. An older host treats a missing field as off and then skips
+     * compact-after.
      */
     warmCompaction?: boolean;
 }
@@ -2526,9 +2525,8 @@ export interface AgentScheduleSpec {
     at?: string;
     /**
      * After a run this schedule started, compact the conversation while the prompt cache is
-     * still warm, when the account's warm_compaction switch is on, the harness can and the
-     * context is large. Only hosts advertising agents.compactAfter understand it; an older host
-     * drops it.
+     * still warm, when the harness can and the context is large. Only hosts advertising
+     * agents.compactAfter understand it; an older host drops it.
      */
     compactAfter?: boolean;
     /**

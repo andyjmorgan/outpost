@@ -254,7 +254,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // outside-app MCP setting says.
 func (b backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
 	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled(),
-		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), MCPUsage: b.s.Directory != nil && b.s.Directory.MCPUsageEnabled()}, nil
+		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), MCPUsage: true}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {

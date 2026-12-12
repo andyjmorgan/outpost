@@ -93,16 +93,35 @@ func TestPerUserFeatures(t *testing.T) {
 	}
 }
 
-// Usage in MCP is each person's switch, off until they turn it on, and machines are told.
-func TestMCPUsageIsAPerUserSwitchMachinesHear(t *testing.T) {
-	def, ok := featureDefs[FeatureMCPUsage]
-	if !ok || !def.PerUser || def.EnabledByDefault || def.Label != "Usage in Outpost MCP" {
-		t.Fatalf("%+v ok=%v", def, ok)
+// File actions, import, compact-after, usage in MCP and agent icons are on, and they are not flags.
+// The environment cannot put the name back on the list. Groups, Pi and OpenCode stay opt-in.
+func TestRetiredNamesAreNotFlags(t *testing.T) {
+	gone := []string{"file_actions", "session_import", "warm_compaction", "mcp_usage", "agent_push_identity"}
+	labs := []string{FeatureOpenCode, FeaturePi, FeatureActivityGroups}
+	s := &Server{}
+	for _, name := range labs {
+		def, ok := featureDefs[name]
+		if !ok || !def.PerUser || def.EnabledByDefault || s.featureFor(context.Background(), "alice", name) {
+			t.Errorf("%s is not still in Labs: %+v ok=%v", name, def, ok)
+		}
 	}
-	if !inDirectory(FeatureMCPUsage) {
-		t.Fatal("machines are not told")
+	forced := Features{}
+	for _, name := range gone {
+		forced[name] = true
 	}
-	if (&Server{}).featureFor(context.Background(), "alice", FeatureMCPUsage) {
-		t.Fatal("on by default")
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: forced}).Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	code, body := h.do("GET", "/api/v1/features", "web:alice", "")
+	if code != 200 {
+		t.Fatalf("features: %d %s", code, body)
+	}
+	for _, name := range gone {
+		if strings.Contains(body, `"`+name+`"`) {
+			t.Errorf("%s is still a flag: %s", name, body)
+		}
+		if code, _ := h.do("PUT", "/api/v1/features/options/"+name, "web:alice", `{"on":true}`); code != 404 {
+			t.Errorf("%s is still a Labs switch: %d", name, code)
+		}
 	}
 }

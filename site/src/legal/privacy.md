@@ -23,7 +23,7 @@ We handle the following account and service information:
 | Your devices | A public key for each browser or phone you use, so your machines can recognise it | The app or dashboard, when you first connect to a machine |
 | Notification details | A random installation ID and the Apple push token for each iPhone or iPad that has notifications turned on | The iOS app, if you allow notifications |
 | Notification messages | Fixed session alerts, or the short status message an agent explicitly sends | Your host, when it requests a notification |
-| Optional notification sender | An agent’s name and icon URL, or the coding tool’s name for an ordinary session | Your host, only with Agent icons in notifications enabled in Labs |
+| Notification sender | An agent’s name and icon URL, or the coding tool’s name for an ordinary session | Your host, on a phone alert from an agent |
 | Notification routing | A random client ID, app type, temporary activity status, and confirmation that an app displayed a request, with machine, session and request IDs | Your app or browser |
 | Settings | Your choices in Preferences, such as appearance, default permissions and quiet mode | You |
 | GitHub connection | Your GitHub username and the access token GitHub gives us | GitHub, only if you connect it |
@@ -46,7 +46,7 @@ The coding CLI on your host also sends requests to its model provider under your
 
 Automatic session notifications use fixed wording, such as "A session has a question for you", and a session ID. An agent can also send an explicit note with a short message. Our server receives that message even when it is shown only in an app. Apple receives it when it is sent through push notifications. Keep private information out of notification messages.
 
-**Agent icons in notifications** is an optional Labs setting, off by default. When enabled, our server and Apple also receive the sending agent’s name and any icon URL. Ordinary sessions send the coding tool’s name, never the session title. Your phone fetches the icon from the agent’s chosen icon host, which can see its IP address. This is separate from the encrypted session connection.
+A phone alert from an agent includes the sending agent’s name and any icon URL, which our server and Apple receive. Ordinary sessions send the coding tool’s name, never the session title. Your phone fetches the icon from the agent’s chosen icon host, which can see its IP address. This is separate from the encrypted session connection.
 
 To decide whether to alert your phone, clients report temporary activity; supporting clients also confirm when they display a request. These reports contain no conversation text or keyboard and mouse events. The relay still forwards encrypted session traffic without the keys to read it. Activity reports keep no history. Desktop notification text goes to your computer’s notification service. Automatic request text comes from the encrypted session connection; an agent’s explicit note also passes through the relay as described above.
 

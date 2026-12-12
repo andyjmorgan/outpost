@@ -20,7 +20,8 @@ type Access struct {
 	Grok     bool `json:"grok,omitempty"`
 	OpenCode bool `json:"opencode,omitempty"`
 	Pi       bool `json:"pi,omitempty"`
-	// MCPUsage is the account's mcp_usage Labs switch: usage_read may report subscription limits.
+	// MCPUsage is ignored. An MCP service from before the switch was removed still reads it and
+	// treats a missing field as off, so answers still send it.
 	MCPUsage bool `json:"mcp_usage,omitempty"`
 }
 

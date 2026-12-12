@@ -1,6 +1,6 @@
 // Rename, delete, upload and download in a machine's file browser (FolderPanel). Each shows only
-// where the machine answers its method and this browser holds the scope it needs, and only with
-// the file_actions switch on (Preferences → Labs). Deleting is permanent: the machine has no trash.
+// where the machine answers its method and this browser holds the scope it needs. Deleting is
+// permanent: the machine has no trash.
 import { useRef, useState, type ReactNode } from 'react'
 import { Download, Ellipsis, Pencil, Trash2, Upload } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -23,11 +23,11 @@ export interface FileActions {
 }
 
 /**
- * The actions to offer: on only with the switch, and each only where the machine lists its
- * method in host.capabilities and this browser holds the scope (files to change, view to read).
+ * The actions to offer: each only where the machine lists its method in host.capabilities and
+ * this browser holds the scope (files to change, view to read).
  */
-export function fileActions(on: boolean, scopes: readonly string[] | undefined, capabilities: readonly string[] | undefined): FileActions | undefined {
-  if (!on || !scopes || !capabilities) return undefined
+export function fileActions(scopes: readonly string[] | undefined, capabilities: readonly string[] | undefined): FileActions | undefined {
+  if (!scopes || !capabilities) return undefined
   const files = scopes.includes('files')
   const has = (m: string) => capabilities.includes(m)
   const a: FileActions = {

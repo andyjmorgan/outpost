@@ -105,22 +105,23 @@ func (b *usageStub) read(in UsageInput) (UsageReport, error) {
 	return out, err
 }
 
-func TestUsageReadRefusesWhileTheSwitchIsOff(t *testing.T) {
-	b := &usageStub{access: Access{Enabled: true, Steer: true}}
+func TestUsageReadNeedsMCP(t *testing.T) {
+	b := &usageStub{access: Access{Enabled: true}}
 	s := New(b, "https://outpost.test", "", "")
-	_, _, err := s.usageRead(context.Background(), &mcp.CallToolRequest{}, UsageInput{})
-	if !errors.Is(err, ErrUsageOff) || !strings.Contains(err.Error(), "Usage in MCP is not turned on") {
-		t.Fatalf("switch off: %v", err)
+	_, _, err := s.usageRead(context.Background(), &mcp.CallToolRequest{}, UsageInput{Machine: "box", Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if linked := s.withLink(err).Error(); !strings.Contains(linked, "Usage in MCP is not turned on") || !strings.HasSuffix(linked, "/preferences#labs") {
-		t.Fatalf("link: %s", linked)
+	if b.dials.Load() == 0 {
+		t.Fatal("a call with no mcp_usage field did not ask a machine")
+	}
+	b.access = Access{}
+	b.dials.Store(0)
+	if _, _, err := s.usageRead(context.Background(), &mcp.CallToolRequest{}, UsageInput{}); !errors.Is(err, ErrMCPOff) {
+		t.Fatalf("MCP off: %v", err)
 	}
 	if b.dials.Load() != 0 {
 		t.Fatal("a refused call dialled a machine")
-	}
-	b.access = Access{}
-	if _, _, err := s.usageRead(context.Background(), &mcp.CallToolRequest{}, UsageInput{}); !errors.Is(err, ErrMCPOff) {
-		t.Fatalf("MCP off: %v", err)
 	}
 }
 

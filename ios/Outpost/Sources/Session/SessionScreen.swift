@@ -67,7 +67,6 @@ private struct SessionContent: View {
     @State private var lookupRequest: String?
     @State private var requestPages = Set<Int>()
     @State private var filesStamp = 0
-    @State private var fileActionsOn = false
     @SceneStorage("outpost.sidePane.open") private var paneOpen = true
     @SceneStorage("outpost.sidePane.tab") private var paneTab: SideTab = .details
     @SceneStorage("outpost.sidePane.width") private var paneWidth = SidePaneSize.standard
@@ -277,7 +276,6 @@ private struct SessionContent: View {
         }
         .onDisappear { panes?.stop() }
         .focusedSceneValue(\.sessionKeys, keys)
-        .task { fileActionsOn = await app.transport.relay.feature("file_actions") }
         .task(id: model.canSteer) {
             guard model.canSteer, !focusedOnce, HardwareKeyboard.shared.connected, model.pinnedRequest == nil else { return }
             focusedOnce = true
@@ -573,7 +571,7 @@ private struct SessionContent: View {
     /// Rename and delete in the Files pane, where the switch, the scope and the machine allow them.
     private func fileOps(_ panes: SessionPanes, cwd: String) -> FileOps {
         guard case .ready(let scopes) = model.connection else { return FileOps() }
-        let allowed = FileActionsAllowed(on: fileActionsOn, scopes: scopes, capabilities: model.capabilities)
+        let allowed = FileActionsAllowed(scopes: scopes, capabilities: model.capabilities)
         return FileOps(rename: allowed.rename ? { try await panes.rename($0, to: $1) } : nil,
                        remove: allowed.remove ? { try await panes.remove($0, recursive: $1) } : nil,
                        sessionFolders: [cwd])

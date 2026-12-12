@@ -885,7 +885,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
     public var pushEnabled: Bool?
     /// This relay accepts an opaque requestId in host.lifecycle.
     public var pushRequestLinks: Bool?
-    /// The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither.
+    /// Always true while Apple push is on. The agent adds the sender to host.notifyOperator only when this is set. Absent, an older agent sends neither.
     public var pushAgentIdentity: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -5199,7 +5199,9 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var openCode: Bool?
     /// Offer Pi for new work in local MCP for this account. Absent is off.
     public var pi: Bool?
-    /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
+    /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
+    public var mcpUsage: Bool?
+    /// Always sent true. An older host treats a missing field as off and then skips compact-after.
     public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
     public var localMcp: Bool
@@ -5215,6 +5217,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case revision
         case openCode
         case pi
+        case mcpUsage
         case warmCompaction
         case localMcp
         case siblingAccess
@@ -5222,11 +5225,12 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
         self.pi = pi
+        self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
@@ -5240,6 +5244,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
+        self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
@@ -5253,6 +5258,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
+        try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)
@@ -8867,7 +8873,7 @@ public struct AgentScheduleSpec: Codable, Hashable, Sendable {
     public var task: String?
     /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
     public var paused: Bool?
-    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the account's warm_compaction switch is on, the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it.
+    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it.
     public var compactAfter: Bool?
 
     enum CodingKeys: String, CodingKey {

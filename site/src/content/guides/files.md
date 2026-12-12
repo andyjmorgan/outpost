@@ -3,20 +3,19 @@ title: Move files to and from a host
 nav: Files
 group: Manage machines
 order: 9.5
-description: Upload, download, rename and delete files on a connected host, with File actions enabled in Labs.
+description: Upload, download, rename and delete files on a connected host.
 ---
 
 Use Files to bring an agent’s result back to your computer or send it material to work with. For example, download a generated report from your workstation, or upload a reference image into its project folder.
 
 The files live on the selected [Outpost host](/docs/). Upload sends a file from the device using Outpost; download brings a host file to that device.
 
-## Turn on file actions
+## Open files
 
-1. Open **Preferences → Labs** and turn on **File actions**.
-2. In **Machines**, select an online host and open **Files**. You can also open Files from a session’s panes or menu.
-3. Browse to the folder you want to use. Check the path before changing anything.
+1. In **Machines**, select an online host and open **Files**. You can also open Files from a session’s panes or menu.
+2. Browse to the folder you want to use. Check the path before changing anything.
 
-Your Labs choice follows your account. The actions also need a supporting host and access to its files. Use host v0.1.491 or later and an updated client. If a control is missing, check the [host and app versions](/docs/updates/) and your device’s access.
+The actions need a supporting host and access to its files. Use host v0.1.491 or later and an updated client. If a control is missing, check the [host and app versions](/docs/updates/) and your device’s access.
 
 ## Download or upload a file
 
@@ -40,6 +39,6 @@ Deletion is permanent. Deleting a folder removes its contents too; nothing goes 
 
 ## Check access before changing files
 
-Reading or downloading needs view access. Uploading, renaming and deleting need file access on the host. Turning on the Labs option does not grant those permissions.
+Reading or downloading needs view access. Uploading, renaming and deleting need file access on the host. These actions do not grant permissions the host has not given.
 
 The hosted MCP service does not expose these file actions directly. Agents running on your machines have their own [local tool access rules](/docs/mcp/#use-the-local-tools-inside-outpost).

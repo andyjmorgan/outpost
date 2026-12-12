@@ -45,9 +45,9 @@ type directoryState struct {
 	Revision int64  `json:"revision"`
 	OpenCode bool   `json:"openCode,omitempty"`
 	Pi       bool   `json:"pi,omitempty"`
-	// MCPUsage is the account's mcp_usage Labs switch.
-	MCPUsage bool `json:"mcpUsage,omitempty"`
-	// WarmCompaction is the account's warm_compaction Labs switch.
+	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
+	// This host does not. The server always sends both true.
+	MCPUsage       bool      `json:"mcpUsage,omitempty"`
 	WarmCompaction bool      `json:"warmCompaction,omitempty"`
 	LocalMCP       bool      `json:"localMcp"`
 	SiblingAccess  bool      `json:"siblingAccess"`
@@ -309,14 +309,6 @@ func (d *Directory) Switches() (localMCP, siblingAccess bool) {
 	return d.st.LocalMCP, d.st.SiblingAccess
 }
 
-// WarmCompactionEnabled reports the account's warm_compaction Labs switch from the current
-// connection: off while the relay has not confirmed it.
-func (d *Directory) WarmCompactionEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.WarmCompaction
-}
-
 // OpenCodeEnabled reports the account's Labs setting from the current connection.
 func (d *Directory) OpenCodeEnabled() bool {
 	d.mu.Lock()
@@ -329,14 +321,6 @@ func (d *Directory) PiEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.Pi
-}
-
-// MCPUsageEnabled reports the account's mcp_usage Labs switch from the current connection.
-// Off while the relay has not confirmed it, and when an older server leaves the field out.
-func (d *Directory) MCPUsageEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.MCPUsage
 }
 
 // Revision is the last applied snapshot's revision (0 before one).

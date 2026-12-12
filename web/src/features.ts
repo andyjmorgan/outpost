@@ -12,11 +12,8 @@ import { api, hasSession } from './auth'
 // already run Grok are shown either way.
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
-// file_actions: rename, delete, upload and download in a machine's file browser (Labs).
-// session_import: Import on a machine's page, for conversations started outside Outpost (Labs).
-// warm_compaction: Compact after run on a named agent's schedule (Labs).
 // activity_groups: the person's own groups on Activity, and Group by on its header (Labs).
-export type FeatureName = 'activity_groups' | 'file_actions' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence' | 'session_import' | 'warm_compaction'
+export type FeatureName = 'activity_groups' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

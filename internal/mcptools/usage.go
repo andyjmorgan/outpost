@@ -12,9 +12,6 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// ErrUsageOff is usage_read's answer while the account's Labs switch is off.
-var ErrUsageOff = Linked(AnchorLabs, errors.New("Usage in MCP is not turned on"))
-
 // usageHarnesses is the order a machine is asked when the caller names no agent.
 var usageHarnesses = []string{"claude", "codex", "antigravity", "grok", "opencode", "pi"}
 
@@ -64,12 +61,8 @@ func (s *Tools) usageRead(ctx context.Context, req *mcp.CallToolRequest, in Usag
 	if err != nil {
 		return nil, UsageReport{}, err
 	}
-	a, err := s.Gate(ctx, u, false)
-	if err != nil {
+	if _, err = s.Gate(ctx, u, false); err != nil {
 		return nil, UsageReport{}, err
-	}
-	if !a.MCPUsage {
-		return nil, UsageReport{}, ErrUsageOff
 	}
 	in.Machine, in.Harness, in.Profile = strings.TrimSpace(in.Machine), strings.TrimSpace(in.Harness), strings.TrimSpace(in.Profile)
 	if in.Profile != "" && in.Harness == "" {

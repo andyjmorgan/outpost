@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 /// Who sent an agent's notification, as the relay put it on the push (`agent`), for the
 /// notification service extension to show as a message from them.
 ///
-/// Only a push about a session carries one, and only when the owner turned on "Agent icons in
-/// notifications". A named agent has its icon; any other session has none and gets a generic one.
+/// Only a push about a session carries one. The relay always asks for the sender.
+/// A named agent has its icon; any other session has none and gets a generic one.
 public struct PushSender: Equatable, Sendable {
     public let name: String
     /// The agent's icon. Nil: draw the generic one.

@@ -107,7 +107,7 @@ If the agent picker offers Grok, you can start sessions and named agents with it
 
 ## Import a CLI conversation
 
-On a supporting build, turn on **Preferences → Labs → Import sessions**. Open the host under **Machines**, then choose **Import Session…** from its three-dot menu.
+On a supporting build, open the host under **Machines**, then choose **Import Session…** from its three-dot menu.
 
 Close the CLI conversation before importing it. You need steering access and host v0.1.507 or later. Follow the [import guide](/docs/import-sessions/) to select a conversation, check its working folder and choose between resuming or forking it. The coding tool and project remain on the host.
 

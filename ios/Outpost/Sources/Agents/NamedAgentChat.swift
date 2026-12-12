@@ -46,7 +46,7 @@ struct NamedAgentEditing: ViewModifier {
                 guard asked else { return }
                 trigger = false
                 guard let item, let session else { return }
-                let model = model ?? AgentsModel(backend: .live(app.transport.manager, relay: app.transport.relay))
+                let model = model ?? AgentsModel(backend: .live(app.transport.manager))
                 self.model = model
                 Task {
                     if let refusal = await model.edit(item, session: session) {
