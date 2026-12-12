@@ -109,6 +109,18 @@ Turn on **Agent icons in notifications** under **Preferences → Labs** to ident
 
 This needs a supporting iOS build, host v0.1.515 or later and server support. If an icon cannot load or the phone cannot display it, the notification still arrives in its ordinary form. Web and desktop notices keep their existing appearance.
 
+Use a PNG or JPEG for a named agent’s notification icon. SVG icons can display inside the apps, but the notification extension cannot decode them. An SVG notification icon falls back to a plain alert. See [choosing an icon for apps and notifications](/docs/agents/#choose-an-icon-for-apps-and-notifications).
+
+Notification icons have these limits:
+
+| Requirement | Limit |
+| --- | --- |
+| Icon URL | HTTPS, at most 512 bytes, with no username or password in the URL. The final image response must also use HTTPS. |
+| Download | At most five seconds and 1 MiB. The phone must receive a successful image response. |
+| Image | A raster image the phone can decode. It becomes a PNG with a longest side of at most 256 pixels. |
+
+The recommended 256 × 256 PNG under 512 KiB also fits the native app’s smaller file limit. The icon’s own colors are used; **Icon color** does not tint this PNG.
+
 With this option on, Outpost and Apple receive the sender’s name and any icon URL. Your phone fetches the icon, so the icon’s host can see its IP address. Leave the option off to keep sender details out of phone notifications.
 
 ## What notification routing shares
