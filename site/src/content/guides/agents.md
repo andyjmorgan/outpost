@@ -33,7 +33,7 @@ Open **Edit agent** and set **Icon URL** to a direct image URL. For an icon that
 
 PNG and JPEG images can appear in notifications. SVG icons display in the web, desktop and iOS apps, but an SVG notification icon falls back to a plain alert. Export an SVG as a PNG and use that PNG’s URL if you want the same icon everywhere.
 
-You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. This setting does not recolor PNG or JPEG images; save your chosen colors in the image itself.
+You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. PNG and JPEG images keep their own colors.
 
 Turn on **Preferences → Labs → Agent icons in notifications** to show sender details on your phone. This also needs host v0.1.515 or later, a supporting iOS build and server support. Check the [notification icon limits and privacy details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
