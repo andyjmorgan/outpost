@@ -15,6 +15,19 @@ describe('design rules', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
+  it('gives New session a collapsible workspace and keeps the shared dialog controls', () => {
+    const dialog = sources['./pages/NewSessionDialog.tsx']
+    const composer = sources['./pages/SessionComposer.tsx']
+    expect(dialog).toContain('md:max-w-[50rem]')
+    expect(dialog).toContain('max-md:h-[var(--app-height,100dvh)]')
+    expect(dialog).toContain('<Button variant="primary" type="submit"')
+    expect(dialog).toContain('<Switch')
+    expect(dialog).toContain('focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15')
+    expect(composer).toContain('<Segmented aria-label="Work in"')
+    expect(composer).toContain('aria-expanded={expanded}')
+    expect(composer).toContain('hidden={!expanded}')
+  })
+
   it('marks the last seen boundary with a neutral hairline and a caption', () => {
     const marker = sources['./session/LastSeen.tsx']
     expect(marker).toContain('role="separator" aria-label="Last seen"')

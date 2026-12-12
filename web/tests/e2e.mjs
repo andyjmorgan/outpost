@@ -17,6 +17,7 @@ import { checkActivityGroups } from './activity-groups.mjs'
 import { checkRequestNavigation } from './request-navigation.mjs'
 import { checkSidebar, checkSidebarGroups } from './sidebar.mjs'
 import { checkReading } from './reading.mjs'
+import { checkNewSession } from './new-session.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -3038,6 +3039,8 @@ for (const engine of engines) {
     await agentMenu(page).click()
     await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
     ok('the picker hides an installed Pi when its switch is off', await page.getByRole('menuitemradio', { name: 'Pi', exact: true }).count() === 0)
+
+    await checkNewSession({ page, base, home, ok, setLab, chooseAgent })
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

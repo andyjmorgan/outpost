@@ -4,7 +4,7 @@ import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { ChevronDown, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
-import { cn, DESKTOP, useMedia } from '../lib'
+import { cn, DESKTOP, trackKeyboardViewport, useMedia } from '../lib'
 import { loadPreferences } from '../preferences'
 import { FloatingTerminals } from '../terminal/FloatingTerminals'
 import { isBusyAgent, sidebarAgentGroups, useActivity, type ActivityRow } from '../session/activity'
@@ -228,29 +228,6 @@ function Terminals({ tmux }: { tmux: TmuxSession[] }) {
 // field. Position the shell within the layout viewport using both visible bounds.
 const IOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
-function useKeyboardViewport() {
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!IOS || !vv) return
-    const root = document.documentElement
-    const sync = () => {
-      // Pinching also changes these bounds. Keep the layout steady while zoomed.
-      if (Math.abs(vv.scale - 1) > 0.01) return
-      root.style.setProperty('--app-top', `${vv.offsetTop}px`)
-      root.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
-    }
-    sync()
-    vv.addEventListener('resize', sync)
-    vv.addEventListener('scroll', sync)
-    return () => {
-      vv.removeEventListener('resize', sync)
-      vv.removeEventListener('scroll', sync)
-      root.style.removeProperty('--app-top')
-      root.style.removeProperty('--app-height')
-    }
-  }, [])
-}
-
 /** Footer destinations use the same icon controls in the drawer and desktop sidebar. */
 function FooterLink({ to, name, icon, onOpen, end, hint, label = name }: {
   to: string; name: string; icon: ReactNode; onOpen: () => void; end?: boolean; hint?: string; label?: string
@@ -305,7 +282,7 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
   }, [])
   const [open, setOpen] = useState(false)
   const tmux = useTmux()
-  useKeyboardViewport()
+  useEffect(() => IOS ? trackKeyboardViewport(document.documentElement) : undefined, [])
   // Below md the sidebar is a drawer moved off screen when closed: it must then be out of the tab
   // order and hidden from assistive technology, and opening it puts focus inside it.
   const desktop = useMedia(DESKTOP)
