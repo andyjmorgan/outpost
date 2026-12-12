@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -21,6 +22,49 @@ type Group struct {
 	Revision  string    `json:"revision"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Folded says the group is folded on Activity, on every device, or nil for the apps' default
+	// (folded while nothing in it is open). Changing it is not a rename: the revision stays.
+	Folded   *bool `json:"folded,omitempty"`
+	position int64 // the account's order, smallest first; a new group goes on top
+}
+
+// orderGroups puts groups in the account's order: by position, then newest first, so groups
+// made before there was an order keep a stable one.
+func orderGroups(gs []Group) {
+	sort.SliceStable(gs, func(i, j int) bool {
+		a, b := gs[i], gs[j]
+		if a.position != b.position {
+			return a.position < b.position
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+}
+
+// reorder is the order SetGroupOrder makes from the current one: groups the list leaves out
+// (made since the caller last looked) first, as they were, then the listed ones in its order.
+// Ids that name no group are ignored.
+func reorder(current []Group, ids []string) []string {
+	listed := map[string]bool{}
+	exists := map[string]bool{}
+	for _, g := range current {
+		exists[g.ID] = true
+	}
+	var out []string
+	for _, g := range current {
+		if !slices.Contains(ids, g.ID) {
+			out = append(out, g.ID)
+		}
+	}
+	for _, id := range ids {
+		if exists[id] && !listed[id] {
+			listed[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // GroupMember puts one session (on one machine) in one group.
@@ -57,6 +101,9 @@ type GroupStore interface {
 	// SetGroupMember puts a session of one of owner's machines in one of owner's groups.
 	SetGroupMember(ctx context.Context, owner string, m GroupMember) error
 	RemoveGroupMember(ctx context.Context, owner, hostID, sessionID string) error
+	// SetGroupOrder puts the account's groups in the order of ids (see reorder).
+	SetGroupOrder(ctx context.Context, owner string, ids []string) error
+	SetGroupFolded(ctx context.Context, owner, id string, folded *bool) error
 }
 
 // groupNameContext is the associated data a group's name is sealed with: its table and column,
@@ -128,7 +175,7 @@ func (m *MemoryStore) Groups(_ context.Context, owner string) ([]Group, []GroupM
 		}
 		gs = append(gs, open)
 	}
-	sort.Slice(gs, func(i, j int) bool { return gs[i].ID < gs[j].ID })
+	orderGroups(gs)
 	ms := []GroupMember{}
 	for k, id := range members {
 		ms = append(ms, GroupMember{GroupID: id, HostID: k[0], SessionID: k[1]})
@@ -164,6 +211,10 @@ func (m *MemoryStore) CreateGroup(_ context.Context, owner, requestKey string, g
 	}
 	stored := &memGroup{Group: g, requestKey: requestKey}
 	stored.Name = name
+	for _, old := range groups {
+		stored.position = min(stored.position, old.position-1)
+	}
+	g.position = stored.position
 	groups[g.ID] = stored
 	return g, true, nil
 }
@@ -244,6 +295,33 @@ func (m *MemoryStore) RemoveGroupMember(_ context.Context, owner, hostID, sessio
 	return nil
 }
 
+func (m *MemoryStore) SetGroupOrder(_ context.Context, owner string, ids []string) error {
+	m.grp.mu.Lock()
+	defer m.grp.mu.Unlock()
+	groups, _ := m.groupsOf(owner)
+	current := []Group{}
+	for _, g := range groups {
+		current = append(current, g.Group)
+	}
+	orderGroups(current)
+	for i, id := range reorder(current, ids) {
+		groups[id].position = int64(i)
+	}
+	return nil
+}
+
+func (m *MemoryStore) SetGroupFolded(_ context.Context, owner, id string, folded *bool) error {
+	m.grp.mu.Lock()
+	defer m.grp.mu.Unlock()
+	groups, _ := m.groupsOf(owner)
+	g, ok := groups[id]
+	if !ok {
+		return errGroupNotFound
+	}
+	g.Folded = folded
+	return nil
+}
+
 // forgetGroups drops an account's groups, or with hostID only one machine's memberships.
 func (m *MemoryStore) forgetGroups(owner, hostID string) {
 	m.grp.mu.Lock()
@@ -281,13 +359,15 @@ CREATE TABLE IF NOT EXISTS group_members (
 	group_id   text NOT NULL,
 	PRIMARY KEY (owner, host_id, session_id)
 );
-CREATE INDEX IF NOT EXISTS group_members_group ON group_members (group_id);`
+CREATE INDEX IF NOT EXISTS group_members_group ON group_members (group_id);
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS position bigint NOT NULL DEFAULT 0;
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS folded boolean;`
 
-const groupColumns = `id, name, revision, created_at, updated_at`
+const groupColumns = `id, name, revision, created_at, updated_at, folded, position`
 
 func (p *PostgresStore) scanGroup(owner string, row pgx.Row) (Group, error) {
 	var g Group
-	if err := row.Scan(&g.ID, &g.Name, &g.Revision, &g.CreatedAt, &g.UpdatedAt); err != nil {
+	if err := row.Scan(&g.ID, &g.Name, &g.Revision, &g.CreatedAt, &g.UpdatedAt, &g.Folded, &g.position); err != nil {
 		if isNoRows(err) {
 			return Group{}, errGroupNotFound
 		}
@@ -299,7 +379,7 @@ func (p *PostgresStore) scanGroup(owner string, row pgx.Row) (Group, error) {
 }
 
 func (p *PostgresStore) Groups(ctx context.Context, owner string) ([]Group, []GroupMember, error) {
-	rows, err := p.pool.Query(ctx, `SELECT `+groupColumns+` FROM groups WHERE owner = $1 ORDER BY id`, owner)
+	rows, err := p.pool.Query(ctx, `SELECT `+groupColumns+` FROM groups WHERE owner = $1 ORDER BY position, created_at DESC, id`, owner)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -360,8 +440,9 @@ func (p *PostgresStore) CreateGroup(ctx context.Context, owner, requestKey strin
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO groups (id, owner, request_key, name, revision, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			g.ID, owner, requestKey, name, g.Revision, g.CreatedAt, g.UpdatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO groups (id, owner, request_key, name, revision, created_at, updated_at, position)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(min(position), 1) - 1 FROM groups WHERE owner = $2)) RETURNING position`,
+			g.ID, owner, requestKey, name, g.Revision, g.CreatedAt, g.UpdatedAt).Scan(&g.position); err != nil {
 			return err
 		}
 		out, created = g, true
@@ -443,5 +524,37 @@ func (p *PostgresStore) SetGroupMember(ctx context.Context, owner string, m Grou
 
 func (p *PostgresStore) RemoveGroupMember(ctx context.Context, owner, hostID, sessionID string) error {
 	_, err := p.pool.Exec(ctx, `DELETE FROM group_members WHERE owner = $1 AND host_id = $2 AND session_id = $3`, owner, hostID, sessionID)
+	return err
+}
+
+func (p *PostgresStore) SetGroupOrder(ctx context.Context, owner string, ids []string) error {
+	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		// The same lock as a create, so a group made meanwhile is either seen here or goes on top after.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 7411003))`, owner); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id, created_at, position FROM groups WHERE owner = $1`, owner)
+		if err != nil {
+			return err
+		}
+		current, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Group, error) {
+			var g Group
+			return g, r.Scan(&g.ID, &g.CreatedAt, &g.position)
+		})
+		if err != nil {
+			return err
+		}
+		orderGroups(current)
+		order := reorder(current, ids)
+		_, err = tx.Exec(ctx, `UPDATE groups SET position = o.n - 1 FROM unnest($2::text[]) WITH ORDINALITY AS o(id, n) WHERE groups.owner = $1 AND groups.id = o.id`, owner, order)
+		return err
+	})
+}
+
+func (p *PostgresStore) SetGroupFolded(ctx context.Context, owner, id string, folded *bool) error {
+	tag, err := p.pool.Exec(ctx, `UPDATE groups SET folded = $3 WHERE owner = $1 AND id = $2`, owner, id, folded)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errGroupNotFound
+	}
 	return err
 }

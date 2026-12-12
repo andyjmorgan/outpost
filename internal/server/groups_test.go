@@ -189,6 +189,100 @@ func TestGroupsLifecycle(t *testing.T) {
 	}
 }
 
+// Groups come in the account's order: a new one first, then as PUT /groups/order put them. A fold
+// is kept per group, changes no revision, and null puts it back to the apps' default.
+func TestGroupOrderAndFolds(t *testing.T) {
+	r := newGroupsRig(t)
+	const alice = "web:alice"
+	ids := func() []string {
+		_, l := r.list(alice)
+		var out []string
+		for _, g := range l.Groups {
+			out = append(out, g.ID)
+		}
+		return out
+	}
+	_, a := r.create(alice, "k-a", "A")
+	_, b := r.create(alice, "k-b", "B")
+	_, c := r.create(alice, "k-c", "C")
+	if got := ids(); fmt.Sprint(got) != fmt.Sprint([]string{c.ID, b.ID, a.ID}) {
+		t.Fatalf("new groups first: %v", got)
+	}
+	order := func(body string) int {
+		code, _ := r.do("PUT", "/api/v1/groups/order", alice, body)
+		return code
+	}
+	if code := order(fmt.Sprintf(`{"order":[%q,%q,%q]}`, a.ID, c.ID, b.ID)); code != 204 {
+		t.Fatalf("order: %d", code)
+	}
+	if got := ids(); fmt.Sprint(got) != fmt.Sprint([]string{a.ID, c.ID, b.ID}) {
+		t.Fatalf("after order: %v", got)
+	}
+	// A group made since, left out of a stale list, goes first; a deleted id is ignored.
+	_, d := r.create(alice, "k-d", "D")
+	gone := "grp_" + strings.Repeat("0", 32)
+	if code := order(fmt.Sprintf(`{"order":[%q,%q,%q,%q]}`, b.ID, gone, a.ID, c.ID)); code != 204 {
+		t.Fatalf("stale order: %d", code)
+	}
+	if got := ids(); fmt.Sprint(got) != fmt.Sprint([]string{d.ID, b.ID, a.ID, c.ID}) {
+		t.Fatalf("after stale order: %v", got)
+	}
+	for _, bad := range []string{`{}`, `{"order":["nope"]}`, fmt.Sprintf(`{"order":[%q,%q]}`, a.ID, a.ID)} {
+		if code := order(bad); code != 422 {
+			t.Fatalf("order %s: %d", bad, code)
+		}
+	}
+	if code := order(`{"order":[]}`); code != 204 || fmt.Sprint(ids()) != fmt.Sprint([]string{d.ID, b.ID, a.ID, c.ID}) {
+		t.Fatalf("empty order changes nothing: %d %v", code, ids())
+	}
+
+	fold := func(id, v string) int {
+		code, _ := r.do("PUT", "/api/v1/groups/"+id+"/folded", alice, `{"folded":`+v+`}`)
+		return code
+	}
+	if code := fold(b.ID, "true"); code != 204 {
+		t.Fatalf("fold: %d", code)
+	}
+	_, l := r.list(alice)
+	if l.Groups[1].Folded == nil || !*l.Groups[1].Folded || l.Groups[1].Revision != b.Revision || l.Groups[0].Folded != nil {
+		t.Fatalf("folded: %+v", l.Groups)
+	}
+	if code := fold(b.ID, "null"); code != 204 {
+		t.Fatalf("unfold: %d", code)
+	}
+	if _, l = r.list(alice); l.Groups[1].Folded != nil {
+		t.Fatalf("back to the default: %+v", l.Groups[1])
+	}
+	if code := fold(gone, "true"); code != 404 {
+		t.Fatalf("unknown group: %d", code)
+	}
+	if code, _ := r.do("PUT", "/api/v1/groups/"+a.ID+"/folded", "web:bob", `{"folded":true}`); code != 404 {
+		t.Fatalf("bob: %d", code)
+	}
+}
+
+// Activity's layout that is not about groups follows the person in their preferences.
+func TestActivityPreference(t *testing.T) {
+	r := newGroupsRig(t)
+	put := func(body string) int {
+		code, _ := r.do("PUT", "/api/v1/preferences", "web:alice", body)
+		return code
+	}
+	if code := put(`{"activity":{"groupBy":"groups","view":"cards","folded":{"complete":false,"ungrouped":true}}}`); code != 200 {
+		t.Fatalf("set: %d", code)
+	}
+	_, body := r.do("GET", "/api/v1/preferences", "web:alice", "")
+	if !strings.Contains(body, `"activity":{"folded":{"complete":false,"ungrouped":true},"groupBy":"groups","view":"cards"}`) {
+		t.Fatalf("get: %s", body)
+	}
+	for _, bad := range []string{`{"activity":"rows"}`, `{"activity":{"groupBy":"machine"}}`, `{"activity":{"view":"grid"}}`,
+		`{"activity":{"folded":{"grp_00000000000000000000000000000000":true}}}`, `{"activity":{"folded":{"complete":"yes"}}}`} {
+		if code := put(bad); code != 422 {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+}
+
 // The groups API answers the account's own app, and Outpost MCP only at the level the account
 // allows. Another account never learns a group exists.
 func TestGroupsAuthorisation(t *testing.T) {
@@ -335,6 +429,29 @@ func TestGroupsInPostgres(t *testing.T) {
 	if _, ms, _ := p.Groups(ctx, "alice"); len(ms) != 0 {
 		t.Fatalf("members after removing the machine: %+v", ms)
 	}
+	g2 := Group{ID: "grp_" + randomHex(16), Name: "Second", Revision: "rev_s", CreatedAt: now, UpdatedAt: now}
+	if _, _, err := p.CreateGroup(ctx, "alice", "k2", g2); err != nil {
+		t.Fatal(err)
+	}
+	if gs, _, _ := p.Groups(ctx, "alice"); len(gs) != 2 || gs[0].ID != g2.ID {
+		t.Fatalf("a new group goes first: %+v", gs)
+	}
+	if err := p.SetGroupOrder(ctx, "alice", []string{g.ID, g2.ID}); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if err := p.SetGroupFolded(ctx, "alice", g2.ID, &on); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetGroupFolded(ctx, "bob", g2.ID, &on); !errors.Is(err, errGroupNotFound) {
+		t.Fatalf("bob's fold: %v", err)
+	}
+	if gs, _, _ := p.Groups(ctx, "alice"); len(gs) != 2 || gs[0].ID != g.ID || gs[1].Folded == nil || !*gs[1].Folded || gs[0].Folded != nil {
+		t.Fatalf("order and fold: %+v", gs)
+	}
+	if err := p.DeleteGroup(ctx, "alice", g2.ID, "rev_s"); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.DeleteGroup(ctx, "alice", g.ID, "rev_2"); err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +527,14 @@ func TestGroupsOverAMachinesSocket(t *testing.T) {
 		Groups  []Group
 		Members []GroupMember
 	}
-	result("list", alice.ask(t, wire.MethodGroupsList, `{}`), &listed)
+	if code, _ := r.h.do("PUT", "/api/v1/groups/"+group.ID+"/folded", "web:alice", `{"folded":true}`); code != 204 {
+		t.Fatalf("fold: %d", code)
+	}
+	raw := alice.ask(t, wire.MethodGroupsList, `{}`)
+	if strings.Contains(string(raw.Result), "folded") {
+		t.Fatalf("a fold is the apps' layout, not on the machine wire: %s", raw.Result)
+	}
+	result("list", raw, &listed)
 	if len(listed.Groups) != 1 || listed.Groups[0].Name != groupCanary || len(listed.Members) != 1 || listed.Members[0] != (GroupMember{group.ID, "box1", "ses_1"}) {
 		t.Fatalf("list: %+v", listed)
 	}

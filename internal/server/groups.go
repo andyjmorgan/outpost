@@ -57,7 +57,39 @@ var (
 	errGroupRename = &groupInvalid{http.StatusUnprocessableEntity, "a rename needs the revision and a name of 1 to 64 characters on one line"}
 	errNoGroup     = &groupInvalid{http.StatusNotFound, "no such group"}
 	errNoMember    = &groupInvalid{http.StatusNotFound, "no such machine, session or group"}
+	errGroupOrder  = &groupInvalid{http.StatusUnprocessableEntity, "an order is a list of group ids, each once"}
 )
+
+// setGroupOrderFor puts the account's groups in the order of ids. Ids of groups deleted
+// meanwhile are ignored; groups the list leaves out go first, as they were.
+func (s *Server) setGroupOrderFor(ctx context.Context, owner string, ids []string) error {
+	store, err := s.groups(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if len(ids) > maxGroups {
+		return errGroupOrder
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !groupIDForm.MatchString(id) || seen[id] {
+			return errGroupOrder
+		}
+		seen[id] = true
+	}
+	return store.SetGroupOrder(ctx, owner, ids)
+}
+
+func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded *bool) error {
+	store, err := s.groups(ctx, owner)
+	if err != nil {
+		return err
+	}
+	if !groupIDForm.MatchString(id) {
+		return errNoGroup
+	}
+	return store.SetGroupFolded(ctx, owner, id, folded)
+}
 
 // groups is the account's group store, or errGroupsOff. The HTTP API and a machine's socket
 // (groups.*) both go through it and the calls below, so the two keep the same rules.
@@ -202,7 +234,11 @@ func (s *Server) groupFailed(w http.ResponseWriter, err error) {
 }
 
 func readGroupBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<10))
+	return readGroupBodyUpTo(w, r, v, 4<<10)
+}
+
+func readGroupBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil || json.Unmarshal(raw, v) != nil {
 		http.Error(w, "the body must be a JSON object", http.StatusBadRequest)
 		return false
@@ -289,6 +325,47 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) setGroupOrder(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.groupCaller(w, r, true)
+	if !ok {
+		return
+	}
+	var body struct {
+		Order []string `json:"order"`
+	}
+	if !readGroupBodyUpTo(w, r, &body, 32<<10) {
+		return
+	}
+	if body.Order == nil {
+		s.groupFailed(w, errGroupOrder)
+		return
+	}
+	if err := s.setGroupOrderFor(r.Context(), owner, body.Order); err != nil {
+		s.groupFailed(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) setGroupFolded(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.groupCaller(w, r, true)
+	if !ok {
+		return
+	}
+	// true or false, or null for the apps' default.
+	var body struct {
+		Folded *bool `json:"folded"`
+	}
+	if !readGroupBody(w, r, &body) {
+		return
+	}
+	if err := s.setGroupFoldedFor(r.Context(), owner, r.PathValue("id"), body.Folded); err != nil {
+		s.groupFailed(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) setGroupMember(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.groupCaller(w, r, true)
 	if !ok {
@@ -341,6 +418,10 @@ func (s *Server) groupsSocket(h *hostConn, msg *wire.Message) {
 		var gs []Group
 		var ms []GroupMember
 		if gs, ms, err = s.listGroupsFor(ctx, h.owner); err == nil {
+			// Folds are the apps' layout, not on the machine wire; the order is kept.
+			for i := range gs {
+				gs[i].Folded = nil
+			}
 			result = map[string]any{"groups": gs, "members": ms}
 		}
 	case wire.MethodGroupsCreate:

@@ -1448,10 +1448,11 @@ They are not session content, so the server stores them (one JSON document per a
 serves them at `GET` / `PUT /api/v1/preferences`. Unknown keys are kept, so an older client does not
 erase a newer one's settings.
 
-The document never holds group data (section 10b) or group layout, such as which groups are
-folded, even to make layout follow a person between devices. Layout stays on the device. As a
-backstop the server refuses, with 422, a top-level key whose name contains "group" in any case
-(a key sent as null, which only removes one, is let through).
+The document never holds group data (section 10b): which groups there are, their order and
+which are folded are kept with the groups. As a backstop the server refuses, with 422, a
+top-level key whose name contains "group" in any case (a key sent as null, which only removes
+one, is let through). `activity` holds the rest of Activity's layout, so it follows the person
+between devices.
 
 ```ts
 Preferences {
@@ -1468,6 +1469,11 @@ Preferences {
   mcpRevision?: number                                           // set by the server on each change to mcp or mcpSteer
   sessionRetentionDays: 0 | 7 | 14 | 30 | 90                     // default: 0 (never); "Tidy-up", section 5
   sessionRetentionRevision?: number                              // set by the server on each change to sessionRetentionDays
+  activity?: {                                                   // Activity's layout; no server default
+    groupBy?: 'status' | 'groups'                                // clients: 'status'
+    view?: 'rows' | 'cards'                                      // clients: 'rows'
+    folded?: { active?, idle?, complete?, ungrouped?: boolean }  // a section left out is at the client's default
+  }
 }
 ```
 
@@ -1561,7 +1567,7 @@ Who may call:
   Another account never learns that a group exists.
 
 ```ts
-Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string }
+Group { id: string, name: string, revision: string, createdAt: string, updatedAt: string, folded?: boolean }
 Member { groupId: string, hostId: string, sessionId: string }
 ```
 
@@ -1572,13 +1578,18 @@ Member { groupId: string, hostId: string, sessionId: string }
 
 | Call | Purpose |
 |---|---|
-| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account and every membership. |
+| `GET /api/v1/groups` | `{ groups: Group[], members: Member[] }`: every group of the account, in the account's order, and every membership. |
 | `POST /api/v1/groups { requestKey, name }` | Makes a group. `requestKey` is a UUID minted by the client; a repeat with the same key returns the same group (200) without making another. 201 for a new one. |
 | `PATCH /api/v1/groups/{id} { name, revision }` | Renames it. 409 when `revision` isn't the group's current one, with the current group as the body. |
 | `DELETE /api/v1/groups/{id} { revision }` | Deletes it and every membership in it, for good. 409 when the revision is stale. 204. |
+| `PUT /api/v1/groups/order { order: string[] }` | Puts the groups in this order. Ids of groups since deleted are ignored; groups the list leaves out (made since) go first, as they were. 422 for an id twice or not of the form. 204. |
+| `PUT /api/v1/groups/{id}/folded { folded: boolean \| null }` | Folds or opens the group on every device; `null` is back to the apps' default (folded while nothing in it is open). Leaves `revision` alone. 204. |
 | `PUT /api/v1/groups/members/{hostId}/{sessionId} { groupId }` | Puts a session in a group, moving it out of any other: a session is in one group at most. `hostId` must be one of the account's machines and `groupId` one of its groups (404 otherwise). 204. |
 | `DELETE /api/v1/groups/members/{hostId}/{sessionId}` | Takes a session out of its group. 204, also when it was in none. |
 
+- **Order.** A new group goes first. Groups made before there was an order are newest first.
+  The order and the folds are layout: they change no `revision` and are not on the machine wire
+  (`ActivityGroup` has neither), though `groups.list` answers in the same order.
 - **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
   was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
   drawn. Removing a machine deletes its memberships; deleting the account deletes everything.
