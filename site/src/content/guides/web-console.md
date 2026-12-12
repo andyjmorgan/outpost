@@ -66,7 +66,7 @@ While grouped this way, you can drag a row or card onto another group, including
 
 The sidebar follows the same group order and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
 
-These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout preference cannot be saved while offline, it stays local until a later change saves successfully. A failed group reorder or fold is undone; try it again when connected.
+These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout change does not save, it may revert. Try again when connected. A failed group reorder or fold is undone too.
 
 Groups and memberships also follow your account. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
 
