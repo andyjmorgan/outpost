@@ -153,7 +153,10 @@ describe('design rules', () => {
     expect(menu).toContain('data-[state=open]:bg-elevated')
     expect(menu).toContain('<ChevronRight className="ml-auto" />')
     const row = sources['./session/SessionRowMenu.tsx']
-    expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/DropdownMenuSubContent>/)
+    expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/>\s*\)\s*\}\s*$/)
+    // A phone lists the groups in the menu under a label; only a desktop opens the submenu beside it.
+    expect(row).toContain('{groups && (desktop ? (')
+    expect(row).toContain('text-faint-foreground">Move to group</DropdownMenuLabel>')
     // One level: no file opens a submenu inside another.
     expect(Object.entries(sources).filter(([, text]) => /<DropdownMenuSubContent(?:(?!<\/DropdownMenuSubContent>)[\s\S])*<DropdownMenuSub>/.test(text)).map(([file]) => file)).toEqual([])
   })
