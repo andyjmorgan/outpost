@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -34,6 +35,13 @@ func env(key, def string) string {
 func envDuration(key string, def time.Duration) time.Duration {
 	if d, err := time.ParseDuration(os.Getenv(key)); err == nil {
 		return d
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil {
+		return n
 	}
 	return def
 }
@@ -67,6 +75,7 @@ func main() {
 	meshAdvertise := flag.String("mesh-advertise", env("OUTPOST_MESH_ADVERTISE", ""), "host:port the other server processes dial for this one (its pod IP and the mesh port)")
 	drainSettle := flag.Duration("drain-settle", envDuration("OUTPOST_DRAIN_SETTLE", 5*time.Second), "on SIGTERM, how long to keep serving while the load balancer stops sending new connections")
 	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
+	maxClientSockets := flag.Int("max-client-sockets", envInt("OUTPOST_MAX_CLIENT_SOCKETS", server.DefaultMaxClientSockets), "how many client sockets one account may have open at this process at once (0: the default; below zero: no limit)")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -75,7 +84,8 @@ func main() {
 	s := &server.Server{Logf: log.Printf, Features: server.FeaturesFromEnv(os.Environ()),
 		// On unless turned off: the rollback levers for the on-device MCP and for machines
 		// reaching each other. Machines learn of a change in their next directory snapshot.
-		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS")}
+		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS"),
+		MaxClientSockets: *maxClientSockets}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:

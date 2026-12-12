@@ -234,6 +234,7 @@ The relay runs as several identical processes behind one address.
 | Address other processes dial | `--mesh-advertise` | `OUTPOST_MESH_ADVERTISE` | none |
 | Wait after failing readiness | `--drain-settle` | `OUTPOST_DRAIN_SETTLE` | 5s |
 | Time machines and clients get to move | `--drain-grace` | `OUTPOST_DRAIN_GRACE` | 30s |
+| Client sockets per account, per process | `--max-client-sockets` | `OUTPOST_MAX_CLIENT_SOCKETS` | 64 (below zero: none) |
 
 - Advertise the pod IP (`$(POD_IP):9443` from the downward API), not the service name. Keep the
   mesh port inside the cluster with a network policy that admits only relay pods.
