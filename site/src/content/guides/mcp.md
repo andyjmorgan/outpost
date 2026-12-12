@@ -73,7 +73,7 @@ Let a coordinating agent check subscription limits before choosing where to send
 
 > Compare Claude and Codex capacity on devbox and the build host. Tell me which sign-in has room for a test run and when its tightest limit resets. Wait for me to choose before starting.
 
-Turn on **Preferences → Labs → Usage in Outpost MCP**. It starts off and applies to both local and hosted MCP. Use a supporting hosted MCP service, or `outpost-local` on host v0.1.553 or later. The `usage_read` tool needs read access only; the usual connection settings still apply. While the switch is off, the tool remains listed but refuses a call with “Usage in MCP is not turned on” and a link to Labs.
+A coordinating agent reads those limits with `usage_read`. It needs read access only. Use a supporting hosted MCP service, or `outpost-local` on host v0.1.553 or later. The usual connection settings still apply.
 
 `usage_read` accepts these optional filters:
 

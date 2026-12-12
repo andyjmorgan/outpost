@@ -50,4 +50,4 @@ Outpost compares each subscription’s fullest account-wide usage window. For ex
 
 An agent with a reported allowance takes priority over an unknown reading. Ties use the picker’s existing order. An existing conversation stays with the agent that started it.
 
-When delegating through MCP, the caller selects the coding agent explicitly. Turn on **Preferences → Labs → Usage in Outpost MCP** to let it [check capacity with `usage_read`](/docs/mcp/#check-capacity-before-delegating) before making that choice. This separate option starts off; you do not need it to use the app’s Usage panel.
+When delegating through MCP, the caller selects the coding agent explicitly. It can [check capacity with `usage_read`](/docs/mcp/#check-capacity-before-delegating) before making that choice. The app’s Usage panel does not depend on that tool.

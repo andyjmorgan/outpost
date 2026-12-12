@@ -129,6 +129,5 @@ Use the guide for the task you want to try:
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
-- [Usage in Outpost MCP](/docs/mcp/#check-capacity-before-delegating) to let an agent read subscription limits before assigning work
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.
