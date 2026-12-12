@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowDown, ArrowUp, CircleCheck, Funnel, MessageSquare, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
-import { ListCard, ListEmpty, PageRows, RowGroup, RowMenu } from "../components/ListCard";
+import { ListCard, ListEmpty, PageRows, RowGroup, RowMenu, TouchGrip } from "../components/ListCard";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "../ui/components/dropdown-menu";
 import { Callout } from "../components/Callout";
@@ -29,7 +29,7 @@ import { ActivityView } from './ActivityView';
 import { useRowDrag } from '../session/useRowDrag';
 import { cn } from '../lib';
 import { GroupNameDialog } from '../session/GroupDialogs';
-import { ActivityGroupBy } from './ActivityGroupBy';
+import { ActivityArrange, ActivityGroupBy } from './ActivityGroupBy';
 import { DESKTOP, useMedia } from '../lib';
 
 
@@ -68,6 +68,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const chosenView = useActivityView();
   const wide = useMedia(DESKTOP);
   const cards = groupsOn && wide && chosenView === "cards";
+  // Arrange, on a phone in Groups: grips on every row and heading, and no menus.
+  const [arranging, setArranging] = useState(false);
   const { groups: groupList, members, loaded: groupsLoaded } = useGroups(groupsOn);
   const byName = useMemo(() => [...groupList].sort((a, b) => a.name.localeCompare(b.name)), [groupList]);
   // New group… from a row's menu, which then moves that row into it.
@@ -80,6 +82,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const move = (r: Row, groupId: string | null) =>
     setGroupMember(r.hostId, r.session.id, groupId).catch((e: Error) => toast.error(e.message));
   const navigate = useNavigate();
+  const arrange = arranging && !wide && groupBy === "groups";
 
   // By status: what is going on now, what is at rest, and what is finished with (complete;
   // stored as archived). By group: the sessions in no group, each group, then Complete. Pinned
@@ -144,7 +147,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         </>
       ),
       onOpen: () => navigate(chatPath(r.hostId, s, s.pendingRequest?.id)),
-      action: (
+      action: arrange ? <span aria-hidden="true" className="w-2 shrink-0" /> : (
           <SessionRowMenu
             title={r.title}
             mark={mark}
@@ -174,7 +177,9 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     return (
       <div key={r.hostId + s.id} {...drag.handle(r)}>
         {/* A row leads with the flag; a card keeps it on the right, beside its menu. */}
-        {cards ? <SessionCard {...common} flagged={mark.flagged} /> : <SessionRow {...common} lead={mark.flagged && <FlagMark />} />}
+        {cards ? <SessionCard {...common} flagged={mark.flagged} />
+          : arrange ? <div className="flex items-center"><TouchGrip /><div className="min-w-0 flex-1"><SessionRow {...common} lead={mark.flagged && <FlagMark />} /></div></div>
+          : <SessionRow {...common} lead={mark.flagged && <FlagMark />} />}
       </div>
     );
   };
@@ -187,6 +192,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         actions={
           <>
             {groupsOn && <ActivityView value={chosenView} />}
+            {groupsOn && groupBy === "groups" && !wide && <ActivityArrange on={arrange} onChange={setArranging} />}
             {groupsOn && <ActivityGroupBy value={groupBy} />}
             <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
@@ -281,10 +287,10 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               dropping={!!g.group && drag.over === g.id}
               open={open}
               onToggle={() => setFolded(g.id, open, !!g.foldedByDefault)}
-              reorder={g.group ? { handle: groupDrag.handle(g.id), lifted: groupDrag.dragging === g.id } : undefined}
+              reorder={g.group ? { handle: groupDrag.handle(g.id), lifted: groupDrag.dragging === g.id, grip: arrange } : undefined}
               aside={aside || undefined}
               waiting={rollup?.waiting}
-              menu={g.group && (
+              menu={g.group && !arrange && (
                 <RowMenu title={g.label}>
                   <DropdownMenuItem onSelect={() => setNaming({ group: g.group })}><Pencil /> Rename…</DropdownMenuItem>
                   {up && <DropdownMenuItem onSelect={() => reorder(up)}><ArrowUp /> Move up</DropdownMenuItem>}

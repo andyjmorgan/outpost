@@ -111,6 +111,7 @@ One note per component is in [components/](components/). Each names its source f
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- Arrange on Activity on a phone: an inverted toggle in the header that shows grips on rows and group headings, which drag on first touch: [ListCard](components/ListCard.md#arranging-on-a-phone) (2026-12-12).
 - The optional New session layout gives the prompt an 800px dialog on desktop and the full visible window on phones, with a collapsible workspace. See [Dialog](components/Dialog.md#new-session) (2026-12-12).
 
 - A neutral "Last seen" divider and a local reading position per conversation in the web and desktop canvas: [Conversation messages](conversation-messages.md#last-seen) (2026-12-11).

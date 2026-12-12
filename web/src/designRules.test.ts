@@ -127,9 +127,23 @@ describe('design rules', () => {
     expect(drag).not.toMatch(/shadow-|Grip/)
     const list = sources['./components/ListCard.tsx']
     expect(list).toContain("className={cn(drop && 'rounded-xl', dropping && 'bg-elevated', reorder?.lifted && 'opacity-40')}")
-    // A row has no grip; only a group's heading, which reorders groups, shows one.
+    // A row shows a grip only while arranging on a phone; a group's heading also on hover.
     expect(Object.entries(sources).filter(([, text]) => /GripVertical|GripHorizontal/.test(text)).map(([file]) => file).sort())
-      .toEqual(['./components/ListCard.tsx', './session/useGroupDrag.tsx'])
+      .toEqual(['./components/ListCard.tsx', './pages/ActivityGroupBy.tsx', './session/useGroupDrag.tsx'])
+  })
+
+  it('arranges on a phone from an inverted toggle: grips that drag at once, and no menus', () => {
+    const toggle = sources['./pages/ActivityGroupBy.tsx']
+    expect(toggle).toContain('aria-pressed={on}')
+    expect(toggle).toContain("'border-foreground bg-foreground text-background")
+    const list = sources['./components/ListCard.tsx']
+    expect(list).toContain('touch-none select-none')
+    expect(list).toContain('[-webkit-touch-callout:none]')
+    for (const hook of ['./session/useRowDrag.tsx', './session/useGroupDrag.tsx'])
+      expect(sources[hook]).toContain("e.pointerType === 'touch' && !(e.target as HTMLElement).closest('[data-touch-grip]')")
+    const page = sources['./pages/SessionsPage.tsx']
+    expect(page).toContain('const arrange = arranging && !wide && groupBy === "groups"')
+    expect(page).toContain('menu={g.group && !arrange && (')
   })
 
   it('reorders groups by their heading: a grip in the gutter on hover, a 2px foreground line where it lands, Move up and down in the menu', () => {

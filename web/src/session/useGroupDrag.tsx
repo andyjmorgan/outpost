@@ -4,8 +4,8 @@ import { GripVertical } from 'lucide-react'
 
 // Reordering groups on Activity by dragging a group's heading. A press that moves 3px or more
 // becomes a drag, anything less stays a click (which folds the group). Where it would land is
-// drawn as a line between the groups (`data-group-order`, in page order). Mouse and pen only; on
-// touch, Move up and Move down in the group's menu do the same.
+// drawn as a line between the groups (`data-group-order`, in page order). On touch only a grip
+// (`data-touch-grip`, shown while arranging on a phone) drags; Move up and Move down also work.
 
 const THRESHOLD = 3
 
@@ -105,7 +105,9 @@ export function useGroupDrag({ enabled, label, onDrop }: {
   return {
     handle: (id) => ({
       onPointerDown: (e) => {
-        if (!enabled || e.button !== 0 || e.pointerType === 'touch') return
+        if (!enabled || e.button !== 0) return
+        // On touch a press-and-move scrolls the page, except from a grip shown while arranging.
+        if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('[data-touch-grip]')) return
         if ((e.target as HTMLElement).closest('[aria-haspopup="menu"]')) return
         press.current = { id, x: e.clientX, y: e.clientY, pointer: e.pointerId }
       },

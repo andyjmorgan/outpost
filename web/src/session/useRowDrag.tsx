@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 
 // Dragging a session onto a group on Activity. The whole row is the handle: a press that moves
 // 3px or more becomes a drag, anything less stays a click. Where it would land is the section
-// under the pointer, marked with `data-drop` (a group's id, or `ungrouped`). Mouse and pen only;
-// on touch a press-and-move scrolls the page, and Move to group in the row's menu does the same.
+// under the pointer, marked with `data-drop` (a group's id, or `ungrouped`). On touch only a
+// grip (`data-touch-grip`, shown while arranging on a phone) drags, at once, with no hold.
 
 const THRESHOLD = 3
 
@@ -89,7 +89,9 @@ export function useRowDrag<T>({ enabled, title, onDrop }: {
   return {
     handle: (item) => ({
       onPointerDown: (e) => {
-        if (!enabled || e.button !== 0 || e.pointerType === 'touch') return
+        if (!enabled || e.button !== 0) return
+        // On touch a press-and-move scrolls the page, except from a grip shown while arranging.
+        if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('[data-touch-grip]')) return
         // The row's own menu is not a handle.
         if ((e.target as HTMLElement).closest('[aria-haspopup="menu"]')) return
         press.current = { item, x: e.clientX, y: e.clientY, id: e.pointerId }

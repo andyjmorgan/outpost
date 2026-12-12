@@ -149,7 +149,7 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
   drop?: string
   dropping?: boolean
   /** The heading can be dragged to reorder (`data-group-order`): its pointer handler, and whether this group is the one being dragged. */
-  reorder?: { handle: { onPointerDown: (e: ReactPointerEvent) => void }; lifted: boolean }
+  reorder?: { handle: { onPointerDown: (e: ReactPointerEvent) => void }; lifted: boolean; grip?: boolean }
   children: ReactNode
 }) {
   const heading = (
@@ -175,11 +175,23 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
         <div {...reorder.handle} className="group/heading relative">
           {/* The grip sits in the gutter, so the heading keeps its place. */}
           <GripVertical aria-hidden="true" data-group-grip className="absolute top-1/2 -left-4 size-3.5 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/heading:opacity-100 max-md:hidden" />
-          {head}
+          {reorder.grip ? <div className="-ml-2 flex items-center"><TouchGrip />{head}</div> : head}
         </div>
       ) : head}
       {open && (plain ? children : <PageRows container={container}>{children}</PageRows>)}
     </section>
+  )
+}
+
+/**
+ * A grip shown while arranging on a phone. A drag starts the moment it is touched, so iOS never
+ * gets a press to select text or call out on.
+ */
+export function TouchGrip() {
+  return (
+    <span aria-hidden="true" data-touch-grip className="flex h-11 w-7 shrink-0 cursor-grab touch-none select-none items-center justify-center text-muted-foreground [-webkit-touch-callout:none]">
+      <GripVertical className="size-4" />
+    </span>
   )
 }
 
