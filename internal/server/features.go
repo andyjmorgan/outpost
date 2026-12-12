@@ -68,6 +68,9 @@ const FeaturePi = "pi"
 // FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
 const FeatureActivityGroups = "activity_groups"
 
+// FeatureNewSessionUI offers the prompt-first session dialog in the web and desktop apps.
+const FeatureNewSessionUI = "new_session_ui"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -105,6 +108,8 @@ var featureDefs = map[string]FeatureDef{
 	FeaturePi:       {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureActivityGroups: {PerUser: true, Label: "Groups on Activity",
 		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
+	FeatureNewSessionUI: {PerUser: true, Label: "New session layout",
+		Description: "Give the first prompt more room and remember your workspace on this device. Applies to the web and desktop apps."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

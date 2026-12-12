@@ -94,10 +94,10 @@ func TestPerUserFeatures(t *testing.T) {
 }
 
 // File actions, import, compact-after, usage in MCP and agent icons are on, and they are not flags.
-// The environment cannot put the name back on the list. Groups, Pi and OpenCode stay opt-in.
+// The environment cannot put the name back on the list. The remaining Labs options stay opt-in.
 func TestRetiredNamesAreNotFlags(t *testing.T) {
 	gone := []string{"file_actions", "session_import", "warm_compaction", "mcp_usage", "agent_push_identity"}
-	labs := []string{FeatureOpenCode, FeaturePi, FeatureActivityGroups}
+	labs := []string{FeatureOpenCode, FeaturePi, FeatureActivityGroups, FeatureNewSessionUI}
 	s := &Server{}
 	for _, name := range labs {
 		def, ok := featureDefs[name]

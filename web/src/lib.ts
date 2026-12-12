@@ -176,3 +176,25 @@ export function useMedia(query: string): boolean {
 
 /** Tailwind's md breakpoint: from here up the layout is the desktop one. */
 export const DESKTOP = '(min-width: 48rem)'
+
+/** Keep the app shell or a full-screen dialog inside the visible part of the window as
+ * the keyboard opens and the browser pans to the focused field. */
+export function trackKeyboardViewport(root: HTMLElement | null) {
+  const vv = window.visualViewport
+  if (!root || !vv) return
+  const sync = () => {
+    // Pinching also changes these bounds. Keep the layout steady while zoomed.
+    if (Math.abs(vv.scale - 1) > 0.01) return
+    root.style.setProperty('--app-top', `${vv.offsetTop}px`)
+    root.style.setProperty('--app-height', `${Math.round(vv.height)}px`)
+  }
+  sync()
+  vv.addEventListener('resize', sync)
+  vv.addEventListener('scroll', sync)
+  return () => {
+    vv.removeEventListener('resize', sync)
+    vv.removeEventListener('scroll', sync)
+    root.style.removeProperty('--app-top')
+    root.style.removeProperty('--app-height')
+  }
+}

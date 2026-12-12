@@ -13,7 +13,8 @@ import { api, hasSession } from './auth'
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
 // activity_groups: the person's own groups on Activity, and Group by on its header (Labs).
-export type FeatureName = 'activity_groups' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
+// new_session_ui: the wider session composer with a collapsible workspace (Labs).
+export type FeatureName = 'activity_groups' | 'new_session_ui' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

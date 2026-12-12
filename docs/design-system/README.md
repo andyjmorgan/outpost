@@ -111,6 +111,8 @@ One note per component is in [components/](components/). Each names its source f
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- The optional New session layout gives the prompt an 800px dialog on desktop and the full visible window on phones, with a collapsible workspace. See [Dialog](components/Dialog.md#new-session) (2026-12-12).
+
 - A neutral "Last seen" divider and a local reading position per conversation in the web and desktop canvas: [Conversation messages](conversation-messages.md#last-seen) (2026-12-11).
 
 - Seven text colours were moved to reach 4.5:1 contrast: `muted-foreground`, `faint-foreground`, `success`, `warning`, `danger`, `plum` and `term-note`; nine values across the two themes (2026-12-09).
