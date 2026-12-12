@@ -90,6 +90,10 @@ The list keeps the latest 40 notes received by this browser or desktop app, newe
 
 Notes stay in this browser’s or desktop app’s local storage; they do not sync across devices. Clearing that storage removes them. If storage is unavailable, the list lasts only while the page stays open. This list is separate from notes shown in the conversation.
 
+Supporting native iOS builds also have **Notes** at the bottom of the sidebar or phone drawer. The list keeps up to 40 recent notes received through the app’s connections to its hosts. Selecting one removes it and opens its conversation when available; **Clear** removes the list.
+
+Native notes stay on that device and do not sync with the browser or desktop app. The list is not a history of every push notification delivered while the app was away. See [native navigation](/docs/ios/#find-work-and-send-a-prompt) if the bell is missing.
+
 ## Read a note in the conversation
 
 Updated web and desktop apps keep a note sent by the agent visible in the conversation, outside folded tool steps. Supporting native iOS builds do the same. You can read its message without expanding the tool call.
