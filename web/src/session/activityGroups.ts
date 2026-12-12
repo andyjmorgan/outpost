@@ -35,9 +35,9 @@ export function statusSections(rows: ActivityRow[], rank: (r: ActivityRow) => nu
 }
 
 /**
- * Sessions in no group, then the groups, then Complete. A group with open sessions sits where its
- * first one does in `rows`; those with none come after, folded, latest active first. A
- * membership naming a group that is gone counts as none.
+ * Sessions in no group, then the groups in the account's order, then Complete. A group with
+ * nothing open stays in its place, folded unless the person opened it. A membership naming a
+ * group that is gone counts as none.
  */
 export function groupSections(rows: ActivityRow[], groups: Group[], members: Readonly<Record<string, string>>, rank: (r: ActivityRow) => number): ActivitySection[] {
   const byId = new Map(groups.map((g) => [g.id, g]))
@@ -47,46 +47,29 @@ export function groupSections(rows: ActivityRow[], groups: Group[], members: Rea
   }
   const open = rows.filter(live)
   const inGroup = new Map<string, ActivityRow[]>()
-  const first = new Map<string, number>()
-  open.forEach((r, i) => {
+  for (const r of open) {
     const id = groupOf(r)
-    if (!id) return
-    if (!inGroup.has(id)) {
-      inGroup.set(id, [])
-      first.set(id, i)
-    }
-    inGroup.get(id)!.push(r)
-  })
-  // When a group with nothing open was last active: its latest session, or else its own change.
-  const lastActive = new Map<string, string>()
-  for (const g of groups) lastActive.set(g.id, g.updatedAt)
-  for (const r of rows) {
-    const id = groupOf(r)
-    if (id && r.session.updatedAt > (lastActive.get(id) ?? '')) lastActive.set(id, r.session.updatedAt)
+    if (id) inGroup.set(id, [...(inGroup.get(id) ?? []), r])
   }
-  const busy = groups.filter((g) => inGroup.has(g.id)).sort((a, b) => first.get(a.id)! - first.get(b.id)!)
-  const quiet = groups.filter((g) => !inGroup.has(g.id))
-    .sort((a, b) => lastActive.get(b.id)!.localeCompare(lastActive.get(a.id)!) || a.id.localeCompare(b.id))
   return [
     { id: 'ungrouped', label: 'Not in a group', rows: rankFirst(open.filter((r) => !groupOf(r)), rank), bare: true },
-    ...busy.map((g) => ({ id: g.id, label: g.name, group: g, rows: rankFirst(inGroup.get(g.id)!, rank) })),
-    ...quiet.map((g) => ({ id: g.id, label: g.name, group: g, rows: [], foldedByDefault: true })),
+    ...groups.map((g) => {
+      const mine = inGroup.get(g.id) ?? []
+      return { id: g.id, label: g.name, group: g, rows: rankFirst(mine, rank), ...(mine.length === 0 && { foldedByDefault: true }) }
+    }),
     { id: 'complete', label: 'Complete', rows: rankFirst(rows.filter((r) => !live(r)), rank), foldedByDefault: true },
   ]
 }
 
-/** What a group's heading says on the right: its open pull requests and when it last moved. */
-export function groupRollup(rows: ActivityRow[]): { openPRs: number; lastActive?: string; waiting: number } {
+/** What a group's heading says: its open pull requests, and how many sessions wait on the person. */
+export function groupRollup(rows: ActivityRow[]): { openPRs: number; waiting: number } {
   let openPRs = 0
-  let lastActive: string | undefined
   let waiting = 0
   for (const r of rows) {
     openPRs += (r.session.pullRequests ?? []).filter((pr) => pr.state === 'open').length
-    const at = r.session.preparation?.reportedAt ?? r.session.updatedAt
-    if (!lastActive || at > lastActive) lastActive = at
     if (needsYou(r.session)) waiting++
   }
-  return { openPRs, lastActive, waiting }
+  return { openPRs, waiting }
 }
 
 /**

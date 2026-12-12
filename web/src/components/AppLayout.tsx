@@ -27,7 +27,7 @@ import { SignInWait } from './SignInWait'
 import { useFeature } from '../features'
 import { useGroups } from '../session/groups'
 import { groupRollup, sidebarSections } from '../session/activityGroups'
-import { setActivityFolded, useActivityFolded, useActivityGroupBy } from '../session/activityLayout'
+import { sectionFolded, setActivityFolded, useActivityFolded, useActivityGroupBy } from '../session/activityLayout'
 
 
 const ROW_REST = 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground'
@@ -69,13 +69,12 @@ function ActivitySessions({ rows, limit, onOpen }: { rows: ActivityRow[]; limit?
   const { groups, members, loaded } = useGroups(byGroups)
   const folded = useActivityFolded()
   if (!byGroups || !loaded) return <CurrentSessions rows={limit === undefined ? rows : rows.slice(0, limit)} onOpen={onOpen} />
-  const isFolded = (id: string, byDefault = false) => folded[id] ?? byDefault
-  const sections = sidebarSections(rows, groups, members, (s) => isFolded(s.id, s.foldedByDefault), limit)
+  const sections = sidebarSections(rows, groups, members, (s) => sectionFolded(s, folded), limit)
   return (
     <div data-sidebar-groups className="space-y-px">
       {sections.map((s) => {
         if (!s.group) return <CurrentSessions key={s.id} rows={s.rows} onOpen={onOpen} />
-        const open = !isFolded(s.id, s.foldedByDefault)
+        const open = !sectionFolded(s, folded)
         const waiting = groupRollup(s.rows).waiting
         return (
           <section key={s.id} aria-label={s.label} data-sidebar-group={s.id}>

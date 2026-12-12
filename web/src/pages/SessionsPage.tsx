@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Funnel, MessageSquare, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleCheck, Funnel, MessageSquare, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { ListCard, ListEmpty, PageRows, RowGroup, RowMenu } from "../components/ListCard";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { DropdownMenuItem } from "../ui/components/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../ui/components/dropdown-menu";
 import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { toast } from "sonner";
-import { chatPath, command, refusal } from "../outpost/sessions";
+import { chatPath, command, needsYou, refusal } from "../outpost/sessions";
 import { NewSessionButton } from "./NewSessionDialog";
-import { SessionRow, short } from "../session/SessionRow";
+import { SessionRow } from "../session/SessionRow";
 import { SessionCard, SessionCards } from "../session/SessionCard";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
@@ -21,15 +21,16 @@ import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/S
 import { ReminderDialog } from '../session/ReminderDialog';
 import { ForkDialog } from '../session/ForkDialog';
 import { useFeature } from '../features';
-import { createGroup, deleteGroup, renameGroup, setGroupMember, useGroups, type Group } from '../session/groups';
+import { createGroup, deleteGroup, movedGroup, renameGroup, setGroupMember, setGroupOrder, useGroups, type Group } from '../session/groups';
 import { groupRollup, groupSections, statusSections, type ActivitySection } from '../session/activityGroups';
-import { setActivityFolded, useActivityFolded, useActivityGroupBy, useActivityView } from '../session/activityLayout';
+import { sectionFolded, setActivityFolded, useActivityFolded, useActivityGroupBy, useActivityView } from '../session/activityLayout';
+import { droppedOrder, useGroupDrag } from '../session/useGroupDrag';
 import { ActivityView } from './ActivityView';
 import { useRowDrag } from '../session/useRowDrag';
 import { cn } from '../lib';
 import { GroupNameDialog } from '../session/GroupDialogs';
 import { ActivityGroupBy } from './ActivityGroupBy';
-import { DESKTOP, relativeTime, useMedia } from '../lib';
+import { DESKTOP, useMedia } from '../lib';
 
 
 // Sessions are what you come here for; machines are where they happen to run. This page asks
@@ -52,10 +53,10 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       .then(() => at && toast.success(`Reminder set for ${at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`))
       .catch((e) => toast.error(refusal(e)));
   const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
-  // Which sections are folded, and how they are grouped, on this device. Complete and groups
-  // with nothing open start folded; the rest start open.
+  // Which sections are folded, and how they are grouped. Complete and groups with nothing open
+  // start folded; the rest start open.
   const groupsOn = useFeature("activity_groups");
-  // Kept on this device with groups on; otherwise for this visit only, as before.
+  // Kept for the account with groups on; otherwise for this visit only, as before.
   const savedFolded = useActivityFolded();
   const [visitFolded, setVisitFolded] = useState<Record<string, boolean>>({});
   const folded = groupsOn ? savedFolded : visitFolded;
@@ -100,6 +101,30 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       if ((members[rowKey(r)] ?? null) !== to) void move(r, to);
     },
   });
+  // In Groups, a group's heading can be dragged to put the groups in another order.
+  const groupIds = groupList.map((g) => g.id);
+  const reorder = (order: string[] | null) => order && void setGroupOrder(order).catch((e: Error) => toast.error(e.message));
+  const groupDrag = useGroupDrag({
+    enabled: groupBy === "groups" && groupsLoaded,
+    label: (id) => groupList.find((g) => g.id === id)?.name ?? "",
+    onDrop: (id, index) => {
+      const shown = groups?.filter((g) => g.group && (g.rows.length > 0 || !hasActivityFilter(filters))).map((g) => g.id) ?? [];
+      const order = droppedOrder(groupIds, shown, id, index);
+      if (order.join() !== groupIds.join()) reorder(order);
+    },
+  });
+  // Complete all, from a group's menu.
+  const [completing, setCompleting] = useState<{ group: Group; rows: Row[] } | null>(null);
+  const [completeBusy, setCompleteBusy] = useState(false);
+  const completeAll = async () => {
+    if (!completing) return;
+    setCompleteBusy(true);
+    const results = await Promise.allSettled(completing.rows.map((r) => command(r.hostId, "session.archive", r.session.id, { archived: true })));
+    setCompleteBusy(false);
+    setCompleting(null);
+    const failed = results.filter((x) => x.status === "rejected").length;
+    if (failed) toast.error(`${failed} of ${results.length} could not be completed. Try again when their machines are online.`);
+  };
   const renderRow = (r: Row) => {
     const s = r.session;
     const mark = markOf(r);
@@ -237,12 +262,13 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               </div>
             );
           }
-          const open = !(folded[g.id] ?? !!g.foldedByDefault);
+          const open = !sectionFolded(g, folded);
           const rollup = g.group ? groupRollup(g.rows) : undefined;
-          const aside = rollup && (g.rows.length === 0 ? "No open sessions" : [
-            rollup.openPRs ? `${rollup.openPRs} open PR${rollup.openPRs === 1 ? "" : "s"}` : "",
-            rollup.lastActive ? `active ${short(relativeTime(rollup.lastActive))}` : "",
-          ].filter(Boolean).join(" · "));
+          // No time here: it changed with every session in the group, and each row has its own.
+          const aside = rollup && (g.rows.length === 0 ? "No open sessions"
+            : rollup.openPRs ? `${rollup.openPRs} open PR${rollup.openPRs === 1 ? "" : "s"}` : "");
+          const up = g.group && movedGroup(groupIds, g.group.id, -1);
+          const down = g.group && movedGroup(groupIds, g.group.id, 1);
           return (
             <RowGroup
               key={g.id}
@@ -255,11 +281,16 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               dropping={!!g.group && drag.over === g.id}
               open={open}
               onToggle={() => setFolded(g.id, open, !!g.foldedByDefault)}
+              reorder={g.group ? { handle: groupDrag.handle(g.id), lifted: groupDrag.dragging === g.id } : undefined}
               aside={aside || undefined}
               waiting={rollup?.waiting}
               menu={g.group && (
                 <RowMenu title={g.label}>
                   <DropdownMenuItem onSelect={() => setNaming({ group: g.group })}><Pencil /> Rename…</DropdownMenuItem>
+                  {up && <DropdownMenuItem onSelect={() => reorder(up)}><ArrowUp /> Move up</DropdownMenuItem>}
+                  {down && <DropdownMenuItem onSelect={() => reorder(down)}><ArrowDown /> Move down</DropdownMenuItem>}
+                  {g.rows.length > 0 && <DropdownMenuItem onSelect={() => setCompleting({ group: g.group!, rows: g.rows })}><CircleCheck /> Complete all…</DropdownMenuItem>}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem danger onSelect={() => { setDeleteError(undefined); setDeleting(g.group!); }}><Trash2 /> Delete…</DropdownMenuItem>
                 </RowMenu>
               )}
@@ -269,6 +300,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
           );
         })}
       {drag.ghost}
+      {groupDrag.overlay}
       {naming && (
         <GroupNameDialog
           title={naming.group ? "Rename group" : "New group"}
@@ -298,6 +330,16 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
           );
         }}
       />
+      <ConfirmDialog
+        open={!!completing}
+        tone="primary"
+        title={completing ? `Complete ${completing.rows.length === 1 ? "1 session" : `${completing.rows.length} sessions`}?` : ""}
+        description={completing && <CompleteAllNote group={completing.group} rows={completing.rows} />}
+        confirmLabel="Complete"
+        busy={completeBusy}
+        onCancel={() => setCompleting(null)}
+        onConfirm={() => void completeAll()}
+      />
       {reminding && (
         <ReminderDialog
           title={reminding.title}
@@ -323,6 +365,21 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
           }}
         />
       )}
+    </>
+  );
+}
+
+/** What Complete all is about to do: everything open in the group, naming what waits on the person. */
+function CompleteAllNote({ group, rows }: { group: Group; rows: Row[] }) {
+  const waiting = rows.filter((r) => needsYou(r.session));
+  const working = rows.filter((r) => !needsYou(r.session) && (r.session.status === "running" || r.session.status === "starting"));
+  return (
+    <>
+      Everything open in <span className="font-medium text-foreground">{group.name}</span>.{" "}
+      {waiting.length === 1 && <>{waiting[0].title} is waiting on you and will stop. </>}
+      {waiting.length > 1 && <>{waiting.length} are waiting on you and will stop. </>}
+      {working.length > 0 && <>{working.length === 1 ? "One is working" : `${working.length} are working`} and will stop. </>}
+      Each can be reopened.
     </>
   );
 }

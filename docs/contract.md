@@ -1590,6 +1590,7 @@ Member { groupId: string, hostId: string, sessionId: string }
 - **Order.** A new group goes first. Groups made before there was an order are newest first.
   The order and the folds are layout: they change no `revision` and are not on the machine wire
   (`ActivityGroup` has neither), though `groups.list` answers in the same order.
+- **A fork** made in the apps joins the group of the session it was forked from.
 - **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
   was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
   drawn. Removing a machine deletes its memberships; deleting the account deletes everything.
