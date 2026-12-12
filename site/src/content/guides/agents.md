@@ -27,7 +27,15 @@ Use **Agents → Add** to create a Gemini agent. Creating one through MCP also n
 
 For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
 
-You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. This setting does not recolor bitmap images.
+## Choose an icon for apps and notifications
+
+Open **Edit agent** and set **Icon URL** to a direct image URL. For an icon that works in the apps and iPhone notifications, use an HTTPS PNG, 256 × 256 pixels and under 512 KiB. The native iOS app only loads icons smaller than 512 KiB.
+
+PNG and JPEG images can appear in notifications. SVG icons display in the web, desktop and iOS apps, but an SVG notification icon falls back to a plain alert. Export an SVG as a PNG and use that PNG’s URL if you want the same icon everywhere.
+
+You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. PNG and JPEG images keep their own colors.
+
+Phone alerts show the sender. This needs host v0.1.515 or later, a supporting iOS build and server support. Check the [notification icon limits and privacy details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
 ## Schedule an assignment
 
