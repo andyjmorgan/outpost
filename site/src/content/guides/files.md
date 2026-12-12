@@ -10,6 +10,8 @@ Use Files to bring an agent’s result back to your computer or send it material
 
 The files live on the selected [Outpost host](/docs/). Upload sends a file from the device using Outpost; download brings a host file to that device.
 
+<span id="turn-on-file-actions"></span>
+
 ## Open files
 
 1. In **Machines**, select an online host and open **Files**. You can also open Files from a session’s panes or menu.
