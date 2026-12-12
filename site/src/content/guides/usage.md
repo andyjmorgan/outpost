@@ -48,4 +48,6 @@ The web console, desktop app and supporting native iOS builds also include Grok 
 
 Outpost compares each subscription’s fullest account-wide usage window. For example, if Claude is 20% through its five-hour allowance but 80% through its weekly allowance, its tightest window has 20% left. If Codex has at least 45% left in each window, Outpost selects Codex. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
 
-An agent with a reported allowance takes priority over an unknown reading. Ties use the picker’s existing order. An existing conversation stays with the agent that started it. When [delegating through MCP](/docs/mcp/), the caller selects the coding agent explicitly.
+An agent with a reported allowance takes priority over an unknown reading. Ties use the picker’s existing order. An existing conversation stays with the agent that started it.
+
+When delegating through MCP, the caller selects the coding agent explicitly. Turn on **Preferences → Labs → Usage in Outpost MCP** to let it [check capacity with `usage_read`](/docs/mcp/#check-capacity-before-delegating) before making that choice. This separate option starts off; you do not need it to use the app’s Usage panel.

@@ -20,7 +20,7 @@ The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity 
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
 
-The bottom icon row opens **Usage**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. These controls are hidden in the collapsed desktop rail; expand the sidebar to reach them. On a phone, open the navigation drawer.
+The bottom icon row opens **Usage**, **Notes**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer. Use [Notes](/docs/notifications/#find-recent-notes) to return to an agent’s message after its alert disappears.
 
 ## Find sessions across projects
 
@@ -46,7 +46,7 @@ Sessions without a group appear first. Groups with open sessions follow, then em
 
 While grouped this way, you can drag a row or card onto another group, including a folded one, with a mouse or pen. Drop it on the ungrouped sessions to remove it from its group. Press Escape to cancel. On touchscreens, use **Move to group**; dragging scrolls the page.
 
-The expanded sidebar follows the same groups and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. The icon rail and **Status** view keep sessions ungrouped.
+The sidebar follows the same groups and shares their open or folded state with Activity. Empty groups and completed sessions stay on the Activity page. The phone drawer shows up to 10 session rows across the open sections. Choose **Status** to return to grouping by session state.
 
 Groups and memberships follow your account. The grouping choice and folded sections stay on this device. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
 
@@ -129,5 +129,6 @@ Use the guide for the task you want to try:
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
+- [Usage in Outpost MCP](/docs/mcp/#check-capacity-before-delegating) to let an agent read subscription limits before assigning work
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.
