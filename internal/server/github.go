@@ -99,6 +99,8 @@ func (s *Server) registerGitHub(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/github", s.githubDisconnect)
 	mux.HandleFunc("GET /api/v1/github/repos", s.githubListing(s.githubRepos))
 	mux.HandleFunc("GET /api/v1/github/branches", s.githubListing(s.githubBranches))
+	mux.HandleFunc("GET /api/v1/github/git/{owner}/{repo}/info/refs", s.githubGit)
+	mux.HandleFunc("POST /api/v1/github/git/{owner}/{repo}/git-upload-pack", s.githubGit)
 }
 
 // githubStatus says whether the server has an OAuth app and whether the account connected it.
@@ -628,6 +630,10 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 	store := s.githubStore()
 	if !s.Features.On(FeatureGitHub) || s.GitHub == nil || store == nil {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
+		return
+	}
+	if s.proxiesGitHub(h) {
+		h.reply(wire.NewError(msg.ID, wire.Errorf(403, "this machine reaches GitHub through Outpost (githubProxy), not with the account's token")))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

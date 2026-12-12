@@ -887,19 +887,23 @@ public struct HostPingResult: Codable, Hashable, Sendable {
     public var pushRequestLinks: Bool?
     /// The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither.
     public var pushAgentIdentity: Bool?
+    /// Sent to an agent that lists github.proxy in host.hello while the relay's github_proxy switch is on: fetch GitHub repositories through the relay's /api/v1/github/git/ routes and read pull requests with github.pulls. The relay then refuses this machine's github.token.
+    public var githubProxy: Bool?
 
     enum CodingKeys: String, CodingKey {
         case at
         case pushEnabled
         case pushRequestLinks
         case pushAgentIdentity
+        case githubProxy
     }
 
-    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil, pushAgentIdentity: Bool? = nil) {
+    public init(at: String, pushEnabled: Bool? = nil, pushRequestLinks: Bool? = nil, pushAgentIdentity: Bool? = nil, githubProxy: Bool? = nil) {
         self.at = at
         self.pushEnabled = pushEnabled
         self.pushRequestLinks = pushRequestLinks
         self.pushAgentIdentity = pushAgentIdentity
+        self.githubProxy = githubProxy
     }
 
     public init(from decoder: Decoder) throws {
@@ -908,6 +912,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         self.pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled)
         self.pushRequestLinks = try c.decodeIfPresent(Bool.self, forKey: .pushRequestLinks)
         self.pushAgentIdentity = try c.decodeIfPresent(Bool.self, forKey: .pushAgentIdentity)
+        self.githubProxy = try c.decodeIfPresent(Bool.self, forKey: .githubProxy)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -916,6 +921,7 @@ public struct HostPingResult: Codable, Hashable, Sendable {
         try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
         try c.encodeIfPresent(pushRequestLinks, forKey: .pushRequestLinks)
         try c.encodeIfPresent(pushAgentIdentity, forKey: .pushAgentIdentity)
+        try c.encodeIfPresent(githubProxy, forKey: .githubProxy)
     }
 }
 
@@ -4961,6 +4967,80 @@ public struct HostWakeClearParams: Codable, Hashable, Sendable {
     }
 }
 
+public struct GithubPullRef: Codable, Hashable, Sendable {
+    /// GitHub owner/name.
+    public var repo: String
+    public var number: Int
+
+    enum CodingKeys: String, CodingKey {
+        case repo
+        case number
+    }
+
+    public init(repo: String, number: Int) {
+        self.repo = repo
+        self.number = number
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.repo = try c.decode(String.self, forKey: .repo)
+        self.number = try c.decode(Int.self, forKey: .number)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(repo, forKey: .repo)
+        try c.encode(number, forKey: .number)
+    }
+}
+
+public struct GithubPullsParams: Codable, Hashable, Sendable {
+    /// At most 20.
+    public var pulls: [GithubPullRef]
+
+    enum CodingKeys: String, CodingKey {
+        case pulls
+    }
+
+    public init(pulls: [GithubPullRef]) {
+        self.pulls = pulls
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.pulls = try c.decodeLossyArray(GithubPullRef.self, forKey: .pulls) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(pulls, forKey: .pulls)
+    }
+}
+
+public struct GithubPullsResult: Codable, Hashable, Sendable {
+    /// Those the relay could read, with repo as the machine sent it.
+    public var pulls: [SessionPullRequest]
+
+    enum CodingKeys: String, CodingKey {
+        case pulls
+    }
+
+    public init(pulls: [SessionPullRequest]) {
+        self.pulls = pulls
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.pulls = try c.decodeLossyArray(SessionPullRequest.self, forKey: .pulls) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(pulls, forKey: .pulls)
+    }
+}
+
 public struct GithubTokenParams: Codable, Hashable, Sendable {
     /// Owner/name when cloning. Omitted for reading linked pull requests.
     public var repo: String?
@@ -5199,6 +5279,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var openCode: Bool?
     /// Offer Pi for new work in local MCP for this account. Absent is off.
     public var pi: Bool?
+    /// The account's mcp_usage Labs switch: usage_read may report subscription limits. Absent is off.
+    public var mcpUsage: Bool?
     /// The account's warm_compaction Labs switch: schedules marked compactAfter may compact after their runs. Absent is off.
     public var warmCompaction: Bool?
     /// Named agents may use the on-device Outpost MCP server (the server's kill switch).
@@ -5215,6 +5297,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case revision
         case openCode
         case pi
+        case mcpUsage
         case warmCompaction
         case localMcp
         case siblingAccess
@@ -5222,11 +5305,12 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.openCode = openCode
         self.pi = pi
+        self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
         self.siblingAccess = siblingAccess
@@ -5240,6 +5324,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.revision = try c.decode(Int.self, forKey: .revision)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
+        self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
         self.siblingAccess = try c.decode(Bool.self, forKey: .siblingAccess)
@@ -5253,6 +5338,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encode(revision, forKey: .revision)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
+        try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
         try c.encode(siblingAccess, forKey: .siblingAccess)

@@ -145,6 +145,16 @@ type Server struct {
 	MaxClientSockets int
 	// muxOwners counts each account's client sockets at this process, with mu held.
 	muxOwners map[string]int
+	// MaxGitHubFetches is how many proxied Git requests one account may have under way at
+	// this process at once (default DefaultGitHubFetches; below zero, no limit).
+	MaxGitHubFetches int
+	// githubFetches counts them, and githubRates is each machine's allowance of proxied
+	// GitHub calls (github_proxy.go), with mu held.
+	githubFetches map[string]int
+	githubRates   map[string]*rateBucket
+	githubPruned  time.Time
+	// githubAnswerMax overrides githubProxyMax (tests).
+	githubAnswerMax int64
 	// drainUntil is when a drain's time is up (Unix nanoseconds), once one has begun.
 	drainUntil atomic.Int64
 	// muxes are the clients' v2 sockets at this process, each with channels to several machines.
@@ -654,7 +664,7 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostWakeReady:
 		h.wakesEnabled.Store(true)
 		s.deliverWakes(h)
-	case wire.MethodHostWakeSet, wire.MethodHostWakeClear, wire.MethodGithubToken, wire.MethodGithubList,
+	case wire.MethodHostWakeSet, wire.MethodHostWakeClear, wire.MethodGithubToken, wire.MethodGithubList, wire.MethodGithubPulls,
 		wire.MethodGroupsList, wire.MethodGroupsCreate, wire.MethodGroupsRename, wire.MethodGroupsMember:
 		if !s.proven(h) {
 			if msg.IsRequest() {
@@ -667,6 +677,8 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 			s.githubToken(h, &msg)
 		case wire.MethodGithubList:
 			s.githubList(h, &msg)
+		case wire.MethodGithubPulls:
+			s.githubPulls(h, &msg)
 		case wire.MethodGroupsList, wire.MethodGroupsCreate, wire.MethodGroupsRename, wire.MethodGroupsMember:
 			s.groupsSocket(h, &msg)
 		default:
@@ -686,6 +698,9 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 				if s.agentPushIdentity(h.owner) {
 					pong.PushAgentIdentity = wire.Ptr(true)
 				}
+			}
+			if s.proxiesGitHub(h) {
+				pong.GithubProxy = wire.Ptr(true)
 			}
 			res, _ := wire.NewResult(msg.ID, pong)
 			h.reply(res)

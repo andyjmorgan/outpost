@@ -76,6 +76,7 @@ func main() {
 	drainSettle := flag.Duration("drain-settle", envDuration("OUTPOST_DRAIN_SETTLE", 5*time.Second), "on SIGTERM, how long to keep serving while the load balancer stops sending new connections")
 	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
 	maxClientSockets := flag.Int("max-client-sockets", envInt("OUTPOST_MAX_CLIENT_SOCKETS", server.DefaultMaxClientSockets), "how many client sockets one account may have open at this process at once (0: the default; below zero: no limit)")
+	maxGitHubFetches := flag.Int("max-github-fetches", envInt("OUTPOST_MAX_GITHUB_FETCHES", server.DefaultGitHubFetches), "with github_proxy on, how many proxied GitHub fetches one account may have under way at this process at once (0: the default; below zero: no limit)")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -85,7 +86,7 @@ func main() {
 		// On unless turned off: the rollback levers for the on-device MCP and for machines
 		// reaching each other. Machines learn of a change in their next directory snapshot.
 		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS"),
-		MaxClientSockets: *maxClientSockets}
+		MaxClientSockets: *maxClientSockets, MaxGitHubFetches: *maxGitHubFetches}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:

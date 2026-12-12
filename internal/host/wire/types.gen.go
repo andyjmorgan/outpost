@@ -72,6 +72,11 @@ type HostLifecycleParams struct {
 
 type HostPingResult struct {
 	At string `json:"at"`
+	// Sent to an agent that lists github.proxy in host.hello while the relay's github_proxy
+	// switch is on: fetch GitHub repositories through the relay's /api/v1/github/git/ routes
+	// and read pull requests with github.pulls. The relay then refuses this machine's
+	// github.token.
+	GithubProxy *bool `json:"githubProxy,omitempty"`
 	// The owner wants the sender's name and icon on a phone alert (the agent_push_identity
 	// switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
 	// sends neither.
@@ -913,6 +918,31 @@ type HostWakeClearParams struct {
 	ID string      `json:"id"`
 }
 
+type GithubPullsParams struct {
+	// At most 20.
+	Pulls []GithubPullRef `json:"pulls"`
+}
+
+type GithubPullRef struct {
+	// GitHub owner/name.
+	Repo   string `json:"repo"`
+	Number int64  `json:"number"`
+}
+
+type GithubPullsResult struct {
+	// Those the relay could read, with repo as the machine sent it.
+	Pulls []SessionPullRequest `json:"pulls"`
+}
+
+type SessionPullRequest struct {
+	// GitHub owner/name of the base repository.
+	Repo   string           `json:"repo"`
+	Number int64            `json:"number"`
+	State  PullRequestState `json:"state"`
+	// Empty until the title is known.
+	Title string `json:"title"`
+}
+
 type GithubTokenParams struct {
 	// Owner/name when cloning. Omitted for reading linked pull requests.
 	Repo *string `json:"repo,omitempty"`
@@ -1339,15 +1369,6 @@ type SessionPreparation struct {
 	// owner/name when the worktree is made from a GitHub repository the machine clones into its
 	// own folder; from is then that repository's branch.
 	Github *string `json:"github,omitempty"`
-}
-
-type SessionPullRequest struct {
-	// GitHub owner/name of the base repository.
-	Repo   string           `json:"repo"`
-	Number int64            `json:"number"`
-	State  PullRequestState `json:"state"`
-	// Empty until the title is known.
-	Title string `json:"title"`
 }
 
 // The owner's reminder about a session. When due, their devices are notified; the agent is
@@ -2066,6 +2087,17 @@ const (
 	AttentionCleared   Attention = "cleared"
 )
 
+// Last observed state of a GitHub pull request.
+type PullRequestState string
+
+const (
+	PullRequestStateClosed  PullRequestState = "closed"
+	PullRequestStateDraft   PullRequestState = "draft"
+	PullRequestStateMerged  PullRequestState = "merged"
+	PullRequestStateOpen    PullRequestState = "open"
+	PullRequestStateUnknown PullRequestState = "unknown"
+)
+
 // What a machine's agents may do to the owner's other machines: view (list and read) or
 // steer (start and drive sessions, terminals and files). terminal is the old name for
 // steer: a machine reads it as steer, and the relay still sends it for a level saved under
@@ -2145,17 +2177,6 @@ const (
 	PreparationPhaseCancelled  PreparationPhase = "cancelled"
 	PreparationPhaseFailed     PreparationPhase = "failed"
 	PreparationPhasePreparing  PreparationPhase = "preparing"
-)
-
-// Last observed state of a GitHub pull request.
-type PullRequestState string
-
-const (
-	PullRequestStateClosed  PullRequestState = "closed"
-	PullRequestStateDraft   PullRequestState = "draft"
-	PullRequestStateMerged  PullRequestState = "merged"
-	PullRequestStateOpen    PullRequestState = "open"
-	PullRequestStateUnknown PullRequestState = "unknown"
 )
 
 // The status of the latest turn. A session can also be waiting between turns for a question

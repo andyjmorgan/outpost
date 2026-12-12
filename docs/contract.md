@@ -1198,26 +1198,41 @@ linked pull requests from `api.github.com`, calling `github.token` without `repo
 running as the user on an enrolled machine can therefore get a token that reads and writes every
 repository the account reaches.
 
-**Proposed (review S3, not built).** Behind the default-off switch `github_proxy`
+**The GitHub proxy (review S3).** Behind the default-off switch `github_proxy`
 (`OUTPOST_FEATURE_GITHUB_PROXY`, for everyone, not in Labs), the token stays on the server:
 
 - An agent that can work without the token lists `github.proxy` in the `capabilities` of its
-  `host.hello`. When the switch is on, the relay says `githubProxy: true` in that machine's
-  heartbeat replies. The machine then uses the routes below, and the relay refuses its
-  `github.token` with 403.
+  `host.hello`. While the switch is on, the relay says `githubProxy: true` in that machine's
+  `host.ping` replies, and answers its `github.token` with 403. The machine then uses the routes
+  below. An agent without the capability keeps `github.token` until a later switch removes it.
 - **Clone and fetch.** `GET /api/v1/github/git/{owner}/{name}.git/info/refs?service=git-upload-pack`
   and `POST /api/v1/github/git/{owner}/{name}.git/git-upload-pack`, with the machine's own
-  token and `X-Device-Id`, as for `/api/v1/agent/latest`. The server forwards them to that
-  repository on GitHub with the account's token. It answers 403 to `git-receive-pack` and every
-  other path, and 404 when GitHub is not connected. Git on the machine sees only the machine's
-  token, sent as a header to the Outpost server.
-- **Pull request state.** A new control-socket request, `github.pulls`
-  (`{ pulls: { repo: string, number: number }[] }`, at most 100), answers each pull request's
-  state as `api.github.com` gives it. It replaces `github.token` without `repo`.
-- Older agents keep `github.token` until a later switch turns it off for every machine.
+  token as `Authorization: Bearer` and its id in `X-Device-Id`, as for `/api/v1/agent/latest`.
+  Only `GET` and `POST` are served (405 otherwise). The server forwards `Git-Protocol`, `Content-Type`, `Content-Encoding`, `Accept`,
+  `Accept-Encoding` and a `git/` `User-Agent` to that repository on GitHub, with the account's
+  token, and follows no redirect. Any other service answers 403, and any other path 404.
+- **Answers.** 401 for a missing or wrong machine token or id. 404 when either switch (`github`,
+  `github_proxy`) is off or GitHub is not set up on the server, when the account has not
+  connected GitHub (or GitHub refused its token), or when GitHub has no such repository for it.
+  500 when the server cannot read the connection. 429 with `Retry-After` past the limits below. 413 for a request body over
+  8 MiB. 502 when GitHub fails. 503 while the process is restarting. An answer over 2 GiB is
+  cut off by closing the connection, never ended cleanly.
+- **Limits.** Each machine has 60 proxied calls at each process (Git requests and
+  `github.pulls` alike), renewed at one a second. Each account may have 4 Git requests under way at one process
+  (`OUTPOST_MAX_GITHUB_FETCHES`; below zero, no limit). `info/refs` must finish in 30 seconds and
+  `git-upload-pack` in 10 minutes. A drain closes what is still under way when its grace is up.
+  The server logs each call with the repository, the machine id, the status and the bytes.
+- **Pull request state.** `github.pulls` (`{ pulls: { repo, number }[] }`, at most 20) on the
+  control socket answers `{ pulls: SessionPullRequest[] }`: the title and state of each pull
+  request the relay could read, leaving out the rest. A pull request left out is unknown, not
+  gone: GitHub may have refused the read for a moment. 404 when the relay does not say
+  `githubProxy` to this machine or the account has not connected GitHub, 429 past the limits,
+  403 before the machine has proved its key, as for `github.token`, and an agent error when
+  GitHub fails. It replaces `github.token` without `repo`.
 
-What a machine can still do then is read, not write, the account's repositories, through the
-server, which can log and limit it. It never holds a token that works anywhere else.
+With the proxy a machine can still read, but not write, the account's repositories. It does
+so only through the server, which limits and logs it, and never holds a token that works
+anywhere else.
 
 ### Presence leases
 

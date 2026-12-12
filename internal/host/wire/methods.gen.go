@@ -131,6 +131,8 @@ const (
 	MethodHostWakeClear = "host.wake.clear"
 	// MethodGithubToken: The account's GitHub access token, which the control plane keeps for the account's connected GitHub OAuth app. The machine uses it to clone or fetch a selected repository or read linked pull requests from GitHub. It keeps the token in memory. 404 when the account has not connected GitHub.
 	MethodGithubToken = "github.token"
+	// MethodGithubPulls: The state and title of GitHub pull requests, read by the relay with the account's GitHub connection, so the machine never holds the token. Only while the relay says githubProxy in its heartbeat; 404 otherwise, or when the account has not connected GitHub. A pull request the relay could not read is left out of the result.
+	MethodGithubPulls = "github.pulls"
 	// MethodGithubList: The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.
 	MethodGithubList = "github.list"
 	// MethodGroupsList: The account's groups on Activity and every membership, as GET /api/v1/groups answers. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
@@ -307,6 +309,7 @@ var Methods = []MethodInfo{
 	{Name: MethodHostWakeSet, Direction: "agent", Notification: false},
 	{Name: MethodHostWakeClear, Direction: "agent", Notification: false},
 	{Name: MethodGithubToken, Direction: "agent", Notification: false},
+	{Name: MethodGithubPulls, Direction: "agent", Notification: false},
 	{Name: MethodGithubList, Direction: "agent", Notification: false},
 	{Name: MethodGroupsList, Direction: "agent", Notification: false},
 	{Name: MethodGroupsCreate, Direction: "agent", Notification: false},

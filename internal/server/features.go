@@ -26,6 +26,11 @@ const featurePrefix = "OUTPOST_FEATURE_"
 // FeatureGitHub starts sessions from GitHub repositories (Preferences → Integrations).
 const FeatureGitHub = "github"
 
+// FeatureGitHubProxy keeps the account's GitHub token on the server: a machine whose agent
+// can, fetches repositories and reads pull requests through the relay, and is refused
+// github.token (github_proxy.go). For everyone; off until the agents that need it are out.
+const FeatureGitHubProxy = "github_proxy"
+
 // FeatureAPNS enables Apple push for registered app installations.
 const FeatureAPNS = "apns"
 

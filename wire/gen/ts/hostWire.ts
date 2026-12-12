@@ -111,6 +111,13 @@ export type Attention = "approval" | "question" | "failed" | "completed" | "clea
 export interface HostPingResult {
     at: string;
     /**
+     * Sent to an agent that lists github.proxy in host.hello while the relay's github_proxy
+     * switch is on: fetch GitHub repositories through the relay's /api/v1/github/git/ routes
+     * and read pull requests with github.pulls. The relay then refuses this machine's
+     * github.token.
+     */
+    githubProxy?: boolean;
+    /**
      * The owner wants the sender's name and icon on a phone alert (the agent_push_identity
      * switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent
      * sends neither.
@@ -1195,6 +1202,46 @@ export interface HostWakeClearParams {
     id:  string;
 }
 
+export interface GithubPullsParams {
+    /**
+     * At most 20.
+     */
+    pulls: GithubPullRef[];
+}
+
+export interface GithubPullRef {
+    number: number;
+    /**
+     * GitHub owner/name.
+     */
+    repo: string;
+}
+
+export interface GithubPullsResult {
+    /**
+     * Those the relay could read, with repo as the machine sent it.
+     */
+    pulls: SessionPullRequest[];
+}
+
+export interface SessionPullRequest {
+    number: number;
+    /**
+     * GitHub owner/name of the base repository.
+     */
+    repo:  string;
+    state: PullRequestState;
+    /**
+     * Empty until the title is known.
+     */
+    title: string;
+}
+
+/**
+ * Last observed state of a GitHub pull request.
+ */
+export type PullRequestState = "draft" | "open" | "closed" | "merged" | "unknown";
+
 export interface GithubTokenParams {
     /**
      * Owner/name when cloning. Omitted for reading linked pull requests.
@@ -1827,24 +1874,6 @@ export interface SessionPreparation {
  * How far a worktree's preparation has got.
  */
 export type PreparationPhase = "preparing" | "clone" | "fetch" | "import" | "checkout" | "finalizing" | "cancelling" | "cancelled" | "failed";
-
-export interface SessionPullRequest {
-    number: number;
-    /**
-     * GitHub owner/name of the base repository.
-     */
-    repo:  string;
-    state: PullRequestState;
-    /**
-     * Empty until the title is known.
-     */
-    title: string;
-}
-
-/**
- * Last observed state of a GitHub pull request.
- */
-export type PullRequestState = "draft" | "open" | "closed" | "merged" | "unknown";
 
 /**
  * The owner's reminder about a session. When due, their devices are notified; the agent is
@@ -2868,6 +2897,7 @@ export interface HostMethods {
     "host.wake.set": { params: HostWakeSetParams; result: EmptyResult };
     "host.wake.clear": { params: HostWakeClearParams; result: EmptyResult };
     "github.token": { params: GithubTokenParams; result: GithubTokenResult };
+    "github.pulls": { params: GithubPullsParams; result: GithubPullsResult };
     "github.list": { params: GithubListParams; result: GithubListResult };
     "groups.list": { params: GroupsListParams; result: GroupsListResult };
     "groups.create": { params: GroupsCreateParams; result: ActivityGroup };

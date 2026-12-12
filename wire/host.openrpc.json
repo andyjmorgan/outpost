@@ -607,6 +607,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "github.pulls",
+      "summary": "The state and title of GitHub pull requests, read by the relay with the account's GitHub connection, so the machine never holds the token. Only while the relay says githubProxy in its heartbeat; 404 otherwise, or when the account has not connected GitHub. A pull request the relay could not read is left out of the result.",
+      "x-direction": "agent",
+      "x-transport": "socket",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/GithubPullsParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/GithubPullsResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "github.list",
       "summary": "The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.",
       "x-direction": "agent",
@@ -1225,7 +1235,8 @@
           "at": { "type": "string", "format": "date-time" },
           "pushEnabled": { "type": "boolean", "description": "True when this account has an Apple push registration on the relay." },
           "pushRequestLinks": { "type": "boolean", "description": "This relay accepts an opaque requestId in host.lifecycle." },
-          "pushAgentIdentity": { "type": "boolean", "description": "The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither." }
+          "pushAgentIdentity": { "type": "boolean", "description": "The owner wants the sender's name and icon on a phone alert (the agent_push_identity switch): host.notifyOperator may carry agentName and agentIconUrl. Absent, the agent sends neither." },
+          "githubProxy": { "type": "boolean", "description": "Sent to an agent that lists github.proxy in host.hello while the relay's github_proxy switch is on: fetch GitHub repositories through the relay's /api/v1/github/git/ routes and read pull requests with github.pulls. The relay then refuses this machine's github.token." }
         },
         "required": ["at"],
         "additionalProperties": false
@@ -2377,6 +2388,25 @@
           "at": { "type": "null", "description": "Sent as null." }
         },
         "required": ["id"]
+      },
+      "GithubPullRef": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "repo": { "type": "string", "description": "GitHub owner/name." },
+          "number": { "type": "integer" }
+        },
+        "required": ["repo", "number"]
+      },
+      "GithubPullsParams": {
+        "type": "object",
+        "properties": { "pulls": { "type": "array", "items": { "$ref": "#/components/schemas/GithubPullRef" }, "description": "At most 20." } },
+        "required": ["pulls"]
+      },
+      "GithubPullsResult": {
+        "type": "object",
+        "properties": { "pulls": { "type": "array", "items": { "$ref": "#/components/schemas/SessionPullRequest" }, "description": "Those the relay could read, with repo as the machine sent it." } },
+        "required": ["pulls"]
       },
       "GithubTokenParams": {
         "type": "object",
