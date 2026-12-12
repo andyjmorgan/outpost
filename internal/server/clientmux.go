@@ -44,6 +44,15 @@ const (
 	muxMaxServing = 2 * muxMaxChannels
 	// muxControlLimit is the longest message the relay reads from the client for itself.
 	muxControlLimit = 4 << 10
+	// muxRefusing is how many refused dials of one socket may wait to be told. A client that
+	// dials faster than it reads its refusals has its socket closed.
+	muxRefusing = muxMaxChannels
+
+	// DefaultMaxClientSockets is how many client sockets one account may have open at one
+	// process at once, unless Server.MaxClientSockets says otherwise. A browser tab, the
+	// desktop app and the phone hold one each; the MCP service opens one per machine per
+	// tool call.
+	DefaultMaxClientSockets = 64
 
 	// MethodRelayRelocate asks the client to open a new socket and move its channels to it:
 	// the process this one is at is about to stop.
@@ -82,6 +91,9 @@ type muxSocket struct {
 	serving    sync.WaitGroup
 	// replies are the relay's answers to the client's own requests, written by one goroutine.
 	replies chan *wire.Message
+	// refusals are the close frames for dials refused before they were served, written by
+	// one goroutine (refuse).
+	refusals chan []byte
 	// tamper is ?tamper= on the socket, for tests (Server.TestHooks): every channel to a machine
 	// at this process is damaged as it says (clientConn.setTamper).
 	tamper string
@@ -109,6 +121,9 @@ type muxChan struct {
 	dead atomic.Bool
 	// fromClient is set when the client ended the channel: it is not told what it said.
 	fromClient atomic.Bool
+	// kicked is set once the read loop has ended the channel for falling behind, so a client
+	// that keeps sending on it starts no more than one kick.
+	kicked atomic.Bool
 	// queued is the bytes waiting in in, with m.mu held.
 	queued int
 
@@ -240,6 +255,13 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if !s.holdSocket(pass.owner) {
+		// Never more than the account's tickets, each a row in the store: no rate limit needed.
+		s.logf("relay: refused a client socket: the account is at its limit at this process")
+		http.Error(w, "too many connections for this account", http.StatusTooManyRequests)
+		return
+	}
+	defer s.dropSocket(pass.owner)
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -248,7 +270,8 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(frameLimit + 4)
 	ctx, cancel := context.WithCancel(r.Context())
 	m := &muxSocket{s: s, ws: ws, owner: pass.owner, clientType: pass.client(r), ctx: ctx, cancel: cancel,
-		chans: map[uint32]*muxChan{}, replies: make(chan *wire.Message, 8)}
+		chans: map[uint32]*muxChan{}, replies: make(chan *wire.Message, 8),
+		refusals: make(chan []byte, muxRefusing)}
 	if s.TestHooks {
 		m.tamper = r.URL.Query().Get("tamper")
 	}
@@ -275,6 +298,7 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	go m.keepAlive()
 	go m.answer()
+	go m.refuse()
 	// A drain that began while this socket was being accepted did not see it.
 	if until := s.drainUntil.Load(); s.draining.Load() && until != 0 {
 		go m.relocate(max(time.Until(time.Unix(0, until)), 0))
@@ -326,8 +350,58 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		m.mu.Unlock()
-		if !ok {
+		if !ok && c.kicked.CompareAndSwap(false, true) {
 			go c.kick(sc.ReasonBackpressure)
+		}
+	}
+}
+
+// holdSocket counts a new client socket against its account's limit at this process. False
+// when the account already has as many as it may.
+func (s *Server) holdSocket(owner string) bool {
+	limit := s.MaxClientSockets
+	if limit == 0 {
+		limit = DefaultMaxClientSockets
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit > 0 && s.muxOwners[owner] >= limit {
+		return false
+	}
+	if s.muxOwners == nil {
+		s.muxOwners = map[string]int{}
+	}
+	s.muxOwners[owner]++
+	return true
+}
+
+// dropSocket gives back what holdSocket took.
+func (s *Server) dropSocket(owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.muxOwners[owner] <= 1 {
+		delete(s.muxOwners, owner)
+	} else {
+		s.muxOwners[owner]--
+	}
+}
+
+// refuse writes the close frames of dials refused before they were served, one at a time,
+// so refusals cost the relay a slot in a queue and not a goroutine each.
+func (m *muxSocket) refuse() {
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case frame := <-m.refusals:
+			// As long as a channel's own close may wait (muxChan.finish).
+			ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
+			err := m.ws.Write(ctx, websocket.MessageBinary, frame)
+			cancel()
+			if err != nil {
+				m.cancel()
+				return
+			}
 		}
 	}
 }
@@ -425,8 +499,6 @@ func (m *muxSocket) dial(ch uint32, payload []byte) bool {
 		return false
 	}
 	m.last = ch
-	ctx, cancel := context.WithCancel(m.ctx)
-	c := &muxChan{m: m, id: ch, in: make(chan []byte, muxQueue), ctx: ctx, cancel: cancel}
 	var d muxDial
 	reason := ""
 	switch {
@@ -434,18 +506,27 @@ func (m *muxSocket) dial(ch uint32, payload []byte) bool {
 		reason = sc.ReasonTooManyChannels
 	case json.Unmarshal(payload, &d) != nil || !validDeviceID(d.Host):
 		reason = sc.ReasonProtocolError
-	default:
-		m.chans[ch] = c
-		m.active++
 	}
+	if reason != "" {
+		m.mu.Unlock()
+		m.s.stats.muxDials[1].Add(1)
+		// Not on the read loop: the write may wait behind another channel's. Nothing was
+		// set up for the channel, and a client that does not read its refusals loses the socket.
+		select {
+		case m.refusals <- sc.Frame(ch, sc.KindClose, []byte(reason)):
+			return true
+		default:
+			m.ws.Close(websocket.StatusPolicyViolation, "too many refused channels waiting")
+			m.cancel()
+			return true
+		}
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	c := &muxChan{m: m, id: ch, in: make(chan []byte, muxQueue), ctx: ctx, cancel: cancel}
+	m.chans[ch] = c
+	m.active++
 	m.mu.Unlock()
 	m.s.stats.muxChannels.Add(1)
-	if reason != "" {
-		m.s.stats.muxDials[1].Add(1)
-		// Not on the read loop: the write may wait behind another channel's.
-		go c.finish(reason)
-		return true
-	}
 	m.serving.Go(func() { m.serve(c, d.Host) })
 	return true
 }

@@ -1721,6 +1721,7 @@ ticket request or on the upgrade (below).
 |---|---|---|
 | 101 | Open. | |
 | 401 | The ticket is missing, spent or expired. | Get a new ticket and try again. |
+| 429 | The account already has as many sockets open at that process as it may (64 unless the operator sets another limit). The ticket was spent. | Close a socket you no longer need, then try again with a new ticket. |
 | 503 | That process is restarting. The ticket was not spent. | Try again at once with the same ticket. |
 
 The relay's first message is `relay.hello` (below). Read it before dialling.
@@ -1763,6 +1764,10 @@ any channel.
 
 Several channels to the same machine are allowed. A socket may have 64 channels open at once
 (`maxChannels` in `relay.hello`). A channel the client has closed no longer counts.
+
+A dial refused at once (`too_many_channels`, `protocol_error`) waits for its close frame in a
+queue of 64 per socket. A client that dials faster than it reads those refusals fills the queue,
+and the relay closes the socket with code 1008.
 
 A channel does not end silently: unless the client closed it or the socket has gone, its last
 frame is a close frame with a reason.

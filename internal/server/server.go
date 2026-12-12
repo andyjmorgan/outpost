@@ -139,6 +139,12 @@ type Server struct {
 	// MuxPingEvery and MuxPingTimeout override how a client's v2 socket is checked for life
 	// (tests). Zero: every 25 seconds, closed after 10 without an answer.
 	MuxPingEvery, MuxPingTimeout time.Duration
+	// MaxClientSockets is how many client sockets one account may have open at this process
+	// at once (default DefaultMaxClientSockets; below zero, no limit). The socket past it is
+	// refused with 429 before it is accepted.
+	MaxClientSockets int
+	// muxOwners counts each account's client sockets at this process, with mu held.
+	muxOwners map[string]int
 	// drainUntil is when a drain's time is up (Unix nanoseconds), once one has begun.
 	drainUntil atomic.Int64
 	// muxes are the clients' v2 sockets at this process, each with channels to several machines.
