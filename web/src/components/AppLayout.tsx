@@ -323,8 +323,8 @@ export function AppLayout({ children, onNewSession }: { children: ReactNode; onN
       </aside>
 
       <MobileMenuContext.Provider value={
-        <Button ref={opener} variant="outline" size="icon" className="-my-1.5 -ml-2 size-11 shrink-0 md:hidden" aria-label="Open navigation" aria-controls="app-navigation" aria-expanded={open} onClick={() => setOpen(true)}>
-          <Menu className="size-4" />
+        <Button ref={opener} variant="outline" size="icon" className="size-8 shrink-0 md:hidden" aria-label="Open navigation" aria-controls="app-navigation" aria-expanded={open} onClick={() => setOpen(true)}>
+          <Menu />
         </Button>
       }>
         <div inert={!desktop && open} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
