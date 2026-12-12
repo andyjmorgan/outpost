@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ type PreferenceStore interface {
 }
 
 const maxPreferences = 16 << 10
+
+// activitySections are the sections of Activity that are not groups, which activity.folded may name.
+var activitySections = []string{"active", "idle", "complete", "ungrouped"}
 
 // What an account has before it changes anything. Full access is the default mode because that
 // is how this is used; it is shown and changeable for every session.
@@ -74,6 +78,36 @@ func validPreference(key string, v any) bool {
 		n, ok := v.(json.Number)
 		d, err := n.Int64()
 		return ok && err == nil && (d == 0 || d == 7 || d == 14 || d == 30 || d == 90)
+	case "activity":
+		// How Activity is laid out, the same on every device (docs/contract.md, section 10a).
+		// Group order and group folds are kept with the groups (section 10b), not here.
+		m, ok := v.(map[string]any)
+		if !ok {
+			return false
+		}
+		for k, x := range m {
+			switch k {
+			case "groupBy":
+				if x != "status" && x != "groups" {
+					return false
+				}
+			case "view":
+				if x != "rows" && x != "cards" {
+					return false
+				}
+			case "folded":
+				f, ok := x.(map[string]any)
+				if !ok || len(f) > 8 {
+					return false
+				}
+				for section, on := range f {
+					if _, isBool := on.(bool); !isBool || !slices.Contains(activitySections, section) {
+						return false
+					}
+				}
+			}
+		}
+		return true
 	case "defaultModel":
 		m, ok := v.(map[string]any)
 		for _, x := range m {
