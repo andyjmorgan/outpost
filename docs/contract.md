@@ -1187,6 +1187,38 @@ open its encrypted channel and check the current pending request before displayi
 question or submitting an answer. The host starts with a fresh baseline on reconnect.
 Alerts are best effort and missed transitions are not replayed.
 
+### GitHub access from a machine
+
+Today a machine asks for the account's GitHub token with `github.token` on its control socket
+(`wire/host.openrpc.json`). The token is the account's GitHub OAuth app token, with the `repo`
+scope. The `repo` the machine names is checked for form and otherwise ignored. The machine keeps
+the token in memory and uses it for two read-only jobs. It clones and fetches a session's GitHub
+repository, passing the token to Git through the environment. It also reads the state of
+linked pull requests from `api.github.com`, calling `github.token` without `repo`. Any process
+running as the user on an enrolled machine can therefore get a token that reads and writes every
+repository the account reaches.
+
+**Proposed (review S3, not built).** Behind the default-off switch `github_proxy`
+(`OUTPOST_FEATURE_GITHUB_PROXY`, for everyone, not in Labs), the token stays on the server:
+
+- An agent that can work without the token lists `github.proxy` in the `capabilities` of its
+  `host.hello`. When the switch is on, the relay says `githubProxy: true` in that machine's
+  heartbeat replies. The machine then uses the routes below, and the relay refuses its
+  `github.token` with 403.
+- **Clone and fetch.** `GET /api/v1/github/git/{owner}/{name}.git/info/refs?service=git-upload-pack`
+  and `POST /api/v1/github/git/{owner}/{name}.git/git-upload-pack`, with the machine's own
+  token and `X-Device-Id`, as for `/api/v1/agent/latest`. The server forwards them to that
+  repository on GitHub with the account's token. It answers 403 to `git-receive-pack` and every
+  other path, and 404 when GitHub is not connected. Git on the machine sees only the machine's
+  token, sent as a header to the Outpost server.
+- **Pull request state.** A new control-socket request, `github.pulls`
+  (`{ pulls: { repo: string, number: number }[] }`, at most 100), answers each pull request's
+  state as `api.github.com` gives it. It replaces `github.token` without `repo`.
+- Older agents keep `github.token` until a later switch turns it off for every machine.
+
+What a machine can still do then is read, not write, the account's repositories, through the
+server, which can log and limit it. It never holds a token that works anywhere else.
+
 ### Presence leases
 
 A phone alert is held back while a person can see the request in an app. An open socket
