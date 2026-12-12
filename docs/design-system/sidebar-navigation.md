@@ -63,6 +63,10 @@ Read/unread results are not tracked by the current client.
 - Notes opens upward into a menu of notes an agent sent, newest first, until each is opened or
   cleared. A count sits on the bell. A note that needs you shows "Needs you". Opening one goes
   to its session and drops it. Clear drops them all. An empty menu says "No notes".
+- On iOS the foot is one liquid glass capsule of three: Usage, Notes, and Settings, a native
+  menu of Triggers, Machines and Preferences. The offline-machine dot sits on Settings and the
+  menu names it. The phone adds a round glass new session button on the right. The iPad sidebar
+  has no collapsed rail.
 
 Sources: `web/src/components/SidebarControl.tsx`, `web/src/components/SidebarUsage.tsx`, `web/src/components/SidebarNotes.tsx`, `web/src/components/AppLayout.tsx`, `web/src/components/SidebarDisclosure.tsx`,
 `web/src/session/notes.ts` and `web/src/session/activity.ts`.

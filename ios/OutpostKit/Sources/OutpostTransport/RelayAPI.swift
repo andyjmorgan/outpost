@@ -138,6 +138,54 @@ public struct GitHubRepo: Codable, Equatable, Sendable, Identifiable {
 }
 
 /// A relay REST call answered with a status the caller must react to.
+/// One of the person's groups on Activity.
+public struct ActivityGroup: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public var name: String
+    public var revision: String
+    public var createdAt: String
+    public var updatedAt: String
+    /// Folded on every device; nil is the apps' default (folded while nothing in it is open).
+    public var folded: Bool?
+
+    public init(id: String, name: String, revision: String = "", createdAt: String = "", updatedAt: String = "", folded: Bool? = nil) {
+        self.id = id
+        self.name = name
+        self.revision = revision
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.folded = folded
+    }
+}
+
+public struct ActivityGroupMember: Codable, Equatable, Sendable {
+    public let groupId: String
+    public let hostId: String
+    public let sessionId: String
+
+    public init(groupId: String, hostId: String, sessionId: String) {
+        self.groupId = groupId
+        self.hostId = hostId
+        self.sessionId = sessionId
+    }
+}
+
+public struct ActivityGroups: Codable, Equatable, Sendable {
+    public var groups: [ActivityGroup]
+    public var members: [ActivityGroupMember]
+
+    public init(groups: [ActivityGroup], members: [ActivityGroupMember]) {
+        self.groups = groups
+        self.members = members
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        groups = try c.decodeIfPresent([ActivityGroup].self, forKey: .groups) ?? []
+        members = try c.decodeIfPresent([ActivityGroupMember].self, forKey: .members) ?? []
+    }
+}
+
 public struct RelayStatusError: Error, Equatable, Sendable {
     public let status: Int
     public let body: String
@@ -287,6 +335,50 @@ public actor RelayAPI {
     public func savePreferences(_ patch: [String: JSONValue]) async throws -> [String: JSONValue] {
         let data = try await request("PUT", "api/v1/preferences", body: try JSONEncoder().encode(patch))
         return try JSONDecoder().decode([String: JSONValue].self, from: data)
+    }
+
+    /// The account's groups on Activity, in its order, and every membership (section 10b).
+    public func groups() async throws -> ActivityGroups {
+        try JSONDecoder().decode(ActivityGroups.self, from: try await request("GET", "api/v1/groups", timeout: 6))
+    }
+
+    /// Makes a group; a repeat with the same `requestKey` returns the same one.
+    public func createGroup(name: String, requestKey: UUID) async throws -> ActivityGroup {
+        let body = try JSONEncoder().encode(["requestKey": requestKey.uuidString.lowercased(), "name": name])
+        return try JSONDecoder().decode(ActivityGroup.self, from: try await request("POST", "api/v1/groups", body: body))
+    }
+
+    public func renameGroup(_ group: ActivityGroup, to name: String) async throws -> ActivityGroup {
+        let body = try JSONEncoder().encode(["name": name, "revision": group.revision])
+        return try JSONDecoder().decode(ActivityGroup.self, from: try await request("PATCH", "api/v1/groups/" + Self.segment(group.id), body: body))
+    }
+
+    public func deleteGroup(_ group: ActivityGroup) async throws {
+        _ = try await request("DELETE", "api/v1/groups/" + Self.segment(group.id), body: try JSONEncoder().encode(["revision": group.revision]))
+    }
+
+    public func setGroupOrder(_ ids: [String]) async throws {
+        _ = try await request("PUT", "api/v1/groups/order", body: try JSONEncoder().encode(["order": ids]))
+    }
+
+    /// Folds or opens a group on every device; nil is back to the default.
+    public func setGroupFolded(_ id: String, folded: Bool?) async throws {
+        let payload = folded.map { #"{"folded":\#($0)}"# } ?? #"{"folded":null}"#
+        _ = try await request("PUT", "api/v1/groups/\(Self.segment(id))/folded", body: Data(payload.utf8))
+    }
+
+    /// Puts a session in a group, moving it out of any other, or with nil out of its group.
+    public func setGroupMember(hostId: String, sessionId: String, groupId: String?) async throws {
+        let path = "api/v1/groups/members/\(Self.segment(hostId))/\(Self.segment(sessionId))"
+        if let groupId {
+            _ = try await request("PUT", path, body: try JSONEncoder().encode(["groupId": groupId]))
+        } else {
+            _ = try await request("DELETE", path)
+        }
+    }
+
+    private static func segment(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s
     }
 
     /// The outlines of messages a machine could not show that this account has reported.

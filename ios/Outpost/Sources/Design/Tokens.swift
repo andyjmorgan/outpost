@@ -27,7 +27,6 @@ enum OPSize {
     static let bar: CGFloat = 44
     static let hitTarget: CGFloat = 44
     static let sidebar: CGFloat = 256
-    static let sidebarCollapsed: CGFloat = 64
     static let readable: CGFloat = 768
     static let form: CGFloat = 672
     static let panel: CGFloat = 576

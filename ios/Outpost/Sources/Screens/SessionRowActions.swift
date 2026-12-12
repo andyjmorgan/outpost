@@ -49,9 +49,35 @@ struct SessionRowCommands {
     func fork(_ newSessionId: String, _ title: String) async -> String? {
         do {
             _ = try await commands.fork(newSessionId: newSessionId, fromItemId: nil, title: title)
+            if app.groupsOn { await app.groups.joinSource(hostId: row.hostId, from: row.session.id, to: newSessionId) }
             return nil
         } catch {
             return (error as? RpcError)?.message ?? "The machine is not reachable right now."
+        }
+    }
+
+    /// Named agents are never put in groups.
+    var canGroup: Bool { app.groupsOn && app.groups.loaded && row.session.agent == nil }
+    var group: String? { app.groups.group(of: row) }
+
+    func move(to groupId: String?) {
+        let groups = app.groups, toasts = app.toasts, row = row
+        Task {
+            do { try await groups.setMember(row, groupId: groupId) } catch {
+                toasts.show(OPToast(id: "group-\(row.id)", kind: .error, title: error.localizedDescription))
+            }
+        }
+    }
+
+    func moveToNewGroup(_ name: String, key: UUID) {
+        let groups = app.groups, toasts = app.toasts, row = row
+        Task {
+            do {
+                let group = try await groups.create(name, requestKey: key)
+                try await groups.setMember(row, groupId: group.id)
+            } catch {
+                toasts.show(OPToast(id: "group-\(row.id)", kind: .error, title: error.localizedDescription))
+            }
         }
     }
 
@@ -87,6 +113,8 @@ private struct SessionRowMenu: ViewModifier {
     @State private var newTitle = ""
     @State private var reminding = false
     @State private var forking = false
+    @State private var naming: UUID?
+    @State private var groupName = ""
 
     func body(content: Content) -> some View {
         content
@@ -106,6 +134,7 @@ private struct SessionRowMenu: ViewModifier {
                     }
                 }
                 if commands.canRemind { remindMenu }
+                if commands.canGroup { groupMenu }
                 if commands.canManage {
                     Section {
                         if commands.canArchive, commands.archived {
@@ -135,6 +164,14 @@ private struct SessionRowMenu: ViewModifier {
                 }
                 .disabled(newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .alert("New group", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField("Name", text: $groupName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") {
+                    if let key = naming, let name = ActivitySections.name(groupName) { commands.moveToNewGroup(name, key: key) }
+                }
+                .disabled(ActivitySections.name(groupName) == nil)
+            }
             .sheet(isPresented: $reminding) {
                 ReminderSheet(title: commands.row.title, initial: pendingReminder) { commands.remind($0) }
             }
@@ -154,6 +191,26 @@ extension SessionRowMenu {
     private var pendingReminder: Date? {
         guard let reminder = commands.row.session.reminder, reminder.firedAt == nil else { return nil }
         return Schedules.instant(reminder.at)
+    }
+
+    /// Listed in the menu, as Remind me is, so it never runs off a phone's screen.
+    @ViewBuilder private var groupMenu: some View {
+        let current = commands.group
+        Section("Move to group") {
+            ForEach(commands.app.groups.byName) { group in
+                Button { commands.move(to: group.id) } label: {
+                    Label(group.name, systemImage: current == group.id ? "checkmark" : "square.stack")
+                }
+                .disabled(current == group.id)
+            }
+            if current != nil {
+                Button("No group", systemImage: "rectangle.stack.badge.minus") { commands.move(to: nil) }
+            }
+            Button("New group…", systemImage: "plus") {
+                groupName = ""
+                naming = UUID()
+            }
+        }
     }
 
     @ViewBuilder private var remindMenu: some View {

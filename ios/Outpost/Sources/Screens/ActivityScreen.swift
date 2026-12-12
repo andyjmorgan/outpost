@@ -7,38 +7,50 @@ struct ActivityScreen: View {
     let navigation: AppNavigation
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
-    @State private var foldedRaw = "complete"
+    @State private var visitFolded: [String: Bool] = [:]
     @State private var highlighted: String?
     @State private var listWidth: CGFloat = 0
     @State private var filter = ActivityFilter()
     @State private var filtering = false
+    @State private var naming: GroupNaming?
+    @State private var groupName = ""
+    @State private var deleting: ActivityGroup?
+    @State private var completing: ActivitySection?
+    @State private var dropTarget: String?
     @FocusState private var listFocused: Bool
 
-    enum Group: String, CaseIterable {
-        case active, idle, complete
+    struct GroupNaming: Identifiable {
+        var group: ActivityGroup?
+        let key = UUID()
+        var id: UUID { key }
+    }
 
-        var title: String {
-            switch self {
-            case .active: "Active"
-            case .idle: "Idle"
-            case .complete: "Complete"
+    private var groupsOn: Bool { app.groupsOn }
+    private var byGroups: Bool { groupsOn && app.preferences.activityByGroups }
+
+    /// Kept for the account with groups on; otherwise for this visit only.
+    private var folded: [String: Bool] { groupsOn ? app.preferences.activityFolded : visitFolded }
+
+    private func isOpen(_ s: ActivitySection) -> Bool { !ActivitySections.isFolded(s, folded: folded) }
+
+    private func toggle(_ s: ActivitySection) {
+        let fold = isOpen(s)
+        guard groupsOn else { visitFolded[s.id] = fold; return }
+        let toasts = app.toasts, groups = app.groups, preferences = app.preferences
+        var next = folded
+        if fold == s.foldedByDefault { next[s.id] = nil } else { next[s.id] = fold }
+        Task {
+            do {
+                if s.group != nil { try await groups.setFolded(s.id, folded: fold == s.foldedByDefault ? nil : fold) }
+                else { try await preferences.setActivity(folded: next) }
+            } catch {
+                toasts.show(OPToast(id: "activity-fold", kind: .error, title: error.localizedDescription))
             }
         }
-
-        static func of(_ session: Session) -> Group {
-            if session.archivedAt != nil { return .complete }
-            return ["running", "starting", "waiting"].contains(session.status) ? .active : .idle
-        }
     }
 
-    private var folded: Set<String> {
-        get { Set(foldedRaw.split(separator: ",").map(String.init)) }
-    }
-
-    private func toggle(_ group: Group) {
-        var set = folded
-        if set.contains(group.rawValue) { set.remove(group.rawValue) } else { set.insert(group.rawValue) }
-        foldedRaw = set.sorted().joined(separator: ",")
+    private func groupError(_ error: Error) {
+        app.toasts.show(OPToast(id: "groups", kind: .error, title: error.localizedDescription))
     }
 
     private var online: Int { app.activity.machines?.online ?? 0 }
@@ -74,6 +86,7 @@ struct ActivityScreen: View {
             if regular {
                 OPPageHeader(title: "Activity") {
                     HStack(spacing: 8) {
+                        if groupsOn { groupByMenu.menuStyle(.button).buttonStyle(OPButtonStyle(variant: .outline, size: .small)) }
                         Button { filtering = true } label: {
                             Label(filter.isEmpty ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease")
                         }
@@ -117,10 +130,7 @@ struct ActivityScreen: View {
             } else {
                 TimelineView(.periodic(from: .now, by: freshest)) { context in
                     VStack(alignment: .leading, spacing: regular ? 24 : 16) {
-                        ForEach(Group.allCases, id: \.self) { group in
-                            let rows = rows(in: group)
-                            if !rows.isEmpty { section(group, rows, now: context.date) }
-                        }
+                        ForEach(shownSections) { section($0, now: context.date) }
                     }
                 }
                 .focusable()
@@ -137,8 +147,10 @@ struct ActivityScreen: View {
             ActivityFilterSheet(rows: app.activity.rows, hosts: app.activity.hosts, applied: filter,
                                 isFlagged: app.marks.flagged) { filter = $0 }
         }
+        .modifier(GroupDialogs(screen: self))
         .toolbar {
             if !regular {
+                if groupsOn { ToolbarItem(placement: .primaryAction) { groupByMenu } }
                 ToolbarItem(placement: .primaryAction) { filterButton }
                 ToolbarItem(placement: .primaryAction) {
                     hintedNewSession(
@@ -152,6 +164,41 @@ struct ActivityScreen: View {
         }
     }
 
+    private var namingShown: Binding<Bool> { Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }) }
+    private var deletingShown: Binding<Bool> { Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }) }
+    private var completingShown: Binding<Bool> { Binding(get: { completing != nil }, set: { if !$0 { completing = nil } }) }
+
+    private var completeTitle: String {
+        guard let count = completing?.rows.count else { return "" }
+        return count == 1 ? "Complete 1 session?" : "Complete \(count) sessions?"
+    }
+
+    fileprivate func groupDialogs(_ content: some View) -> some View {
+        content
+            .alert(naming?.group == nil ? "New group" : "Rename group", isPresented: namingShown) {
+                TextField("Name", text: $groupName)
+                Button("Cancel", role: .cancel) {}
+                Button(naming?.group == nil ? "Create" : "Rename") { saveGroupName() }
+                    .disabled(ActivitySections.name(groupName) == nil)
+            }
+            .alert("Delete group?", isPresented: deletingShown, presenting: deleting) { group in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { deleteGroup(group) }
+            } message: { group in
+                Text("The sessions in \(group.name) stay where they are, in no group.")
+            }
+            .alert(completeTitle, isPresented: completingShown, presenting: completing) { section in
+                Button("Cancel", role: .cancel) {}
+                Button("Complete") { completeAll(section) }
+            } message: { section in
+                Text(completeNote(section))
+            }
+    }
+
+    private func deleteGroup(_ group: ActivityGroup) {
+        Task { do { try await app.groups.delete(group) } catch { groupError(error) } }
+    }
+
     /// Seconds tick while a row is under a minute old; minutes are enough after that.
     private var freshest: TimeInterval {
         let now = Date()
@@ -163,8 +210,7 @@ struct ActivityScreen: View {
     }
 
     private var visibleRows: [ActivityRow] {
-        Group.allCases.filter { !folded.contains($0.rawValue) }
-            .flatMap { rows(in: $0) }
+        shownSections.filter(isOpen).flatMap(\.rows)
     }
 
     private func move(_ step: Int) -> KeyPress.Result {
@@ -184,8 +230,15 @@ struct ActivityScreen: View {
     /// Named agents have their own page; Activity is for plain sessions only.
     private var sessions: [ActivityRow] { filter.apply(app.activity.rows, isFlagged: app.marks.flagged) }
 
-    private func rows(in group: Group) -> [ActivityRow] {
-        app.marks.ranked(sessions.filter { Group.of($0.session) == group })
+    private var sections: [ActivitySection] {
+        let rank = { (rows: [ActivityRow]) in app.marks.ranked(rows) }
+        guard byGroups, app.groups.loaded else { return ActivitySections.byStatus(sessions, rank: rank) }
+        return ActivitySections.byGroups(sessions, groups: app.groups.groups, members: app.groups.members, rank: rank)
+    }
+
+    /// A group with nothing open stays, unless a filter is narrowing the list.
+    private var shownSections: [ActivitySection] {
+        sections.filter { !$0.rows.isEmpty || ($0.group != nil && filter.isEmpty) }
     }
 
     private var filterButton: some View {
@@ -207,36 +260,15 @@ struct ActivityScreen: View {
         .accessibilityValue(filter.isEmpty ? "" : "\(filter.count) on")
     }
 
-    private func section(_ group: Group, _ rows: [ActivityRow], now: Date) -> some View {
-        let open = !folded.contains(group.rawValue)
-        return VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { toggle(group) }
-            } label: {
-                HStack(spacing: 6) {
-                    OPIcon.chevronRight.view(size: 12).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(group.title).opFont(.footnoteMedium)
-                    Text("\(rows.count)").opFont(.monoSmall).foregroundStyle(c.faintForeground)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(c.mutedForeground)
-                .padding(.horizontal, 4)
-                .frame(minHeight: OPSize.hitTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(group.title), \(rows.count) sessions")
-            .accessibilityValue(open ? "expanded" : "collapsed")
-            .accessibilityAddTraits(.isHeader)
-            if open {
+    @ViewBuilder private func section(_ section: ActivitySection, now: Date) -> some View {
+        let open = isOpen(section)
+        VStack(alignment: .leading, spacing: 0) {
+            if !section.bare { heading(section, open: open) }
+            if open || section.bare {
                 VStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
-                        ActivityRowView(app: app, row: row, now: now,
-                                        selected: highlighted == row.id && (regular || listFocused), wide: listWidth >= 700) {
-                            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
-                        }
-                        .id(row.id)
+                        rowView(row, now: now)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
@@ -244,6 +276,195 @@ struct ActivityScreen: View {
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: section.bare && byGroups ? OPSize.hitTarget : 0, alignment: .topLeading)
+        .background(dropTarget == section.id ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.md))
+        .dropDestination(for: String.self) { items, _ in drop(items, on: section) } isTargeted: { over in
+            if over { dropTarget = section.id } else if dropTarget == section.id { dropTarget = nil }
+        }
+    }
+
+    @ViewBuilder private func rowView(_ row: ActivityRow, now: Date) -> some View {
+        let view = ActivityRowView(app: app, row: row, now: now,
+                                   selected: highlighted == row.id && (regular || listFocused), wide: listWidth >= 700) {
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
+        }
+        .id(row.id)
+        if byGroups, app.groups.loaded, row.session.archivedAt == nil {
+            view.draggable("row:" + row.id) { dragPreview(row.title) }
+        } else {
+            view
+        }
+    }
+
+    private func dragPreview(_ title: String) -> some View {
+        Text(title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(c.card, in: RoundedRectangle(cornerRadius: OPRadius.md))
+    }
+
+    @ViewBuilder private func heading(_ section: ActivitySection, open: Bool) -> some View {
+        let button = headingButton(section, open: open)
+        if let group = section.group {
+            button
+                .contextMenu {
+                    Button("Rename…", systemImage: "pencil") {
+                        groupName = group.name
+                        naming = GroupNaming(group: group)
+                    }
+                    if !section.rows.isEmpty {
+                        Button("Complete all…", systemImage: "checkmark.circle") { completing = section }
+                    }
+                    Section {
+                        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = group }
+                    }
+                }
+                .draggable("group:" + group.id) { dragPreview(group.name) }
+        } else {
+            button
+        }
+    }
+
+    private func headingButton(_ section: ActivitySection, open: Bool) -> some View {
+        let rollup = section.group.map { _ in ActivitySections.rollup(section.rows) }
+        let aside = rollup.map { r in
+            section.rows.isEmpty ? "No open sessions" : r.openPRs > 0 ? "\(r.openPRs) open PR\(r.openPRs == 1 ? "" : "s")" : ""
+        } ?? ""
+        let waiting = rollup?.waiting ?? 0
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { toggle(section) }
+        } label: {
+            HStack(spacing: 6) {
+                OPIcon.chevronRight.view(size: 12).rotationEffect(.degrees(open ? 90 : 0))
+                Text(section.label).opFont(.footnoteMedium).lineLimit(1)
+                Text("\(section.rows.count)").opFont(.monoSmall).foregroundStyle(c.faintForeground)
+                if !open, waiting > 0 {
+                    HStack(spacing: 4) {
+                        Circle().fill(c.warning).frame(width: 6, height: 6)
+                        Text("\(waiting)").opFont(.caption2).monospacedDigit()
+                    }
+                    .foregroundStyle(c.warning)
+                }
+                Spacer(minLength: 0)
+                if !aside.isEmpty { Text(aside).opFont(.caption).foregroundStyle(c.faintForeground) }
+            }
+            .foregroundStyle(c.mutedForeground)
+            .padding(.horizontal, 4)
+            .frame(minHeight: OPSize.hitTarget)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(section.label), \(section.rows.count) sessions")
+        .accessibilityValue([open ? "expanded" : "collapsed", waiting > 0 ? "\(waiting) waiting" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var groupByMenu: some View {
+        Menu {
+            Picker("Group", selection: Binding(get: { byGroups }, set: { on in
+                let preferences = app.preferences, groups = app.groups
+                Task {
+                    do {
+                        try await preferences.setActivity(byGroups: on)
+                        if on, !groups.loaded { await groups.reload() }
+                    } catch { groupError(error) }
+                }
+            })) {
+                Text("Status").tag(false)
+                Text("Groups").tag(true)
+            }
+            if byGroups {
+                Section {
+                    Button("New group…", systemImage: "plus") {
+                        groupName = ""
+                        naming = GroupNaming()
+                    }
+                }
+            }
+        } label: {
+            if regular {
+                Label(byGroups ? "Groups" : "Status", systemImage: "square.stack")
+            } else {
+                Image(systemName: "square.stack").font(.system(size: 15, weight: .medium)).foregroundStyle(c.foreground)
+            }
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Group")
+        .accessibilityValue(byGroups ? "Groups" : "Status")
+    }
+
+    /// A row dropped on a group joins it, or on the ungrouped list leaves its group. A group dropped on another takes its place.
+    private func drop(_ items: [String], on section: ActivitySection) -> Bool {
+        guard byGroups, let item = items.first else { return false }
+        if item.hasPrefix("row:") {
+            let id = String(item.dropFirst(4))
+            guard let row = app.activity.rows.first(where: { $0.id == id }), section.id != "complete" else { return false }
+            let to = section.group?.id
+            guard app.groups.group(of: row) != to else { return false }
+            Task { do { try await app.groups.setMember(row, groupId: to) } catch { groupError(error) } }
+            return true
+        }
+        if item.hasPrefix("group:"), let target = section.group {
+            let id = String(item.dropFirst(6))
+            var ids = app.groups.groups.map(\.id)
+            guard id != target.id, let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target.id) else { return false }
+            ids.remove(at: from)
+            ids.insert(id, at: to)
+            Task { do { try await app.groups.setOrder(ids) } catch { groupError(error) } }
+            return true
+        }
+        return false
+    }
+
+    private func saveGroupName() {
+        guard let naming, let name = ActivitySections.name(groupName) else { return }
+        Task {
+            do {
+                if let group = naming.group { try await app.groups.rename(group, to: name) }
+                else { try await app.groups.create(name, requestKey: naming.key) }
+            } catch { groupError(error) }
+        }
+    }
+
+    private func completeNote(_ section: ActivitySection) -> String {
+        let waiting = section.rows.filter(\.session.needsYou)
+        let working = section.rows.filter { !$0.session.needsYou && ["running", "starting"].contains($0.session.status) }
+        var parts = ["Everything open in \(section.label)."]
+        if waiting.count == 1 { parts.append("\(waiting[0].title) is waiting on you and will stop.") }
+        if waiting.count > 1 { parts.append("\(waiting.count) are waiting on you and will stop.") }
+        if working.count == 1 { parts.append("One is working and will stop.") }
+        if working.count > 1 { parts.append("\(working.count) are working and will stop.") }
+        parts.append("Each can be reopened.")
+        return parts.joined(separator: " ")
+    }
+
+    private func completeAll(_ section: ActivitySection) {
+        let manager = app.transport.manager, toasts = app.toasts
+        let rows = section.rows
+        Task {
+            var failed = 0
+            await withTaskGroup(of: Bool.self) { group in
+                for row in rows {
+                    group.addTask {
+                        let commands = SessionCommands(sessionId: row.session.id) { try await manager.connect(row.hostId) }
+                        return (try? await commands.archive(true)) != nil
+                    }
+                }
+                for await ok in group where !ok { failed += 1 }
+            }
+            if failed > 0 {
+                toasts.show(OPToast(id: "complete-all", kind: .error,
+                                    title: "\(failed) of \(rows.count) could not be completed. Try again when their machines are online."))
+            }
+        }
+    }
+}
+
+/// The group dialogs on Activity, apart so the page's body still type-checks quickly.
+private struct GroupDialogs: ViewModifier {
+    let screen: ActivityScreen
+
+    func body(content: Content) -> some View {
+        screen.groupDialogs(content)
     }
 }
 

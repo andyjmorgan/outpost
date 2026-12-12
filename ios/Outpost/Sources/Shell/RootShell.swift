@@ -11,7 +11,6 @@ struct RootShell: View {
     // Scene storage outlives sign-out, so a screen saved by another account isn't restored.
     @SceneStorage("outpost.navigation.account") private var savedNavigationAccount = ""
     @State private var restoredNavigation = false
-    @SceneStorage("outpost.sidebarVisible") private var sidebarVisible = true
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var notifications: NotificationTapDelegate
 
@@ -21,7 +20,7 @@ struct RootShell: View {
             let regular = geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing >= 768
             Group {
                 if regular {
-                    SplitShell(app: app, navigation: navigation, sidebarVisible: $sidebarVisible)
+                    SplitShell(app: app, navigation: navigation)
                 } else {
                     PhoneShell(app: app, navigation: navigation)
                 }
@@ -174,15 +173,12 @@ struct PhoneShell: View {
 struct SplitShell: View {
     let app: AppModel
     @Bindable var navigation: AppNavigation
-    @Binding var sidebarVisible: Bool
     @Environment(\.op) private var c
 
     var body: some View {
         HStack(spacing: 0) {
-            NavigationContent(app: app, navigation: navigation, inDrawer: false, rail: !sidebarVisible) {
-                withAnimation(OPMotion.sidebar) { sidebarVisible.toggle() }
-            }
-            .frame(width: sidebarVisible ? OPSize.sidebar : OPSize.sidebarCollapsed)
+            NavigationContent(app: app, navigation: navigation, inDrawer: false)
+            .frame(width: OPSize.sidebar)
             .ignoresSafeArea(.keyboard)
             .background(c.sidebar.ignoresSafeArea())
             .overlay(alignment: .trailing) { Rectangle().fill(c.border).frame(width: 1).ignoresSafeArea() }
