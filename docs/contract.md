@@ -1591,6 +1591,10 @@ Member { groupId: string, hostId: string, sessionId: string }
   The order and the folds are layout: they change no `revision` and are not on the machine wire
   (`ActivityGroup` has neither), though `groups.list` answers in the same order.
 - **A fork** made in the apps joins the group of the session it was forked from.
+- **A session started from a session** joins its group: outpost-local's `session_start` looks up
+  the calling session's membership and, after the start, puts the new session in the same group.
+  `group` names another group, or `none`. Through the hosted service nothing is joined unless
+  `group` names one. A failed join leaves the session started and says so.
 - **Nothing cleans memberships up** while their machine is enrolled. A membership whose session
   was deleted (by hand or by tidy-up) names a session no machine lists any more, so it is never
   drawn. Removing a machine deletes its memberships; deleting the account deletes everything.

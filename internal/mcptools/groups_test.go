@@ -3,6 +3,7 @@ package mcptools
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,10 @@ func (b *groupsStub) GroupMember(_ context.Context, _ Caller, host, session, gro
 type groupsConn struct{ b *groupsStub }
 
 func (c groupsConn) Call(_ context.Context, method string, params any, result any) error {
+	if method == wire.MethodCommand {
+		c.b.calls = append(c.b.calls, "start")
+		return nil
+	}
 	if method != wire.MethodSessionRecent {
 		return errUnsupported
 	}
@@ -272,5 +277,62 @@ func TestGroupRenameUsesTheCurrentRevision(t *testing.T) {
 	}
 	if _, _, err := s.groupRename(ctx, req, GroupRenameInput{ID: "grp_nope", Name: "x"}); err == nil || !strings.Contains(err.Error(), "no such group") {
 		t.Fatalf("unknown: %v", err)
+	}
+}
+
+// A session started from another session joins its group; group names one, or none.
+func TestSessionStartJoinsAGroup(t *testing.T) {
+	ctx, req := context.Background(), &mcp.CallToolRequest{}
+	start := func(s *Tools, b *groupsStub, group string) (SessionRead, error) {
+		b.calls = nil
+		_, out, err := s.sessionStart(ctx, req, SessionStartInput{Machine: "box", Agent: "claude", Folder: "/work", Prompt: "go", Group: group})
+		return out, err
+	}
+	joined := func(b *groupsStub) string {
+		for _, c := range b.calls {
+			if strings.HasPrefix(c, "member m1 ses_mcp-") {
+				return c[strings.LastIndex(c, " ")+1:]
+			}
+		}
+		return ""
+	}
+
+	b := newGroupsStub()
+	s := New(b, "", "", "")
+	s.LocalTarget = func() (string, string, bool) { return "m1", "ses_1", true }
+	if _, err := start(s, b, ""); err != nil || joined(b) != "grp_1" {
+		t.Fatalf("from a grouped session: %v %v", err, b.calls)
+	}
+	if _, err := start(s, b, "none"); err != nil || joined(b) != "" || slices.Contains(b.calls, "list") {
+		t.Fatalf("none: %v %v", err, b.calls)
+	}
+	if _, err := start(New(b, "", "", ""), b, "grp_1"); err != nil || joined(b) != "grp_1" {
+		t.Fatalf("named: %v %v", err, b.calls)
+	}
+	// A named group that does not exist stops the start before anything runs.
+	if _, err := start(s, b, "grp_missing"); err == nil || slices.Contains(b.calls, "start") {
+		t.Fatalf("missing group: %v %v", err, b.calls)
+	}
+	// The member call failing still starts the session, and says so.
+	if out, err := start(s, b, "grp_2"); err != nil || !slices.Contains(b.calls, "start") || !strings.Contains(out.Error, "session_group") {
+		t.Fatalf("member refused: %v %+v %v", err, out, b.calls)
+	}
+
+	// From a session in no group, or the hosted service (no caller), no group.
+	s.LocalTarget = func() (string, string, bool) { return "m1", "ses_loose", true }
+	if _, err := start(s, b, ""); err != nil || joined(b) != "" {
+		t.Fatalf("ungrouped caller: %v %v", err, b.calls)
+	}
+	hosted := New(b, "", "", "")
+	if _, err := start(hosted, b, ""); err != nil || joined(b) != "" || slices.Contains(b.calls, "list") {
+		t.Fatalf("hosted: %v %v", err, b.calls)
+	}
+	// Groups off: a start from a session goes on without one; naming a group says they are off.
+	b.off = true
+	if _, err := start(s, b, ""); err != nil || !slices.Contains(b.calls, "start") {
+		t.Fatalf("off, from a session: %v %v", err, b.calls)
+	}
+	if _, err := start(hosted, b, "grp_1"); !errors.Is(err, ErrGroupsOff) {
+		t.Fatalf("off, named: %v", err)
 	}
 }
