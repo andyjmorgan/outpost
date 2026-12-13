@@ -48,6 +48,10 @@ struct PreferencesScreen: View {
                         OPSettingsRow(label: "Agents gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }
                     .buttonStyle(OPRowButtonStyle())
+                    NavigationLink { ActivityCardsGallery() } label: {
+                        OPSettingsRow(label: "Activity cards") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
+                    }
+                    .buttonStyle(OPRowButtonStyle())
                     NavigationLink { UsageGallery() } label: {
                         OPSettingsRow(label: "Usage gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
                     }

@@ -29,6 +29,7 @@ struct SessionDisplayStateTests {
         #expect(SessionDisplayState(make("failed", ["lastError": .object(["class": "usage_limit", "message": "m"])])).label == "Usage limit")
         #expect(SessionDisplayState(make("rebooting")) == .init(label: "rebooting", tone: .muted, live: false))
         #expect(SessionDisplayState(make("running", ["archivedAt": "x"])) == .init(label: "Complete", tone: .muted, live: false))
+        #expect(!SessionDisplayState(make("running"), stale: true).live)
     }
 
     @Test func waitingSaysWhatKind() {
