@@ -97,6 +97,14 @@ At the bottom, **Usage** opens subscription limits and **Notes** opens recent ag
 
 When starting a session, search the repository and branch pickers instead of scrolling a long list. The app remembers whether you last used a folder or GitHub on each machine.
 
+When you reopen a conversation, a supporting build returns to the message you were reading. A **Last seen** line marks where new content begins. Scroll to the bottom or select the down arrow to follow new replies. Progress stays on this device.
+
+### Start from a remembered workspace on iOS
+
+With **Preferences → Labs → New session layout** on, a supporting build gives the prompt more room. The machine, group and **Folder** or **GitHub** choice stay at the top. The coding tool and model sit under the prompt, and **Permissions** and **Start** sit at the bottom.
+
+After a successful start, the app remembers the machine and, for each machine, the folder or repository, source branch, worktree choice and group. Next time, the location and branches appear in a summary; tap it to edit them. The prompt, permissions and branch name are never remembered, and the branch name is always new. If your last machine is offline or a saved branch is gone, the settings stay open until you choose again.
+
 Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
 
 ## Organize work on iOS
@@ -122,6 +130,8 @@ Press and hold a row, then drag it onto a group to move it. Drop it on the ungro
 Group order and folds follow your account, as does the **Status** or **Groups** choice. The sidebar shares the group order and folds but leaves out empty groups and completed sessions. Its phone drawer still shows up to 10 session rows across the open sections.
 
 Press and hold a group heading for **Rename…**, **Complete all…** or **Delete…**. Completing a group acts on its open sessions shown under the current filters. Check the confirmation count and any warning about stopping work; sessions can be reopened. Deleting a group keeps its sessions.
+
+On iPad, the **Rows** and **Cards** control beside **Group** shows sessions as cards. The choice follows your account. Press and hold a card for the same actions as a row. The phone always shows rows.
 
 A fork joins the original session’s group while Groups is enabled. If it starts but does not join, use **Move to group** on its row. See [forks and shared working folders](/docs/session-canvas/#fork-from-a-reply) before starting parallel work.
 

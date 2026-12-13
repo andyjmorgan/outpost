@@ -28,3 +28,5 @@ The New session layout in Labs can use up to 800px on desktop. Below 768px it fi
 Keep the machine, group and Folder/GitHub choice visible when available. Start with the workspace open for a first session. For a remembered workspace, show the location and branches in a summary that opens for editing. Give the space back to the prompt when it receives focus. Keep invalid choices open until resolved.
 
 Use the shared settings rows, segmented control, switches, input focus and primary action in both themes. Keep the agent, model, subscription, usage and attachment control with the prompt.
+
+On iOS (`ios/Outpost/Sources/NewSession/NewSessionSheet.swift`) the sheet keeps Cancel in its bar and the optional name as its first row. The folded workspace is one row of the location in mono over the branches in `muted-foreground`, with a chevron. The agent, subscription and model rows sit under the prompt. A footer bar above a hairline holds the Permissions menu and an outlined Start.
