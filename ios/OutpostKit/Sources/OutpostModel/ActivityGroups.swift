@@ -213,6 +213,16 @@ public final class GroupsStore {
         }
     }
 
+    /// Puts a session that was just started into a group.
+    public func assign(hostId: String, sessionId: String, groupId: String) async throws {
+        let key = "\(hostId)/\(sessionId)"
+        members[key] = groupId
+        do { try await guarded { try await self.backend.member(hostId, sessionId, groupId) } } catch {
+            members[key] = nil
+            throw error
+        }
+    }
+
     /// Puts a fork in the group of the session it was made from, if that one is in a group.
     public func joinSource(hostId: String, from: String, to: String) async {
         if !loaded { await reload() }

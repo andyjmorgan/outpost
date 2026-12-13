@@ -27,8 +27,15 @@ struct NewSessionSheet: View {
                         if model.machines?.isEmpty == true {
                             callout("You have no machines yet. Add one from Machines.", danger: false)
                         }
-                        rows.disabled(model.locked)
-                        promptBlock.disabled(model.locked).padding(.top, 16)
+                        if model.promptFirst {
+                            if let problem = model.workspaceProblem { callout(problem, danger: true) }
+                            workspaceRows.disabled(model.locked)
+                            promptBlock.disabled(model.locked).padding(.top, 16)
+                            promptRows.disabled(model.locked)
+                        } else {
+                            rows.disabled(model.locked)
+                            promptBlock.disabled(model.locked).padding(.top, 16)
+                        }
                         if let error = model.linkError { callout(error, danger: true).padding(.top, 12) }
                         if let error = model.startError {
                             callout(error, danger: true).padding(.top, 12).id("startError")
@@ -47,19 +54,25 @@ struct NewSessionSheet: View {
                 .onChange(of: model.startError) { _, error in
                     if error != nil { withAnimation { proxy.scrollTo("startError") } }
                 }
-                .onChange(of: promptFocused) { _, focused in if focused { reveal(proxy) } }
+                .onChange(of: promptFocused) { _, focused in
+                    if focused {
+                        withAnimation(.easeInOut(duration: 0.2)) { model.promptFocused() }
+                        reveal(proxy)
+                    }
+                }
                 .onChange(of: model.fromGitHub) { if promptFocused { reveal(proxy) } }
             }
             .background(c.background)
             .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            .safeAreaInset(edge: .bottom) { if model.promptFirst { footer } }
             .navigationDestination(for: String.self) { page in
                 if page == "branches" {
                     BranchPicker(options: (model.githubBranches ?? []).map { ($0, $0) }, chosen: model.githubBase,
-                                 pinnedNote: "Default") { model.githubBase = $0; path.removeLast() }
+                                 pinnedNote: "Default") { model.githubBase = $0; model.resolve(); path.removeLast() }
                 } else if page == "local-branches" {
-                    BranchPicker(options: model.sources, chosen: model.source) { model.source = $0; path.removeLast() }
+                    BranchPicker(options: model.sources, chosen: model.source) { model.source = $0; model.resolve(); path.removeLast() }
                 } else if page == "github" {
                     GitHubRepoPicker(model: model) { repo in
                         model.choose(repo: repo)
@@ -101,7 +114,11 @@ struct NewSessionSheet: View {
                 .accessibilityLabel("Cancel")
                 .keyboardShortcut(.cancelAction)
         }
-        ToolbarItem(placement: .confirmationAction) {
+        if !model.promptFirst { ToolbarItem(placement: .confirmationAction) { createButton } }
+    }
+
+    @ViewBuilder private var createButton: some View {
+        Group {
             if model.busy {
                 ProgressView().controlSize(.small)
             } else {
@@ -111,6 +128,131 @@ struct NewSessionSheet: View {
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }
+    }
+
+    // MARK: Prompt first
+
+    /// Where the session runs, kept in view at the top; the folder or repository folds to a summary once remembered.
+    private var workspaceRows: some View {
+        VStack(spacing: 0) {
+            nameRow
+            hairline
+            machineRow
+            hairline
+            if model.groupsOffered {
+                groupRow
+                hairline
+            }
+            if model.githubOffered {
+                originRow
+                hairline
+            }
+            if model.workspaceOpen {
+                if model.fromGitHub {
+                    githubRows
+                } else {
+                    folderRow
+                    if model.repoRoot != nil {
+                        hairline
+                        worktreeRows
+                    }
+                }
+            } else {
+                summaryRow
+            }
+            hairline
+        }
+    }
+
+    private var summaryRow: some View {
+        let summary = model.workspaceSummary
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { model.workspaceOpen = true }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.place).opFont(.monoSmall).foregroundStyle(c.foreground).lineLimit(1).truncationMode(.head)
+                    if !summary.branches.isEmpty {
+                        Text(summary.branches).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 8)
+                OPIcon.chevronDown.view(size: 11).foregroundStyle(c.faintForeground)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Workspace")
+        .accessibilityValue([summary.place, summary.branches].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityHint("Shows the workspace settings")
+    }
+
+    private var groupRow: some View {
+        line("Group") {
+            Menu {
+                Picker("Group", selection: $model.groupId) {
+                    Text("No group").tag(String?.none)
+                    ForEach(model.groups) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                menuValue(model.groups.first { $0.id == model.groupId }?.name ?? "No group")
+            }
+            .accessibilityLabel("Group")
+        }
+    }
+
+    /// What goes with the prompt: who answers it and with which model.
+    private var promptRows: some View {
+        VStack(spacing: 0) {
+            agentRow
+            if let h = model.harness, !model.profiles(h).isEmpty {
+                hairline
+                line("Subscription") {
+                    Menu {
+                        Button("Default sign-in") { model.pick(h) }
+                        ForEach(model.profiles(h), id: \.self) { name in
+                            Button(name) { model.pick(h, profile: name) }
+                        }
+                    } label: { menuValue(model.profile ?? "Default sign-in") }
+                }
+            }
+            hairline
+            modelRow
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Menu {
+                Picker("Permissions", selection: $model.mode) {
+                    if model.mode.isEmpty { Text("Choose permissions").tag("") }
+                    ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
+                        Text($0.label).tag($0.id)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                menuValue(permission?.label ?? "Choose permissions", tint: permission == .fullAccess ? c.danger : nil)
+            }
+            .disabled(model.harness == nil || model.locked)
+            .accessibilityLabel("Permissions")
+            Spacer(minLength: 0)
+            if model.busy {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Start") { create() }
+                    .opStyle(.accentOutline, size: .small)
+                    .disabled(!model.canCreate)
+                    .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(c.background)
+        .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
     }
 
     private func reveal(_ proxy: ScrollViewProxy) {
@@ -518,7 +660,7 @@ struct NewSessionSheet: View {
                                 for (data, type) in images { Task { await model.attach(data, type: type) } }
                             } : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .frame(minHeight: 140)
+                    .frame(minHeight: model.promptFirst ? 240 : 140)
                 HStack(spacing: 4) {
                     Menu {
                         ForEach(ImageSource.available) { s in
@@ -549,7 +691,7 @@ struct NewSessionSheet: View {
                 .padding(.horizontal, -4)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(minHeight: 200, alignment: .top)
+            .frame(minHeight: model.promptFirst ? 300 : 200, alignment: .top)
             .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
             .opBorder(promptFocused ? c.accent : c.border, radius: OPRadius.md)
             .padding(.bottom, 8)
