@@ -101,9 +101,9 @@ When you reopen a conversation, a supporting build returns to the message you we
 
 ### Start from a remembered workspace on iOS
 
-With **Preferences → Labs → New session layout** on, a supporting build gives the prompt more room. The machine, group and **Folder** or **GitHub** choice stay at the top. The coding tool and model sit under the prompt, and **Permissions** and **Start** sit at the bottom.
+With **Preferences → Labs → New session layout** on, a supporting build shows New session as a native iOS form. The name, machine and group come first, then **Folder** or **GitHub** and where to work. The coding tool, with its remaining usage, the model and **Permissions** sit together above the prompt. Select the check mark to start.
 
-After a successful start, the app remembers the machine and, for each machine, the folder or repository, source branch, worktree choice and group. Next time, the location and branches appear in a summary; tap it to edit them. The prompt, permissions and branch name are never remembered, and the branch name is always new. If your last machine is offline or a saved branch is gone, the settings stay open until you choose again.
+After a successful start, the app remembers the machine and, for each machine, the folder or repository, source branch, worktree choice and group, and fills them in next time. The prompt, permissions and branch name are never remembered, and the branch name is always new. If your last machine is offline or a saved branch is gone, the settings stay open until you choose again.
 
 Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
 

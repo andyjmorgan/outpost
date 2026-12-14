@@ -112,7 +112,7 @@ One note per component is in [components/](components/). Each names its source f
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
 - On iOS, Activity cards from 768pt up have no ⋯ button: their actions are the long-press menu: [ListCard](components/ListCard.md#cards-on-activity) (2026-12-13).
-- On iOS, the New session layout folds the workspace to a two-line summary row and puts Permissions and an outlined Start in a footer bar: [Dialog](components/Dialog.md#new-session) (2026-12-13).
+- On iOS, editing surfaces (New session, the agent editor, Preferences) are native forms of system controls, and the workspace collapses to a drill-in row rather than an Expand toggle: [Dialog](components/Dialog.md#new-session) (2026-12-14).
 - On iOS the sidebar foot is one glass capsule of Usage, Notes and a Settings menu holding Triggers, Machines and Preferences, and the iPad sidebar has no rail: [Sidebar navigation](sidebar-navigation.md#footer) (2026-12-12).
 - Arrange on Activity on a phone: an inverted toggle in the header that shows grips on rows and group headings, which drag on first touch: [ListCard](components/ListCard.md#arranging-on-a-phone) (2026-12-12).
 - The optional New session layout gives the prompt an 800px dialog on desktop and the full visible window on phones, with a collapsible workspace. See [Dialog](components/Dialog.md#new-session) (2026-12-12).
