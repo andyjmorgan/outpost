@@ -642,9 +642,6 @@ final class NewSessionModel {
 
     var locked: Bool { busy || unanswered != nil }
 
-    /// The settings can't fold while something in them needs fixing.
-    var workspaceRequired: Bool { workspaceProblem != nil || !placeReady }
-
     private var placeReady: Bool {
         fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
