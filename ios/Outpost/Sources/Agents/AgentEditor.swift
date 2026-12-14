@@ -16,38 +16,34 @@ struct AgentEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            Form {
                 if model.tabbed {
-                    OPSegmented(selection: $model.tab, options: AgentEditorModel.Tab.allCases) { Text($0.rawValue) }
-                        .frame(maxWidth: 280)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .accessibilityLabel("Agent settings")
-                    AgentHairline()
-                }
-                GeometryReader { viewport in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if model.tab == .profile, model.hasProfile {
-                            AgentProfileFields(model: model, expanded: $expanded, nameFocused: $nameFocused)
-                        } else if let state = model.schedule {
-                            ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
-                                           removedWakes: model.removedWakes) {
-                                model.removedWakes.append($0)
-                            }
+                    Section {
+                        Picker("Agent settings", selection: $model.tab) {
+                            ForEach(AgentEditorModel.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
-                        if let error = model.error {
-                            Text(error).opFont(.footnote).foregroundStyle(c.danger).padding(.top, 12)
-                                .accessibilityAddTraits(.updatesFrequently)
-                        }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                     }
-                    .padding(16)
-                    .frame(minHeight: viewport.size.height, alignment: .top)
-                    .disabled(model.busy)
                 }
-                .scrollDismissesKeyboard(.interactively)
+                if model.tab == .profile, model.hasProfile {
+                    AgentProfileFields(model: model, expanded: $expanded, nameFocused: $nameFocused)
+                } else if let state = model.schedule {
+                    ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
+                                   removedWakes: model.removedWakes) {
+                        model.removedWakes.append($0)
+                    }
+                }
+                if let error = model.error {
+                    Section {
+                        Text(error).foregroundStyle(c.danger)
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
                 }
             }
-            .background(c.background)
+            .disabled(model.busy)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -138,200 +134,105 @@ struct AgentEditorSheet: View {
     }
 }
 
-struct AgentHairline: View {
-    @Environment(\.op) private var c
-    var body: some View { Rectangle().fill(c.border).frame(height: 1) }
-}
-
-/// A hairline row: muted label on the left, the control on the right, an optional caption under it.
-struct AgentLine<Value: View>: View {
-    let label: String
-    var hint: String?
-    var hintDanger = false
-    @ViewBuilder var value: Value
-    @Environment(\.op) private var c
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                Text(label).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1).layoutPriority(1)
-                Spacer(minLength: 8)
-                value
-            }
-            .frame(minHeight: 36)
-            if let hint {
-                Text(hint).opFont(.caption).foregroundStyle(hintDanger ? c.danger : c.faintForeground)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .multilineTextAlignment(.trailing)
-                    .padding(.bottom, 6)
-            }
-        }
-    }
-}
-
-/// A menu's current value with the up-down chevron.
-struct AgentMenuValue: View {
-    let text: String
-    var tint: Color?
-    @Environment(\.op) private var c
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(text).opFont(.footnoteMedium).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
-        }
-        .foregroundStyle(tint ?? c.foreground)
-        .contentShape(Rectangle().inset(by: -8))
-    }
-}
-
 struct AgentProfileFields: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var model: AgentEditorModel
     @Binding var expanded: Bool
     var nameFocused: FocusState<Bool>.Binding
     @Environment(\.op) private var c
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            AgentLine(label: "Name") { field("Navi", text: $model.draft.name).focused(nameFocused).textInputAutocapitalization(.words) }
-            AgentHairline()
-            AgentLine(label: "Job") { field("Release coordinator", text: $model.draft.job) }
-            AgentHairline()
+        Section {
+            LabeledContent("Name") {
+                TextField("Name", text: $model.draft.name, prompt: Text("Navi"))
+                    .focused(nameFocused).textInputAutocapitalization(.words)
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("Job") {
+                TextField("Job", text: $model.draft.job, prompt: Text("Release coordinator"))
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        Section {
             machineRow
-            AgentHairline()
             harnessRow
-            AgentHairline()
             modelRow
-            if !model.creating, !model.efforts.isEmpty {
-                AgentHairline()
-                effortRow
+            if !model.creating, !model.efforts.isEmpty { effortRow }
+            Picker("Permissions", selection: Binding(get: { model.permissionChosen ? model.permission : nil },
+                                                     set: { if let p = $0 { model.setPermission(p) } })) {
+                if !model.permissionChosen { Text("Choose").tag(PermissionMode?.none) }
+                ForEach(model.permissions, id: \.self) { Text($0.label).tag(Optional($0)) }
             }
-            AgentHairline()
-            AgentLine(label: "Permissions") {
-                Menu {
-                    Picker("Permissions", selection: Binding(get: { model.permission }, set: { model.setPermission($0) })) {
-                        ForEach(model.permissions, id: \.self) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    if model.permissionChosen {
-                        AgentMenuValue(text: model.permission.label, tint: model.permission == .fullAccess ? c.danger : nil)
-                    } else {
-                        AgentMenuValue(text: "Choose")
-                    }
-                }
-                .accessibilityLabel("Permissions")
-            }
-            AgentHairline()
-            AgentLine(label: "Icon URL", hint: model.draft.iconUrlValid ? nil : "Enter a URL", hintDanger: true) {
-                HStack(spacing: 8) {
-                    field("Optional", text: $model.draft.iconUrl)
+            .tint(model.permissionChosen && model.permission == .fullAccess ? c.danger : nil)
+        }
+        Section {
+            LabeledContent("Icon URL") {
+                HStack(spacing: 10) {
+                    TextField("Icon URL", text: $model.draft.iconUrl, prompt: Text("Optional"))
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 16, iconColor: model.draft.iconColor)
+                        .multilineTextAlignment(.trailing)
+                    OPAgentIcon(name: model.draft.name, url: URL(string: model.draft.iconUrl.trimmingCharacters(in: .whitespaces)), side: 20, iconColor: model.draft.iconColor)
                         .accessibilityHidden(true)
                 }
             }
             if model.draft.trimmed.iconUrl.isEmpty || URL(string: model.draft.trimmed.iconUrl)?.isAgentSVG == true {
-                AgentHairline()
-                AgentLine(label: "Icon color") {
-                    HStack {
-                        if let color = model.draft.iconColor, !color.isEmpty {
-                            Button("Reset") { model.draft.iconColor = "" }.buttonStyle(.plain)
-                        }
-                        ColorPicker("Icon color", selection: Binding(
-                            get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).accent },
-                            set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
-                        ), supportsOpacity: false).labelsHidden()
-                    }
+                ColorPicker("Icon color", selection: Binding(
+                    get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).accent },
+                    set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
+                ), supportsOpacity: false)
+                if let color = model.draft.iconColor, !color.isEmpty {
+                    Button("Reset icon color") { model.draft.iconColor = "" }
                 }
             }
-            AgentHairline()
-            prompt.padding(.top, 16)
+        } header: {
+            Text("Icon")
+        } footer: {
+            if !model.draft.iconUrlValid { Text("Enter a URL").foregroundStyle(c.danger) }
+        }
+        Section {
+            TextField("Standing prompt", text: $model.draft.prompt, prompt: Text("What should this agent do each time it wakes?"), axis: .vertical)
+                .lineLimit(5...14)
+                .autocorrectionDisabled()
+            Button("Edit full screen") { expanded = true }
+        } header: {
+            Text("Standing prompt")
         }
     }
 
-    private func field(_ placeholder: String, text: Binding<String>) -> some View {
-        TextField("", text: text, prompt: Text(placeholder).foregroundStyle(c.faintForeground))
-            .opFont(.footnote).foregroundStyle(c.foreground)
-            .multilineTextAlignment(.trailing)
-            .submitLabel(.next)
-            .accessibilityLabel(placeholder)
-    }
-
     @ViewBuilder private var machineRow: some View {
-        let name = model.machines.first { $0.id == model.draft.machine }?.name ?? "—"
-        AgentLine(label: "Home machine") {
-            if model.creating, model.machines.count > 1 {
-                Menu {
-                    Picker("Home machine", selection: Binding(get: { model.draft.machine }, set: { model.setMachine($0) })) {
-                        ForEach(model.machines) { Text($0.name).tag($0.id) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    AgentMenuValue(text: name)
-                }
-                .accessibilityLabel("Home machine")
-            } else {
-                Text(name).opFont(.footnoteMedium).foregroundStyle(model.creating ? c.foreground : c.mutedForeground).lineLimit(1)
+        if model.creating, model.machines.count > 1 {
+            Picker("Home machine", selection: Binding(get: { model.draft.machine }, set: { model.setMachine($0) })) {
+                ForEach(model.machines) { Text($0.name).tag($0.id) }
             }
+        } else {
+            LabeledContent("Home machine", value: model.machines.first { $0.id == model.draft.machine }?.name ?? "—")
         }
     }
 
     @ViewBuilder private var harnessRow: some View {
-        AgentLine(label: "Harness") {
-            if model.creating {
-                if model.harnesses.count > (sizeClass == .compact ? 2 : 3) {
-                    Menu {
-                        Picker("Harness", selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) })) {
-                            ForEach(model.harnesses, id: \.self) { h in
-                                Label { Text(Harness(h).displayName) } icon: { Image(Harness(h).mark) }.tag(h)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                    } label: {
-                        AgentMenuValue(text: model.harness.displayName)
-                    }
-                    .accessibilityLabel("Harness")
-                } else {
-                    OPSegmented(selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) }), options: model.harnesses) { h in
-                        Image(Harness(h).mark).resizable().scaledToFit().frame(width: 13, height: 13)
-                        Text(Harness(h).displayName).lineLimit(1)
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("Harness")
-                }
-            } else {
-                HarnessName(harness: model.harness)
+        if model.creating {
+            Picker("Harness", selection: Binding(get: { model.draft.harness }, set: { model.setHarness($0) })) {
+                ForEach(model.harnesses, id: \.self) { Text(Harness($0).displayName).tag($0) }
             }
+        } else {
+            LabeledContent("Harness", value: model.harness.displayName)
         }
     }
 
     @ViewBuilder private var modelRow: some View {
-        AgentLine(label: "Model") {
-            if let models = model.models, models.isEmpty {
-                TextField("", text: $model.draft.model, prompt: Text("Harness default").foregroundStyle(c.faintForeground))
-                    .opFont(.monoSmall).multilineTextAlignment(.trailing)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityLabel("Model")
-            } else if let models = model.models {
-                let saved = model.draft.model
-                let extra = !saved.isEmpty && !models.contains { $0.id == saved } ? [(saved, saved)] : []
-                let options = [("", "Harness default")] + extra + models.map { ($0.id, $0.label) }
-                Menu {
-                    Picker("Model", selection: $model.draft.model) {
-                        ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    AgentMenuValue(text: options.first { $0.0 == saved }?.1 ?? "Harness default")
-                }
-                .accessibilityLabel("Model")
-            } else {
-                ProgressView().controlSize(.mini)
+        if let models = model.models, models.isEmpty {
+            TextField("Model", text: $model.draft.model, prompt: Text("Harness default"))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+        } else if let models = model.models {
+            let saved = model.draft.model
+            let extra = !saved.isEmpty && !models.contains { $0.id == saved } ? [(saved, saved)] : []
+            let options = [("", "Harness default")] + extra + models.map { ($0.id, $0.label) }
+            Picker("Model", selection: $model.draft.model) {
+                ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
             }
+        } else {
+            LabeledContent("Model") { ProgressView() }
         }
     }
 
@@ -339,63 +240,9 @@ struct AgentProfileFields: View {
         let current = model.draft.effort
         let efforts = (current.isEmpty ? [] : [current]) + model.efforts.filter { $0 != current }
         let options = [("", "Harness default")] + efforts.map { ($0, EffortLabel.of($0)) }
-        return AgentLine(label: "Reasoning") {
-            Menu {
-                Picker("Reasoning", selection: $model.draft.effort) {
-                    ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                AgentMenuValue(text: options.first { $0.0 == current }?.1 ?? "Harness default")
-            }
-            .accessibilityLabel("Reasoning")
+        return Picker("Reasoning", selection: $model.draft.effort) {
+            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
         }
-    }
-
-    private var prompt: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Standing prompt").opFont(.footnoteMedium).foregroundStyle(c.foreground)
-                Spacer()
-                Button { expanded = true } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 12))
-                }
-                .opStyle(.ghost, size: .icon)
-                .accessibilityLabel("Expand")
-            }
-            AgentTextArea(placeholder: "What should this agent do each time it wakes?", text: $model.draft.prompt, minHeight: 98)
-                .accessibilityLabel("Standing prompt")
-        }
-    }
-}
-
-/// The web's textarea: elevated fill, hairline that turns accent while editing.
-struct AgentTextArea: View {
-    let placeholder: String
-    @Binding var text: String
-    var minHeight: CGFloat = 80
-    @FocusState private var focused: Bool
-    @Environment(\.op) private var c
-
-    var body: some View {
-        TextEditor(text: $text)
-            .opFont(.footnote).foregroundStyle(c.foreground)
-            .autocorrectionDisabled()
-            .scrollContentBackground(.hidden)
-            .focused($focused)
-            .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text(placeholder).opFont(.footnote).foregroundStyle(c.faintForeground)
-                        .padding(.horizontal, 5).padding(.vertical, 8)
-                        .allowsHitTesting(false)
-                }
-            }
-            .padding(.horizontal, 5).padding(.vertical, 0)
-            .frame(minHeight: minHeight, maxHeight: .infinity, alignment: .topLeading)
-            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
-            .opBorder(focused ? c.accent : c.border, radius: OPRadius.md)
-            .contentShape(Rectangle())
-            .onTapGesture { focused = true }
     }
 }
 

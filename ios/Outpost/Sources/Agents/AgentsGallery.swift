@@ -27,7 +27,6 @@ struct AgentsGallery: View {
         case badInterval = "Schedule: bad interval"
         case scheduleOnly = "Schedule only"
         case deleteRefused = "Delete refused"
-        case month = "Date grid"
         case zones = "Time zones"
         case chat = "Chat title"
         case avatars = "Avatars and status"
@@ -79,7 +78,6 @@ private struct AgentsGalleryCase: View {
     @State private var list: AgentsModel
     @State private var editor: AgentEditorModel?
     @State private var draft: ScheduleDraft
-    @State private var date: String
     @State private var zone = "Europe/Dublin"
     @Environment(\.op) private var c
 
@@ -89,7 +87,6 @@ private struct AgentsGalleryCase: View {
         _list = State(initialValue: AgentsModel(backend: backend))
         _editor = State(initialValue: Fixtures.editor(selected, backend: backend))
         _draft = State(initialValue: ScheduleDraft(saved: Fixtures.schedule(selected)))
-        _date = State(initialValue: String(Schedules.localStamp(.now.addingTimeInterval(4 * 86_400), .current).prefix(10)))
     }
 
     var body: some View {
@@ -116,12 +113,6 @@ private struct AgentsGalleryCase: View {
             .sheet(item: $editor) { model in
                 AgentEditorSheet(model: model, onDeleted: {}, onCreated: { _, _ in })
             }
-        case .month:
-            VStack(alignment: .leading, spacing: 12) {
-                Text(date).opFont(.mono).foregroundStyle(c.mutedForeground)
-                ScheduleMonthGrid(date: $date, now: .now, zone: .current)
-            }
-            .padding(16)
         case .zones:
             TimeZoneList(zone: $zone, local: TimeZone.current.identifier)
         case .chat:
