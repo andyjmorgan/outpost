@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 // The guide itself, to check it against the code it describes.
 const guide = import.meta.glob('../../docs/design-system/{README.md,tokens.json,components/*.md}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const iosColors = (import.meta.glob('../../ios/Outpost/Sources/Design/Colors.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Design/Colors.swift']
 const css = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./index.css']
 const sourceFiles = Object.keys(import.meta.glob('./**/*.{ts,tsx,css}'))
 const uses = (pattern: RegExp) => Object.entries(sources).flatMap(([file, text]) =>
@@ -26,6 +27,11 @@ describe('design rules', () => {
     expect(composer).toContain('<Segmented aria-label="Work in"')
     expect(composer).toContain('aria-expanded={expanded}')
     expect(composer).toContain('hidden={!expanded}')
+  })
+
+  it('puts iOS forms on an elevated page in light and on background in dark', () => {
+    expect(iosColors).toContain('.background(scheme == .light ? c.elevated : c.background)')
+    expect(iosColors).toContain('.scrollContentBackground(.hidden)')
   })
 
   it('marks the last seen boundary with a neutral hairline and a caption', () => {

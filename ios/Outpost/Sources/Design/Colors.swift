@@ -133,12 +133,19 @@ enum OutpostTone: String, CaseIterable, Sendable {
 }
 
 extension View {
-    /// A native Form in Outpost's type and surfaces: Plex at the control size, rows on card over the page.
-    func outpostForm(_ c: OutpostColors) -> some View {
-        self
+    /// A native Form in Outpost's type and surfaces: Plex at the control size, white groups on a grey page in light.
+    func outpostForm(_ c: OutpostColors) -> some View { modifier(OutpostForm(c: c)) }
+}
+
+private struct OutpostForm: ViewModifier {
+    let c: OutpostColors
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
             .opFont(.callout)
             .scrollContentBackground(.hidden)
-            .background(c.background)
+            .background(scheme == .light ? c.elevated : c.background)
             .toggleStyle(SwitchToggleStyle(tint: c.accent))
     }
 }

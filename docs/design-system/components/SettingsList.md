@@ -16,6 +16,10 @@ Use it for every form that sets preferences or options. A field gets a box of it
 - `Switch`: `label`, `on`, `onChange`, `disabled`. 32 by 18px; `accent` when on, `border-strong` when off.
 - `plain`: the class for a right-aligned boxless text input in a row.
 
+## On iOS
+
+Editing surfaces on iOS (New session, the agent editor, Preferences) are a native `Form` of system controls through `outpostForm` in `ios/Outpost/Sources/Design/Colors.swift`, in place of these rows. iOS draws no hairline around a form's group, so in Boring light the page under the groups is `elevated`, which leaves the white groups clear of it, as in the system's own Settings. In Boring dark the page stays `background`. This is the one place a page sits on `elevated`.
+
 ## Do and don't
 
 - Labels are short and sentence case: "Quiet mode", "Permissions".
