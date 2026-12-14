@@ -35,7 +35,9 @@ left out is steer, as the tool itself treats it.
 ## Last seen
 
 Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers
-the reading position and seen boundary locally per account, machine and conversation. Reopening
+the reading position and seen boundary locally per account, machine and conversation. iOS does
+the same (`ios/Outpost/Sources/Session/ConversationReading.swift`), anchored on the block at the
+top of the screen. Reopening
 restores the message and the offset within it. Images loading above it preserve that position.
 
 The boundary from the previous visit is a centred "Last seen" caption, 12px in

@@ -124,8 +124,38 @@ final class NewSessionModel {
     private(set) var startError: String?
     private var unanswered: Start?
 
+    /// The prompt-first layout, from the account's new_session_ui switch.
+    let promptFirst: Bool
+    @ObservationIgnored private let workspaces: SessionWorkspaces
+    /// The workspace remembered for the chosen machine, until it has been applied.
+    @ObservationIgnored private var remembered: SessionWorkspace?
+    @ObservationIgnored private var pendingBase: String?
+    @ObservationIgnored private var machineChosen = false
+    /// Whether the workspace settings are shown; a summary otherwise.
+    var workspaceOpen = true
+    /// Why a remembered choice can't be used. The settings stay open until it is resolved.
+    private(set) var workspaceProblem: String?
+    var groupId: String?
+
     init(app: AppModel) {
         self.app = app
+        promptFirst = app.newSessionOn
+        workspaces = SessionWorkspaces(account: app.account() ?? "")
+    }
+
+    var groupsOffered: Bool { promptFirst && app.groupsOn && app.groups.loaded }
+    var groups: [OutpostTransport.ActivityGroup] { app.groups.byName }
+
+    /// A choice was made by hand: what was remembered no longer stands in the way.
+    func resolve() {
+        workspaceProblem = nil
+        pendingBase = nil
+    }
+
+    /// The prompt has the focus: the settings fold to their summary, unless something needs fixing.
+    func promptFocused() {
+        guard promptFirst, workspaceProblem == nil, placeReady else { return }
+        workspaceOpen = false
     }
 
     // MARK: Loading
@@ -162,6 +192,17 @@ final class NewSessionModel {
             Machine(id: host.hostId, label: app.activity.renamed[host.hostId] ?? host.name ?? named[host.hostId] ?? "Unnamed machine")
         }
         .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
+        if hostId == nil, promptFirst, let last = workspaces.lastMachine {
+            if machines?.contains(where: { $0.id == last }) == true {
+                hostId = last
+                return
+            }
+            let name = app.activity.renamed[last] ?? named[last] ?? hosts.first { $0.hostId == last }?.name ?? "Your last machine"
+            if let first = machines?.first?.id { hostId = first }
+            workspaceProblem = "\(name) is offline. Choose a machine to start on."
+            workspaceOpen = true
+            return
+        }
         if hostId == nil { hostId = machines?.first?.id }
     }
 
@@ -178,7 +219,9 @@ final class NewSessionModel {
             let sessions = try await conn.call(HostMethods.claudeSessionsList, NoParams()).sessions
             guard hostId == self.hostId else { return }
             recents = Self.recentFolders(sessions)
-            if folder.isEmpty {
+            if folder.isEmpty, promptFirst {
+                apply(remembered, home: result.host?.home)
+            } else if folder.isEmpty {
                 let last = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey)?[hostId] as? String
                 folder = last.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? result.host?.home ?? "/"
                 let defaults = UserDefaults.standard
@@ -214,6 +257,18 @@ final class NewSessionModel {
             .prefix(5).map { $0 }
     }
 
+    private func apply(_ w: SessionWorkspace?, home: String?) {
+        guard let w else {
+            folder = home ?? "/"
+            return
+        }
+        origin = w.origin == .github ? .github : .folder
+        folder = w.folder ?? home ?? "/"
+        if w.origin == .github { githubRepo = w.repo ?? "" }
+        worktree = w.worktree
+        pendingBase = w.base
+    }
+
     private func machineChanged() {
         watch?.cancel()
         info = nil
@@ -233,6 +288,15 @@ final class NewSessionModel {
         geminiCatalog = []
         attempted = []
         picked = nil
+        guard promptFirst, let hostId else { return }
+        // The first machine is the form's choice; any later one is the person's.
+        if machineChosen { workspaceProblem = nil }
+        machineChosen = true
+        let w = workspaces.workspace(for: hostId)
+        remembered = w
+        pendingBase = nil
+        groupId = w?.group(in: app.groups.groups.map(\.id))
+        workspaceOpen = w == nil || workspaceProblem != nil
     }
 
     // MARK: Agent
@@ -413,13 +477,30 @@ final class NewSessionModel {
             let conn = try await app.transport.manager.connect(hostId)
             let git = try await conn.call(HostMethods.gitInfo, GitPathParams(path: path, allowOutsideHome: true))
             guard path == folder else { return }
-            guard git.isRepo, let root = git.mainWorktree ?? git.root else { clearRepo(); return }
+            guard git.isRepo, let root = git.mainWorktree ?? git.root else {
+                if promptFirst, origin == .folder, worktree, pendingBase != nil {
+                    workspaceProblem = "\(tilde(path)) is no longer a git repository."
+                    workspaceOpen = true
+                    pendingBase = nil
+                }
+                clearRepo()
+                return
+            }
             let branches = try await conn.call(HostMethods.gitBranches, GitCwdParams(cwd: root, allowOutsideHome: true))
             guard path == folder else { return }
             repoRoot = root
             currentBranch = branches.current ?? git.branch
             sources = (branches.publishedMain.map { [("published \($0)", "Latest published · \($0)")] } ?? [])
                 + branches.branches.map { ($0, $0 == "main" ? "Local main" : $0) }
+            if let base = pendingBase, origin == .folder {
+                pendingBase = nil
+                if sources.contains(where: { $0.value == base }) {
+                    source = base
+                } else if worktree {
+                    workspaceProblem = "\(base.replacingOccurrences(of: "published ", with: "")) is no longer a branch here. Choose where to start from."
+                    workspaceOpen = true
+                }
+            }
             if source.isEmpty || !sources.contains(where: { $0.value == source }) {
                 if let published = branches.publishedMain, (branches.current ?? "main") == "main" {
                     source = "published \(published)"
@@ -440,6 +521,7 @@ final class NewSessionModel {
     }
 
     func choose(folder path: String) {
+        resolve()
         guard path != folder else { return }
         folder = path
         source = ""
@@ -500,6 +582,13 @@ final class NewSessionModel {
             let list = try await app.transport.relay.githubBranches(repo)
             guard repo == githubRepo else { return }
             githubBranches = list
+            if let base = pendingBase {
+                pendingBase = nil
+                if list.contains(base) { githubBase = base } else {
+                    workspaceProblem = "\(base) is no longer a branch of \(repo). Choose where to start from."
+                    workspaceOpen = true
+                }
+            }
             if !list.contains(githubBase) { githubBase = list.first ?? "" }
         } catch {
             guard repo == githubRepo else { return }
@@ -508,6 +597,7 @@ final class NewSessionModel {
     }
 
     func choose(repo: GitHubRepo) {
+        resolve()
         guard repo.fullName != githubRepo else { return }
         githubRepo = repo.fullName
         githubBase = repo.defaultBranch
@@ -552,6 +642,25 @@ final class NewSessionModel {
 
     var locked: Bool { busy || unanswered != nil }
 
+    private var placeReady: Bool {
+        fromGitHub
+            ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
+            : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
+    }
+
+    /// Where the session will start, and on which branches, for the folded workspace.
+    var workspaceSummary: (place: String, branches: String) {
+        if fromGitHub {
+            return (githubRepo.isEmpty ? "Choose a repository" : githubRepo, githubBase.isEmpty ? branch : "\(branch) from \(githubBase)")
+        }
+        let place = folder.isEmpty ? "Choose a folder" : tilde(folder)
+        if worktree {
+            let from = sources.first { $0.value == source }?.label ?? source
+            return (place, from.isEmpty ? branch : "\(branch) from \(from)")
+        }
+        return (place, currentBranch.map { "On \($0)" } ?? "")
+    }
+
     var canCreate: Bool {
         if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) && (unanswered.harness != .pi || app.transport.piOn) }
         let place = fromGitHub
@@ -592,6 +701,7 @@ final class NewSessionModel {
             guard sent else { throw lastError }
             unanswered = nil
             remember(start)
+            if promptFirst { rememberWorkspace(start) }
             return (start.hostId, sessionId)
         } catch let refused as OutpostTransport.RpcError {
             unanswered = nil
@@ -636,6 +746,21 @@ final class NewSessionModel {
     private static let lastFolderKey = "outpost.lastFolder"
     private static let lastOriginKey = "outpost.lastOrigin"
     private static let lastRepoKey = "outpost.lastRepo"
+
+    private func rememberWorkspace(_ start: Start) {
+        let group = groupsOffered ? groupId : nil
+        let w = fromGitHub
+            ? SessionWorkspace(origin: .github, repo: githubRepo, base: githubBase, worktree: true, groupId: group)
+            : SessionWorkspace(origin: .folder, folder: start.folder, base: worktree ? source : nil, worktree: worktree, groupId: group)
+        workspaces.remember(w, for: start.hostId)
+        guard let group else { return }
+        let groups = app.groups, toasts = app.toasts, sessionId = sessionId
+        Task {
+            do { try await groups.assign(hostId: start.hostId, sessionId: sessionId, groupId: group) } catch {
+                toasts.show(OPToast(id: "new-session-group", kind: .error, title: "The session started, but not in its group. \(error.localizedDescription)"))
+            }
+        }
+    }
 
     private func remember(_ start: Start) {
         let defaults = UserDefaults.standard

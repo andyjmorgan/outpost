@@ -72,7 +72,7 @@ struct MachinesScreen: View {
             PageScroll {
                 if regular {
                     OPPageHeader(title: "Machines") {
-                        Button("Add") { adding = true }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { adding = true }.opStyle(.outline, size: .small)
                             .accessibilityLabel("Add a machine")
                             .keyboardShortcut("n", modifiers: [.command, .shift])
                     }
@@ -234,7 +234,7 @@ struct MachineList: View {
         VStack(spacing: 12) {
             OPIcon.server.view(size: 20).foregroundStyle(c.mutedForeground)
             Text("No machines yet").opFont(.bodyMedium).foregroundStyle(c.foreground)
-            Button("Add a machine", action: add).opStyle(.accentOutline, size: .small)
+            Button("Add a machine", action: add).opStyle(.outline, size: .small)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 56)
@@ -253,7 +253,7 @@ struct MachineRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                OPIcon.server.view(size: 14).foregroundStyle(online ? c.accent : c.faintForeground)
+                OPIcon.server.view(size: 14).foregroundStyle(c.mutedForeground)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(name).opFont(.bodyStrong).foregroundStyle(c.foreground).lineLimit(1)
                     Text(subtitle).opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)

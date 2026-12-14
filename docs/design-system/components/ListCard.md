@@ -63,6 +63,7 @@ Activity can show its sessions as cards instead of rows, from a Rows/Cards `Segm
 
 - `SessionCards`: a grid of as many columns as fit at 280px or more, 12px apart.
 - `SessionCard`: 112px tall, a `border` hairline on `card`, `radius-xl`, filling with `elevated` under the pointer. Three lines: the agent's mark (as on a row, with its working dots, ! and task count), the title and its marks (pinned, a reminder with its time) with the flag and the ⋯ menu on the right; the state as a dot and a word with the short time on the right in mono; and at the foot the machine, the first repository and the latest pull request as compact chips, each followed by `+n` in `faint-foreground` mono for the rest. The whole card opens the session.
+- iOS (`ios/Outpost/Sources/Screens/ActivityCards.swift`): the same card from 768pt up, with the Rows/Cards toggle before Group. It has no ⋯ button; the row's actions are its long-press menu, and a long press also lifts it to drag into a group.
 
 ## Do and don't
 

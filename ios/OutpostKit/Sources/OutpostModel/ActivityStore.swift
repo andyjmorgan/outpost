@@ -19,6 +19,15 @@ public struct ActivityRow: Identifiable, Equatable, Sendable {
     public var title: String
     public var folder: String
 
+    public init(hostId: String, machine: String, stale: Bool, session: Session, title: String, folder: String) {
+        self.hostId = hostId
+        self.machine = machine
+        self.stale = stale
+        self.session = session
+        self.title = title
+        self.folder = folder
+    }
+
     /// Session ids are unique per machine only.
     public var id: String { "\(hostId)/\(session.id)" }
 }

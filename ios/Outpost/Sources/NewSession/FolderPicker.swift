@@ -83,9 +83,10 @@ struct FolderPicker: View {
                 ForEach(model.recents, id: \.self) { path in
                     Button { selected = path; field = path; reroot(path) } label: {
                         Text(model.tilde(path)).opFont(.monoSmall).lineLimit(1)
-                            .foregroundStyle(selected == path ? c.accent : c.mutedForeground)
+                            .foregroundStyle(selected == path ? c.foreground : c.mutedForeground)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .overlay(Capsule().strokeBorder(selected == path ? c.accent : c.border, lineWidth: 1))
+                            .background(selected == path ? c.elevated : .clear, in: Capsule())
+                            .overlay(Capsule().strokeBorder(selected == path ? c.borderStrong : c.border, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
@@ -135,7 +136,7 @@ struct FolderPicker: View {
                     .foregroundStyle(c.faintForeground)
                 Image(systemName: entry.isDir ? (isOpen ? "folder.fill" : "folder") : "doc")
                     .font(.system(size: 12))
-                    .foregroundStyle(entry.isDir ? c.accent : c.faintForeground)
+                    .foregroundStyle(entry.isDir ? c.mutedForeground : c.faintForeground)
                 Text(entry.name).opFont(.footnote).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(entry.isDir ? c.foreground : c.faintForeground)
                 Spacer(minLength: 0)

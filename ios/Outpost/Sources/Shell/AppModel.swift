@@ -24,6 +24,8 @@ final class AppModel {
             if !groupsOn { groups.forget() }
         }
     }
+    /// The account's new_session_ui switch: the prompt-first New session layout.
+    private(set) var newSessionOn = false
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {
@@ -139,6 +141,7 @@ final class AppModel {
         if let features = try? await transport.relay.features() {
             grok = features["grok"] == true
             groupsOn = features["activity_groups"] == true
+            newSessionOn = features["new_session_ui"] == true
         }
         if groupsOn { await groups.reload() }
     }

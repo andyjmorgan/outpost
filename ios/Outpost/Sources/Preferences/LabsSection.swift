@@ -42,24 +42,25 @@ final class LabsFeatures {
 struct LabsSection: View {
     let labs: LabsFeatures
     let toasts: ToastCenter
-    @Environment(\.op) private var c
 
     var body: some View {
         if !labs.options.isEmpty {
-            OPFormSection(title: "Labs") {
-                Text("Features still being built. They may change or go away. Your choices apply on every device.")
-                    .opFont(.caption).foregroundStyle(c.faintForeground)
-                OPSettingsCard {
-                    ForEach(labs.options) { option in
-                        SwitchRow(label: option.label.isEmpty ? option.name : option.label, hint: hint(option),
-                                  isOn: Binding(get: { option.on }, set: { on in set(option, on) }))
-                            .contextMenu {
-                                if option.choice != nil {
-                                    Button("Reset to default") { set(option, nil) }
-                                }
-                            }
+            Section {
+                ForEach(labs.options) { option in
+                    Toggle(isOn: Binding(get: { option.on }, set: { on in set(option, on) })) {
+                        Text(option.label.isEmpty ? option.name : option.label)
+                        if let hint = hint(option) { Text(hint) }
+                    }
+                    .contextMenu {
+                        if option.choice != nil {
+                            Button("Reset to default") { set(option, nil) }
+                        }
                     }
                 }
+            } header: {
+                Text("Labs")
+            } footer: {
+                Text("Features still being built. They may change or go away. Your choices apply on every device.")
             }
         }
     }

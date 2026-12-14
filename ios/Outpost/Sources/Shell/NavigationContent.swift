@@ -321,7 +321,7 @@ struct NavigationContent: View {
                     Text(notes.count > 9 ? "9+" : "\(notes.count)").opFont(.caption2).monospacedDigit()
                         .foregroundStyle(c.background)
                         .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                        .background(c.accent, in: Capsule())
+                        .background(c.foreground, in: Capsule())
                         .offset(x: 8, y: -7)
                 }
             }
@@ -614,7 +614,7 @@ private struct SidebarTerminals: View {
             navigation.path.append(.terminal(hostId: hostId))
         } label: {
             HStack(spacing: 8) {
-                OPIcon.squareTerminal.view(size: OPSize.icon).foregroundStyle(open ? c.accent : c.mutedForeground)
+                OPIcon.squareTerminal.view(size: OPSize.icon).foregroundStyle(open ? c.foreground : c.mutedForeground)
                     .frame(width: 24, height: 24)
                 Text(machine).opFont(.footnote).lineLimit(1)
                 Spacer(minLength: 0)

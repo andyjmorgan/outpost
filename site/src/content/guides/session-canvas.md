@@ -16,7 +16,8 @@ above that reply. The line stays in place while you catch up.
 Scroll to the bottom or select the down arrow to follow new replies. Images and diagrams
 loading above your reading position keep the message in place. Each browser profile keeps
 its own progress; clearing browser storage forgets it. The desktop app uses the same canvas
-and keeps its progress locally too.
+and keeps its progress locally too. Supporting iPhone and iPad builds keep their own progress
+on the device in the same way.
 
 ## Read a note from your agent
 

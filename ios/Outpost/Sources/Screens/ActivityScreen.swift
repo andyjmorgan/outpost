@@ -27,6 +27,7 @@ struct ActivityScreen: View {
 
     private var groupsOn: Bool { app.groupsOn }
     private var byGroups: Bool { groupsOn && app.preferences.activityByGroups }
+    private var cards: Bool { groupsOn && regular && app.preferences.activityCards }
 
     /// Kept for the account with groups on; otherwise for this visit only.
     private var folded: [String: Bool] { groupsOn ? app.preferences.activityFolded : visitFolded }
@@ -86,6 +87,7 @@ struct ActivityScreen: View {
             if regular {
                 OPPageHeader(title: "Activity") {
                     HStack(spacing: 8) {
+                        if groupsOn { viewToggle }
                         if groupsOn { groupByMenu.menuStyle(.button).buttonStyle(OPButtonStyle(variant: .outline, size: .small)) }
                         Button { filtering = true } label: {
                             Label(filter.isEmpty ? "Filter" : "Filter · \(filter.count)", systemImage: "line.3.horizontal.decrease")
@@ -94,7 +96,7 @@ struct ActivityScreen: View {
                         .disabled(!app.activity.loaded)
                         hintedNewSession(
                             Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
-                                .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                                .opStyle(.outline, size: .small).disabled(online == 0)
                                 .accessibilityLabel("New session")
                         )
                     }
@@ -114,7 +116,7 @@ struct ActivityScreen: View {
             } else if app.activity.machines?.total == 0 {
                 OPListCard {
                     OPListEmpty(icon: .server, title: "Add a machine to get started") {
-                        Button("Add") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { navigation.show(.machines) }.opStyle(.outline, size: .small)
                     }
                 }
             } else if sessions.isEmpty, !filter.isEmpty {
@@ -245,12 +247,12 @@ struct ActivityScreen: View {
         Button { filtering = true } label: {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(filter.isEmpty ? c.foreground : c.accent)
+                .foregroundStyle(c.foreground)
                 .overlay(alignment: .topTrailing) {
                     if !filter.isEmpty {
                         Text("\(filter.count)").opFont(.caption2).monospacedDigit().foregroundStyle(c.background)
                             .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                            .background(c.accent, in: Capsule())
+                            .background(c.foreground, in: Capsule())
                             .offset(x: 7, y: -6)
                     }
                 }
@@ -264,7 +266,13 @@ struct ActivityScreen: View {
         let open = isOpen(section)
         VStack(alignment: .leading, spacing: 0) {
             if !section.bare { heading(section, open: open) }
-            if open || section.bare {
+            if (open || section.bare), cards {
+                ActivityCards {
+                    ForEach(section.rows) { cardView($0, now: now) }
+                }
+                .padding(.top, section.bare ? 0 : 4)
+                .transition(.opacity)
+            } else if open || section.bare {
                 VStack(spacing: 0) {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Rectangle().fill(c.border).frame(height: 0.5).padding(.leading, 44) }
@@ -294,6 +302,46 @@ struct ActivityScreen: View {
         } else {
             view
         }
+    }
+
+    @ViewBuilder private func cardView(_ row: ActivityRow, now: Date) -> some View {
+        let mark = app.marks[row]
+        let open = {
+            navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
+        }
+        let card = ActivityCard(app: app, row: row, now: now, flagged: mark.flagged, pinned: mark.pinned,
+                                selected: highlighted == row.id, open: open)
+            .id(row.id)
+        if byGroups, app.groups.loaded, row.session.archivedAt == nil {
+            card.draggable("row:" + row.id) { dragPreview(row.title) }
+        } else {
+            card
+        }
+    }
+
+    private var viewToggle: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { on in
+                let chosen = app.preferences.activityCards == on
+                Button {
+                    let preferences = app.preferences
+                    Task { do { try await preferences.setActivity(cards: on) } catch { groupError(error) } }
+                } label: {
+                    Image(systemName: on ? "square.grid.2x2" : "list.bullet")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(chosen ? c.foreground : c.mutedForeground)
+                        .frame(width: 30, height: OPSize.controlSmall - 2)
+                        .background(chosen ? c.elevated : .clear, in: RoundedRectangle(cornerRadius: OPRadius.sm))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(on ? "Cards" : "Rows")
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+        .padding(1)
+        .opBorder(c.border, radius: OPRadius.lg)
+        .frame(height: OPSize.controlSmall)
     }
 
     private func dragPreview(_ title: String) -> some View {
@@ -608,7 +656,7 @@ struct ActivityRowView: View {
                         OPIcon.symbol("bell.badge").view(size: 10)
                         Text("Reminder").opFont(.caption2)
                     }
-                    .foregroundStyle(c.accent).fixedSize()
+                    .foregroundStyle(c.foreground).fixedSize()
                 } else {
                     HStack(spacing: 3) {
                         OPIcon.symbol("alarm").view(size: 10)
@@ -636,7 +684,7 @@ struct ActivityRowView: View {
         guard commands.canArchive else { return [] }
         if archived { return [SwipeAction(id: "delete", title: "Delete", icon: .trash2, tint: { $0.danger }, perform: { confirmingDelete = true })] }
         guard commands.idle else { return [] }
-        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: commands.archive)]
+        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.foreground }, perform: commands.archive)]
     }
 }
 

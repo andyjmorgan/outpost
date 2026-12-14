@@ -47,6 +47,9 @@ private struct SessionContent: View {
     @Bindable var model: SessionScreenModel
     @State private var open: Set<String> = []
     @State private var pinnedToBottom = true
+    @State private var reading: ConversationReading?
+    @State private var restoredAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var sent = 0
     @State private var userScrolling = false
     @State private var pinnedCollapsed = false
@@ -733,6 +736,34 @@ private struct SessionContent: View {
         }
     }
 
+    private func restoreReading(_ proxy: ScrollViewProxy) {
+        let state = model.view.state
+        guard state.phase == .live, let reading else { return }
+        let blocks = Conversation(items: state.items, requests: state.requests).blocks
+        switch reading.restore(items: state.items, blocks: blocks, hasMore: state.hasMore, loadingOlder: state.loadingOlder) {
+        case .wait: reading.update(blocks)
+        case .older: Task { await model.older() }
+        case .end:
+            pinnedToBottom = true
+            Self.toEnd(proxy)
+        case .block(let id):
+            pinnedToBottom = false
+            restoredAt = .now
+            proxy.scrollTo(id, anchor: .top)
+            Task { @MainActor in
+                for wait in [60, 150, 300, 600] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    proxy.scrollTo(id, anchor: .top)
+                }
+            }
+        }
+    }
+
+    /// While a reopened conversation finds its place, landing near the end doesn't count as returning to it.
+    private var restoringScroll: Bool {
+        (reading?.restoring ?? false) || restoredAt.map { Date.now.timeIntervalSince($0) < 1.5 } ?? false
+    }
+
     private func collapsePinned() {
         guard model.pinnedRequest != nil, !pinnedCollapsed else { return }
         withAnimation(OPMotion.pinnedIn) { pinnedCollapsed = true }
@@ -784,6 +815,7 @@ private struct SessionContent: View {
                     let conversation = Conversation(items: model.view.state.items, requests: model.view.state.requests)
                     ForEach(Array(conversation.blocks.enumerated()), id: \.element.id) { index, block in
                         VStack(alignment: .leading, spacing: 12) {
+                            if reading?.lastSeenBefore == block.id { LastSeenLine() }
                             switch block {
                             case .item(let item):
                                 CanvasItemView(item: item, model: model, open: $open)
@@ -807,6 +839,8 @@ private struct SessionContent: View {
                             }
                         }
                         .id(block.id)
+                        .onScrollVisibilityChange(threshold: 0.01) { reading?.visible(block.id, $0) }
+                        .onScrollVisibilityChange(threshold: 0.99) { reading?.whole(block.id, $0) }
                     }
                     if model.working, model.view.state.items.last?.type == "user_message" {
                         HStack(spacing: 8) {
@@ -832,6 +866,16 @@ private struct SessionContent: View {
             // while scrolled up, nothing moves under the reader.
             .defaultScrollAnchor(pinnedToBottom ? .bottom : .top, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                if reading == nil { reading = ConversationReading(account: app.account() ?? "", hostId: model.hostId, sessionId: model.sessionId) }
+            }
+            .onChange(of: ReadingMoment(state: model.view.state), initial: true) { _, _ in restoreReading(proxy) }
+            .onChange(of: pinnedToBottom, initial: true) { _, on in reading?.following = on }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                reading?.active = phase == .active
+                if phase != .active { reading?.stop() } else { reading?.schedule() }
+            }
+            .onDisappear { reading?.stop() }
             .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
@@ -854,7 +898,7 @@ private struct SessionContent: View {
             .onScrollGeometryChange(for: ScrollSpot.self) { g in
                 ScrollSpot(offset: g.contentOffset.y, distance: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
             } action: { old, new in
-                if new.distance < 80 { pinnedToBottom = true } else if userScrolling, new.offset < old.offset - 0.5 { pinnedToBottom = false }
+                if new.distance < 80 { if !restoringScroll { pinnedToBottom = true } } else if userScrolling, new.offset < old.offset - 0.5 { pinnedToBottom = false }
                 showsJump = new.distance > 240
             }
 
@@ -884,6 +928,21 @@ private struct SessionContent: View {
                 }
             }
         }
+    }
+}
+
+/// What can move a reopened conversation to where it was read to.
+private struct ReadingMoment: Equatable {
+    var phase: String
+    var count: Int
+    var first: String?
+    var loadingOlder: Bool
+
+    init(state: SessionState) {
+        phase = "\(state.phase)"
+        count = state.items.count
+        first = state.items.first?.id
+        loadingOlder = state.loadingOlder
     }
 }
 

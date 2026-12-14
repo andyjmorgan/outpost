@@ -27,8 +27,8 @@ public struct SessionDisplayState: Equatable, Sendable {
                 default: "Approval"
                 }
                 self = .init(label: label, tone: .warning, live: false)
-            case "running": self = .init(label: "Working", tone: .accent, live: true)
-            case "starting": self = .init(label: "Starting", tone: .info, live: true)
+            case "running": self = .init(label: "Working", tone: .accent, live: !stale)
+            case "starting": self = .init(label: "Starting", tone: .info, live: !stale)
             case "failed":
                 self = .init(label: session.lastError?.class == "usage_limit" ? "Usage limit" : "Failed", tone: .danger, live: false)
             case "idle": self = .init(label: "Idle", tone: .muted, live: false)

@@ -131,3 +131,14 @@ enum OutpostTone: String, CaseIterable, Sendable {
         self == .muted ? c.elevated : color(c).opacity(0.10)
     }
 }
+
+extension View {
+    /// A native Form in Outpost's type and surfaces: Plex at the control size, rows on card over the page.
+    func outpostForm(_ c: OutpostColors) -> some View {
+        self
+            .opFont(.callout)
+            .scrollContentBackground(.hidden)
+            .background(c.background)
+            .toggleStyle(SwitchToggleStyle(tint: c.accent))
+    }
+}

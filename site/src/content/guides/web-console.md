@@ -16,7 +16,7 @@ Under **Activity**, open a session or choose **New**. Under **Machines**, select
 
 ## Start from a remembered workspace
 
-To return to the same project, try **Preferences → Labs → New session layout**. It needs an updated web console or desktop v0.1.561 or later. This optional layout gives you a wider dialog on a computer and a full-screen form on a phone. It does not change the native iOS dialog.
+To return to the same project, try **Preferences → Labs → New session layout**. It needs an updated web console or desktop v0.1.561 or later. This optional layout gives you a wider dialog on a computer and a full-screen form on a phone. Supporting iPhone and iPad builds offer it too; see [New session on iOS](/docs/ios/#start-from-a-remembered-workspace-on-ios).
 
 1. Choose **New** on Activity. On the first visit, **Workspace** is expanded.
 2. Select a machine, then a **Folder** or a **GitHub** repository when available. Choose the source branch and whether to [use a separate worktree](/docs/github/).
