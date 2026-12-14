@@ -107,9 +107,6 @@ struct NewSessionSheet: View {
                 .keyboardShortcut(.cancelAction)
         }
         ToolbarItem(placement: .confirmationAction) { createButton }
-        if model.promptFirst {
-            ToolbarItem(placement: .bottomBar) { permissionsMenu }
-        }
     }
 
     @ViewBuilder private var createButton: some View {
@@ -159,6 +156,44 @@ struct NewSessionSheet: View {
                 if model.fromGitHub { githubFields } else { folderFields }
             }
             Section {
+                Picker(selection: Binding(get: { model.harness }, set: { if let h = $0 { model.pick(h) } })) {
+                    if model.harness == nil { Text(model.info == nil ? "…" : "Choose").tag(Harness?.none) }
+                    ForEach(model.candidates) { h in Text(h.name).tag(Optional(h)) }
+                } label: {
+                    Text("Agent")
+                    Text(model.usageLine)
+                }
+                .disabled(model.candidates.isEmpty)
+                if let h = model.harness, !model.profiles(h).isEmpty {
+                    Picker("Subscription", selection: Binding(get: { model.profile }, set: { model.pick(h, profile: $0) })) {
+                        Text("Default sign-in").tag(String?.none)
+                        ForEach(model.profiles(h), id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                }
+                if model.modelsFailed {
+                    TextField("Model", text: $model.model, prompt: Text("Default"))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                } else if let models = model.models {
+                    Picker("Model", selection: $model.model) {
+                        if !model.automaticGemini { Text("Default").tag("") }
+                        ForEach(models, id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                } else {
+                    LabeledContent("Model") { if model.usable { ProgressView() } else { Text("Default") } }
+                }
+                Picker(selection: $model.mode) {
+                    if model.mode.isEmpty { Text("Choose").tag("") }
+                    ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
+                        Text($0.label).tag($0.id)
+                    }
+                } label: {
+                    Text("Permissions")
+                    if let hint = permission?.hint { Text(hint) }
+                }
+                .tint(permission == .fullAccess ? c.danger : nil)
+                .disabled(model.harness == nil)
+            }
+            Section {
                 PromptField(text: $model.prompt, focused: $promptFocused, placeholder: "What would you like to work on?", font: .body,
                             lines: nil, submit: .onCommandReturn { if model.canCreate { create() } },
                             onImages: model.canAttach ? { images in
@@ -183,13 +218,9 @@ struct NewSessionSheet: View {
                     Spacer()
                     DictationButton(text: $model.prompt, dictation: dictation).disabled(model.busy)
                 }
-            } header: {
-                promptTools
             } footer: {
                 if model.imageFailed {
                     Text("An image could not be sent to the machine. Remove it to start.").foregroundStyle(c.danger)
-                } else {
-                    Text(model.usageLine)
                 }
             }
             if let error = model.linkError { Section { Text(error).foregroundStyle(c.danger) } }
@@ -197,61 +228,6 @@ struct NewSessionSheet: View {
         }
         .disabled(model.locked)
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    /// Who answers the prompt, right on top of it.
-    private var promptTools: some View {
-        HStack(spacing: 16) {
-            Menu {
-                Picker("Agent", selection: Binding(get: { model.harness }, set: { if let h = $0 { model.pick(h) } })) {
-                    ForEach(model.candidates) { h in Text(h.name).tag(Optional(h)) }
-                }
-            } label: {
-                chip(model.info == nil ? "…" : model.harness?.name ?? "Agent")
-            }
-            .disabled(model.candidates.isEmpty)
-            .accessibilityLabel("Agent")
-            if model.modelsFailed {
-                TextField("Model", text: $model.model, prompt: Text("Default model"))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .fixedSize()
-            } else {
-                Menu {
-                    if let models = model.models {
-                        Picker("Model", selection: $model.model) {
-                            if !model.automaticGemini { Text("Default").tag("") }
-                            ForEach(models, id: \.id) { Text($0.label).tag($0.id) }
-                        }
-                    }
-                } label: {
-                    chip(model.models?.first { $0.id == model.model }?.label ?? "Default")
-                }
-                .disabled(model.models == nil)
-                .accessibilityLabel("Model")
-            }
-            if let h = model.harness, !model.profiles(h).isEmpty {
-                Menu {
-                    Picker("Subscription", selection: Binding(get: { model.profile }, set: { model.pick(h, profile: $0) })) {
-                        Text("Default sign-in").tag(String?.none)
-                        ForEach(model.profiles(h), id: \.self) { Text($0).tag(Optional($0)) }
-                    }
-                } label: {
-                    chip(model.profile ?? "Default sign-in")
-                }
-                .accessibilityLabel("Subscription")
-            }
-            Spacer(minLength: 0)
-        }
-        .textCase(nil)
-    }
-
-    private func chip(_ text: String) -> some View {
-        HStack(spacing: 3) {
-            Text(text).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").imageScale(.small)
-        }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(.primary)
     }
 
     @ViewBuilder private var folderFields: some View {
@@ -303,21 +279,6 @@ struct NewSessionSheet: View {
                 Text("That is not a branch name git would take.").font(.footnote).foregroundStyle(c.danger)
             }
         }
-    }
-
-    private var permissionsMenu: some View {
-        Picker(selection: $model.mode) {
-            if model.mode.isEmpty { Text("Choose permissions").tag("") }
-            ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
-                Text($0.label).tag($0.id)
-            }
-        } label: {
-            Label(permission?.label ?? "Permissions", systemImage: "shield")
-        }
-        .pickerStyle(.menu)
-        .foregroundStyle(permission == .fullAccess ? c.danger : c.foreground)
-        .tint(permission == .fullAccess ? c.danger : c.foreground)
-        .disabled(model.harness == nil || model.locked)
     }
 
     private func reveal(_ proxy: ScrollViewProxy) {
