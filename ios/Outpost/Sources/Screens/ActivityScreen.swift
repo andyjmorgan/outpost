@@ -96,7 +96,7 @@ struct ActivityScreen: View {
                         .disabled(!app.activity.loaded)
                         hintedNewSession(
                             Button { navigation.newSession = NewSessionModel(app: app) } label: { Label("New", systemImage: "plus") }
-                                .opStyle(.accentOutline, size: .small).disabled(online == 0)
+                                .opStyle(.outline, size: .small).disabled(online == 0)
                                 .accessibilityLabel("New session")
                         )
                     }
@@ -116,7 +116,7 @@ struct ActivityScreen: View {
             } else if app.activity.machines?.total == 0 {
                 OPListCard {
                     OPListEmpty(icon: .server, title: "Add a machine to get started") {
-                        Button("Add") { navigation.show(.machines) }.opStyle(.accentOutline, size: .small)
+                        Button("Add") { navigation.show(.machines) }.opStyle(.outline, size: .small)
                     }
                 }
             } else if sessions.isEmpty, !filter.isEmpty {
@@ -247,12 +247,12 @@ struct ActivityScreen: View {
         Button { filtering = true } label: {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(filter.isEmpty ? c.foreground : c.accent)
+                .foregroundStyle(c.foreground)
                 .overlay(alignment: .topTrailing) {
                     if !filter.isEmpty {
                         Text("\(filter.count)").opFont(.caption2).monospacedDigit().foregroundStyle(c.background)
                             .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                            .background(c.accent, in: Capsule())
+                            .background(c.foreground, in: Capsule())
                             .offset(x: 7, y: -6)
                     }
                 }
@@ -656,7 +656,7 @@ struct ActivityRowView: View {
                         OPIcon.symbol("bell.badge").view(size: 10)
                         Text("Reminder").opFont(.caption2)
                     }
-                    .foregroundStyle(c.accent).fixedSize()
+                    .foregroundStyle(c.foreground).fixedSize()
                 } else {
                     HStack(spacing: 3) {
                         OPIcon.symbol("alarm").view(size: 10)
@@ -684,7 +684,7 @@ struct ActivityRowView: View {
         guard commands.canArchive else { return [] }
         if archived { return [SwipeAction(id: "delete", title: "Delete", icon: .trash2, tint: { $0.danger }, perform: { confirmingDelete = true })] }
         guard commands.idle else { return [] }
-        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.accent }, perform: commands.archive)]
+        return [SwipeAction(id: "archive", title: "Complete", icon: .circleCheck, tint: { $0.foreground }, perform: commands.archive)]
     }
 }
 

@@ -43,7 +43,7 @@ struct AgentEditorSheet: View {
                 }
             }
             .disabled(model.busy)
-            .toggleStyle(SwitchToggleStyle(tint: c.accent))
+            .outpostForm(c)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -179,7 +179,7 @@ struct AgentProfileFields: View {
             }
             if model.draft.trimmed.iconUrl.isEmpty || URL(string: model.draft.trimmed.iconUrl)?.isAgentSVG == true {
                 ColorPicker("Icon color", selection: Binding(
-                    get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).accent },
+                    get: { Color(agentHex: model.draft.iconColor) ?? (scheme == .dark ? OutpostColors.dark : OutpostColors.light).mutedForeground },
                     set: { if let hex = $0.agentHex { model.draft.iconColor = hex } }
                 ), supportsOpacity: false)
                 if let color = model.draft.iconColor, !color.isEmpty {

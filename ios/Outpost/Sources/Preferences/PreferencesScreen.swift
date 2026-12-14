@@ -118,7 +118,7 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
             }
             developer
         }
-        .toggleStyle(SwitchToggleStyle(tint: c.accent))
+        .outpostForm(c)
         .sensoryFeedback(.error, trigger: refused)
         .task {
             await mcp.open()

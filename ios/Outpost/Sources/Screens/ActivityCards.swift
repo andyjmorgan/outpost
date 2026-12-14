@@ -68,7 +68,7 @@ struct ActivityCardView: View {
                     OPIcon.symbol("bell.badge").view(size: 10)
                     Text("Reminder").opFont(.caption2)
                 }
-                .foregroundStyle(c.accent).fixedSize()
+                .foregroundStyle(c.foreground).fixedSize()
             } else {
                 HStack(spacing: 3) {
                     OPIcon.symbol("alarm").view(size: 10)
