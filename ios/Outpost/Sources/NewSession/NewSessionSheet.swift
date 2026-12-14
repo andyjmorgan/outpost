@@ -125,6 +125,7 @@ struct NewSessionSheet: View {
     // MARK: Prompt first
 
     private var form: some View {
+        ScrollViewReader { proxy in
         Form {
             if let problem = model.workspaceProblem {
                 Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(c.danger) }
@@ -218,6 +219,7 @@ struct NewSessionSheet: View {
                     Spacer()
                     DictationButton(text: $model.prompt, dictation: dictation).disabled(model.busy)
                 }
+                .id("prompt")
             } footer: {
                 if model.imageFailed {
                     Text("An image could not be sent to the machine. Remove it to start.").foregroundStyle(c.danger)
@@ -228,6 +230,15 @@ struct NewSessionSheet: View {
         }
         .disabled(model.locked)
         .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.bottom, keyboardOverlap, for: .scrollContent)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollFrame = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            keyboardTop = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.minY
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardTop = nil }
+        .onChange(of: promptFocused) { _, focused in if focused { reveal(proxy) } }
+        .onChange(of: model.startError) { _, error in if error != nil { reveal(proxy) } }
+        }
     }
 
     @ViewBuilder private var folderFields: some View {
