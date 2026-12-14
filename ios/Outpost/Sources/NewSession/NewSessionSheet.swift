@@ -21,21 +21,14 @@ struct NewSessionSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollViewReader { proxy in
+            Group { if model.promptFirst { form } else { ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if model.machines?.isEmpty == true {
                             callout("You have no machines yet. Add one from Machines.", danger: false)
                         }
-                        if model.promptFirst {
-                            if let problem = model.workspaceProblem { callout(problem, danger: true) }
-                            workspaceRows.disabled(model.locked)
-                            promptBlock.disabled(model.locked).padding(.top, 16)
-                            promptRows.disabled(model.locked)
-                        } else {
-                            rows.disabled(model.locked)
-                            promptBlock.disabled(model.locked).padding(.top, 16)
-                        }
+                        rows.disabled(model.locked)
+                        promptBlock.disabled(model.locked).padding(.top, 16)
                         if let error = model.linkError { callout(error, danger: true).padding(.top, 12) }
                         if let error = model.startError {
                             callout(error, danger: true).padding(.top, 12).id("startError")
@@ -61,12 +54,11 @@ struct NewSessionSheet: View {
                     }
                 }
                 .onChange(of: model.fromGitHub) { if promptFocused { reveal(proxy) } }
-            }
-            .background(c.background)
+            } } }
+            .background(model.promptFirst ? Color.clear : c.background)
             .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .safeAreaInset(edge: .bottom) { if model.promptFirst { footer } }
             .navigationDestination(for: String.self) { page in
                 if page == "branches" {
                     BranchPicker(options: (model.githubBranches ?? []).map { ($0, $0) }, chosen: model.githubBase,
@@ -114,7 +106,10 @@ struct NewSessionSheet: View {
                 .accessibilityLabel("Cancel")
                 .keyboardShortcut(.cancelAction)
         }
-        if !model.promptFirst { ToolbarItem(placement: .confirmationAction) { createButton } }
+        ToolbarItem(placement: .confirmationAction) { createButton }
+        if model.promptFirst {
+            ToolbarItem(placement: .bottomBar) { permissionsMenu }
+        }
     }
 
     @ViewBuilder private var createButton: some View {
@@ -132,127 +127,188 @@ struct NewSessionSheet: View {
 
     // MARK: Prompt first
 
-    /// Where the session runs, kept in view at the top; the folder or repository folds to a summary once remembered.
-    private var workspaceRows: some View {
-        VStack(spacing: 0) {
-            nameRow
-            hairline
-            machineRow
-            hairline
-            if model.groupsOffered {
-                groupRow
-                hairline
+    private var workspaceShown: Binding<Bool> {
+        Binding(get: { model.workspaceOpen || model.workspaceRequired },
+                set: { open in if !model.workspaceRequired { model.workspaceOpen = open } })
+    }
+
+    private var form: some View {
+        Form {
+            if let problem = model.workspaceProblem {
+                Section { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(c.danger) }
             }
-            if model.githubOffered {
-                originRow
-                hairline
-            }
-            if model.workspaceOpen {
-                if model.fromGitHub {
-                    githubRows
+            Section {
+                TextField("Name", text: $model.name, prompt: Text("Add name"))
+                if let machines = model.machines, !machines.isEmpty {
+                    Picker("Machine", selection: Binding(get: { model.hostId ?? "" }, set: { model.hostId = $0 })) {
+                        ForEach(machines) { Text($0.label).tag($0.id) }
+                    }
                 } else {
-                    folderRow
-                    if model.repoRoot != nil {
-                        hairline
-                        worktreeRows
+                    LabeledContent("Machine", value: model.machines == nil ? "Finding…" : "None")
+                }
+                if model.groupsOffered {
+                    Picker("Group", selection: $model.groupId) {
+                        Text("Ungrouped").tag(String?.none)
+                        ForEach(model.groups) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
-            } else {
-                summaryRow
             }
-            hairline
-        }
-    }
-
-    private var summaryRow: some View {
-        let summary = model.workspaceSummary
-        return Button {
-            withAnimation(.easeInOut(duration: 0.2)) { model.workspaceOpen = true }
-        } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(summary.place).opFont(.monoSmall).foregroundStyle(c.foreground).lineLimit(1).truncationMode(.head)
-                    if !summary.branches.isEmpty {
-                        Text(summary.branches).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.middle)
+            Section {
+                if model.githubOffered {
+                    Picker("Work in", selection: $model.origin.animation()) {
+                        Text("Folder").tag(NewSessionModel.Origin.folder)
+                        Text("GitHub").tag(NewSessionModel.Origin.github)
                     }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
                 }
-                Spacer(minLength: 8)
-                OPIcon.chevronDown.view(size: 11).foregroundStyle(c.faintForeground)
-            }
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Workspace")
-        .accessibilityValue([summary.place, summary.branches].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint("Shows the workspace settings")
-    }
-
-    private var groupRow: some View {
-        line("Group") {
-            Menu {
-                Picker("Group", selection: $model.groupId) {
-                    Text("No group").tag(String?.none)
-                    ForEach(model.groups) { Text($0.name).tag(Optional($0.id)) }
+                DisclosureGroup(isExpanded: workspaceShown.animation()) {
+                    if model.fromGitHub { githubFields } else { folderFields }
+                } label: {
+                    workspaceLabel
                 }
-                .pickerStyle(.inline)
-            } label: {
-                menuValue(model.groups.first { $0.id == model.groupId }?.name ?? "No group")
             }
-            .accessibilityLabel("Group")
-        }
-    }
-
-    /// What goes with the prompt: who answers it and with which model.
-    private var promptRows: some View {
-        VStack(spacing: 0) {
-            agentRow
-            if let h = model.harness, !model.profiles(h).isEmpty {
-                hairline
-                line("Subscription") {
+            Section {
+                PromptField(text: $model.prompt, focused: $promptFocused, placeholder: "What would you like to work on?", font: .body,
+                            lines: nil, submit: .onCommandReturn { if model.canCreate { create() } },
+                            onImages: model.canAttach ? { images in
+                                for (data, type) in images { Task { await model.attach(data, type: type) } }
+                            } : nil)
+                    .frame(minHeight: 160, alignment: .topLeading)
+                if !model.attachments.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) { ForEach(model.attachments) { thumbnail($0) } }.padding(.vertical, 4)
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                HStack(spacing: 16) {
                     Menu {
-                        Button("Default sign-in") { model.pick(h) }
-                        ForEach(model.profiles(h), id: \.self) { name in
-                            Button(name) { model.pick(h, profile: name) }
+                        ForEach(ImageSource.available) { s in
+                            Button { source = s } label: { Label(s.label, systemImage: s.symbol) }
                         }
-                    } label: { menuValue(model.profile ?? "Default sign-in") }
+                    } label: {
+                        Label("Add image", systemImage: "photo.badge.plus")
+                    }
+                    .disabled(!model.canAttach)
+                    Spacer()
+                    DictationButton(text: $model.prompt, dictation: dictation).disabled(model.busy)
+                }
+            } footer: {
+                if model.imageFailed {
+                    Text("An image could not be sent to the machine. Remove it to start.").foregroundStyle(c.danger)
                 }
             }
-            hairline
-            modelRow
+            Section {
+                Picker("Agent", selection: Binding(get: { model.harness }, set: { if let h = $0 { model.pick(h) } })) {
+                    if model.harness == nil { Text(model.info == nil ? "…" : "Choose").tag(Harness?.none) }
+                    ForEach(model.candidates) { h in Text(h.name).tag(Optional(h)) }
+                }
+                .disabled(model.candidates.isEmpty)
+                if let h = model.harness, !model.profiles(h).isEmpty {
+                    Picker("Subscription", selection: Binding(get: { model.profile }, set: { model.pick(h, profile: $0) })) {
+                        Text("Default sign-in").tag(String?.none)
+                        ForEach(model.profiles(h), id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                }
+                if model.modelsFailed {
+                    TextField("Model", text: $model.model, prompt: Text("Default"))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                } else if let models = model.models {
+                    Picker("Model", selection: $model.model) {
+                        if !model.automaticGemini { Text("Default").tag("") }
+                        ForEach(models, id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                } else {
+                    LabeledContent("Model") { if model.usable { ProgressView() } else { Text("Default") } }
+                }
+            } footer: {
+                Text(model.usageLine)
+            }
+            if let error = model.linkError { Section { Text(error).foregroundStyle(c.danger) } }
+            if let error = model.startError { Section { Text(error).foregroundStyle(c.danger) } }
+        }
+        .disabled(model.locked)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: promptFocused) { _, focused in
+            if focused { withAnimation { model.promptFocused() } }
         }
     }
 
-    private var footer: some View {
-        HStack(spacing: 12) {
-            Menu {
-                Picker("Permissions", selection: $model.mode) {
-                    if model.mode.isEmpty { Text("Choose permissions").tag("") }
-                    ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
-                        Text($0.label).tag($0.id)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                menuValue(permission?.label ?? "Choose permissions", tint: permission == .fullAccess ? c.danger : nil)
-            }
-            .disabled(model.harness == nil || model.locked)
-            .accessibilityLabel("Permissions")
-            Spacer(minLength: 0)
-            if model.busy {
-                ProgressView().controlSize(.small)
-            } else {
-                Button("Start") { create() }
-                    .opStyle(.accentOutline, size: .small)
-                    .disabled(!model.canCreate)
-                    .keyboardShortcut(.return, modifiers: .command)
+    private var workspaceLabel: some View {
+        let summary = model.workspaceSummary
+        return VStack(alignment: .leading, spacing: 2) {
+            Label(summary.place, systemImage: model.fromGitHub ? "chevron.left.forwardslash.chevron.right" : "folder")
+                .lineLimit(1).truncationMode(.head)
+            if !summary.branches.isEmpty {
+                Text(summary.branches).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(c.background)
-        .overlay(alignment: .top) { Rectangle().fill(c.border).frame(height: 1) }
+    }
+
+    @ViewBuilder private var folderFields: some View {
+        NavigationLink(value: "folder") {
+            LabeledContent("Folder", value: folderText)
+        }
+        .disabled(!model.connected)
+        if model.repoRoot != nil {
+            Toggle("New worktree", isOn: $model.worktree.animation())
+            if model.worktree {
+                branchField
+                NavigationLink(value: "local-branches") {
+                    LabeledContent("Start from", value: model.sources.first { $0.value == model.source }?.label ?? "—")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var githubFields: some View {
+        if model.github?.connected != true {
+            Text(model.github?.needsReconnect == true
+                 ? "GitHub needs a fresh sign-in\(model.github?.login.map { " for @\($0)" } ?? ""). Reconnect under Preferences → Integrations."
+                 : "Connect GitHub under Preferences → Integrations.")
+                .foregroundStyle(.secondary)
+        } else {
+            NavigationLink(value: "github") {
+                LabeledContent("Repository", value: model.githubRepo.isEmpty ? "Choose" : model.githubRepo)
+            }
+            if !model.githubRepo.isEmpty {
+                if model.githubBranches != nil {
+                    NavigationLink(value: "branches") {
+                        LabeledContent("Start from", value: model.githubBase.isEmpty ? "—" : model.githubBase)
+                    }
+                } else if let error = model.githubBranchError {
+                    Text(error).foregroundStyle(c.danger)
+                } else {
+                    LabeledContent("Start from") { ProgressView() }
+                }
+                branchField
+            }
+        }
+    }
+
+    private var branchField: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TextField("New branch", text: $model.branch)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable)
+            if !model.branchValid {
+                Text("That is not a branch name git would take.").font(.footnote).foregroundStyle(c.danger)
+            }
+        }
+    }
+
+    private var permissionsMenu: some View {
+        Picker(selection: $model.mode) {
+            if model.mode.isEmpty { Text("Choose permissions").tag("") }
+            ForEach(PermissionMode.allCases.filter { model.modes(model.harness).contains($0.id) }, id: \.id) {
+                Text($0.label).tag($0.id)
+            }
+        } label: {
+            Label(permission?.label ?? "Permissions", systemImage: "shield")
+        }
+        .pickerStyle(.menu)
+        .foregroundStyle(permission == .fullAccess ? c.danger : c.foreground)
+        .tint(permission == .fullAccess ? c.danger : c.foreground)
+        .disabled(model.harness == nil || model.locked)
     }
 
     private func reveal(_ proxy: ScrollViewProxy) {
