@@ -58,7 +58,6 @@ struct ScheduleFields: View {
                     Text("Compact after run")
                     Text("Summarises the chat after each run if it’s over 100K tokens.")
                 }
-                .tint(c.accent)
             }
         }
         let wakes = Schedules.pendingWakes(state).filter { !removedWakes.contains($0.id) }
@@ -153,7 +152,7 @@ struct IntervalSlider: View {
             LabeledContent("Interval", value: label).monospacedDigit()
             Slider(value: Binding(get: { Double(value) }, set: { hours = String(Int($0.rounded())) }),
                    in: 1...Double(max(24, value)), step: 1)
-                .tint(c.accent)
+                .tint(c.foreground)
                 .accessibilityLabel("Interval")
                 .accessibilityValue(label)
         }
