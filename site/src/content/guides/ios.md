@@ -101,7 +101,9 @@ When you reopen a conversation, a supporting build returns to the message you we
 
 Use **Attachment** in the composer to add an image. If your build offers the microphone button, select **Dictate** and allow microphone and speech recognition access. Review the transcribed prompt before sending it. Recognition runs on the device when supported; otherwise it may use Apple’s speech service. See the [privacy policy](/privacy/).
 
-### Start from a remembered workspace on iOS
+<span id="start-from-a-remembered-workspace-on-ios"></span>
+
+### Reuse a workspace on iOS
 
 With **Preferences → Labs → New session layout** on, a supporting build shows New session as a native iOS form. The name, machine and group come first, then **Folder** or **GitHub** and where to work. The coding tool, with its remaining usage, the model and **Permissions** sit together above the prompt. Select the check mark to start.
 
@@ -131,7 +133,7 @@ Group order and folds follow your account, as does the **Status** or **Groups** 
 
 Press and hold a group heading for **Rename…**, **Complete all…** or **Delete…**. Completing a group acts on its open sessions shown under the current filters. Check the confirmation count and any warning about stopping work; sessions can be reopened. Deleting a group keeps its sessions.
 
-On a supporting build, **Rows** and **Cards** beside **Group** change how sessions appear. Cards need an app window at least 768 points wide. A wide iPhone in landscape can use cards too; narrower windows show rows. The choice follows your account. Press and hold a card for the same actions as a row.
+On a supporting iPad build, **Rows** and **Cards** beside **Group** change how sessions appear. Cards need an app window at least 768 points wide; narrower windows show rows. The choice follows your account. Press and hold a card for the same actions as a row. iPhone shows rows.
 
 A fork joins the original session’s group while Groups is enabled. If it starts but does not join, use **Move to group** on its row. See [forks and shared working folders](/docs/session-canvas/#fork-from-a-reply) before starting parallel work.
 
