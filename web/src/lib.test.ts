@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ARM_MS, armAfter, contentLink, linkTarget } from './lib'
+import { ARM_MS, armAfter, contentLink, linkTarget, splitPathMiddle, tilde } from './lib'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -85,5 +85,35 @@ describe('armAfter', () => {
     next.cancel()
     vi.advanceTimersByTime(ARM_MS * 2)
     expect(told).toHaveBeenCalledOnce()
+  })
+})
+
+describe('tilde', () => {
+  it('shortens POSIX and Windows home paths without matching sibling names', () => {
+    expect(tilde('/Users/me/src/outpost', '/Users/me')).toBe('~/src/outpost')
+    expect(tilde('/Users/me', '/Users/me/')).toBe('~')
+    expect(tilde('/Users/meta/src', '/Users/me')).toBe('/Users/meta/src')
+    expect(tilde('C:\\Users\\me\\AppData\\Roaming\\claudius', 'C:\\Users\\me')).toBe('~\\AppData\\Roaming\\claudius')
+    expect(tilde('c:\\users\\me\\work', 'C:\\Users\\me\\')).toBe('~\\work')
+    expect(tilde('C:\\Users\\meta\\work', 'C:\\Users\\me')).toBe('C:\\Users\\meta\\work')
+  })
+})
+
+describe('splitPathMiddle', () => {
+  it('keeps short paths whole and splits long paths on a separator when one fits', () => {
+    expect(splitPathMiddle('~/src/outpost')).toEqual(['~/src/outpost', ''])
+    const win = 'C:\\Users\\me\\AppData\\Roaming\\claudius\\state\\summariser'
+    const [head, tail] = splitPathMiddle(win)
+    expect(head + tail).toBe(win)
+    expect(head).toBe('C:\\Users\\me\\AppData\\Roaming\\claudius')
+    expect(tail).toBe('\\state\\summariser')
+  })
+
+  it('falls back to a character split when the trailing segment is longer than maxTail', () => {
+    const longSeg = '/Users/me/projects/very-long-single-folder-name-without-separators'
+    const [head, tail] = splitPathMiddle(longSeg)
+    expect(head + tail).toBe(longSeg)
+    expect(head.length).toBeGreaterThan(0)
+    expect(tail.length).toBeLessThanOrEqual(20)
   })
 })

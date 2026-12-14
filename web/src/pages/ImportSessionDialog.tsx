@@ -12,7 +12,7 @@ import { RpcError, type HostConnection } from '../outpost/connection'
 import type { HostInfo } from '../outpost/hosts'
 import { importableList, importAttempt, importSession, type ImportAttempt, type ImportableList, type ImportableSession } from '../outpost/importable'
 import { chatPath, refusal } from '../outpost/sessions'
-import { cn, relativeTime, tilde } from '../lib'
+import { absoluteTime, cn, relativeTime, splitPathMiddle, tilde } from '../lib'
 import { harnessesOf } from './NewSessionDialog'
 import { resolveMode } from '../session/modes'
 import { loadPreferences, usePreferences } from '../preferences'
@@ -63,7 +63,7 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
   const [error, setError] = useState<string>()
 
   const sessions = list.result?.sessions ?? []
-  const chosen = sessions.find((s) => s.nativeId === picked && !s.cwdMissing)
+  const chosen = sessions.find((s) => sessionKey(s) === picked && !s.cwdMissing)
   const harness = list.harness
 
   const run = async (fork: boolean) => {
@@ -128,7 +128,7 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
             value={list.search}
             onChange={(e) => lister.current?.setSearch(e.target.value)}
           />
-          {harness && <ImportableRows list={list} home={info.host.home} picked={chosen?.nativeId} onPick={setPicked} />}
+          {harness && <ImportableRows list={list} home={info.host.home} picked={chosen ? sessionKey(chosen) : undefined} onPick={setPicked} />}
           {error && <Callout tone="warning">{error}</Callout>}
         </DialogBody>
         <DialogFooter>
@@ -149,7 +149,11 @@ export function ImportSessionDialog({ hostId, conn, info, machine, onClose }: {
   )
 }
 
-function ImportableRows({ list, home, picked, onPick }: { list: ImportableList; home?: string; picked?: string; onPick: (nativeId: string) => void }) {
+function sessionKey(s: Pick<ImportableSession, 'profile' | 'nativeId'>): string {
+  return `${s.profile ?? ''}\0${s.nativeId}`
+}
+
+function ImportableRows({ list, home, picked, onPick }: { list: ImportableList; home?: string; picked?: string; onPick: (key: string) => void }) {
   if (list.error && !list.result) return <Callout tone="warning">{refusal(list.error)}</Callout>
   if (!list.result) {
     return (
@@ -169,17 +173,21 @@ function ImportableRows({ list, home, picked, onPick }: { list: ImportableList; 
         <p className="px-3 py-8 text-center text-[13px] text-muted-foreground">No closed sessions</p>
       ) : (
         <div role="listbox" aria-label="Closed sessions" className="max-h-72 divide-y divide-border overflow-y-auto">
-          {sessions.map((s) => (
-            <ImportableRow key={s.nativeId} session={s} home={home} selected={s.nativeId === picked} onPick={() => onPick(s.nativeId)} />
-          ))}
+          {sessions.map((s) => {
+            const key = sessionKey(s)
+            return <ImportableRow key={key} session={s} home={home} selected={key === picked} onPick={() => onPick(key)} />
+          })}
         </div>
       )}
     </div>
   )
 }
 
-function ImportableRow({ session: s, home, selected, onPick }: { session: ImportableSession; home?: string; selected: boolean; onPick: () => void }) {
-  const where = [tilde(s.cwd, home), s.branch].filter(Boolean).join(' · ')
+export function ImportableRow({ session: s, home, selected, onPick }: { session: ImportableSession; home?: string; selected: boolean; onPick: () => void }) {
+  const title = s.title || 'Untitled'
+  const displayPath = tilde(s.cwd, home)
+  const [pathHead, pathTail] = splitPathMiddle(displayPath, s.branch ? 14 : 20)
+  const fullWhere = [s.cwd, s.branch].filter(Boolean).join(' · ')
   return (
     <div
       role="option"
@@ -200,10 +208,24 @@ function ImportableRow({ session: s, home, selected, onPick }: { session: Import
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-medium">{s.title || 'Untitled'}</div>
-        <div className="mt-0.5 truncate font-mono text-[11.5px] text-muted-foreground">{where}</div>
+        <div className="truncate text-[13px] font-medium" title={title}>{title}</div>
+        <div className="mt-0.5 flex min-w-0 items-baseline font-mono text-[11.5px] text-muted-foreground" title={fullWhere || undefined}>
+          {pathHead && <span className="min-w-0 truncate">{pathHead}</span>}
+          {pathTail && <span className="shrink-0 whitespace-pre">{pathTail}</span>}
+          {s.branch && (
+            <>
+              {displayPath && <span className="shrink-0 whitespace-pre"> · </span>}
+              <span className="max-w-[32%] shrink-0 truncate">{s.branch}</span>
+            </>
+          )}
+        </div>
       </div>
-      <span className={cn('shrink-0 whitespace-nowrap text-[11.5px] text-muted-foreground', !s.cwdMissing && 'font-mono')}>{s.cwdMissing ? 'Folder gone' : relativeTime(s.updatedAt)}</span>
+      <span
+        className={cn('shrink-0 whitespace-nowrap text-[11.5px] text-muted-foreground', !s.cwdMissing && 'font-mono')}
+        title={s.cwdMissing ? 'Folder gone' : absoluteTime(s.updatedAt)}
+      >
+        {s.cwdMissing ? 'Folder gone' : relativeTime(s.updatedAt)}
+      </span>
     </div>
   )
 }
