@@ -229,6 +229,7 @@ struct NewSessionSheet: View {
             if let error = model.startError { Section { Text(error).foregroundStyle(c.danger) } }
         }
         .disabled(model.locked)
+        .toggleStyle(SwitchToggleStyle(tint: c.accent))
         .scrollDismissesKeyboard(.interactively)
         .contentMargins(.bottom, keyboardOverlap, for: .scrollContent)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollFrame = $0 }

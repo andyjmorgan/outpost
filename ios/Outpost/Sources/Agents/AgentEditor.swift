@@ -43,6 +43,7 @@ struct AgentEditorSheet: View {
                 }
             }
             .disabled(model.busy)
+            .toggleStyle(SwitchToggleStyle(tint: c.accent))
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)

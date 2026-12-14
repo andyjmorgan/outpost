@@ -40,44 +40,39 @@ struct GitHubSection: View {
     let toasts: ToastCenter
     @State private var confirming = false
     @Environment(\.openURL) private var openURL
-    @Environment(\.op) private var c
 
     var body: some View {
         if github.shown, let status = github.status {
-            OPFormSection(title: "Integrations") {
-                OPSettingsCard { row(status) }
-            }
-            .confirmationDialog("Disconnect GitHub?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+            Section {
+                LabeledContent {
+                    Text(value(status))
+                } label: {
+                    Label { Text("GitHub") } icon: { OPIcon.github.view(size: 17) }
+                }
+                if status.available {
+                    if status.connected {
+                        Button("Disconnect GitHub", role: .destructive) { confirming = true }
+                            .disabled(github.busy)
+                    } else {
+                        Button("Connect GitHub") { openURL(server.appending(path: "preferences")) }
+                            .disabled(github.busy)
+                    }
+                }
+            } header: {
+                Text("Integrations")
+                    .confirmationDialog("Disconnect GitHub?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button("Disconnect", role: .destructive) { Task { await disconnect() } }
+                    }
+            } footer: {
+                if status.available, !status.connected { Text("Connect on the web to build from repos.") }
             }
         }
     }
 
-    private func row(_ status: GitHubStatus) -> some View {
-        HStack(spacing: 10) {
-            OPIcon.github.view(size: 16).foregroundStyle(c.foreground)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("GitHub").opFont(.callout).foregroundStyle(c.foreground)
-                Text(hint(status)).opFont(.caption).foregroundStyle(c.faintForeground).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Button {
-                if status.connected { confirming = true } else { openURL(server.appending(path: "preferences")) }
-            } label: {
-                (status.connected ? OPIcon.unplug : OPIcon.plug).view(size: 14)
-            }
-            .opStyle(status.connected ? .dangerOutline : .accentOutline, size: .iconSmall)
-            .disabled(github.busy || !status.available)
-            .accessibilityLabel(status.connected ? "Disconnect GitHub" : "Connect GitHub")
-        }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(minHeight: 52)
-    }
-
-    private func hint(_ status: GitHubStatus) -> String {
+    private func value(_ status: GitHubStatus) -> String {
         if !status.available { return "Not set up on this server" }
-        if status.connected, let login = status.login { return "Connected as \(login)" }
-        return "Connect on the web to build from repos"
+        if status.connected { return status.login ?? "Connected" }
+        return "Not connected"
     }
 
     private func disconnect() async {
@@ -96,35 +91,25 @@ struct GitHubSection: View {
 struct NotificationsSection: View {
     let relay: RelayAPI
     let push = PushNotifications.shared
-    @Environment(\.openURL) private var openURL
     @Environment(\.op) private var c
 
     var body: some View {
         if push.status != .unknown, push.status != .offOnServer {
-            OPFormSection(title: "Notifications") {
-                OPSettingsCard {
-                    HStack(spacing: 10) {
-                        OPIcon.symbol("bell").view(size: 16).foregroundStyle(c.foreground)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Needs you").opFont(.callout).foregroundStyle(c.foreground)
-                            Text(hint).opFont(.caption).foregroundStyle(failed ? c.danger : c.faintForeground).lineLimit(2)
-                        }
-                        Spacer(minLength: 8)
-                        switch push.status {
-                        case .notAsked:
-                            Button { Task { await push.askIfNeeded() } } label: { OPIcon.symbol("bell.badge").view(size: 14) }
-                                .opStyle(.accentOutline, size: .iconSmall).accessibilityLabel("Turn on notifications")
-                        case .denied:
-                            Button { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } label: { OPIcon.symbol("gear").view(size: 14) }
-                                .opStyle(.outline, size: .iconSmall).accessibilityLabel("Open Settings")
-                        case .failed:
-                            Button { Task { await push.start(relay: relay) } } label: { OPIcon.symbol("arrow.clockwise").view(size: 14) }
-                                .opStyle(.outline, size: .iconSmall).accessibilityLabel("Try again")
-                        default: EmptyView()
-                        }
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .frame(minHeight: 52)
+            Section("Notifications") {
+                LabeledContent {
+                    EmptyView()
+                } label: {
+                    Text("Needs you")
+                    Text(hint).foregroundStyle(failed ? c.danger : Color.secondary)
+                }
+                switch push.status {
+                case .notAsked:
+                    Button("Turn on notifications") { Task { await push.askIfNeeded() } }
+                case .denied:
+                    Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+                case .failed:
+                    Button("Try again") { Task { await push.start(relay: relay) } }
+                default: EmptyView()
                 }
             }
         }

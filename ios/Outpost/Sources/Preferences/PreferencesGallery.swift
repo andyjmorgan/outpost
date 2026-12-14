@@ -25,18 +25,11 @@ struct PreferencesGallery: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Menu {
-                Picker("State", selection: $selected) {
-                    ForEach(Case.allCases) { Text($0.rawValue).tag($0) }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(selected.rawValue).opFont(.calloutMedium)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
-                }
-                .foregroundStyle(c.foreground)
-                .frame(maxWidth: .infinity, minHeight: 36)
+            Picker("State", selection: $selected) {
+                ForEach(Case.allCases) { Text($0.rawValue).tag($0) }
             }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, minHeight: 36)
             Rectangle().fill(c.border).frame(height: 1)
             GalleryCase(app: app, selected: selected).id(selected)
         }
@@ -74,7 +67,7 @@ private struct GalleryCase: View {
     }
 
     var body: some View {
-        PreferencesContent(preferences: preferences, mcp: mcp, toasts: app.toasts) { EmptyView() }
+        PreferencesContent(preferences: preferences, mcp: mcp, toasts: app.toasts, account: { EmptyView() }, integrations: { EmptyView() }) { EmptyView() }
     }
 
     private static func preferences(_ selected: PreferencesGallery.Case) -> AccountPreferences {

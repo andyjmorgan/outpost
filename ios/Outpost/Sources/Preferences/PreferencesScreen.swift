@@ -8,7 +8,6 @@ struct PreferencesScreen: View {
     @State private var github: GitHubIntegration
     @State private var labs: LabsFeatures
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.op) private var c
 
     init(app: AppModel, navigation: AppNavigation) {
         self.app = app
@@ -23,40 +22,20 @@ struct PreferencesScreen: View {
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
-                           account: AnyView(AccountSection(app: app)),
-                           integrations: AnyView(Group {
+                           account: { PreferencesAccountSection(app: app) },
+                           integrations: {
                                GitHubSection(github: github, server: app.transport.server, toasts: app.toasts)
                                NotificationsSection(relay: app.transport.relay)
                                LabsSection(labs: labs, toasts: app.toasts)
-                           })) {
+                           }) {
             #if DEBUG
-            OPFormSection(title: "Developer") {
-                OPSettingsCard {
-                    Button { navigation.path.append(.canvasGallery) } label: {
-                        OPSettingsRow(label: "Canvas gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    Button { navigation.path.append(.machinesGallery) } label: {
-                        OPSettingsRow(label: "Machines gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    NavigationLink { PreferencesGallery(app: app) } label: {
-                        OPSettingsRow(label: "Preferences gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    NavigationLink { AgentsGallery() } label: {
-                        OPSettingsRow(label: "Agents gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    NavigationLink { ActivityCardsGallery() } label: {
-                        OPSettingsRow(label: "Activity cards") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                    NavigationLink { UsageGallery() } label: {
-                        OPSettingsRow(label: "Usage gallery") { OPIcon.chevronRight.view(size: 12).foregroundStyle(c.faintForeground) }
-                    }
-                    .buttonStyle(OPRowButtonStyle())
-                }
+            Section("Developer") {
+                NavigationLink("Canvas gallery", value: Route.canvasGallery)
+                NavigationLink("Machines gallery", value: Route.machinesGallery)
+                NavigationLink("Preferences gallery") { PreferencesGallery(app: app) }
+                NavigationLink("Agents gallery") { AgentsGallery() }
+                NavigationLink("Activity cards") { ActivityCardsGallery() }
+                NavigationLink("Usage gallery") { UsageGallery() }
             }
             #endif
         }
@@ -74,15 +53,15 @@ struct PreferencesScreen: View {
 }
 
 /// The screen's sections, apart from where they read and save, so the gallery can draw states that are hard to reach live.
-struct PreferencesContent<Developer: View>: View {
+struct PreferencesContent<Account: View, Integrations: View, Developer: View>: View {
     let preferences: AccountPreferences
     let mcp: MCPAccess
     let toasts: ToastCenter
     var openCodeOn = false
     var piOn = false
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
-    var account: AnyView?
-    var integrations: AnyView?
+    @ViewBuilder var account: Account
+    @ViewBuilder var integrations: Integrations
     @ViewBuilder var developer: Developer
 
     @Environment(\.layoutIsRegular) private var regular
@@ -92,48 +71,54 @@ struct PreferencesContent<Developer: View>: View {
     @State private var refused = 0
 
     var body: some View {
-        PageScroll(maxWidth: OPSize.form) {
-            if regular { OPPageHeader(title: "Preferences") { EmptyView() } }
-            if let account { account }
-            OPFormSection(title: "Appearance") {
-                OPSettingsCard {
-                    PickRow(label: "Mode", selection: $appearance,
-                            options: [("system", "Match system"), ("dark", "Dark"), ("light", "Light")])
-                }
+        Form {
+            if regular {
+                Section {} header: { OPPageHeader(title: "Preferences") { EmptyView() }.textCase(nil) }
             }
-            OPFormSection(title: "New sessions start with") {
-                OPSettingsCard {
-                    PickRow(label: "Permissions", selection: binding(\.defaultMode, key: "defaultMode") { .string($0) },
-                            options: PreferenceOptions.modes, tint: preferences.defaultMode == "full-access" ? c.danger : nil)
-                    let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
-                    let options = PreferenceOptions.agents(openCodeOn: openCodeOn, piOn: piOn)
-                    let shown = PreferenceOptions.shownAgent(preferences.defaultHarness, options: options)
-                    AgentPickRow(hint: shown == "lowest-usage" ? "Optimize subscription usage." : nil,
-                                 selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 }), options: options)
+            account
+            Section("Appearance") {
+                Picker("Mode", selection: $appearance) {
+                    Text("Match system").tag("system")
+                    Text("Dark").tag("dark")
+                    Text("Light").tag("light")
                 }
+                .sensoryFeedback(.selection, trigger: appearance)
             }
-            OPFormSection(title: "Conversations") {
-                OPSettingsCard {
-                    SwitchRow(label: "Quiet mode", hint: "One line for each stretch of work.",
-                              isOn: binding(\.quiet, key: "quiet") { .bool($0) })
-                    SwitchRow(label: "Spicy status messages", isOn: binding(\.workPhrases, key: "workPhrases") { .bool($0) })
-                    PickRow(label: "While the agent works",
-                            hint: preferences.followUp == "queue" ? "Waits for the turn to end." : "Goes into the turn under way.",
-                            selection: binding(\.followUp, key: "followUp") { .string($0) },
-                            options: [("steer", "Steer it in"), ("queue", "Queue for after")])
+            Section("New sessions start with") {
+                Picker("Permissions", selection: binding(\.defaultMode, key: "defaultMode") { .string($0) }) {
+                    ForEach(PreferenceOptions.modes, id: \.0) { Text($0.1).tag($0.0) }
                 }
+                .tint(preferences.defaultMode == "full-access" ? c.danger : nil)
+                .sensoryFeedback(.selection, trigger: preferences.defaultMode)
+                agentPicker
             }
-            if let integrations { integrations }
+            Section("Conversations") {
+                Toggle(isOn: binding(\.quiet, key: "quiet") { .bool($0) }) {
+                    Text("Quiet mode")
+                    Text("One line for each stretch of work.")
+                }
+                Toggle("Spicy status messages", isOn: binding(\.workPhrases, key: "workPhrases") { .bool($0) })
+                Picker(selection: binding(\.followUp, key: "followUp") { .string($0) }) {
+                    Text("Steer it in").tag("steer")
+                    Text("Queue for after").tag("queue")
+                } label: {
+                    Text("While the agent works")
+                    Text(preferences.followUp == "queue" ? "Waits for the turn to end." : "Goes into the turn under way.")
+                }
+                .sensoryFeedback(.selection, trigger: preferences.followUp)
+            }
+            integrations
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
             if mcp.levelsOn { DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts) }
-            OPFormSection(title: "Help improve Outpost") {
-                OPSettingsCard {
-                    SwitchRow(label: "Report messages Outpost cannot show", hint: "Field names and types only, never what was said.",
-                              isOn: binding(\.shapeTelemetry, key: "shapeTelemetry") { .bool($0) })
+            Section("Help improve Outpost") {
+                Toggle(isOn: binding(\.shapeTelemetry, key: "shapeTelemetry") { .bool($0) }) {
+                    Text("Report messages Outpost cannot show")
+                    Text("Field names and types only, never what was said.")
                 }
             }
             developer
         }
+        .toggleStyle(SwitchToggleStyle(tint: c.accent))
         .sensoryFeedback(.error, trigger: refused)
         .task {
             await mcp.open()
@@ -141,6 +126,22 @@ struct PreferencesContent<Developer: View>: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await mcp.open() } }
         }
+    }
+
+    @ViewBuilder private var agentPicker: some View {
+        let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
+        let options = PreferenceOptions.agents(openCodeOn: openCodeOn, piOn: piOn)
+        let shown = PreferenceOptions.shownAgent(preferences.defaultHarness, options: options)
+        Picker(selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 })) {
+            ForEach(options.filter { $0.0 == "lowest-usage" }, id: \.0) { Text($0.1).tag($0.0) }
+            Section {
+                ForEach(options.filter { $0.0 != "lowest-usage" }, id: \.0) { Text($0.1).tag($0.0) }
+            }
+        } label: {
+            Text("Agent")
+            if shown == "lowest-usage" { Text("Optimize subscription usage.") }
+        }
+        .sensoryFeedback(.selection, trigger: shown)
     }
 
     private func refuse() {
@@ -156,6 +157,73 @@ struct PreferencesContent<Developer: View>: View {
                 do { try await preferences.save([key: encode(new)]) } catch { refuse() }
             }
         })
+    }
+}
+
+/// Who is signed in, and the way out: the first thing in Preferences.
+struct PreferencesAccountSection: View {
+    let app: AppModel
+    @Environment(Auth.self) private var auth: Auth?
+    @State private var confirming = false
+    @State private var deleting = false
+
+    private var dev: Bool { auth?.state == .dev }
+
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                Text(dev ? "LS" : Self.initials(auth?.name))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(.fill.tertiary, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(dev ? "Local server" : auth?.name ?? "Signed in").lineLimit(1)
+                    Text(dev ? "No sign-in" : auth?.email ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let auth, auth.state == .signedIn {
+                Button("Sign out", role: .destructive) {
+                    app.preferences.clear()
+                    Task { await auth.signOut() }
+                }
+                Button(deleting ? "Deleting account…" : "Delete account", role: .destructive) { confirming = true }
+                    .disabled(deleting)
+            }
+        } header: {
+            Text("Account")
+                .alert("Delete your Outpost account?", isPresented: $confirming) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Delete account", role: .destructive) { delete() }
+                } message: {
+                    Text("Your account, its devices and its GitHub link are removed, and you are signed out everywhere. This cannot be undone. Sessions stay on your machines.")
+                }
+        }
+    }
+
+    private func delete() {
+        guard let auth else { return }
+        deleting = true
+        Task {
+            defer { deleting = false }
+            do {
+                try await app.transport.relay.deleteAccount()
+                app.preferences.clear()
+                await auth.signOut(remote: false)
+            } catch let status as RelayStatusError where [404, 405, 503].contains(status.status) {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "This server cannot delete accounts yet."))
+            } catch let status as RelayStatusError where status.status == 409 {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "Reconnect GitHub in Preferences, then try again."))
+            } catch {
+                app.toasts.show(OPToast(id: "delete-account", kind: .error, title: "The account was not deleted. Try again."))
+            }
+        }
+    }
+
+    static func initials(_ name: String?) -> String {
+        let letters = (name ?? "").split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "U" : String(letters).uppercased()
     }
 }
 
@@ -187,91 +255,86 @@ private struct MCPSection: View {
 
     var body: some View {
         let setting = mcp.setting
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("Outpost MCP").opFont(.footnoteMedium).foregroundStyle(c.mutedForeground).accessibilityAddTraits(.isHeader)
-                if mcp.busy { ProgressView().controlSize(.mini).tint(c.mutedForeground) }
+        Section {
+            Toggle(isOn: Binding(get: { setting.enabled }, set: { on in change(enabled: on, steer: on && setting.steer) })) {
+                Text("Allow MCP")
+                Text("MCP clients you sign in with can reach your machines.")
             }
-            OPSettingsCard {
-                SwitchRow(label: "Allow MCP", hint: "MCP clients you sign in with can reach your machines.",
-                          isOn: Binding(get: { setting.enabled }, set: { on in change(enabled: on, steer: on && setting.steer) }))
+            .disabled(mcp.busy)
+            Toggle(isOn: Binding(get: { setting.steer }, set: { on in
+                if on { asking = .save } else { change(enabled: true, steer: false) }
+            })) {
+                Text("Allow steering")
+                Text(setting.steer ? "Can start, message, answer and stop sessions, full access included." : "Read only.")
+            }
+            .tint(c.danger)
+            .disabled(mcp.busy || !setting.enabled)
+            let waiting = mcp.waiting
+            if !waiting.isEmpty {
+                LabeledContent {
+                    Button("Apply") {
+                        if setting.steer { asking = .apply } else { Task { await mcp.applyWaiting(setting) } }
+                    }
                     .disabled(mcp.busy)
-                SwitchRow(label: "Allow steering", hint: setting.steer ? "Can start, message, answer and stop sessions, full access included." : "Read only.",
-                          isOn: Binding(get: { setting.steer }, set: { on in
-                              if on { asking = .save } else { change(enabled: true, steer: false) }
-                          }))
-                    .disabled(mcp.busy || !setting.enabled)
+                } label: {
+                    Text("Not applied")
+                    Text(waiting.map(machineName).joined(separator: ", "))
+                }
             }
+        } header: {
+            HStack(spacing: 6) {
+                Text("Outpost MCP")
+                if mcp.busy { ProgressView().controlSize(.mini) }
+            }
+            .confirmationDialog("Allow steering?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                titleVisibility: .visible) {
+                Button("Allow", role: .destructive) {
+                    let a = asking
+                    asking = nil
+                    if a == .apply { Task { await mcp.applyWaiting(MCPLevel(enabled: true, steer: true)) } } else { change(enabled: true, steer: true) }
+                }
+                Button("Cancel", role: .cancel) { asking = nil }
+            } message: {
+                Text("MCP clients can then run commands on your machines.")
+            }
+        } footer: {
             if mcp.levelsOn {
                 let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
                     let status = mcp.shown(host.hostId)
                     return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
                 }
                 if !unapplied.isEmpty {
-                    Text(unapplied.joined(separator: " · ")).opFont(.footnote).foregroundStyle(c.danger)
-                }
-            } else {
-                OPSettingsCard { machines }
-                Text("Applies to all your machines, including ones you add later.")
-                    .opFont(.footnote).foregroundStyle(c.faintForeground)
-            }
-            let waiting = mcp.waiting
-            if !waiting.isEmpty {
-                HStack(spacing: 12) {
-                    Text("Not applied: " + waiting.map(machineName).joined(separator: ", "))
-                        .opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(2)
-                    Spacer(minLength: 8)
-                    Button("Apply") {
-                        if setting.steer { asking = .apply } else { Task { await mcp.applyWaiting(setting) } }
-                    }
-                    .opStyle(.accentOutline, size: .small)
-                    .disabled(mcp.busy)
+                    Text(unapplied.joined(separator: " · ")).foregroundStyle(c.danger)
                 }
             }
         }
-        .confirmationDialog("Allow steering?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                            titleVisibility: .visible) {
-            Button("Allow", role: .destructive) {
-                let a = asking
-                asking = nil
-                if a == .apply { Task { await mcp.applyWaiting(MCPLevel(enabled: true, steer: true)) } } else { change(enabled: true, steer: true) }
+        if !mcp.levelsOn {
+            Section {
+                machines
+            } footer: {
+                Text("Applies to all your machines, including ones you add later.")
             }
-            Button("Cancel", role: .cancel) { asking = nil }
-        } message: {
-            Text("MCP clients can then run commands on your machines.")
         }
     }
 
     @ViewBuilder private var machines: some View {
         if let error = mcp.loadError {
-            placeholder("Your machines could not be loaded: \(error)", color: c.danger)
+            Text("Your machines could not be loaded: \(error)").foregroundStyle(c.danger)
         } else if let hosts = mcp.hosts {
             if hosts.isEmpty {
-                placeholder("No machines yet.", color: c.mutedForeground)
+                Text("No machines yet.").foregroundStyle(.secondary)
             } else {
                 ForEach(hosts, id: \.hostId) { host in
                     let status = mcp.shown(host.hostId)
-                    HStack(spacing: 12) {
-                        Text(machineName(host)).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(status.text).opFont(.footnote).foregroundStyle(status.tone.color(c))
-                            .lineLimit(1).truncationMode(.tail)
-                            .frame(maxWidth: 220, alignment: .trailing)
+                    LabeledContent(machineName(host)) {
+                        Text(status.text).foregroundStyle(status.tone.color(c)).lineLimit(1).truncationMode(.tail)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
                     .accessibilityElement(children: .combine)
                 }
             }
         } else {
-            placeholder("Loading machines…", color: c.mutedForeground)
+            Text("Loading machines…").foregroundStyle(.secondary)
         }
-    }
-
-    private func placeholder(_ text: String, color: Color) -> some View {
-        Text(text).opFont(.callout).foregroundStyle(color)
-            .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .padding(.horizontal, 16)
     }
 
     private func change(enabled: Bool, steer: Bool) {
@@ -292,57 +355,49 @@ private struct DeviceSecuritySection: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        OPFormSection(title: "Device security") {
-            OPSettingsCard {
-                if let hosts = mcp.hosts, !hosts.isEmpty {
-                    ForEach(hosts, id: \.hostId) { row($0) }
-                } else {
-                    Text(mcp.hosts == nil ? "Loading machines…" : "No machines yet.").opFont(.callout).foregroundStyle(c.mutedForeground)
-                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 16)
-                }
+        Section {
+            if let hosts = mcp.hosts, !hosts.isEmpty {
+                ForEach(hosts, id: \.hostId) { row($0) }
+            } else {
+                Text(mcp.hosts == nil ? "Loading machines…" : "No machines yet.").foregroundStyle(.secondary)
             }
-            Text("What each machine's agents can do on your other machines.").opFont(.footnote).foregroundStyle(c.faintForeground)
-        }
-        .confirmationDialog(asking.map { "Give \(machineName($0.host)) \($0.level.name) access?" } ?? "",
-                            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                            titleVisibility: .visible, presenting: asking) { ask in
-            Button("Set to \(ask.level.name)", role: .destructive) { apply(ask.host, ask.level) }
-            Button("Cancel", role: .cancel) {}
-        } message: { ask in
-            Text(ask.level.danger ?? "")
+        } header: {
+            Text("Device security")
+        } footer: {
+            Text("What each machine's agents can do on your other machines.")
+                .confirmationDialog(asking.map { "Give \(machineName($0.host)) \($0.level.name) access?" } ?? "",
+                                    isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                                    titleVisibility: .visible, presenting: asking) { ask in
+                    Button("Set to \(ask.level.name)", role: .destructive) { apply(ask.host, ask.level) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { ask in
+                    Text(ask.level.danger ?? "")
+                }
         }
     }
 
     private func row(_ host: RelayHost) -> some View {
         let level: MachineLevel = host.steers ? .steer : .view
-        let note = host.access.flatMap(MachineLevel.note)
-        return HStack(spacing: 10) {
-            Circle().fill(host.online ? c.success : c.faintForeground.opacity(0.5)).frame(width: 6, height: 6)
-                .accessibilityLabel(host.online ? "Online" : "Offline")
-            Text(machineName(host)).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(1)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
-                Menu {
-                    Button { choose(host, .view, from: level) } label: { Text("View"); Text(MachineLevel.view.hint) }
-                    Section("Danger zone") {
-                        Button { choose(host, .steer, from: level) } label: { Text(MachineLevel.steer.name); Text(MachineLevel.steer.hint) }
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(level.name).opFont(.callout)
-                        OPIcon.chevronsUpDown.view(size: 10)
-                    }
-                    .foregroundStyle(level == .view ? c.foreground : c.warning)
-                    .contentShape(Rectangle())
+        let state = [host.online ? nil : "Offline", host.access.flatMap(MachineLevel.note)].compactMap { $0 }
+        return LabeledContent {
+            Menu {
+                Button { choose(host, .view, from: level) } label: { Text("View"); Text(MachineLevel.view.hint) }
+                Section("Danger zone") {
+                    Button { choose(host, .steer, from: level) } label: { Text(MachineLevel.steer.name); Text(MachineLevel.steer.hint) }
                 }
-                .accessibilityLabel("Access for \(machineName(host)): \(level.name)")
-                if let note {
-                    Text(note).opFont(.caption).foregroundStyle(host.access == "changed" ? c.warning : c.mutedForeground).lineLimit(1)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(level.name)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
                 }
+                .foregroundStyle(level == .view ? Color.secondary : c.warning)
             }
+            .accessibilityLabel("Access for \(machineName(host)): \(level.name)")
+        } label: {
+            Text(machineName(host))
+            Text(state.isEmpty ? "Online" : state.joined(separator: " · "))
+                .foregroundStyle(host.access == "changed" ? c.warning : Color.secondary)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
     }
 
     private func choose(_ host: RelayHost, _ next: MachineLevel, from current: MachineLevel) {
@@ -393,103 +448,6 @@ enum MachineLevel: String, CaseIterable {
     }
 }
 
-// MARK: - Rows
-
-/// The whole row opens the menu; the value is drawn in the app's type because the system Picker label is too big.
-struct PickRow<Option: Hashable>: View {
-    let label: String
-    var hint: String?
-    @Binding var selection: Option
-    let options: [(Option, String)]
-    var tint: Color?
-    @Environment(\.op) private var c
-
-    var body: some View {
-        let value = options.first { $0.0 == selection }?.1 ?? ""
-        Menu {
-            Picker(label, selection: $selection) {
-                ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            SettingsLine(label: label, hint: hint) {
-                HStack(spacing: 4) {
-                    Text(value).opFont(.calloutMedium).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
-                }
-                .foregroundStyle(tint ?? c.foreground)
-                .fixedSize()
-            }
-        }
-        .buttonStyle(OPRowButtonStyle())
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-        .sensoryFeedback(.selection, trigger: selection)
-    }
-}
-
-/// The default agent: each with its own mark, Most headroom first with a grey gauge, above a hairline.
-struct AgentPickRow: View {
-    var hint: String?
-    @Binding var selection: String
-    let options: [(String, String)]
-    @Environment(\.op) private var c
-
-    var body: some View {
-        let value = options.first { $0.0 == selection }?.1 ?? ""
-        Menu {
-            Picker("Agent", selection: $selection) {
-                ForEach(options.filter { $0.0 == "lowest-usage" }, id: \.0) { o in
-                    Label { Text(o.1) } icon: { Image(systemName: "gauge.with.dots.needle.33percent") }.tag(o.0)
-                }
-                Section {
-                    ForEach(options.filter { $0.0 != "lowest-usage" }, id: \.0) { o in
-                        Label { Text(o.1) } icon: { Image(Harness(o.0).mark) }.tag(o.0)
-                    }
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            SettingsLine(label: "Agent", hint: hint) {
-                HStack(spacing: 5) {
-                    if selection == "lowest-usage" {
-                        OPIcon.gauge.view(size: 13).foregroundStyle(c.mutedForeground)
-                    } else {
-                        Image(Harness(selection).mark).resizable().scaledToFit().frame(width: 13, height: 13)
-                    }
-                    Text(value).opFont(.calloutMedium).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
-                }
-                .foregroundStyle(c.foreground)
-                .fixedSize()
-            }
-        }
-        .buttonStyle(OPRowButtonStyle())
-        .accessibilityLabel("Agent")
-        .accessibilityValue(value)
-        .sensoryFeedback(.selection, trigger: selection)
-    }
-}
-
-/// The whole row toggles; the switch is a small outline rather than the system's 51 pt one.
-struct SwitchRow: View {
-    let label: String
-    var hint: String?
-    @Binding var isOn: Bool
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.op) private var c
-
-    var body: some View {
-        Button { isOn.toggle() } label: {
-            SettingsLine(label: label, hint: hint) { OutlineSwitch(isOn: isOn) }
-        }
-        .buttonStyle(OPRowButtonStyle())
-        .accessibilityRepresentation { Toggle(label, isOn: $isOn) }
-        .accessibilityHint(hint ?? "")
-        .sensoryFeedback(.selection, trigger: isOn)
-    }
-}
-
 /// The small outline switch, drawn only: whatever holds it does the toggling.
 struct OutlineSwitch: View {
     let isOn: Bool
@@ -505,30 +463,5 @@ struct OutlineSwitch: View {
             }
             .animation(OPMotion.fast, value: isOn)
             .opacity(enabled ? 1 : 0.5)
-    }
-}
-
-private struct SettingsLine<Value: View>: View {
-    let label: String
-    var hint: String?
-    @ViewBuilder var value: Value
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.op) private var c
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 16) {
-                Text(label).opFont(.callout).foregroundStyle(c.mutedForeground).lineLimit(1)
-                Spacer(minLength: 0)
-                value
-            }
-            if let hint {
-                Text(hint).opFont(.caption).foregroundStyle(c.faintForeground).lineLimit(1).minimumScaleFactor(0.9)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
     }
 }
