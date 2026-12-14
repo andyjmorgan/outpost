@@ -16,7 +16,32 @@ export function relativeTime(value?: string | null): string {
 }
 
 /** A path under the machine's home folder written from ~, as a shell would; others as they are. */
-export const tilde = (path: string, home?: string) => (home && (path === home || path.startsWith(home + '/')) ? '~' + path.slice(home.length) : path)
+export function tilde(path: string, home?: string): string {
+  if (!home) return path
+  const h = home.replace(/[\\/]+$/, '')
+  if (!h) return path
+  const win = h.includes('\\') || /^[A-Za-z]:/.test(h)
+  const matches = win ? path.slice(0, h.length).toLowerCase() === h.toLowerCase() : path.startsWith(h)
+  if (!matches) return path
+  const next = path[h.length]
+  if (next === undefined || next === '/' || (win && next === '\\')) return '~' + path.slice(h.length)
+  return path
+}
+
+/**
+ * Splits a long path into [head, tail] so CSS can ellipsis the end of head, truncating the middle
+ * while keeping the start and the trailing folder name(s) visible. head + tail is always path.
+ */
+export function splitPathMiddle(path: string, maxTail = 20): [string, string] {
+  if (path.length <= maxTail + 6) return [path, '']
+  const minSplit = Math.max(6, path.length - maxTail)
+  const end = path.replace(/[\\/]+$/, '').length
+  for (let i = minSplit; i < end; i++) {
+    if (path[i] === '/' || path[i] === '\\') return [path.slice(0, i), path.slice(i)]
+  }
+  const tailLen = Math.min(maxTail, 16, Math.floor(path.length / 2))
+  return [path.slice(0, path.length - tailLen), path.slice(path.length - tailLen)]
+}
 
 /** A compact absolute timestamp for monospace cells and tooltips. */
 export function absoluteTime(value?: string | null): string {
