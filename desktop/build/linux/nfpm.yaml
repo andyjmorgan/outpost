@@ -8,8 +8,10 @@ priority: optional
 maintainer: Outpost <noreply@agentoutpost.app>
 description: Outpost desktop app. Your coding agents, on every machine.
 homepage: https://agentoutpost.app
-license: Proprietary
+license: MIT
 contents:
+  - src: ../LICENSE
+    dst: /usr/share/doc/outpost-desktop/copyright
   - src: ./bin/outpost-desktop
     dst: /usr/bin/outpost-desktop
   - src: ./build/linux/outpost-desktop.desktop

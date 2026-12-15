@@ -201,3 +201,7 @@ go generate ./internal/host/wire
 Two extensions shape the Go types only. `"x-go-ordered": true` on a schema keeps its fields, and those of objects defined inside it, in the document's order, so the JSON the host writes keeps its key order; without it the fields are sorted by name. `"x-go-omitzero": true` on an optional array tells `[]` apart from absent. Free-form objects become `json.RawMessage` in Go. An enum becomes a named string type in Go, with its constants named `<Type><Value>` (`SessionStatusIdle`), and a union of string literals in TypeScript. Neither checks a value as it decodes, because enums are open (see `docs/contract.md`).
 
 The host agent and wire contract originated in `andyjmorgan/DonkeyWork-Sandbox` at commit `5db4ed95`. Outpost keeps its own host configuration in `~/.config/outpost-host`.
+
+## License
+
+Outpost is open source under the [MIT License](LICENSE). Third-party components retain their own licenses.
