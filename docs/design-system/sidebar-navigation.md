@@ -28,9 +28,9 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 
 ## Inbox (Labs)
 
-- With Inbox on in Labs, an "Inbox" destination sits at the top of the sidebar above Agents,
-  divided by a `border` hairline, showing a calm mono unread count in `info` when unread
-  notifications are waiting.
+- With Inbox on in Labs, an "Inbox" peer `sidebar-heading` destination (uppercase, no icon) sits
+  at the top of the sidebar above Agents, separated by a `border` hairline, showing a quiet
+  6px `info` spot and mono unread count on the right when unread notifications are waiting.
 - Inbox replaces the footer Notes bell while enabled, leaving four icons in the footer: Usage,
   Triggers, Machines and Preferences.
 - Inbox holds durable agent notifications, review notes and fired reminders (read messages stay
