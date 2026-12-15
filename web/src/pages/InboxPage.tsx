@@ -11,7 +11,7 @@ import { ListEmpty } from '../components/ListCard'
 import { MachineImages, Prose } from '../session/controls'
 import { sessionState, short } from '../session/SessionRow'
 import { useActivity } from '../session/activity'
-import { buildInboxItems, filterInboxItems, inboxCounts, previewMarkdown, type InboxFilter, type InboxItem } from '../session/inbox'
+import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown, type InboxFilter, type InboxItem } from '../session/inbox'
 import { markAllNotesRead, updateInboxNote } from '../outpost/inbox'
 import { chatPath, command, refusal } from '../outpost/sessions'
 import { useFeature } from '../features'
@@ -271,7 +271,7 @@ function QueueRow({
 /**
  * Stable review view for a durable agent note. Renders full Markdown (including local machine
  * images, Mermaid diagrams, and SVG drawings) over the encrypted host channel, plus a quick reply
- * box back to the linked session.
+ * that quotes the note back to the linked session.
  */
 function NoteDetail({
   item,
@@ -328,13 +328,24 @@ function NoteDetail({
   }, [])
 
   const isReminder = item.note.reason === 'reminder'
-  const title = item.note.title || item.session?.title || (isReminder ? 'Reminder' : 'Agent note')
+  const quote = previewMarkdown(item.note.body)
   const linkedSession = item.session
   const linkedState = linkedSession ? sessionState(linkedSession.session, linkedSession.stale) : undefined
+  const noteTitle = item.note.title?.trim()
+  const title = noteTitle || linkedSession?.title || (isReminder ? 'Reminder' : 'Agent note')
+  // A note with its own title keeps that as the heading. The session name then sits on the line under it.
+  const sessionOnOwnLine = !!linkedSession && !!noteTitle && noteTitle !== linkedSession.title
+  const status = isReminder
+    ? { tone: 'muted' as const, label: 'Reminder' }
+    : linkedState && linkedState.label !== 'Idle'
+      ? linkedState
+      : item.note.kind === 'steer'
+        ? { tone: 'warning' as const, label: 'Needs you' }
+        : linkedState
 
   const sendReply = async () => {
-    const text = reply.trim()
-    if (!text || !linkedSession || !canSteer || sending) return
+    const text = inboxReply(item.note.body, reply)
+    if (!reply.trim() || !text || !linkedSession || !canSteer || sending) return
     setSending(true)
     try {
       await command(item.hostId, 'turn.send', linkedSession.session.id, {
@@ -361,14 +372,33 @@ function NoteDetail({
               <ChevronLeft />
             </Button>
           )}
+          {linkedSession && (
+            <SessionIcon session={linkedSession.session} size="inline" working={linkedState?.live} className="size-6 bg-transparent" />
+          )}
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold leading-5">{title}</h2>
-            <p className="truncate font-mono text-[11px] text-muted-foreground">
-              {isReminder ? 'Reminder' : 'Note from agent'} · {item.machine} · {relativeTime(item.note.createdAt)}
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              {sessionOnOwnLine && linkedSession && <span className="min-w-0 truncate text-xs font-medium text-foreground">{linkedSession.title}</span>}
+              {status && <StatusPill tone={status.tone} className="shrink-0 text-[11px]">{status.label}</StatusPill>}
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={absoluteTime(item.note.createdAt)}>
+                <span className={sessionOnOwnLine ? 'hidden md:inline' : undefined}>{item.machine} · </span>
+                {short(relativeTime(item.note.createdAt))}
+              </span>
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {linkedSession && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Open session"
+              onClick={() => navigate(chatPath(item.hostId, linkedSession.session, item.note.requestId ?? linkedSession.session.pendingRequest?.id))}
+            >
+              <span className="max-md:hidden">Open</span>
+              <ArrowUpRight />
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -376,7 +406,7 @@ function NoteDetail({
             onClick={() => void updateInboxNote(item.hostId, item.note.id, item.unread ? 'read' : 'unread').catch((e) => toast.error(refusal(e)))}
           >
             {item.unread ? <MailOpen /> : <Mail />}
-            <span>{item.unread ? 'Mark read' : 'Keep unread'}</span>
+            <span className="max-md:hidden">{item.unread ? 'Mark read' : 'Keep unread'}</span>
           </Button>
           <Button
             variant="primary"
@@ -389,47 +419,18 @@ function NoteDetail({
             }
           >
             <Archive />
-            <span>Dismiss</span>
+            <span className="max-md:hidden">Dismiss</span>
           </Button>
         </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 md:px-6">
-        <div className="mx-auto max-w-3xl space-y-4">
+        <div className="mx-auto max-w-3xl">
           <article data-inbox-note-card className="rounded-xl border border-border bg-card p-4 md:p-5">
-            <div className="mb-3 flex items-center justify-between gap-2 border-b border-border pb-2.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                {isReminder ? <BellRing className="size-3.5" /> : <Bell className="size-3.5" />}
-                {isReminder ? 'Session reminder' : 'Stable note for review'}
-              </span>
-              <span className="font-mono text-[11px] text-faint-foreground" title={absoluteTime(item.note.createdAt)}>
-                {item.note.kind}
-              </span>
-            </div>
             <MachineImages.Provider value={loadImage}>
               <Prose text={item.note.body} className="text-sm leading-6 text-foreground" />
             </MachineImages.Provider>
           </article>
-
-          {linkedSession && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-elevated px-3.5 py-2.5 text-xs text-muted-foreground">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <SessionIcon session={linkedSession.session} size="inline" working={linkedState?.live} className="size-6 bg-transparent" />
-                <span className="min-w-0 truncate">
-                  <span className="font-medium text-foreground">{linkedSession.title}</span>
-                  {linkedState && <> · {linkedState.label}</>}
-                </span>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => navigate(chatPath(item.hostId, linkedSession.session, item.note.requestId ?? linkedSession.session.pendingRequest?.id))}
-              >
-                <span>Open session</span>
-                <ArrowUpRight />
-              </Button>
-            </div>
-          )}
         </div>
       </div>
 
@@ -441,18 +442,26 @@ function NoteDetail({
           }}
           className="shrink-0 border-t border-border px-4 py-3 md:px-6"
         >
-          <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-xl border border-border-strong bg-card px-3 py-1.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
-            <input
-              type="text"
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
-              placeholder={`Reply to ${linkedSession.title}…`}
-              aria-label={`Reply to ${linkedSession.title}`}
-              className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-faint-foreground"
-            />
-            <Button type="submit" variant="primary" size="iconSm" disabled={!reply.trim() || sending} aria-label="Send reply">
-              <ArrowUp />
-            </Button>
+          <div className="mx-auto max-w-3xl rounded-xl border border-border-strong bg-card px-3 py-1.5 focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15">
+            {quote && (
+              <p id="inbox-reply-quote" className="mb-1.5 line-clamp-2 border-l-2 border-border-strong pl-2.5 text-xs leading-4 text-muted-foreground">
+                {quote}
+              </p>
+            )}
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                placeholder={`Reply to ${linkedSession.title}…`}
+                aria-label={`Reply to ${linkedSession.title}`}
+                aria-describedby={quote ? 'inbox-reply-quote' : undefined}
+                className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-faint-foreground"
+              />
+              <Button type="submit" variant="primary" size="iconSm" disabled={!reply.trim() || sending} aria-label="Send reply">
+                <ArrowUp />
+              </Button>
+            </div>
           </div>
         </form>
       )}

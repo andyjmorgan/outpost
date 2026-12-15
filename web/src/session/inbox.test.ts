@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '../outpost/sessions'
 import { INBOX_READ_RETENTION_MS, isInboxNoteVisible, isUnreadWorker } from '../outpost/inbox'
-import { buildInboxItems, filterInboxItems, inboxCounts, previewMarkdown } from './inbox'
+import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown } from './inbox'
 import type { ActivityRow, InboxNoteRow } from './activity'
 
 function row(id: string, overrides: Partial<Session> = {}): ActivityRow {
@@ -95,5 +95,13 @@ describe('Inbox model', () => {
 
   it('strips markdown formatting and image links from note previews', () => {
     expect(previewMarkdown('## Summary\n\nFound **2 issues** in `groups.go`.\n\n![shot](/tmp/x.png)')).toBe('Summary Found 2 issues in groups.go.')
+  })
+
+  it('quotes the note ahead of a reply, and keeps blank lines and fences inside the quote', () => {
+    expect(inboxReply('Live on web: the Inbox has its own heading.', '  Keep it.  ')).toBe(
+      '> Live on web: the Inbox has its own heading.\n\nKeep it.',
+    )
+    expect(inboxReply('First\n\n```\ncode\n```\n', 'Yes')).toBe('> First\n>\n> ```\n> code\n> ```\n\nYes')
+    expect(inboxReply('  \n', 'Only this')).toBe('Only this')
   })
 })
