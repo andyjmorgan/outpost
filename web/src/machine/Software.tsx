@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
+import type { ToolStatus } from '@wire/hostWire'
 import { HarnessIcon, harnessName, type Harness } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -19,36 +20,51 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
   const pi = useFeature('pi')
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
-  const [versions, setVersions] = useState<Record<string, string>>({})
-  // What the machine found when it looked for newer versions. Update is only offered for one
-  // that has a newer version out.
-  const [newer, setNewer] = useState<Record<string, string>>({})
+  const [versions, setVersions] = useState<Record<string, ToolStatus>>({})
   const latestCheck = useRef(0)
   const check = useCallback(async () => {
     const request = ++latestCheck.current
     const result = await conn.call('tools.check', undefined, 30000).catch(() => null)
     if (!result || request !== latestCheck.current) return
-    setVersions(Object.fromEntries(result.tools.map(t => [t.tool, clean(t.current)])))
-    setNewer(Object.fromEntries(result.tools.filter(t => t.available && t.latest).map(t => [t.tool, t.latest!])))
+    const checked = Object.fromEntries(result.tools.map(t => [t.tool, t]))
+    setVersions(checked)
+    return checked
   }, [conn])
   useEffect(() => {
     void check()
     return () => { latestCheck.current++ }
   }, [check])
   const update = async (tool: Harness) => {
-    latestCheck.current++
+    const request = ++latestCheck.current
     setBusy(tool)
+    const name = harnessName(tool)
     try {
       // An update can take minutes on a slow link.
       const res = await conn.call('tools.update', { tool }, 330000)
-      setVersions((v) => ({ ...v, [tool]: res.after }))
-      if (res.changed) toast.success(`${harnessName(tool)} updated to ${res.after}`, { description: 'Sessions started from now on use it.' })
-      else toast.success(`${harnessName(tool)} is up to date`, { description: res.after })
+      const after = clean(res.after)
+      const reachedTarget = after === versions[tool]?.latest
+      let checked: ToolStatus | undefined
+      if (request === latestCheck.current) {
+        if (after && (res.changed || reachedTarget)) {
+          // Replace the version and its old offer together, before the registry answers.
+          setVersions(v => ({ ...v, [tool]: { tool, current: after, available: false } }))
+          void check()
+        } else {
+          // An updater can exit before the new version is visible. Keep the spinner while checking.
+          checked = (await check())?.[tool]
+        }
+      }
+      const current = clean(checked?.current) || after
+      if (!current) toast.warning(`Could not verify the ${name} version`)
+      else if (current !== clean(res.before)) toast.success(`${name} updated to ${current}`, { description: 'Sessions started from now on use it.' })
+      else if (reachedTarget || (checked?.latest && !checked.available)) toast.success(`${name} is up to date`, { description: current })
+      else toast.warning(`${name} is still on ${current}`)
     } catch (e) {
-      toast.error(`${harnessName(tool)} was not updated`, { description: (e as Error).message })
+      toast.error(`${name} was not updated`, { description: (e as Error).message })
+      if (request === latestCheck.current) void check()
+    } finally {
+      setBusy(null)
     }
-    setBusy(null)
-    void check()
   }
   const updateHost = async () => {
     setConfirmHostUpdate(false)
@@ -67,21 +83,24 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
     }
     setBusy(null)
   }
-  const tools = offeredHarnesses(grok, openCode, pi).filter((t) => versions[t] || info.host[t]?.version)
+  const tools = offeredHarnesses(grok, openCode, pi).map(tool => {
+    const status = versions[tool]
+    return { tool, current: clean(status?.current || info.host[tool]?.version), newer: status?.available ? status.latest : undefined }
+  }).filter(row => row.current)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
     <section aria-label="Software" className="overflow-hidden rounded-lg border border-border bg-card">
       <ul className="divide-y divide-border">
-        {tools.map((t) => (
-          <li key={t} className="flex items-center gap-2.5 px-4 py-2">
-            <HarnessIcon harness={t} size="xs" />
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{harnessName(t)}</span>
-            <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground" data-testid={`version-${t}`}>
-              {versions[t] ?? clean(info.host[t]?.version)}
+        {tools.map(({ tool, current, newer }) => (
+          <li key={tool} className="flex items-center gap-2.5 px-4 py-2">
+            <HarnessIcon harness={tool} size="xs" />
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{harnessName(tool)}</span>
+            <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground" data-testid={`version-${tool}`}>
+              {current}
             </span>
-            {(newer[t] || busy === t) && (
-              <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null} onClick={() => void update(t)} aria-label={`Update ${harnessName(t)}`} title={newer[t] ? `Update to ${newer[t]}` : undefined}>
-                {busy === t ? <LoaderCircle className="animate-spin" /> : `Update to ${newer[t]}`}
+            {(newer || busy === tool) && (
+              <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null} onClick={() => void update(tool)} aria-label={`Update ${harnessName(tool)}`} title={newer ? `Update to ${newer}` : undefined}>
+                {busy === tool ? <LoaderCircle className="animate-spin" /> : `Update to ${newer}`}
               </Button>
             )}
           </li>

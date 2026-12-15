@@ -58,7 +58,9 @@ git('add', '.')
 git('commit', '-q', '-m', 'first')
 // A stand-in for the registry the machine asks for the newest version of each agent: a newer
 // Codex and Gemini releases are out, Claude Code is current.
-const registry = createHttp((req, res) => {
+let openCodeCheck
+const registry = createHttp(async (req, res) => {
+  if (req.url === '/opencode-ai/latest') await openCodeCheck?.promise
   const versions = { '/opencode-ai/latest': '1.19.7', '/@earendil-works/pi-coding-agent/latest': '1.9.2', '/@openai/codex/latest': '0.173.0', '/@anthropic-ai/claude-code/latest': '2.1.300' }
   const version = /^\/manifests\/(linux|darwin)_(amd64|arm64)(_musl)?\.json$/.test(req.url) ? '1.5.25' : versions[req.url]
   if (!version) return res.writeHead(404).end()
@@ -2123,20 +2125,29 @@ for (const engine of engines) {
     await page.getByText('This is a development build; it cannot be replaced by a release', { exact: true }).waitFor()
     ok('host update errors are shown and the action can be retried', await hostUpdate.isEnabled())
 
-    await page.getByRole('button', { name: 'Update Codex' }).waitFor()
-    ok('an update is offered only where a newer version is out', (await page.getByRole('button', { name: 'Update Codex' }).innerText()) === 'Update to 0.173.0' && (await page.getByRole('button', { name: 'Update Claude Code' }).count()) === 0)
-    await page.getByRole('button', { name: 'Update Codex' }).click()
-    await page.getByText('Codex is up to date').waitFor()
-    ok('an agent on the machine is updated from its page', (await page.getByTestId('version-codex').innerText()) === '0.172.0')
+    const codexUpdate = page.getByRole('button', { name: 'Update Codex' })
+    await codexUpdate.waitFor()
+    ok('an update is offered only where a newer version is out', await codexUpdate.innerText() === 'Update to 0.173.0' && await page.getByRole('button', { name: 'Update Claude Code' }).count() === 0)
+    await codexUpdate.click()
+    await page.getByText('Codex is still on 0.172.0').waitFor()
+    ok('an unchanged install still offers the newer release', await page.getByTestId('version-codex').innerText() === '0.172.0' && await codexUpdate.isEnabled())
     const openCodeUpdate = page.getByRole('button', { name: 'Update OpenCode' })
+    const piUpdate = page.getByRole('button', { name: 'Update Pi', exact: true })
     await openCodeUpdate.waitFor()
     await harnessShots('opencode', 'machines')
-    await openCodeUpdate.click()
-    await page.getByText('OpenCode updated to 1.19.7').waitFor()
+    // Hold the registry reply so the follow-up check cannot hide a stale Update button.
+    openCodeCheck = Promise.withResolvers()
+    try {
+      await openCodeUpdate.click()
+      await page.getByText('OpenCode updated to 1.19.7').waitFor()
+      ok('the installed version and its old offer change together before the registry answers',
+        await page.getByTestId('version-opencode').innerText() === '1.19.7' && await openCodeUpdate.count() === 0 && await piUpdate.isEnabled())
+    } finally {
+      openCodeCheck.resolve()
+    }
     await page.reload()
     await page.getByTestId('version-opencode').filter({ hasText: '1.19.7' }).waitFor()
     ok('Machines updates OpenCode with its native updater and retains the new version', true)
-    const piUpdate = page.getByRole('button', { name: 'Update Pi', exact: true })
     await piUpdate.waitFor()
     ok('Machines shows the installed Pi and its newer release', await page.getByTestId('version-pi').innerText() === '1.9.1' && await piUpdate.innerText() === 'Update to 1.9.2')
     await piUpdate.scrollIntoViewIfNeeded()
