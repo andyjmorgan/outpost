@@ -34,7 +34,7 @@ Codex can ask a question while continuing other work. You can still answer that 
 
 When Gemini’s standard question tool asks several questions, a supporting host shows them one at a time. Choose an option or type your own answer. When several choices are allowed, you can select more than one and add text.
 
-Review your answers on the **Submit** tab. Select an answer there to edit it, then choose **Submit** to send the set. **Skip** declines the request. Other tools and forms can still use the standard form above.
+Review your answers on the **Submit** tab. Select an answer there to edit it, then choose **Submit** to send the set. **Skip** declines the request. Other tools can still show a standard form.
 
 ## Review an approval
 
