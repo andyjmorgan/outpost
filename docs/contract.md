@@ -109,13 +109,34 @@ The prompt-only `agents.saveDefinition { id, prompt }` remains available for sta
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
-`agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt and name. It reads named agents only, an edit must carry the revision it read, and any job, icon, harness, cwd, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
-a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` and `mode` from a
-key with steer access. `full-access` needs the terminal scope (403 without it). With no `mode`, a
+`agents.saveDefinition` requires admin. `agents.readDefinition`, `agents.saveProfile` and
+`agents.delete` need steer. Without admin, a caller reads only named agents and must send the
+revision it read to edit or delete one. It may edit the standing prompt, name, `cwd` and `model`;
+any job, icon, harness, mode or plan it sends must match the stored profile (403). Omitted fields
+keep their stored values. An empty `cwd` resets to the host user's home; an empty `model` resets
+to the harness default. Folder changes require **Agent migration** (`agent_migration`), the same
+path validation as the profile editor, and an idle agent with no requests, queued messages or
+background work. The Outpost chat and timers remain, with a fresh CLI conversation in that
+folder. Model changes take effect on the next safe harness resume. Profile reads omit `cwd`
+when Agent migration is off.
+
+The `agents.profileSettings` capability advertises steering access to folder/model on both
+create and profile update; `agents.cwd` alone predates this access. Both hosted MCP and
+`outpost-local` check the new capability before sending explicit folder/model values, including
+empty strings, so old hosts cannot silently ignore them. Their `agent_profile` tool maps `folder`
+to `cwd`: get returns the profile and revision; set takes that revision and any of prompt,
+folder or model. A settings-only set reads the stored prompt and saves it with the caller's
+original revision, so a concurrent prompt edit is not overwritten. Prompt-only edits and creates
+without folder/model retain their old-host behavior.
+
+The separate `agents.create` host RPC accepts a `requestKey`, name, job, harness, standing prompt
+(`prompt`) and optional `iconUrl`, `mode`, `cwd` and `model` from a key with steer access. A
+supplied `cwd` requires Agent migration, even when empty. Without a folder/model it uses the host
+user's home and harness default. `full-access` needs the terminal scope (403 without it). With no `mode`, a
 new agent starts in full access when the caller holds the terminal scope, otherwise in the most
 permissive mode the machine offers for the harness (the order of `permissionModes` in
 `host.hello`; every mode for Claude Code and Codex). Hosts before this choice start it in Ask. A
-repeat finds the agent as it is and never changes its mode. The host derives the permanent ID from the authenticated caller and the
+repeat finds the agent as it is and never changes its mode, folder or model. The host derives the permanent ID from the authenticated caller and the
 creation key. A repeat with identical profile fields returns that session. The method refuses
 existing IDs and revisions. The agent starts idle and has no delegated credentials of its own.
 

@@ -12,10 +12,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/andyjmorgan/outpost/internal/host/agent"
+	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
+	"github.com/andyjmorgan/outpost/internal/server"
 )
 
 // mcpFixture is a throwaway account, machine and Outpost MCP service, with its browser.
@@ -27,9 +30,9 @@ type mcpFixture struct {
 	}
 }
 
-func newMCPFixture(t *testing.T) *mcpFixture {
+func newMCPFixture(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.Server)) *mcpFixture {
 	t.Helper()
-	r := start(t)
+	r := start(t, configure...)
 	browser := r.signIn()
 	keys, err := mcpserver.NewKeys(make([]byte, 32))
 	must(t, err)

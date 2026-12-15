@@ -2452,8 +2452,10 @@ export interface AgentIdParams {
  */
 export interface AgentProfile {
     /**
-     * Working folder on this machine (agents.cwd capability). Admin only. An absolute path,
-     * empty for the host user's home, omitted to keep the current folder.
+     * Working folder on this machine (agents.cwd capability; agents.profileSettings for
+     * steering callers and agents.create). Requires Agent migration. An absolute path, empty
+     * for the host user's home, omitted to keep the current folder (home on creation). Changes
+     * require idle. Read omits this field when Agent migration is off.
      */
     cwd?:     string;
     harness?: Harness;

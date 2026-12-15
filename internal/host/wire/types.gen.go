@@ -1804,8 +1804,10 @@ type AgentProfile struct {
 	Mode     *SessionMode `json:"mode,omitempty"`
 	Plan     *bool        `json:"plan,omitempty"`
 	Model    *string      `json:"model,omitempty"`
-	// Working folder on this machine (agents.cwd capability). Admin only. An absolute path,
-	// empty for the host user's home, omitted to keep the current folder.
+	// Working folder on this machine (agents.cwd capability; agents.profileSettings for
+	// steering callers and agents.create). Requires Agent migration. An absolute path, empty
+	// for the host user's home, omitted to keep the current folder (home on creation). Changes
+	// require idle. Read omits this field when Agent migration is off.
 	Cwd *string `json:"cwd,omitempty"`
 	// agents.create only: the caller's creation key.
 	RequestKey *string `json:"requestKey,omitempty"`

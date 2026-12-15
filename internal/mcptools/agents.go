@@ -15,14 +15,16 @@ import (
 )
 
 type AgentCreateInput struct {
-	Machine     string `json:"machine" jsonschema:"home machine ID or name from machines_list"`
-	Name        string `json:"name" jsonschema:"display name for the agent"`
-	Job         string `json:"job" jsonschema:"short description of the agent's job"`
-	Harness     string `json:"harness" jsonschema:"claude, codex, antigravity, grok, opencode or pi: one machines_list shows on the machine"`
-	Prompt      string `json:"prompt" jsonschema:"standing instructions for the agent, preserved verbatim"`
-	IconURL     string `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
-	RequestKey  string `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
-	Permissions string `json:"permissions,omitempty" jsonschema:"full-access (the default), auto, accept-edits or ask; pass one only when the user chose it"`
+	Machine     string  `json:"machine" jsonschema:"home machine ID or name from machines_list"`
+	Name        string  `json:"name" jsonschema:"display name for the agent"`
+	Job         string  `json:"job" jsonschema:"short description of the agent's job"`
+	Harness     string  `json:"harness" jsonschema:"claude, codex, antigravity, grok, opencode or pi: one machines_list shows on the machine"`
+	Prompt      string  `json:"prompt" jsonschema:"standing instructions for the agent, preserved verbatim"`
+	IconURL     string  `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
+	RequestKey  string  `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
+	Permissions string  `json:"permissions,omitempty" jsonschema:"full-access (the default), auto, accept-edits or ask; pass one only when the user chose it"`
+	Folder      *string `json:"folder,omitempty" jsonschema:"actual working folder: an absolute path on the home machine; omitted or empty uses its user's home. Requires Agent migration"`
+	Model       *string `json:"model,omitempty" jsonschema:"model for this harness; omitted or empty uses its default"`
 }
 
 type AgentCreated struct {
@@ -54,6 +56,9 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	if in.RequestKey == "" {
 		in.RequestKey = in.Name
 	}
+	if err := agentFolder(in.Folder); err != nil {
+		return nil, AgentCreated{}, err
+	}
 	// An agent runs unattended, so unless told otherwise it starts in full access: one that asks
 	// stalls at its first prompt with nobody there. Steering, which creating needs, allows it.
 	explicit := in.Permissions != ""
@@ -77,6 +82,11 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		return nil, AgentCreated{MachineID: h.ID, Access: early.Access, Error: early.Error}, err
 	}
 	defer c.Close()
+	if in.Folder != nil || in.Model != nil {
+		if err := agentSettingsSupported(ctx, c, h); err != nil {
+			return nil, AgentCreated{}, err
+		}
+	}
 	note := ""
 	// The MCP service handles the private prompt, then sends it over the encrypted channel.
 	// Machine selection is already complete and the host derives the permanent ID.
@@ -85,6 +95,12 @@ func (s *Tools) agentCreate(ctx context.Context, req *mcp.CallToolRequest, in Ag
 		// A map rather than wire.AgentProfile: that writes its fields in the schema's order, and this
 		// request has always gone with its keys sorted. The host reads either.
 		args := map[string]string{"name": in.Name, "job": in.Job, "harness": in.Harness, "prompt": in.Prompt, "iconUrl": in.IconURL, "requestKey": in.RequestKey}
+		if in.Folder != nil {
+			args["cwd"] = *in.Folder
+		}
+		if in.Model != nil {
+			args["model"] = *in.Model
+		}
 		if mode != "" {
 			// Without a mode the machine chooses: the most permissive it allows this key, or Ask on
 			// an Outpost from before that choice.

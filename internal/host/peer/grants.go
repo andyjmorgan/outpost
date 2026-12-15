@@ -37,7 +37,7 @@ var GrantMethods = map[string]bool{
 	wire.MethodAgentsSetSchedule:    true,
 	wire.MethodAgentsSetWake:        true, // schedule a future turn for a named chat
 	wire.MethodAgentsReadDefinition: true, // a named agent's profile and standing prompt
-	wire.MethodAgentsSaveProfile:    true, // its standing prompt and name only, at the revision read
+	wire.MethodAgentsSaveProfile:    true, // prompt, name, folder and model, at the revision read
 	wire.MethodAgentsDelete:         true, // a named agent only, at the revision read
 	wire.MethodSessionsWatch:        true,
 	wire.MethodSessionRecent:        true,
