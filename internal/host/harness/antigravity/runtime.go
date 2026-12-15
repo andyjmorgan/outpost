@@ -23,7 +23,7 @@ func (a *Adapter) Open(ctx context.Context, s session.Session) (session.Runtime,
 	return rt, nil
 }
 
-// flavour is what is Antigravity's own in an ACP session. It uses no extensions.
+// flavour is what is Antigravity's own in an ACP session.
 type flavour struct {
 	acp.Standard
 	a *Adapter

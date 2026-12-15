@@ -169,6 +169,14 @@ type State struct{ rt *Runtime }
 
 func (s *State) SessionID() string { return s.rt.sid }
 
+// ToolName identifies the call behind a request, if announced in this turn.
+func (s *State) ToolName(id string) string {
+	if t := s.rt.tools.Get(id); t != nil {
+		return t.Name
+	}
+	return ""
+}
+
 // Option is Runtime.Option for a flavour that already has the runtime locked.
 func (s *State) Option(id string) string { return s.rt.current[id] }
 
