@@ -81,6 +81,8 @@ type Server struct {
 	Auth Authenticator
 	// Devices records which account enrolled which machine.
 	Devices DeviceStore
+	// AgentReleases is the same release selector used for agent downloads, if configured.
+	AgentReleases *AgentReleases
 	// AutoEnrol enrols a host on first connect instead of requiring `outpost-host enrol`.
 	// For the loopback development server only.
 	AutoEnrol bool

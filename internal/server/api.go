@@ -47,6 +47,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/devices/{id}", s.renameDevice)
 	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.removeDevice)
 	mux.HandleFunc("PUT /api/v1/devices/{id}/level", s.setLevel)
+	mux.HandleFunc("GET /api/v1/devices/{id}/agent-update", s.agentUpdate)
 	mux.HandleFunc("GET /api/v1/access-events", s.listAccess)
 	mux.HandleFunc("PUT /api/v1/push/installations/{id}", s.pushInstallation)
 	// A signed-in installation must still be able to withdraw a saved token

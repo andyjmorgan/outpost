@@ -203,12 +203,45 @@ func (a *AgentReleases) device(r *http.Request) string {
 	return id
 }
 
+// agentUpdate lets the owner check the release offered to one machine without running
+// host.update, which would install it. Compare against the version from the machine's hello.
+func (s *Server) agentUpdate(w http.ResponseWriter, r *http.Request) {
+	owner, ok := s.client(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.Devices.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.logf("getting device: %v", err)
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	if d == nil || d.Owner != owner {
+		http.NotFound(w, r)
+		return
+	}
+	var latest string
+	if s.AgentReleases != nil {
+		name := update.AssetName(d.OS, d.Arch)
+		if release := s.AgentReleases.pickFor(r.Context(), d.ID); release != nil &&
+			slices.ContainsFunc(release.rel.Assets, func(a AgentAsset) bool { return a.Name == name }) {
+			latest = release.rel.Version
+		}
+	}
+	writeJSON(w, map[string]any{"current": d.AgentVersion, "latest": latest, "available": update.Newer(d.AgentVersion, latest)})
+}
+
 // pick is the release to answer a request with, or nil when there is none at all.
 func (a *AgentReleases) pick(r *http.Request) *servedRelease {
-	ctx := r.Context()
+	return a.pickFor(r.Context(), a.device(r))
+}
+
+// pickFor accepts only an authenticated device id, or "" for the public release.
+func (a *AgentReleases) pickFor(ctx context.Context, id string) *servedRelease {
+	a.init()
 	var target string
 	if a.Versions != nil {
-		if id := a.device(r); id != "" {
+		if id != "" {
 			if pin, err := a.Versions.AgentPin(ctx, id); err != nil {
 				a.logf("agent releases: reading the pin of %s: %v", id, err)
 			} else if pin != "" {

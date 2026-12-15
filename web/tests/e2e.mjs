@@ -18,6 +18,7 @@ import { checkRequestNavigation } from './request-navigation.mjs'
 import { checkSidebar, checkSidebarGroups } from './sidebar.mjs'
 import { checkReading } from './reading.mjs'
 import { checkNewSession } from './new-session.mjs'
+import { checkAgentUpdate } from './agent-update.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -236,6 +237,7 @@ for (const engine of engines) {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebar(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkSidebarGroups(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkAgentUpdate(browser, ok)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))
@@ -2107,6 +2109,9 @@ for (const engine of engines) {
     await term.getByRole('tab', { name: 'build', exact: true }).waitFor()
     ok('a machine with only tmux sessions opens directly to their tabs', await term.getByRole('tab').count() === 2 && await term.getByRole('tab', { selected: true }).count() === 1)
     await term.getByRole('button', { name: 'Close the terminal' }).click()
+    // Simulate a release offer so we can exercise the real development host's refusal.
+    const agentOffer = '**/api/v1/devices/*/agent-update'
+    await page.route(agentOffer, route => route.fulfill({ json: { current: 'dev', latest: 'v0.1.10', available: true } }))
     await page.getByRole('link', { name: 'Machines' }).click()
     await page.locator('main').getByText(/^Agent /).last().click()
     await page.getByRole('button', { name: 'Files', exact: true }).waitFor()
@@ -2124,6 +2129,7 @@ for (const engine of engines) {
     await updateDialog.getByRole('button', { name: 'Update', exact: true }).click()
     await page.getByText('This is a development build; it cannot be replaced by a release', { exact: true }).waitFor()
     ok('host update errors are shown and the action can be retried', await hostUpdate.isEnabled())
+    await page.unroute(agentOffer)
 
     const codexUpdate = page.getByRole('button', { name: 'Update Codex' })
     await codexUpdate.waitFor()

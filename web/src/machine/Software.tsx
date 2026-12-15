@@ -8,18 +8,63 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { RpcError, type HostConnection } from '../outpost/connection'
 import { offeredHarnesses, type HostInfo } from '../outpost/hosts'
 import { useFeature } from '../features'
+import { api } from '../auth'
 
 // The coding agents on a machine and their versions. When the machine finds a newer version
 // of one, a button runs that agent's own updater there. A session already running keeps its version; the next one gets the new one.
 
 const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, '') ?? ''
 
-export function Software({ conn, info }: { conn: HostConnection; info: HostInfo }) {
+// host.update installs what it finds. Ask the relay about this machine's release instead,
+// and only use an answer for the version on the current encrypted connection.
+function useAgentOffer(info: HostInfo, paused: boolean) {
+  const { hostId, host } = info
+  const supported = host.capabilities?.includes('host.update')
+  const [offer, setOffer] = useState<string>()
+  useEffect(() => {
+    if (!supported || !host.agentVersion || paused) return
+    let request: AbortController | undefined
+    const check = async () => {
+      if (document.hidden) return
+      request?.abort()
+      request = new AbortController()
+      const { signal } = request
+      try {
+        const res = await api(`/api/v1/devices/${encodeURIComponent(hostId)}/agent-update`, { signal })
+        const result = res.ok ? await res.json() : null
+        if (!signal.aborted) setOffer(result?.available && result.current === host.agentVersion ? result.latest : undefined)
+      } catch {
+        if (!signal.aborted) setOffer(undefined)
+      }
+    }
+    void check()
+    document.addEventListener('visibilitychange', check)
+    const timer = setInterval(check, 5 * 60_000)
+    return () => {
+      request?.abort()
+      document.removeEventListener('visibilitychange', check)
+      clearInterval(timer)
+    }
+  }, [hostId, host, supported, paused])
+  return supported ? offer : undefined
+}
+
+type SoftwareProps = { conn: HostConnection; info: HostInfo }
+
+export function Software(props: SoftwareProps) {
+  // Even a quick reconnect that keeps the page mounted ends the old restart state.
+  return <SoftwareList key={props.info.host.instanceId} {...props} />
+}
+
+function SoftwareList({ conn, info }: SoftwareProps) {
   const grok = useFeature('grok')
   const openCode = useFeature('opencode')
   const pi = useFeature('pi')
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
+  const [updated, setUpdated] = useState<{ version: string; offer?: string }>()
+  const offer = useAgentOffer(info, confirmHostUpdate || busy === 'host')
+  const hostUpdate = offer !== updated?.offer ? offer : undefined
   const [versions, setVersions] = useState<Record<string, ToolStatus>>({})
   const latestCheck = useRef(0)
   const check = useCallback(async () => {
@@ -71,9 +116,11 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
     setBusy('host')
     try {
       const result = await conn.call('host.update', { force: true }, 990000)
+      // Retire this offer even if the updater found the agent was already current.
+      setUpdated({ version: result.version, offer })
       if (result.restarting) {
-        toast.success(`Outpost ${result.version} installed`, { description: 'The machine is restarting.' })
-        // Keep the action disabled until the machine reconnects with fresh host.info.
+        toast.success(`Outpost ${result.version} installed`, { description: 'The Outpost agent is restarting.' })
+        // Keep the other actions disabled until the machine reconnects with fresh host.info.
         return
       }
       toast.success('Outpost is up to date', { description: result.version })
@@ -112,11 +159,11 @@ export function Software({ conn, info }: { conn: HostConnection; info: HostInfo 
               <img src="/brand/outpost-light.svg" alt="" className="size-4 dark:hidden" />
             </span>
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium">Outpost agent</span>
-            <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">{info.host.agentVersion}</span>
-            {info.host.capabilities?.includes('host.update') && (
+            <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground">{updated?.version ?? info.host.agentVersion}</span>
+            {hostUpdate && (
               <Button size="sm" variant="outline" className="shrink-0" disabled={!info.scopes.includes('admin') || busy !== null}
-                onClick={() => setConfirmHostUpdate(true)} aria-label="Update Outpost" title="Update Outpost">
-                {busy === 'host' ? <LoaderCircle className="animate-spin" /> : 'Update'}
+                onClick={() => setConfirmHostUpdate(true)} aria-label="Update Outpost" title={`Update to ${hostUpdate}`}>
+                {busy === 'host' ? <LoaderCircle className="animate-spin" /> : `Update to ${hostUpdate}`}
               </Button>
             )}
           </li>

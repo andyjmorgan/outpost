@@ -196,6 +196,7 @@ func main() {
 		if v, ok := s.Devices.(server.AgentVersions); ok {
 			releases.Versions = v
 		}
+		s.AgentReleases = releases
 		go releases.Run(ctx)
 		inst := releases.Handler()
 		mux.Handle("GET /install.sh", inst)

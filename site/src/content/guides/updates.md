@@ -19,11 +19,11 @@ If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost ho
 
 ## Update a host from the app
 
-Open **Machines**, select an online machine and choose **Update** beside **Outpost agent**. This updates the background host service on that machine. Your [desktop app updates separately](/docs/desktop/#update-the-app).
+Open **Machines** and select an online machine. The web console shows **Update to** beside **Outpost agent** when the server offers that machine a newer release. Choose it to update the background host service. Your [desktop app updates separately](/docs/desktop/#update-the-app).
 
 Confirming installs the release offered to that machine and restarts it immediately, even while sessions are busy. Running work is interrupted, and pending approvals, plans and forms are lost. Finish that work first if you need to preserve it.
 
-The page reports when no newer release is offered or an update fails. If the connection drops before you get a result, check the installed version when the machine reconnects before trying again.
+After installation the page shows the new version while the agent restarts. If the agent is already current, the button disappears. If the connection drops before you get a result, check the installed version when the machine reconnects before trying again.
 
 This needs owner access, host v0.1.510 or later and a supporting web, desktop or iOS client. Older hosts can update automatically or [by hand](#update-or-roll-back-by-hand) before you use this action. Release targets and machine pins still apply.
 
