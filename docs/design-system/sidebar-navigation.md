@@ -39,9 +39,11 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 - Idle worker sessions with unseen output (never named agents or completed sessions) show a 6px
   `info` spot beside their title on Activity rows, cards and the sidebar, and keep their harness
   mark un-dimmed. Folded groups roll up unread counts in `info` beside waiting counts.
-- On desktop, Inbox is a split-pane queue (All, Unread) beside the stable Markdown review card
-  (with inline machine images, diagrams, linked session card and quick reply). On phones it is a
-  list that opens the note view.
+- On desktop, Inbox is a split-pane queue (All, Unread) beside the note. The header is the
+  session (its mark, name and state) with Open, Mark read and Dismiss. A note that has its own
+  title keeps that as the heading and puts the session on the line under it. The card is only
+  the writing (inline machine images and diagrams). A reply quotes the note, then what was
+  typed. On phones it is a list that opens the note view, and those actions keep their icons.
 
 ## Activity groups
 

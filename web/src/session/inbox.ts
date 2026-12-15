@@ -86,3 +86,15 @@ export function filterInboxItems(items: InboxItem[], filter: InboxFilter): Inbox
   if (filter === 'unread') return items.filter((i) => i.unread)
   return items
 }
+
+/**
+ * What a reply sends back to the session: the note as a Markdown quote, then what the person
+ * wrote, so the agent can see which message the answer belongs to.
+ */
+export function inboxReply(note: string, reply: string): string {
+  const said = reply.trim()
+  const quoted = note.replace(/\r\n/g, '\n').trim()
+  if (!quoted) return said
+  const block = quoted.split('\n').map((line) => (line.length ? `> ${line}` : '>')).join('\n')
+  return said ? `${block}\n\n${said}` : block
+}
