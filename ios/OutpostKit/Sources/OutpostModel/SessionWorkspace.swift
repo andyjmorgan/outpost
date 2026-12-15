@@ -24,7 +24,7 @@ public struct SessionWorkspace: Codable, Equatable, Sendable {
     /// A folder must be absolute, and a GitHub workspace must name its repository.
     public var valid: Bool {
         switch origin {
-        case .folder: folder?.hasPrefix("/") == true
+        case .folder: folder.map(PathText.isAbsolute) ?? false
         case .github: repo.map { !$0.isEmpty } ?? false
         }
     }

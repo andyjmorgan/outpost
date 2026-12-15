@@ -92,6 +92,10 @@ final class SessionPanes {
         return try await conn.call(HostMethods.filesList, FilesListParams(path: path, includeDotNames: true, allowOutsideHome: true)).entries
     }
 
+    func createFolder(_ path: String) async throws -> String {
+        try await channel().createFolder(path)
+    }
+
     func rename(_ path: String, to name: String) async throws {
         let conn = try await channel()
         _ = try await conn.call(HostMethods.filesRename, FilesRenameParams(path: path, name: name, allowOutsideHome: true))

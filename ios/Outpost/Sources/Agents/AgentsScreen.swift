@@ -28,7 +28,8 @@ struct AgentsScreen: View {
         app.activity.hosts.filter(\.manageAgents).map {
             AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes,
                          grok: app.grok && $0.grok, grokModes: $0.grokModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil,
-                         piModes: app.transport.piOn ? $0.piModes : nil, agentHome: app.agentMigrationOn ? $0.agentHome : nil)
+                         piModes: app.transport.piOn ? $0.piModes : nil, agentHome: app.agentMigrationOn ? $0.agentHome : nil,
+                         canCreateFolder: $0.canCreateFolder)
         }
     }
 

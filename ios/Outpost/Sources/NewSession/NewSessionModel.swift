@@ -70,6 +70,7 @@ final class NewSessionModel {
     var hostId: String? { didSet { if hostId != oldValue { machineChanged() } } }
 
     private(set) var info: HostHelloParams?
+    private(set) var createFolder: CreateFolder?
     private(set) var linkError: String?
     private(set) var connected = false
     @ObservationIgnored private var watch: Task<Void, Never>?
@@ -216,6 +217,8 @@ final class NewSessionModel {
             let result = try await conn.call(HostMethods.hostInfo, NoParams())
             guard hostId == self.hostId else { return }
             info = result.host
+            let files = FileActionsAllowed(scopes: Set(result.scopes), capabilities: Set(result.host?.capabilities ?? []))
+            createFolder = files.mkdir ? { try await conn.createFolder($0) } : nil
             let sessions = try await conn.call(HostMethods.claudeSessionsList, NoParams()).sessions
             guard hostId == self.hostId else { return }
             recents = Self.recentFolders(sessions)
@@ -223,7 +226,7 @@ final class NewSessionModel {
                 apply(remembered, home: result.host?.home)
             } else if folder.isEmpty {
                 let last = UserDefaults.standard.dictionary(forKey: Self.lastFolderKey)?[hostId] as? String
-                folder = last.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? result.host?.home ?? "/"
+                folder = last.flatMap { PathText.isAbsolute($0) ? $0 : nil } ?? result.host?.home ?? "/"
                 let defaults = UserDefaults.standard
                 if defaults.dictionary(forKey: Self.lastOriginKey)?[hostId] as? String == Origin.github.rawValue,
                    let repo = defaults.dictionary(forKey: Self.lastRepoKey)?[hostId] as? String, !repo.isEmpty {
@@ -272,6 +275,7 @@ final class NewSessionModel {
     private func machineChanged() {
         watch?.cancel()
         info = nil
+        createFolder = nil
         connected = false
         folder = ""
         repoRoot = nil
@@ -471,7 +475,7 @@ final class NewSessionModel {
     // MARK: Folder and worktree
 
     func readRepo() async {
-        guard let hostId, connected, folder.hasPrefix("/") else { return }
+        guard let hostId, connected, PathText.isAbsolute(folder) else { return }
         let path = folder
         do {
             let conn = try await app.transport.manager.connect(hostId)
@@ -645,7 +649,7 @@ final class NewSessionModel {
     private var placeReady: Bool {
         fromGitHub
             ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
-            : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
+            : PathText.isAbsolute(folder.trimmingCharacters(in: .whitespaces)) && (!worktree || (branchValid && !source.isEmpty))
     }
 
     /// Where the session will start, and on which branches, for the folded workspace.
@@ -663,11 +667,8 @@ final class NewSessionModel {
 
     var canCreate: Bool {
         if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) && (unanswered.harness != .pi || app.transport.piOn) }
-        let place = fromGitHub
-            ? github?.connected == true && !githubFolder.isEmpty && !githubBase.isEmpty && branchValid
-            : folder.trimmingCharacters(in: .whitespaces).hasPrefix("/") && (!worktree || (branchValid && !source.isEmpty))
         return connected && usable && !mode.isEmpty
-            && (!automaticGemini || !model.isEmpty) && place && !busy
+            && (!automaticGemini || !model.isEmpty) && placeReady && !busy
             && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed
     }
 

@@ -1,8 +1,8 @@
-// Rename, delete, upload and download in a machine's file browser (FolderPanel). Each shows only
+// File actions in a machine's folder browser (FolderPanel). Each shows only
 // where the machine answers its method and this browser holds the scope it needs. Deleting is
 // permanent: the machine has no trash.
 import { useRef, useState, type ReactNode } from 'react'
-import { Download, Ellipsis, Pencil, Trash2, Upload } from 'lucide-react'
+import { Download, Ellipsis, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { Button } from '../ui/components/button'
@@ -12,10 +12,11 @@ import { Callout } from '../components/Callout'
 import { baseName, isAbsolutePath, isWithinPath, joinPath, parentPath } from '../fabric/host'
 import type { HostConnection } from '../outpost/connection'
 import { MAX_TRANSFER, pullFile, pushFile, saveBytes } from '../outpost/fileTransfer'
-import { cn } from '../lib'
+import { cn, tilde } from '../lib'
 
 /** Which file actions this browser may offer on a machine. */
 export interface FileActions {
+  mkdir: boolean
   rename: boolean
   remove: boolean
   upload: boolean
@@ -31,17 +32,90 @@ export function fileActions(scopes: readonly string[] | undefined, capabilities:
   const files = scopes.includes('files')
   const has = (m: string) => capabilities.includes(m)
   const a: FileActions = {
+    mkdir: files && has('files.mkdir'),
     rename: files && has('files.rename'),
     remove: files && has('files.remove'),
     upload: files && has('files.push') && has('files.stat'),
     download: scopes.includes('view') && has('files.pull') && has('files.stat'),
   }
-  return a.rename || a.remove || a.upload || a.download ? a : undefined
+  return Object.values(a).some(Boolean) ? a : undefined
 }
 
 /** Whether removing or renaming path would pull a session's folder out from under it. */
 export function holdsSession(path: string, folders: readonly string[]): boolean {
   return folders.some((f) => isWithinPath(f, path))
+}
+
+/** New folder replaces the path bar while editing, in the picker as well as in Files. */
+export function useNewFolder({ conn, home, folder, enabled, onCreated }: {
+  conn: HostConnection
+  home: string
+  folder: string
+  enabled: boolean
+  onCreated: (path: string) => void
+}) {
+  const [name, setName] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const open = name !== undefined
+  const clean = name?.trim() ?? ''
+  const invalid = clean === '.' || clean === '..' || /[/\\]/.test(clean)
+  const canCreate = enabled && isAbsolutePath(folder) && !busy && !!clean && !invalid
+  const cancel = () => { if (!busy) setName(undefined) }
+
+  const create = async () => {
+    if (!canCreate) return
+    setBusy(true)
+    setError('')
+    try {
+      const { created, path } = await conn.call('files.mkdir', {
+        path: joinPath(folder, clean), parents: false, allowOutsideHome: true,
+      })
+      if (!created) throw new Error('A folder with this name already exists.')
+      setName(undefined)
+      onCreated(path)
+    } catch (e) {
+      setError((e as Error).message)
+      input.current?.focus()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const button = enabled && (
+    <Button variant="ghost" size="icon" aria-label="New folder" title={`New folder in ${folder}`}
+      disabled={!isAbsolutePath(folder)} onClick={() => { setError(''); setName('') }}>
+      <FolderPlus />
+    </Button>
+  )
+  const form = open && (
+    <form aria-label="New folder" className="space-y-2 border-b border-border bg-elevated/60 p-2 sm:px-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        e.stopPropagation() // The picker can be inside New session's form.
+        void create()
+      }}
+      onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
+      <div className="flex items-center gap-2 text-xs">
+        <span className="shrink-0 font-medium">New folder in</span>
+        <span dir="rtl" title={folder} className="truncate font-mono text-muted-foreground"><bdi>{tilde(folder, home)}</bdi></span>
+      </div>
+      <div className="flex items-center gap-2">
+        <Input ref={input} autoFocus aria-label="Folder name" placeholder="Folder name"
+          className="min-w-0 flex-1 font-mono" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          value={name} readOnly={busy} onChange={(e) => { setName(e.target.value); setError('') }} />
+        <Button variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={!canCreate}>{busy ? 'Creating…' : 'Create'}</Button>
+      </div>
+      {(invalid || error) && (
+        <p role="alert" className="break-words text-xs text-danger">
+          {invalid ? 'Enter a single name, without a path.' : error}
+        </p>
+      )}
+    </form>
+  )
+  return { button, form, open, busy, cancel }
 }
 
 // The file browser can be a side sheet (z-[60]): its menus and dialogs go over it.

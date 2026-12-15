@@ -13,6 +13,7 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     var openCodeModes: [SessionMode]? = nil
     var piModes: [SessionMode]? = nil
     var agentHome: String? = nil
+    var canCreateFolder = false
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -28,6 +29,7 @@ struct AgentsBackend: Sendable {
     var models: @Sendable (_ hostId: String, _ harness: String) async throws -> [CatalogModel]
     var listFolder: @Sendable (_ hostId: String, _ path: String, _ hidden: Bool) async throws -> [FileEntry]
     var recentFolders: @Sendable (_ hostId: String) async throws -> [String]
+    var createFolder: (@Sendable (_ hostId: String, _ path: String) async throws -> String)?
 
     static func live(_ manager: ConnectionManager) -> AgentsBackend {
         AgentsBackend(
@@ -69,6 +71,9 @@ struct AgentsBackend: Sendable {
             recentFolders: { hostId in
                 try await manager.connect(hostId)
                     .call(HostMethods.sessionsFolders, SessionsFoldersParams(limit: 5)).folders.map(\.path)
+            },
+            createFolder: { hostId, path in
+                try await manager.connect(hostId).createFolder(path)
             }
         )
     }
@@ -117,6 +122,7 @@ struct AgentListItem: Identifiable, Hashable {
     var compactSchedules = false
     var piModes: [SessionMode]? = nil
     var agentHome: String? = nil
+    var canCreateFolder = false
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -159,6 +165,7 @@ struct AgentListItem: Identifiable, Hashable {
         compactSchedules = host?.compactSchedules ?? false
         piModes = host?.piModes
         agentHome = migration ? host?.agentHome : nil
+        canCreateFolder = host?.canCreateFolder == true
     }
 }
 
@@ -274,7 +281,8 @@ final class AgentEditorModel: Identifiable {
         id = item.sessionId
         creating = false
         machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
-                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes, piModes: item.piModes, agentHome: item.agentHome)]
+                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes, piModes: item.piModes,
+                                  agentHome: item.agentHome, canCreateFolder: item.canCreateFolder)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -309,6 +317,11 @@ final class AgentEditorModel: Identifiable {
     private var machine: AgentMachine? { machines.first { $0.id == draft.machine } }
 
     var agentHome: String? { machine?.agentHome }
+
+    var createFolder: CreateFolder? {
+        guard let machine, machine.canCreateFolder, let create = backend.createFolder else { return nil }
+        return { try await create(machine.id, $0) }
+    }
 
     func listFolder(_ path: String, hidden: Bool) async throws -> [FileEntry] {
         try await backend.listFolder(hostId, path, hidden)

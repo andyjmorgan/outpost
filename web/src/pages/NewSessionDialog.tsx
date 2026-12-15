@@ -25,6 +25,7 @@ import { Button } from "../ui/components/button";
 import { Callout } from "../components/Callout";
 import { AgentPick } from "../components/AgentPick";
 import { FolderPanel } from "./FolderPanel";
+import { fileActions } from "./FileActions";
 import { ComposerTools, ComposerWorkspace } from "./SessionComposer";
 import { lastMachine, readWorkspace, rememberWorkspace, type Workspace } from "./sessionWorkspace";
 import { setGroupMember, useGroups } from "../session/groups";
@@ -1288,6 +1289,7 @@ export function NewSessionDialog({
           {browsing && conn && (
             <FolderPanel
               conn={conn}
+              actions={fileActions(info?.scopes, info?.host.capabilities)}
               home={home}
               initial={folder || home || "/"}
               recent={recent}

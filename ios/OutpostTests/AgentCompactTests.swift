@@ -24,17 +24,19 @@ final class AgentCompactTests: XCTestCase {
             listFolder: { host, path, _ in
                 [FileEntry(name: host, path: PathText.join(path, host), isDir: true, isSymlink: false, size: 0, mtime: "")]
             },
-            recentFolders: { host in ["/" + host] })
+            recentFolders: { host in ["/" + host] },
+            createFolder: { host, path in host + ":" + path })
     }
 
     @MainActor
     func testSwitchingMachinesClearsAgentFolderAndUsesNewHost() async throws {
         let machines = [AgentMachine(id: "one", name: "Laptop", agentHome: "/Users/alex"),
-                        AgentMachine(id: "two", name: "Builder", agentHome: "/home/build")]
+                        AgentMachine(id: "two", name: "Builder", agentHome: "/home/build", canCreateFolder: true)]
         let model = AgentEditorModel(creating: machines, mode: "ask", defaultModels: [:], backend: backend(Sent()))
         model.draft.cwd = "/Users/alex/work"
         await model.loadRecentFolders()
         XCTAssertEqual(model.recentFolders, ["/one"])
+        XCTAssertNil(model.createFolder)
         model.setMachine("two")
         XCTAssertNil(model.draft.cwd)
         XCTAssertTrue(model.recentFolders.isEmpty)
@@ -43,6 +45,8 @@ final class AgentCompactTests: XCTestCase {
         XCTAssertEqual(model.recentFolders, ["/two"])
         let entries = try await model.listFolder("/home/build", hidden: false)
         XCTAssertEqual(entries.first?.path, "/home/build/two")
+        let created = try await model.createFolder?("/home/build/project")
+        XCTAssertEqual(created, "two:/home/build/project")
     }
 
     @MainActor

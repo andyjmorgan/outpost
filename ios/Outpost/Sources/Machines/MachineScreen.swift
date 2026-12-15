@@ -151,6 +151,7 @@ struct MachineDetail: View {
                            }
                        }, title: "Files on \(title)",
                        ops: FileOps(
+                           createFolder: allowed.mkdir ? { try await manager.connect(hostId).createFolder($0) } : nil,
                            rename: allowed.rename ? { path, name in
                                _ = try await manager.connect(hostId).call(HostMethods.filesRename,
                                    FilesRenameParams(path: path, name: name, allowOutsideHome: true))
