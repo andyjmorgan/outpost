@@ -51,6 +51,7 @@ public struct ActivityHost: Equatable, Sendable {
     public var remind = false
     public var pauseSchedules = false
     public var compactSchedules = false
+    public var agentHome: String? = nil
 }
 
 public struct MachineCounts: Equatable, Sendable {
@@ -173,7 +174,8 @@ public final class ActivityStore {
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite"),
                 remind: scopes.contains("steer") && capabilities.contains("session.remind"),
                 pauseSchedules: capabilities.contains("agents.pauseSchedule"),
-                compactSchedules: scopes.contains("steer") && capabilities.contains("agents.compactAfter")
+                compactSchedules: scopes.contains("steer") && capabilities.contains("agents.compactAfter"),
+                agentHome: capabilities.contains("agents.cwd") ? home : nil
             )
             failed.remove(hostId)
             let feed = SessionsFeed(source: HostSessionsSource(conn), onChange: { [weak self] sessions in

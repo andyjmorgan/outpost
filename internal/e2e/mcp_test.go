@@ -16,11 +16,14 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/andyjmorgan/outpost/internal/host/agent"
+	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
+	"github.com/andyjmorgan/outpost/internal/server"
 )
 
 type bearer struct{ token string }
@@ -69,7 +72,9 @@ func toolError(t *testing.T, ctx context.Context, s *mcp.ClientSession, name str
 // whether MCP is on and whether it may steer, a trusted browser applies that to the machine, and
 // every MCP client the account signs in with acts with the one key.
 func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
-	r := start(t)
+	r := start(t, func(a *agent.Agent, _ *conn.Client, _ *server.Server) {
+		a.Sessions2.AgentMigration = func() bool { return true }
+	})
 	browser := r.signIn()
 
 	secret := make([]byte, 32)
@@ -426,7 +431,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
 		t.Fatalf("delegated read: %+v", held)
 	}
-	for _, change := range []map[string]any{{"mode": "ask"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
+	for _, change := range []map[string]any{{"cwd": "/different"}, {"mode": "ask"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
 		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
 		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key changed %v: %v", change, err)
@@ -437,6 +442,11 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, map[string]string{"id": "agent_new", "prompt": "New agent.", "revision": "spoof"}, nil); code(err) != wire.CodeNotFound {
 		t.Fatalf("delegated key saved a missing agent: %v", err)
+	}
+	for _, method := range []string{wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers} {
+		if err := delegated.Call(r.ctx, method, map[string]string{"id": created.SessionID}, nil); code(err) != peer.CodeForbidden {
+			t.Fatalf("delegated key reached %s: %v", method, err)
+		}
 	}
 	if err := delegated.Call(r.ctx, wire.MethodAgentsSaveDefinition, map[string]string{"id": created.SessionID, "prompt": "x"}, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("delegated key reached agents.saveDefinition: %v", err)

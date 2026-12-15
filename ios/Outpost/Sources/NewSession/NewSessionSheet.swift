@@ -71,7 +71,8 @@ struct NewSessionSheet: View {
                         path.removeLast()
                     }
                 } else {
-                    FolderPicker(model: model) { chosen in
+                    FolderPicker(folder: model.folder, home: model.info?.home, recents: model.recents, connected: model.connected,
+                                 list: { try await model.list($0, hidden: $1) }) { chosen in
                         model.choose(folder: chosen)
                         path.removeLast()
                     }

@@ -1,9 +1,14 @@
+import OutpostModel
 import OutpostWire
 import SwiftUI
 
 /// "Choose a folder": a lazy tree of the machine's folders, rooted where the path field says.
 struct FolderPicker: View {
-    let model: NewSessionModel
+    let folder: String
+    let home: String?
+    let recents: [String]
+    var connected = true
+    let list: @MainActor (String, Bool) async throws -> [FileEntry]
     let onChoose: (String) -> Void
     @Environment(\.op) private var c
     @State private var root = ""
@@ -18,7 +23,7 @@ struct FolderPicker: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !model.recents.isEmpty { recentChips.padding(.bottom, 8) }
+                if !recents.isEmpty { recentChips.padding(.bottom, 8) }
                 rowsFor(root, depth: 0)
             }
             .padding(.horizontal, 16)
@@ -31,27 +36,27 @@ struct FolderPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button { onChoose(chosen) } label: { OPIcon.check.view(size: 15).foregroundStyle(chosen.hasPrefix("/") ? c.accent : c.faintForeground) }
-                    .disabled(!chosen.hasPrefix("/"))
+                Button { onChoose(chosen) } label: { OPIcon.check.view(size: 15).foregroundStyle(PathText.isAbsolute(chosen) ? c.accent : c.faintForeground) }
+                    .disabled(!PathText.isAbsolute(chosen))
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel("Use this folder")
             }
         }
         .onAppear {
             guard root.isEmpty else { return }
-            let start = model.folder.hasPrefix("/") ? model.folder : (model.info?.home ?? "/")
+            let start = PathText.isAbsolute(folder) ? folder : (home ?? "/")
             root = start
             field = start
             selected = start
         }
         .task(id: "\(root)\(hidden)") { await load(root) }
-        .onChange(of: model.connected) { _, connected in if !connected { onChoose(model.folder) } }
+        .onChange(of: connected) { _, connected in if !connected { onChoose(folder) } }
     }
 
     private var pathBar: some View {
         HStack(spacing: 12) {
-            Button { reroot(parent(of: root)) } label: { Image(systemName: "arrow.turn.left.up") }
-                .disabled(root == "/" || root.isEmpty)
+            Button { reroot(PathText.parent(root)) } label: { Image(systemName: "arrow.turn.left.up") }
+                .disabled(root.isEmpty || root == PathText.parent(root))
                 .accessibilityLabel("Up one folder")
             TextField("", text: $field, prompt: Text("Folder path").foregroundStyle(c.faintForeground))
                 .opFont(.monoSmall).foregroundStyle(c.foreground)
@@ -61,10 +66,10 @@ struct FolderPicker: View {
                     let path = field.trimmingCharacters(in: .whitespaces)
                     guard !path.isEmpty else { field = selected; return }
                     selected = path
-                    if path.hasPrefix("/"), !(path == root || path.hasPrefix(root == "/" ? "/" : root + "/")) { reroot(path) }
+                    if PathText.isAbsolute(path), !PathText.contains(root, path) { reroot(path) }
                 }
                 .accessibilityLabel("Folder path")
-            Button { if let home = model.info?.home { reroot(home) } } label: { Image(systemName: "house") }
+            Button { if let home { reroot(home) } } label: { Image(systemName: "house") }
                 .accessibilityLabel("Home folder")
             Button { hidden.toggle(); children = [:]; errors = [:] } label: { Image(systemName: hidden ? "eye" : "eye.slash") }
                 .accessibilityLabel(hidden ? "Hide hidden entries" : "Show hidden entries")
@@ -80,9 +85,9 @@ struct FolderPicker: View {
     private var recentChips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
-                ForEach(model.recents, id: \.self) { path in
+                ForEach(recents, id: \.self) { path in
                     Button { selected = path; field = path; reroot(path) } label: {
-                        Text(model.tilde(path)).opFont(.monoSmall).lineLimit(1)
+                        Text(PathText.tilde(path, home: home)).opFont(.monoSmall).lineLimit(1)
                             .foregroundStyle(selected == path ? c.foreground : c.mutedForeground)
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(selected == path ? c.elevated : .clear, in: Capsule())
@@ -172,7 +177,7 @@ struct FolderPicker: View {
     /// The path field wins when it holds a path that hasn't been submitted yet.
     private var chosen: String {
         let typed = field.trimmingCharacters(in: .whitespaces)
-        return typed.hasPrefix("/") ? typed : selected
+        return typed.isEmpty ? selected : typed
     }
 
     private func reroot(_ path: String) {
@@ -181,12 +186,6 @@ struct FolderPicker: View {
         field = path
         selected = path
         open = []
-    }
-
-    private func parent(of path: String) -> String {
-        let trimmed = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-        guard let slash = trimmed.lastIndex(of: "/"), slash != trimmed.startIndex else { return "/" }
-        return String(trimmed[..<slash])
     }
 
     private func reload() async {
@@ -201,7 +200,7 @@ struct FolderPicker: View {
         listing.insert(path)
         defer { listing.remove(path) }
         do {
-            let entries = try await model.list(path, hidden: hidden)
+            let entries = try await list(path, hidden)
             children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
             errors[path] = nil
         } catch {

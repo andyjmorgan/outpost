@@ -59,6 +59,20 @@ In each standing prompt, describe the job, project folder, permitted actions and
 
 Agents receive Outpost's local tools automatically. To let the planner reach other machines, set its home machine's level to **Steer** under **Preferences → Device security** and confirm the machine there. Apply the same setting to other agents' home machines if they need to send cross-machine follow-ups. See [local tool access](/docs/mcp/#use-the-local-tools-inside-outpost) for the scope of each level.
 
+## Continue a coding session on another machine
+
+Turn on **Preferences → Labs → Agent migration**. In an ordinary Git session, type `/handoff` followed by the destination machine and your instructions. For example,
+
+> /handoff devbox Commit the client changes on a new branch, push it to origin and continue the failing tests on devbox.
+
+Use an updated source host with local tools and [Steer access](/docs/mcp/#use-the-local-tools-inside-outpost). Both machines must be online. Sign in to the same coding CLI and subscription profile on the destination. For a GitHub branch, connect GitHub in Outpost. If the destination already has the commit, you can give the agent the full path of that clone instead.
+
+The built-in skill asks the agent to review and commit the task changes, run checks and publish the branch when authorized. Unrelated or sensitive changes that prevent a clean checkout should be resolved first. Outpost prepares a separate worktree on a new destination branch. It checks the source and destination against the same commit before sending the goal, constraints, progress, test results and next steps to a new session in **Ask** mode.
+
+The destination appears in **Activity** automatically. The source agent gets a chat link and finishes its turn. The original conversation stays on the source machine under completed sessions. You can reopen it. The new session starts with the handover prompt and the checked-out code. Local files outside Git, running processes, credentials and native CLI history stay behind.
+
+A pending wake, reminder, background task or new message keeps the source open. If a transfer times out, check the destination in Activity before retrying. A prepared session can exist even if its first message never arrived. For a permanent named agent, use [Move to machine](/docs/agents/#back-up-or-move-an-agent).
+
 ## Plan before sending assignments
 
 For short tasks inside one conversation, you can also [inspect and message a subagent](/docs/tasks-and-subagents/#open-a-subagents-conversation). Named agents are useful when the role should persist beyond that session.

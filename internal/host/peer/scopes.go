@@ -44,6 +44,10 @@ var methodScope = map[string]string{
 	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt and name only (agent/definition.go)
 	wire.MethodAgentsDelete:         ScopeSteer, // without admin, only at the revision read (agent/definition.go)
 	wire.MethodAgentsSaveDefinition: ScopeAdmin,
+	wire.MethodAgentsBackup:         ScopeAdmin,
+	wire.MethodAgentsRestore:        ScopeAdmin,
+	wire.MethodAgentsFinishMove:     ScopeAdmin,
+	wire.MethodAgentsApplyTimers:    ScopeAdmin,
 	wire.MethodAgentsSetFavorite:    ScopeAdmin,
 	// Deleting completed sessions is the owner's setting, applied by their browser.
 	wire.MethodTidyGet:              ScopeView,

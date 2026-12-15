@@ -224,6 +224,10 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 		l.mu.Unlock()
 		return state, errf("not_found", "choose a named agent's permanent session")
 	}
+	if sess.Agent.PendingTimers {
+		l.mu.Unlock()
+		return state, errf("conflict", "restore or discard the imported timers before editing this schedule")
+	}
 	old, err := s.store.loadSchedule(ctx, scheduleBySession, id)
 	if err != nil {
 		l.mu.Unlock()

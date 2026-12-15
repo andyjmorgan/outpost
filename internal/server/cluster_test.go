@@ -1213,6 +1213,10 @@ func TestOpenCodeLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeatureOpenCode, func(p wire.DirectorySnapshotParams) *bool { return p.OpenCode })
 }
 
+func TestAgentMigrationLabsFollowsTheOwner(t *testing.T) {
+	checkLabsFollowsTheOwner(t, FeatureAgentMigration, func(p wire.DirectorySnapshotParams) *bool { return p.AgentMigration })
+}
+
 func TestPiLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeaturePi, func(p wire.DirectorySnapshotParams) *bool { return p.Pi })
 }
@@ -1241,12 +1245,18 @@ func checkLabsFollowsTheOwner(t *testing.T, feature string, field func(wire.Dire
 		for _, user := range []string{"alice", "bob"} {
 			want := user == "alice" && step.on
 			for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
+				if feature == FeatureAgentMigration && path == "/api/v1/mcp-access" {
+					continue // Handoff is only available to the local bridge.
+				}
 				code, body := r.h[1].do("GET", path, "web:"+user, "")
 				var values map[string]bool
 				if code != 200 || json.Unmarshal([]byte(body), &values) != nil || values[feature] != want {
 					t.Fatalf("%s %s: %d %s", user, path, code, body)
 				}
 			}
+		}
+		if feature == FeatureAgentMigration {
+			continue
 		}
 		// Switch back to a normal default so this is a fresh selection each time.
 		r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"codex"}`)

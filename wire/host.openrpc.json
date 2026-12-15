@@ -994,6 +994,46 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "agents.backup",
+      "summary": "Download an idle named agent as a ZIP over a stream. The snapshot identifies the source state for a guarded move.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentIdParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentBackupResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.restore",
+      "summary": "Upload a ZIP over a stream into a new agent in cwd (default home). The host checks its size and SHA-256, saves it with timers held and replies with stream.eof on success or stream.error on failure.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentRestoreParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/AgentRestoreResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.finishMove",
+      "summary": "Remove the source after a verified restore, only while idle and still identical to the backup snapshot.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentFinishMoveParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "agents.applyTimers",
+      "summary": "Activate or discard the timers held by a restored agent. Needs its current profile revision.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/AgentApplyTimersParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "agents.setFavorite",
       "summary": "Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.",
       "x-direction": "plane",
@@ -2438,6 +2478,7 @@
         "properties": {
           "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
+          "agentMigration": { "type": "boolean", "description": "Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
           "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
@@ -2825,6 +2866,8 @@
           "iconUrl": { "type": "string" },
           "iconColor": { "type": "string", "description": "Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color." },
           "favoritedAt": { "type": "string", "format": "date-time", "description": "When the home machine starred this agent." },
+          "historyThrough": { "type": "integer", "description": "Last turn ordinal before a move, restore or working folder change started a fresh CLI conversation." },
+          "pendingTimers": { "type": "boolean", "description": "This restored agent has timers awaiting activation." },
           "favoriteCleared": { "type": "boolean", "description": "An explicit unstar takes precedence over a later import from an older client." },
           "revision": { "type": "string" }
         },
@@ -3270,7 +3313,7 @@
         "type": "object",
         "properties": {
           "id": { "type": "string" },
-          "revision": { "type": "string", "description": "agents.delete only: the profile revision the caller read. Required without the admin scope." }
+          "revision": { "type": "string", "description": "Profile revision for agents.backup and agents.delete. Required for deletion without the admin scope." }
         },
         "required": ["id"]
       },
@@ -3290,9 +3333,55 @@
           "mode": { "$ref": "#/components/schemas/SessionMode" },
           "plan": { "type": "boolean" },
           "model": { "type": "string" },
+          "cwd": { "type": "string", "description": "Working folder on this machine (agents.cwd capability). Admin only. An absolute path, empty for the host user's home, omitted to keep the current folder." },
           "requestKey": { "type": "string", "description": "agents.create only: the caller's creation key." }
         },
         "required": ["prompt"]
+      },
+      "AgentBackupResult": {
+        "type": "object",
+        "properties": {
+          "channel": { "type": "integer" },
+          "size": { "type": "integer" },
+          "sha256": { "type": "string" },
+          "snapshot": { "type": "string" }
+        },
+        "required": ["channel", "size", "sha256", "snapshot"]
+      },
+      "AgentRestoreParams": {
+        "type": "object",
+        "properties": {
+          "size": { "type": "integer" },
+          "sha256": { "type": "string" },
+          "cwd": { "type": "string" },
+          "id": { "type": "string", "description": "For a move, require this agent ID in the archive." }
+        },
+        "required": ["size", "sha256"]
+      },
+      "AgentRestoreResult": {
+        "type": "object",
+        "properties": {
+          "channel": { "type": "integer" },
+          "revision": { "type": "string", "description": "The revision reserved for this upload. Verify it after stream.eof before finishing a move." }
+        },
+        "required": ["channel", "revision"]
+      },
+      "AgentFinishMoveParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "snapshot": { "type": "string" }
+        },
+        "required": ["id", "snapshot"]
+      },
+      "AgentApplyTimersParams": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "revision": { "type": "string" },
+          "discard": { "type": "boolean" }
+        },
+        "required": ["id", "revision"]
       },
       "AgentsSetWakeParams": {
         "type": "object",

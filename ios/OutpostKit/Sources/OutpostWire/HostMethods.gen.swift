@@ -147,6 +147,14 @@ public enum HostMethods {
     public static let agentsReadDefinition = HostMethod<AgentIdParams, AgentProfile>("agents.readDefinition", scope: "steer")
     /// Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
     public static let agentsDelete = HostMethod<AgentIdParams, EmptyResult>("agents.delete", scope: "steer")
+    /// Download an idle named agent as a ZIP over a stream. The snapshot identifies the source state for a guarded move.
+    public static let agentsBackup = HostMethod<AgentIdParams, AgentBackupResult>("agents.backup", scope: "admin")
+    /// Upload a ZIP over a stream into a new agent in cwd (default home). The host checks its size and SHA-256, saves it with timers held and replies with stream.eof on success or stream.error on failure.
+    public static let agentsRestore = HostMethod<AgentRestoreParams, AgentRestoreResult>("agents.restore", scope: "admin")
+    /// Remove the source after a verified restore, only while idle and still identical to the backup snapshot.
+    public static let agentsFinishMove = HostMethod<AgentFinishMoveParams, EmptyResult>("agents.finishMove", scope: "admin")
+    /// Activate or discard the timers held by a restored agent. Needs its current profile revision.
+    public static let agentsApplyTimers = HostMethod<AgentApplyTimersParams, EmptyResult>("agents.applyTimers", scope: "admin")
     /// Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
     public static let agentsSetFavorite = HostMethod<AgentsSetFavoriteParams, EmptyResult>("agents.setFavorite", scope: "admin")
     /// Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
@@ -298,6 +306,10 @@ extension HostMethods {
         "agents.saveDefinition": MethodCodec(HostMethods.agentsSaveDefinition),
         "agents.readDefinition": MethodCodec(HostMethods.agentsReadDefinition),
         "agents.delete": MethodCodec(HostMethods.agentsDelete),
+        "agents.backup": MethodCodec(HostMethods.agentsBackup),
+        "agents.restore": MethodCodec(HostMethods.agentsRestore),
+        "agents.finishMove": MethodCodec(HostMethods.agentsFinishMove),
+        "agents.applyTimers": MethodCodec(HostMethods.agentsApplyTimers),
         "agents.setFavorite": MethodCodec(HostMethods.agentsSetFavorite),
         "agents.setWake": MethodCodec(HostMethods.agentsSetWake),
         "agents.getSchedule": MethodCodec(HostMethods.agentsGetSchedule),

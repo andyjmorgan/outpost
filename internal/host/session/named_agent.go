@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"time"
 )
 
@@ -15,6 +16,7 @@ type AgentSettings struct {
 	IconColor *string `json:"iconColor,omitempty"`
 	Harness   string  `json:"harness"`
 	Revision  string  `json:"revision"`
+	Cwd       *string `json:"cwd,omitempty"`
 	Mode      string  `json:"mode,omitempty"`
 	Plan      *bool   `json:"plan,omitempty"`
 	Model     *string `json:"model,omitempty"`
@@ -56,6 +58,10 @@ func (s *Service) EachAgentDocument(ctx context.Context, visit func(id, document
 // SaveAgent creates or edits the permanent session. A matching revision guards edits
 // from another browser. Replaying a save with the same content is harmless.
 func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentSettings, document string) (*Session, error) {
+	return s.saveAgent(ctx, id, cwd, settings, document, nil)
+}
+
+func (s *Service) saveAgent(ctx context.Context, id, home string, settings AgentSettings, document string, archive *agentImport) (*Session, error) {
 	adapter := s.adapter(settings.Harness, "")
 	if adapter == nil {
 		return nil, errf("invalid", "unknown agent harness")
@@ -66,6 +72,26 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	sess, err := s.store.Session(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if archive != nil && sess != nil {
+		return nil, errf("conflict", "a session with this ID already exists on this machine")
+	}
+	cwd := home
+	if sess != nil {
+		cwd = sess.Cwd
+	}
+	if settings.Cwd != nil {
+		cwd = cmp.Or(*settings.Cwd, home)
+	}
+	if sess == nil || cwd != sess.Cwd {
+		if !filepath.IsAbs(cwd) {
+			return nil, errf("invalid", "choose an absolute folder for this agent")
+		}
+		if s.Folder != nil {
+			if cwd, err = s.Folder(cwd); err != nil {
+				return nil, err
+			}
+		}
 	}
 	w := Write{AgentDocument: &AgentDocument{ID: id, Document: document}}
 	if sess == nil {
@@ -104,7 +130,7 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 		iconColor = sess.Agent.IconColor
 	}
 	if sess.Agent != nil {
-		if mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL && sess.Agent.IconColor == iconColor {
+		if cwd == sess.Cwd && mode == sess.Mode && plan == sess.Plan && model == currentModel && *sess.Title == settings.Name && sess.Agent.Job == settings.Job && sess.Agent.IconURL == settings.IconURL && sess.Agent.IconColor == iconColor {
 			current, err := s.store.agentDocument(ctx, id)
 			if err != nil {
 				return nil, err
@@ -117,6 +143,28 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 			return nil, errf("conflict", "the profile changed; reopen the editor to load the latest version")
 		}
 	}
+	if cwd != sess.Cwd {
+		if err := s.requireIdle(ctx, sess); err != nil {
+			return nil, err
+		}
+		through, _, err := s.store.MaxOrdinals(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := l.stopRuntime(); err != nil {
+			return nil, err
+		}
+		l.keys = map[string]string{}
+		// Native transcripts may be tied to the old folder. Keep the Outpost chat,
+		// and start a new CLI conversation in the selected folder.
+		sess.Agent.HistoryThrough = through
+		sess.Cwd, sess.NativeID, sess.ContextUsage = cwd, nil, nil
+		before := sess.repositoryTags()
+		sess.Git, sess.Repositories, sess.PullRequests = nil, nil, nil
+		s.seedRepositories(ctx, sess, "")
+		w.noteRepositoryTags(sess, before)
+		w.agentTransfer = &agentTransfer{id: id, resetNative: true}
+	}
 	sess.Mode, sess.Plan = mode, plan
 	sess.Model = nil
 	if model != "" {
@@ -128,7 +176,11 @@ func (s *Service) SaveAgent(ctx context.Context, id, cwd string, settings AgentS
 	sess.Agent.Job, sess.Agent.IconURL, sess.Agent.IconColor = settings.Job, settings.IconURL, iconColor
 	sess.Agent.Revision = newID("rev")
 	sess.Title, sess.TitleBy = &settings.Name, "user"
-	w.Changes = []any{touch(sess)}
+	if archive != nil {
+		archive.restore(sess, &w)
+		l.loaded = false
+	}
+	w.Changes = append(w.Changes, touch(sess))
 	_, err = s.commit(ctx, w)
 	return sess, err
 }
@@ -187,6 +239,17 @@ func (s *Service) ReadAgent(ctx context.Context, id string) (*Session, string, e
 // document restores the file on the next start. A non-empty revision must be the profile's
 // current one, checked under the lock.
 func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublish func() error, restore func(document string) error) error {
+	return s.deleteAgent(ctx, id, revision, "", unpublish, restore)
+}
+
+func (s *Service) FinishMove(ctx context.Context, id, snapshot string, unpublish func() error, restore func(document string) error) error {
+	if snapshot == "" {
+		return errf("invalid", "a move needs a backup snapshot")
+	}
+	return s.deleteAgent(ctx, id, "", snapshot, unpublish, restore)
+}
+
+func (s *Service) deleteAgent(ctx context.Context, id, revision, snapshot string, unpublish func() error, restore func(document string) error) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	l := s.session(id)
@@ -213,6 +276,15 @@ func (s *Service) DeleteAgent(ctx context.Context, id, revision string, unpublis
 	doc, err := s.store.agentDocument(ctx, id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	if snapshot != "" {
+		_, current, err := s.backupLocked(ctx, sess, doc)
+		if err != nil {
+			return err
+		}
+		if snapshot != current {
+			return errf("conflict", "the source agent changed during the move")
+		}
 	}
 	if err := unpublish(); err != nil {
 		return err

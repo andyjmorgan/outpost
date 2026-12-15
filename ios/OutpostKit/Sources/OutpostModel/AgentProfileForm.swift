@@ -14,9 +14,10 @@ public struct AgentProfileForm: Equatable, Sendable {
     public var iconUrl: String
     public var prompt: String
     public var effort: String
+    public var cwd: String?
 
     public init(name: String = "", job: String = "", machine: String = "", harness: String = "codex", model: String = "",
-                mode: String = "full-access", plan: Bool = false, iconUrl: String = "", iconColor: String? = nil, prompt: String = "", effort: String = "") {
+                mode: String = "full-access", plan: Bool = false, iconUrl: String = "", iconColor: String? = nil, prompt: String = "", effort: String = "", cwd: String? = nil) {
         self.name = name
         self.job = job
         self.machine = machine
@@ -28,6 +29,7 @@ public struct AgentProfileForm: Equatable, Sendable {
         self.iconColor = iconColor
         self.prompt = prompt
         self.effort = effort
+        self.cwd = cwd
     }
 
     /// Earlier hosts return only the definition; their session watch carries the run settings.
@@ -36,7 +38,7 @@ public struct AgentProfileForm: Equatable, Sendable {
                   harness: (definition.harness ?? session.harness).rawValue,
                   model: (definition.mode != nil ? definition.model : session.model) ?? "",
                   mode: (definition.mode ?? session.mode).rawValue, plan: definition.plan ?? session.plan,
-                  iconUrl: definition.iconUrl ?? "", iconColor: definition.iconColor, prompt: definition.prompt, effort: session.effort ?? "")
+                  iconUrl: definition.iconUrl ?? "", iconColor: definition.iconColor, prompt: definition.prompt, effort: session.effort ?? "", cwd: definition.cwd)
     }
 
     /// The standing prompt is sent byte for byte.
@@ -61,7 +63,7 @@ public struct AgentProfileForm: Equatable, Sendable {
 
     public func params(id: String, revision: String?) -> AgentProfile {
         AgentProfile(id: id, prompt: prompt, name: name, job: job, iconUrl: iconUrl, iconColor: iconColor, harness: Harness(rawValue: harness),
-                     revision: revision, mode: SessionMode(rawValue: mode), plan: plan, model: model)
+                     revision: revision, mode: SessionMode(rawValue: mode), plan: plan, model: model, cwd: cwd)
     }
 
     /// Older machines ignore the run settings on save; any difference goes as one session.configure.

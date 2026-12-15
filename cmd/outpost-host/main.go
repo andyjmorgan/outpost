@@ -562,7 +562,7 @@ func cmdRun(args []string) error {
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory), AgentMigration: directory.AgentMigrationEnabled})
 	var updated atomic.Bool
 	if updateFrom == "" {
 		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
@@ -757,6 +757,9 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	l.srv.Directory, l.srv.Owner = peers.Directory, owner
 	l.srv.GitHub = relay.GitHubList
 	l.srv.Groups = relay.Groups
+	if a.Sessions2 != nil {
+		l.srv.Handoff = a.Sessions2.Handoff
+	}
 	l.srv.NotifyOperator = notifyOwner(a, peers, relay)
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)

@@ -5195,6 +5195,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var owner: String
     /// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
     public var revision: Int
+    /// Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off.
+    public var agentMigration: Bool?
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
     public var openCode: Bool?
     /// Offer Pi for new work in local MCP for this account. Absent is off.
@@ -5215,6 +5217,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case owner
         case revision
+        case agentMigration
         case openCode
         case pi
         case mcpUsage
@@ -5225,9 +5228,10 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
+        self.agentMigration = agentMigration
         self.openCode = openCode
         self.pi = pi
         self.mcpUsage = mcpUsage
@@ -5242,6 +5246,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
+        self.agentMigration = try c.decodeIfPresent(Bool.self, forKey: .agentMigration)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
         self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
@@ -5256,6 +5261,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(agentMigration, forKey: .agentMigration)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
@@ -6660,6 +6666,10 @@ public struct SessionAgent: Codable, Hashable, Sendable {
     public var iconColor: String?
     /// When the home machine starred this agent.
     public var favoritedAt: String?
+    /// Last turn ordinal before a move, restore or working folder change started a fresh CLI conversation.
+    public var historyThrough: Int?
+    /// This restored agent has timers awaiting activation.
+    public var pendingTimers: Bool?
     /// An explicit unstar takes precedence over a later import from an older client.
     public var favoriteCleared: Bool?
     public var revision: String
@@ -6669,15 +6679,19 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         case iconUrl
         case iconColor
         case favoritedAt
+        case historyThrough
+        case pendingTimers
         case favoriteCleared
         case revision
     }
 
-    public init(job: String, iconUrl: String, iconColor: String? = nil, favoritedAt: String? = nil, favoriteCleared: Bool? = nil, revision: String) {
+    public init(job: String, iconUrl: String, iconColor: String? = nil, favoritedAt: String? = nil, historyThrough: Int? = nil, pendingTimers: Bool? = nil, favoriteCleared: Bool? = nil, revision: String) {
         self.job = job
         self.iconUrl = iconUrl
         self.iconColor = iconColor
         self.favoritedAt = favoritedAt
+        self.historyThrough = historyThrough
+        self.pendingTimers = pendingTimers
         self.favoriteCleared = favoriteCleared
         self.revision = revision
     }
@@ -6688,6 +6702,8 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         self.iconUrl = try c.decode(String.self, forKey: .iconUrl)
         self.iconColor = try c.decodeIfPresent(String.self, forKey: .iconColor)
         self.favoritedAt = try c.decodeIfPresent(String.self, forKey: .favoritedAt)
+        self.historyThrough = try c.decodeIfPresent(Int.self, forKey: .historyThrough)
+        self.pendingTimers = try c.decodeIfPresent(Bool.self, forKey: .pendingTimers)
         self.favoriteCleared = try c.decodeIfPresent(Bool.self, forKey: .favoriteCleared)
         self.revision = try c.decode(String.self, forKey: .revision)
     }
@@ -6698,6 +6714,8 @@ public struct SessionAgent: Codable, Hashable, Sendable {
         try c.encode(iconUrl, forKey: .iconUrl)
         try c.encodeIfPresent(iconColor, forKey: .iconColor)
         try c.encodeIfPresent(favoritedAt, forKey: .favoritedAt)
+        try c.encodeIfPresent(historyThrough, forKey: .historyThrough)
+        try c.encodeIfPresent(pendingTimers, forKey: .pendingTimers)
         try c.encodeIfPresent(favoriteCleared, forKey: .favoriteCleared)
         try c.encode(revision, forKey: .revision)
     }
@@ -8634,7 +8652,7 @@ public struct WorktreeDraft: Codable, Hashable, Sendable {
 
 public struct AgentIdParams: Codable, Hashable, Sendable {
     public var id: String
-    /// agents.delete only: the profile revision the caller read. Required without the admin scope.
+    /// Profile revision for agents.backup and agents.delete. Required for deletion without the admin scope.
     public var revision: String?
 
     enum CodingKeys: String, CodingKey {
@@ -8678,6 +8696,8 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public var mode: SessionMode?
     public var plan: Bool?
     public var model: String?
+    /// Working folder on this machine (agents.cwd capability). Admin only. An absolute path, empty for the host user's home, omitted to keep the current folder.
+    public var cwd: String?
     /// agents.create only: the caller's creation key.
     public var requestKey: String?
 
@@ -8693,10 +8713,11 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         case mode
         case plan
         case model
+        case cwd
         case requestKey
     }
 
-    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, iconColor: String? = nil, harness: Harness? = nil, revision: String? = nil, mode: SessionMode? = nil, plan: Bool? = nil, model: String? = nil, requestKey: String? = nil) {
+    public init(id: String? = nil, prompt: String, name: String? = nil, job: String? = nil, iconUrl: String? = nil, iconColor: String? = nil, harness: Harness? = nil, revision: String? = nil, mode: SessionMode? = nil, plan: Bool? = nil, model: String? = nil, cwd: String? = nil, requestKey: String? = nil) {
         self.id = id
         self.prompt = prompt
         self.name = name
@@ -8708,6 +8729,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         self.mode = mode
         self.plan = plan
         self.model = model
+        self.cwd = cwd
         self.requestKey = requestKey
     }
 
@@ -8724,6 +8746,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         self.mode = try c.decodeIfPresent(SessionMode.self, forKey: .mode)
         self.plan = try c.decodeIfPresent(Bool.self, forKey: .plan)
         self.model = try c.decodeIfPresent(String.self, forKey: .model)
+        self.cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
         self.requestKey = try c.decodeIfPresent(String.self, forKey: .requestKey)
     }
 
@@ -8740,7 +8763,170 @@ public struct AgentProfile: Codable, Hashable, Sendable {
         try c.encodeIfPresent(mode, forKey: .mode)
         try c.encodeIfPresent(plan, forKey: .plan)
         try c.encodeIfPresent(model, forKey: .model)
+        try c.encodeIfPresent(cwd, forKey: .cwd)
         try c.encodeIfPresent(requestKey, forKey: .requestKey)
+    }
+}
+
+public struct AgentBackupResult: Codable, Hashable, Sendable {
+    public var channel: Int
+    public var size: Int
+    public var sha256: String
+    public var snapshot: String
+
+    enum CodingKeys: String, CodingKey {
+        case channel
+        case size
+        case sha256
+        case snapshot
+    }
+
+    public init(channel: Int, size: Int, sha256: String, snapshot: String) {
+        self.channel = channel
+        self.size = size
+        self.sha256 = sha256
+        self.snapshot = snapshot
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.channel = try c.decode(Int.self, forKey: .channel)
+        self.size = try c.decode(Int.self, forKey: .size)
+        self.sha256 = try c.decode(String.self, forKey: .sha256)
+        self.snapshot = try c.decode(String.self, forKey: .snapshot)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(channel, forKey: .channel)
+        try c.encode(size, forKey: .size)
+        try c.encode(sha256, forKey: .sha256)
+        try c.encode(snapshot, forKey: .snapshot)
+    }
+}
+
+public struct AgentRestoreParams: Codable, Hashable, Sendable {
+    public var size: Int
+    public var sha256: String
+    public var cwd: String?
+    /// For a move, require this agent ID in the archive.
+    public var id: String?
+
+    enum CodingKeys: String, CodingKey {
+        case size
+        case sha256
+        case cwd
+        case id
+    }
+
+    public init(size: Int, sha256: String, cwd: String? = nil, id: String? = nil) {
+        self.size = size
+        self.sha256 = sha256
+        self.cwd = cwd
+        self.id = id
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.size = try c.decode(Int.self, forKey: .size)
+        self.sha256 = try c.decode(String.self, forKey: .sha256)
+        self.cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(size, forKey: .size)
+        try c.encode(sha256, forKey: .sha256)
+        try c.encodeIfPresent(cwd, forKey: .cwd)
+        try c.encodeIfPresent(id, forKey: .id)
+    }
+}
+
+public struct AgentRestoreResult: Codable, Hashable, Sendable {
+    public var channel: Int
+    /// The revision reserved for this upload. Verify it after stream.eof before finishing a move.
+    public var revision: String
+
+    enum CodingKeys: String, CodingKey {
+        case channel
+        case revision
+    }
+
+    public init(channel: Int, revision: String) {
+        self.channel = channel
+        self.revision = revision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.channel = try c.decode(Int.self, forKey: .channel)
+        self.revision = try c.decode(String.self, forKey: .revision)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(channel, forKey: .channel)
+        try c.encode(revision, forKey: .revision)
+    }
+}
+
+public struct AgentFinishMoveParams: Codable, Hashable, Sendable {
+    public var id: String
+    public var snapshot: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case snapshot
+    }
+
+    public init(id: String, snapshot: String) {
+        self.id = id
+        self.snapshot = snapshot
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.snapshot = try c.decode(String.self, forKey: .snapshot)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(snapshot, forKey: .snapshot)
+    }
+}
+
+public struct AgentApplyTimersParams: Codable, Hashable, Sendable {
+    public var id: String
+    public var revision: String
+    public var discard: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case revision
+        case discard
+    }
+
+    public init(id: String, revision: String, discard: Bool? = nil) {
+        self.id = id
+        self.revision = revision
+        self.discard = discard
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.revision = try c.decode(String.self, forKey: .revision)
+        self.discard = try c.decodeIfPresent(Bool.self, forKey: .discard)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(discard, forKey: .discard)
     }
 }
 

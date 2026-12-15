@@ -510,6 +510,28 @@ func TestLocalMCPUsageDoesNotFollowASwitch(t *testing.T) {
 	}
 }
 
+func TestHandoffDiscoveryFollowsLabsOnOpenConnections(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	sp := &openurl.Service{}
+	sp.Bind(sp.Mint(localmcp.SessionHint+"ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"), os.Getpid())
+	_, path := listen(t, &localmcp.Server{DeviceID: "box1", Directory: d, Spawns: sp,
+		Handoff: func(context.Context, string, func(wire.Session, func() error) error) error { return nil },
+	})
+	cs := connect(t, path)
+	for _, on := range []*bool{nil, wire.Ptr(true), wire.Ptr(false)} {
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", AgentMigration: on, LocalMCP: true}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := cs.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "session_handoff" }) != wire.Val(on, false) {
+			t.Errorf("wrong handoff visibility for %v", on)
+		}
+	}
+}
+
 // Turning the switch off stops tool calls on connections already open.
 func TestTurningTheSwitchOffStopsOpenConnections(t *testing.T) {
 	var on atomic.Bool

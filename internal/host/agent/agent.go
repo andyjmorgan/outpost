@@ -61,7 +61,8 @@ type Options struct {
 	MCPURL  string
 	// LocalMCP is the command line a session's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
-	LocalMCP func() []string
+	LocalMCP       func() []string
+	AgentMigration func() bool
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	PublicMCP func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
@@ -274,7 +275,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.Attachment = session.AttachmentCheck(&f)
 	legacy := a.Sessions
 	svc.MoreFolders = func() []session.FolderUse { return legacyFolders(legacy.List()) }
-	registerDefinitions(a.Router, dir, opts.Home, svc, a.harnessModes)
+	registerDefinitions(a.Router, dir, opts.Home, svc, a)
 	svc.Repository = a.git.Repository
 	svc.Worktree = a.git.NewWorktree
 	svc.Prepare = a.git.PrepareWorktree
@@ -287,6 +288,7 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.IsOwnWorktree = a.git.IsOwnWorktree
 	svc.Clones = a.git.GitHubClones
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
+	svc.AgentMigration = opts.AgentMigration
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}
@@ -360,7 +362,7 @@ func (a *Agent) Capabilities() []string {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {
-		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability, session.CompactAfterCapability)
+		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability, session.CompactAfterCapability, "agents.cwd")
 	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,

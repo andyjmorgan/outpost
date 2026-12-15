@@ -12,6 +12,7 @@ struct AgentEditorSheet: View {
     @State private var confirmDelete = false
     @State private var deleteFailed = false
     @State private var expanded = false
+    @State private var browsing = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -28,7 +29,7 @@ struct AgentEditorSheet: View {
                     }
                 }
                 if model.tab == .profile, model.hasProfile {
-                    AgentProfileFields(model: model, expanded: $expanded, nameFocused: $nameFocused)
+                    AgentProfileFields(model: model, expanded: $expanded, browsing: $browsing, nameFocused: $nameFocused)
                 } else if let state = model.schedule {
                     ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
                                    removedWakes: model.removedWakes) {
@@ -50,6 +51,15 @@ struct AgentEditorSheet: View {
             .toolbar { toolbar }
             .navigationDestination(isPresented: $expanded) {
                 StandingPromptEditor(prompt: $model.draft.prompt)
+            }
+            .navigationDestination(isPresented: $browsing) {
+                FolderPicker(folder: model.draft.cwd ?? "", home: model.agentHome, recents: model.recentFolders,
+                             list: { try await model.listFolder($0, hidden: $1) }) { chosen in
+                    model.draft.cwd = chosen
+                    browsing = false
+                }
+                .id(model.hostId)
+                .task(id: model.hostId) { await model.loadRecentFolders() }
             }
         }
         .presentationDetents([.large])
@@ -139,6 +149,7 @@ struct AgentProfileFields: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var model: AgentEditorModel
     @Binding var expanded: Bool
+    @Binding var browsing: Bool
     var nameFocused: FocusState<Bool>.Binding
     @Environment(\.op) private var c
 
@@ -156,6 +167,27 @@ struct AgentProfileFields: View {
         }
         Section {
             machineRow
+            if let home = model.agentHome {
+                LabeledContent("Working folder") {
+                    HStack(spacing: 8) {
+                        TextField("Working folder", text: Binding(get: { model.draft.cwd ?? "" }, set: { model.draft.cwd = $0 }),
+                                  prompt: Text(home))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .multilineTextAlignment(.trailing)
+                        Button { browsing = true } label: {
+                            OPIcon.folderOpen.view(size: 14).foregroundStyle(c.mutedForeground)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle().inset(by: -8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Browse folders")
+                    }
+                }
+                if let original = model.original, (model.draft.cwd == "" ? home : model.draft.cwd) != original.cwd {
+                    Text("Changing folders starts a fresh CLI conversation. Your Outpost chat stays here.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             harnessRow
             modelRow
             if !model.creating, !model.efforts.isEmpty { effortRow }

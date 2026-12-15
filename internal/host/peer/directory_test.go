@@ -131,6 +131,22 @@ func TestTheDirectoryIsKeptAndReloadedForThisAccountAndDeviceOnly(t *testing.T) 
 	}
 }
 
+func TestAgentMigrationRequiresACurrentSnapshot(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "dev"}
+	snap := wire.DirectorySnapshotParams{Owner: "alice", AgentMigration: wire.Ptr(true)}
+	if err := d.Apply(snap); err != nil || !d.AgentMigrationEnabled() {
+		t.Fatalf("opt in: %v", err)
+	}
+	d.Disconnected()
+	if d.AgentMigrationEnabled() {
+		t.Fatal("relied on stale account setting")
+	}
+	snap.AgentMigration = nil
+	if err := d.Apply(snap); err != nil || d.AgentMigrationEnabled() {
+		t.Fatalf("missing flag: %v", err)
+	}
+}
+
 func TestALowerRevisionIsStillApplied(t *testing.T) {
 	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
 	b, bPub := sibling(t, "box2", "terminal")

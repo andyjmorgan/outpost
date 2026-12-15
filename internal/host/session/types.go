@@ -169,6 +169,8 @@ type AgentProfile struct {
 	IconURL         string     `json:"iconUrl"`
 	IconColor       string     `json:"iconColor,omitempty"`
 	FavoritedAt     *time.Time `json:"favoritedAt,omitempty"`
+	HistoryThrough  int        `json:"historyThrough,omitempty"`
+	PendingTimers   bool       `json:"pendingTimers,omitempty"`
 	FavoriteCleared bool       `json:"favoriteCleared,omitempty"`
 	Revision        string     `json:"revision"`
 }
@@ -338,10 +340,11 @@ type Event struct {
 
 // Command is every mutation a client can ask for. ID is the client's idempotency key.
 type Command struct {
-	ID        string          `json:"id"`
-	SessionID string          `json:"sessionId,omitempty"`
-	Op        string          `json:"op"`
-	Args      json.RawMessage `json:"args,omitempty"`
+	handoffTurn string          // automatic archive after this specific successful turn, never from the wire
+	ID          string          `json:"id"`
+	SessionID   string          `json:"sessionId,omitempty"`
+	Op          string          `json:"op"`
+	Args        json.RawMessage `json:"args,omitempty"`
 }
 
 // newID returns a time-ordered id (UUIDv7) with a prefix, so ids sort by creation.

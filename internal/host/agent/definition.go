@@ -22,7 +22,7 @@ var definitionID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
 var rgbColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
-const promptDivider = "\n\n## Standing prompt\n\n"
+const promptDivider = agentprompt.Divider
 
 type definitionRequest struct {
 	ID     string
@@ -48,7 +48,7 @@ type profileRequest struct {
 func profileFromWire(p *wire.AgentProfile) *profileRequest {
 	return &profileRequest{
 		definitionRequest: definitionRequest{ID: wire.Val(p.ID, ""), Prompt: p.Prompt},
-		AgentSettings: session.AgentSettings{Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""), IconColor: p.IconColor,
+		AgentSettings: session.AgentSettings{Cwd: p.Cwd, Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""), IconURL: wire.Val(p.IconURL, ""), IconColor: p.IconColor,
 			Harness: string(wire.Val(p.Harness, "")), Revision: wire.Val(p.Revision, ""), Mode: string(wire.Val(p.Mode, "")), Plan: p.Plan, Model: p.Model},
 		RequestKey: wire.Val(p.RequestKey, ""),
 	}
@@ -121,7 +121,7 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 		p.Name = *sess.Title
 	}
-	if !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
+	if (p.Cwd != nil && *p.Cwd != sess.Cwd) || !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
 		(p.IconColor != nil && *p.IconColor != sess.Agent.IconColor) || !keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
 		return wire.Errorf(403, "only the standing prompt and name can change without the admin scope; edit the rest of the profile in the Outpost web app")
 	}
@@ -140,7 +140,29 @@ func agentStartMode(offered []wire.SessionMode, fullAccess bool) string {
 	return session.ModeAsk
 }
 
-func registerDefinitions(router *rpc.Router, root, home string, svc *session.Service, modes func(harness string) []wire.SessionMode) {
+func (p *profileRequest) validate(profile bool) error {
+	if strings.TrimSpace(p.Prompt) == "" {
+		return wire.Errorf(wire.CodeBadParams, "standing prompt is required")
+	}
+	if profile {
+		p.Name, p.Job = strings.TrimSpace(p.Name), strings.TrimSpace(p.Job)
+		if p.Name == "" || p.Job == "" {
+			return wire.Errorf(wire.CodeBadParams, "name and job are required")
+		}
+		if p.IconColor != nil && *p.IconColor != "" && !rgbColor.MatchString(*p.IconColor) {
+			return wire.Errorf(wire.CodeBadParams, "use a six-digit hex icon color, such as #4f735d")
+		}
+		if p.IconURL != "" {
+			u, err := url.Parse(p.IconURL)
+			if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+				return wire.Errorf(wire.CodeBadParams, "use an HTTP or HTTPS icon URL")
+			}
+		}
+	}
+	return nil
+}
+
+func registerDefinitions(router *rpc.Router, root, home string, svc *session.Service, host *Agent) {
 	// Serialize file publication with the corresponding database commit. Edits carry the
 	// revision the user actually opened.
 	var mu sync.Mutex
@@ -149,23 +171,8 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		if err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(p.Prompt) == "" {
-			return nil, wire.Errorf(wire.CodeBadParams, "standing prompt is required")
-		}
-		if profile {
-			p.Name, p.Job = strings.TrimSpace(p.Name), strings.TrimSpace(p.Job)
-			if p.Name == "" || p.Job == "" {
-				return nil, wire.Errorf(wire.CodeBadParams, "name and job are required")
-			}
-			if p.IconColor != nil && *p.IconColor != "" && !rgbColor.MatchString(*p.IconColor) {
-				return nil, wire.Errorf(wire.CodeBadParams, "use a six-digit hex icon color, such as #4f735d")
-			}
-			if p.IconURL != "" {
-				u, err := url.Parse(p.IconURL)
-				if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-					return nil, wire.Errorf(wire.CodeBadParams, "use an HTTP or HTTPS icon URL")
-				}
-			}
+		if err := p.validate(profile); err != nil {
+			return nil, err
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -227,16 +234,17 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		return save(c, profileFromWire(p), false)
 	}), false)
 	if svc != nil {
+		registerAgentTransfers(router, root, home, svc, host, &mu)
 		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
-			if p.Model != nil || p.Plan != nil {
+			if p.Model != nil || p.Plan != nil || p.Cwd != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
 			}
 			// The caller may pick the starting mode, as a session start does. Full access runs
 			// commands without asking, so it needs the terminal scope.
-			if p.Mode == "" && modes != nil {
+			if p.Mode == "" && host != nil {
 				// Only a new agent takes it: a retry finds the agent as it is now.
-				p.StartMode = agentStartMode(modes(p.Harness), c.Caller.Has(session.ScopeTerminal))
+				p.StartMode = agentStartMode(host.harnessModes(p.Harness), c.Caller.Has(session.ScopeTerminal))
 			}
 			if p.Mode == session.ModeFullAccess && !c.Caller.Has(session.ScopeTerminal) {
 				return nil, wire.Errorf(403, "full-access mode runs commands without asking, which needs the terminal scope this key lacks")
@@ -253,6 +261,9 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		}), false)
 		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
+			if p.Cwd != nil && !svc.MigrationEnabled() {
+				return nil, migrationOff()
+			}
 			if !c.Caller.Has(scopeAdmin) {
 				if err := promptOnly(c.Ctx, svc, p); err != nil {
 					return nil, err
@@ -295,7 +306,11 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
+				var cwd *string
+				if svc.MigrationEnabled() {
+					cwd = &sess.Cwd
+				}
+				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Cwd: cwd, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
 					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}

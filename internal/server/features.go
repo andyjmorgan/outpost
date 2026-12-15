@@ -65,6 +65,9 @@ const FeatureOpenCode = "opencode"
 // FeaturePi offers Pi in clients and MCP when the machine has a compatible CLI.
 const FeaturePi = "pi"
 
+// FeatureAgentMigration offers working folders, agent backups and moves, and coding session handoff.
+const FeatureAgentMigration = "agent_migration"
+
 // FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
 const FeatureActivityGroups = "activity_groups"
 
@@ -74,7 +77,7 @@ const FeatureNewSessionUI = "new_session_ui"
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi
+	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration
 }
 
 // notAFlag are names that used to be switches. The behaviour is on. The name is not announced,
@@ -104,8 +107,9 @@ type FeatureDef struct {
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
-	FeatureOpenCode: {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
-	FeaturePi:       {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureAgentMigration: {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
+	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
+	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureActivityGroups: {PerUser: true, Label: "Groups on Activity",
 		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
 	FeatureNewSessionUI: {PerUser: true, Label: "New session layout",

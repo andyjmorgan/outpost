@@ -49,9 +49,11 @@ type Service struct {
 	Notify func(context.Context, wire.HostNotifyOperatorParams) error
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
-	LocalMCP     func() []string
-	compactMu    sync.Mutex
-	compactAfter map[string]string // session → message of a scheduled run to compact after
+	LocalMCP func() []string
+	// AgentMigration reads the account switch from this connection’s directory snapshot.
+	AgentMigration func() bool
+	compactMu      sync.Mutex
+	compactAfter   map[string]string // session → message of a scheduled run to compact after
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
 	// public entry goes.
@@ -118,6 +120,8 @@ type Service struct {
 
 // live is what the service holds in memory for one session.
 type live struct {
+	handoffTurn   string
+	handoffBusy   bool
 	cancelSetup   context.CancelFunc
 	mu            sync.Mutex      // one decision at a time per session
 	retiring      <-chan struct{} // an old process must exit before its conversation can be opened again
@@ -524,6 +528,17 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		after, err = s.planFork(ctx, sess, &w, cmd.Args)
 	case "session.archive":
+		if cmd.handoffTurn != "" {
+			if sess.Status != StatusIdle || sess.ArchivedAt != nil || sess.ActiveTurnID != nil {
+				return 0, errf("conflict", "the source is no longer idle")
+			}
+			if err := s.checkHandoff(ctx, sess, cmd.handoffTurn); err != nil {
+				return 0, err
+			}
+			if err := s.requireIdle(ctx, sess); err != nil {
+				return 0, err
+			}
+		}
 		var a struct {
 			Archived *bool `json:"archived"`
 		}
@@ -570,6 +585,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		// Release the runtime and withdraw cloud timers only after the record commits. A
 		// failed completion or delete leaves the process, wakes and queued instructions intact.
 		withdrawTokens = pendingWakeTokens
+		l.handoffTurn = ""
 		l.generation.Add(1)
 		if rt := l.rt; rt != nil {
 			l.retiring, l.rt = rt.Done(), nil
@@ -923,7 +939,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 			}
 			steer = delivery == "steer" || delivery != "queue" && !adapter.Capabilities().QueueFirst
 		}
-		if steer && s.canSteer(l, sess) && !commandTurn(l.rt, in) {
+		if steer && s.canSteer(l, sess) && !s.commandTurn(l.rt, in) {
 			if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 				return nil, err
 			}
@@ -1090,7 +1106,7 @@ func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Wr
 			return nil, errf("conflict", "answer or dismiss the pending question before sending a scheduled wake")
 		}
 	}
-	if s.canSteer(l, sess) && !commandTurn(l.rt, in) {
+	if s.canSteer(l, sess) && !s.commandTurn(l.rt, in) {
 		if _, err := s.answerParked(ctx, sess, w, in); err != nil {
 			return nil, err
 		}
@@ -1226,6 +1242,13 @@ func (s *Service) startTurn(w *Write, sessionID, turnID string, in TurnInput) fu
 		l := s.session(sessionID)
 		l.mu.Lock()
 		rt, err := s.runtime(ctx, l, sessionID, turnID)
+		if err == nil && handoffRequested(in.Text) && !in.Scheduled {
+			var current *Session
+			current, err = s.store.Session(ctx, sessionID)
+			if err == nil && current != nil && s.offersHandoff(current) {
+				in.Text = handoffSkill + "\n\nUser request\n\n" + in.Text
+			}
+		}
 		l.mu.Unlock()
 		if err == nil {
 			// Recorded before the prompt is handed over, so a restart can tell a prompt that
@@ -1271,6 +1294,11 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 	adapter := s.adapter(sess.Harness, sess.Profile)
 	if adapter == nil {
 		return nil, errf("unavailable", "%s subscription profile %q is unavailable on this machine", sess.Harness, sess.Profile)
+	}
+	if sess.Agent != nil && s.Folder != nil {
+		if _, err := s.Folder(sess.Cwd); err != nil {
+			return nil, err
+		}
 	}
 	if sess.Agent == nil && forTurn != "" && s.Folder != nil {
 		turn, err := s.store.Turn(ctx, forTurn)
@@ -1352,6 +1380,9 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 			return nil, err
 		}
 		sess.Instructions = fmt.Sprintf("%s\n\nOutpost home machine ID: %q\nPermanent session ID: %q\nAgent name: %s\nJob: %s\n\n%s", ClientNotes, s.HomeMachine, sess.ID, *sess.Title, sess.Agent.Job, doc)
+		if sess.Agent.HistoryThrough > 0 && !history {
+			sess.Instructions += "\n\nThis CLI conversation is new. Your earlier Outpost chat is still available. Use session_read on your permanent session for context before continuing earlier work."
+		}
 	}
 	rt, err := adapter.Open(ctx, *sess)
 	if err != nil {
@@ -1920,6 +1951,12 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		}
 		status := cmp.Or(ev.Status, TurnInterrupted)
 		endedTurn := *sess.ActiveTurnID
+		if l.handoffTurn == endedTurn {
+			l.handoffTurn = ""
+			if !exited && status == TurnCompleted {
+				after = append(after, func() { s.completeHandoff(sessionID, endedTurn) })
+			}
+		}
 		if err := s.settle(ctx, sess, &w, status, ev.Failure, ev.Usage, exited); err != nil {
 			return err
 		}

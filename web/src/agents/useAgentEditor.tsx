@@ -20,7 +20,7 @@ type Editor = {
 export const canEditAgent = (host?: Host) => !!(host?.manageAgents || host?.manageSchedules)
 
 /** A machine as the agent dialog offers it: its name, and what its Gemini and Grok can do. */
-export const machineChoice = (host: Host) => ({ id: host.hostId, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes, openCodeModes: host.openCodeModes, piModes: host.piModes })
+export const machineChoice = (host: Host) => ({ id: host.hostId, home: host.agentHome, name: host.machine, gemini: host.gemini, geminiModes: host.geminiModes, grok: host.grok, grokModes: host.grokModes, openCodeModes: host.openCodeModes, piModes: host.piModes })
 
 /**
  * Editing and deleting a named agent: `edit` reads its profile and schedule and opens the dialog,
@@ -37,7 +37,7 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
     try {
       const [definition, schedule] = await Promise.all([
         host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
-        host.manageSchedules ? readSchedule(row.hostId, row.session.id) : undefined,
+        host.manageSchedules && !row.session.agent?.pendingTimers ? readSchedule(row.hostId, row.session.id) : undefined,
       ])
       setEditor({ row, host, tab, definition, schedule })
     } catch (e) {

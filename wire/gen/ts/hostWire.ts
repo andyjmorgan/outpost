@@ -1248,6 +1248,11 @@ export interface HostProveResult {
 
 export interface DirectorySnapshotParams {
     /**
+     * Enable named agent working folders, backups and moves, and local session handoff for this
+     * account. Absent is off.
+     */
+    agentMigration?: boolean;
+    /**
      * Named agents may use the on-device Outpost MCP server (the server's kill switch).
      */
     localMcp: boolean;
@@ -1690,12 +1695,21 @@ export interface SessionAgent {
      */
     favoritedAt?: string;
     /**
+     * Last turn ordinal before a move, restore or working folder change started a fresh CLI
+     * conversation.
+     */
+    historyThrough?: number;
+    /**
      * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
      */
     iconColor?: string;
     iconUrl:    string;
     job:        string;
-    revision:   string;
+    /**
+     * This restored agent has timers awaiting activation.
+     */
+    pendingTimers?: boolean;
+    revision:       string;
 }
 
 export interface SessionBackgroundTask {
@@ -2425,8 +2439,8 @@ export interface WorktreeDraft {
 export interface AgentIdParams {
     id: string;
     /**
-     * agents.delete only: the profile revision the caller read. Required without the admin
-     * scope.
+     * Profile revision for agents.backup and agents.delete. Required for deletion without the
+     * admin scope.
      */
     revision?: string;
 }
@@ -2437,6 +2451,11 @@ export interface AgentIdParams {
  * answers only id and prompt for a standalone definition.
  */
 export interface AgentProfile {
+    /**
+     * Working folder on this machine (agents.cwd capability). Admin only. An absolute path,
+     * empty for the host user's home, omitted to keep the current folder.
+     */
+    cwd?:     string;
     harness?: Harness;
     /**
      * Optional #RRGGBB tint for the initial or SVG. An empty string restores the theme color.
@@ -2467,6 +2486,42 @@ export interface AgentProfile {
      * The revision an edit read.
      */
     revision?: string;
+}
+
+export interface AgentBackupResult {
+    channel:  number;
+    sha256:   string;
+    size:     number;
+    snapshot: string;
+}
+
+export interface AgentRestoreParams {
+    cwd?: string;
+    /**
+     * For a move, require this agent ID in the archive.
+     */
+    id?:    string;
+    sha256: string;
+    size:   number;
+}
+
+export interface AgentRestoreResult {
+    channel: number;
+    /**
+     * The revision reserved for this upload. Verify it after stream.eof before finishing a move.
+     */
+    revision: string;
+}
+
+export interface AgentFinishMoveParams {
+    id:       string;
+    snapshot: string;
+}
+
+export interface AgentApplyTimersParams {
+    discard?: boolean;
+    id:       string;
+    revision: string;
 }
 
 export interface AgentsSetWakeParams {
@@ -2906,6 +2961,10 @@ export interface HostMethods {
     "agents.saveDefinition": { params: AgentProfile; result: EmptyResult };
     "agents.readDefinition": { params: AgentIdParams; result: AgentProfile };
     "agents.delete": { params: AgentIdParams; result: EmptyResult };
+    "agents.backup": { params: AgentIdParams; result: AgentBackupResult };
+    "agents.restore": { params: AgentRestoreParams; result: AgentRestoreResult };
+    "agents.finishMove": { params: AgentFinishMoveParams; result: EmptyResult };
+    "agents.applyTimers": { params: AgentApplyTimersParams; result: EmptyResult };
     "agents.setFavorite": { params: AgentsSetFavoriteParams; result: EmptyResult };
     "agents.setWake": { params: AgentsSetWakeParams; result: AgentsSetWakeResult };
     "agents.getSchedule": { params: SessionIdParams; result: AgentScheduleState };
