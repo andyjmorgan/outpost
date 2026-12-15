@@ -60,39 +60,112 @@ export function quotaGroups(limits: Limit[]) {
 }
 
 export interface HarnessUsage extends HarnessChoice {
-  pools?: { name: string; usedPercent: number }[]
+  pools?: { name: string; usedPercent: number; resetsAt?: string }[]
   usedPercent?: number
+  resetsAt?: string
   fableUsedPercent?: number
 }
 
-export async function readHarnessUsage(hostId: string, choice: HarnessChoice): Promise<HarnessUsage> {
-  const { id, profile } = choice
-  const usage = await readUsage(hostId, id, profile).catch(() => undefined)
-  const limits = (usage?.limits ?? []).filter(limit => Number.isFinite(limit.usedPercent))
-  const windows = limits.filter(limit => {
+const HEADROOM_RESERVE = 0.1
+
+function windowRate(limit: Limit, now: number): number {
+  const remaining = Math.max(0, Math.min(1, (100 - limit.usedPercent) / 100))
+  const spare = Math.max(0, remaining - HEADROOM_RESERVE)
+  if (spare <= 0) return 0
+  const at = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN
+  const fractionLeft = Number.isFinite(at) && at > now && limit.windowSeconds && limit.windowSeconds > 0
+    ? Math.min(1, (at - now) / 1000 / limit.windowSeconds)
+    : 1
+  return spare / ((1 - HEADROOM_RESERVE) * fractionLeft)
+}
+
+/**
+ * Expiring capacity available to spend before the next reset. Higher wins.
+ * Each window is scored by usable capacity above the 10% reserve per remaining fraction of
+ * that window. The longest window sets the pace; any shorter window (such as 5h) throttles
+ * the score smoothly whenever it is running behind pace or below reserve.
+ */
+export function headroomScore(windows: Limit[], now = Date.now()): number | undefined {
+  if (!windows.length) return undefined
+  const maxWindow = Math.max(...windows.map(w => (w.windowSeconds && w.windowSeconds > 0 ? w.windowSeconds : 0)))
+  const primary = maxWindow > 0
+    ? windows.filter(w => !w.windowSeconds || w.windowSeconds <= 0 || w.windowSeconds === maxWindow)
+    : windows
+  const shorter = maxWindow > 0
+    ? windows.filter(w => w.windowSeconds && w.windowSeconds > 0 && w.windowSeconds < maxWindow)
+    : []
+  const primaryRate = Math.min(...primary.map(w => windowRate(w, now)))
+  const shortRate = shorter.length ? Math.min(...shorter.map(w => windowRate(w, now))) : 1
+  return primaryRate <= 1 ? Math.min(primaryRate, shortRate) : primaryRate * Math.min(1, shortRate)
+}
+
+function tightestWindow(windows: Limit[], now: number): Limit | undefined {
+  if (!windows.length) return undefined
+  return windows.reduce((best, w) => {
+    if (w.usedPercent !== best.usedPercent) return w.usedPercent > best.usedPercent ? w : best
+    return windowRate(w, now) < windowRate(best, now) ? w : best
+  })
+}
+
+function relevantWindows(id: Harness, limits: Limit[]): Limit[] {
+  return limits.filter(limit => {
     if (id === 'antigravity') return limit.id.startsWith('gemini-')
     // Codex and Grok report only the windows a session draws on; Grok has the one, by the week.
     return id === 'codex' || id === 'grok' || limit.id === 'five_hour' || limit.id === 'seven_day'
   })
-  return {
+}
+
+async function measureHarnessUsage(hostId: string, choice: HarnessChoice, now: number): Promise<{ usage: HarnessUsage; score?: number }> {
+  const { id, profile } = choice
+  const raw = await readUsage(hostId, id, profile).catch(() => undefined)
+  const limits = (raw?.limits ?? []).filter(limit => Number.isFinite(limit.usedPercent))
+  const windows = relevantWindows(id, limits)
+  const tightest = tightestWindow(windows, now)
+  const usage: HarnessUsage = {
     ...choice,
-    usedPercent: windows.length ? Math.max(...windows.map(w => w.usedPercent)) : undefined,
+    usedPercent: tightest?.usedPercent,
+    ...(tightest?.resetsAt ? { resetsAt: tightest.resetsAt } : {}),
     fableUsedPercent: id === 'claude' ? limits.find(limit => limit.id === 'seven_day_fable')?.usedPercent : undefined,
-    pools: id === 'antigravity' ? quotaGroups(limits).map(({ name, tightest }) => ({
-      name: name || tightest.label, usedPercent: tightest.usedPercent,
-    })) : undefined,
+    pools: id === 'antigravity' ? quotaGroups(limits).map(({ name, windows: poolWindows }) => {
+      const pool = tightestWindow(poolWindows, now) ?? poolWindows[0]
+      return {
+        name: name || pool.label,
+        usedPercent: pool.usedPercent,
+        ...(pool.resetsAt ? { resetsAt: pool.resetsAt } : {}),
+      }
+    }) : undefined,
   }
+  return { usage, score: headroomScore(windows, now) }
+}
+
+export async function readHarnessUsage(hostId: string, choice: HarnessChoice, now = Date.now()): Promise<HarnessUsage> {
+  return (await measureHarnessUsage(hostId, choice, now)).usage
 }
 
 export interface HeadroomChoice extends HarnessUsage {
   gemini?: { models: Model[]; suggestedModel: string }
 }
 
-/** Compare each subscription's tightest window, preserving the caller's order on ties. */
-export async function lowestUsageHarness(hostId: string, installed: HarnessChoice[], lastGeminiModel?: string): Promise<HeadroomChoice | undefined> {
-  const choices = await Promise.all(installed.map(choice => readHarnessUsage(hostId, choice)))
-  choices.sort((a, b) => (a.usedPercent ?? Infinity) - (b.usedPercent ?? Infinity))
-  for (const choice of choices) {
+/**
+ * Compare subscriptions by expiring headroom (usable capacity above 10% remaining per fraction of
+ * the window left before reset), falling back to raw remaining percentage on ties or below the
+ * reserve, and preserving the caller's order when still tied.
+ */
+export async function lowestUsageHarness(
+  hostId: string,
+  installed: HarnessChoice[],
+  lastGeminiModel?: string,
+  now = Date.now(),
+): Promise<HeadroomChoice | undefined> {
+  const measured = await Promise.all(installed.map(choice => measureHarnessUsage(hostId, choice, now)))
+  measured.sort((a, b) => {
+    if (a.score === undefined && b.score === undefined) return 0
+    if (a.score === undefined) return 1
+    if (b.score === undefined) return -1
+    if (a.score !== b.score) return b.score - a.score
+    return (a.usage.usedPercent ?? Infinity) - (b.usage.usedPercent ?? Infinity)
+  })
+  for (const { usage: choice } of measured) {
     if (choice.id !== 'antigravity') return choice
     const models = (await listModels(hostId, choice.id, choice.profile).catch(() => undefined))?.models ?? []
     const native = models.filter(model => model.id.startsWith('gemini-'))

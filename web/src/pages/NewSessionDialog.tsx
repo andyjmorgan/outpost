@@ -40,6 +40,7 @@ import { command, refusal, type CommandArgs } from "../outpost/sessions";
 import { imagesIn, upload, type Attachment } from "../session/attachments";
 import { useActivity } from "../session/activity";
 import { listModels, lowestUsageHarness, profileChoices, readHarnessUsage, type HarnessChoice, type HeadroomChoice, type Model } from "../outpost/catalog";
+import { resetsIn } from "../session/Limits";
 import {
   connect,
   explain,
@@ -260,8 +261,9 @@ interface MachineRow extends RelayHost {
   label: string;
 }
 
-function Remaining({ usedPercent }: { usedPercent: number }) {
-  return <><span className="font-medium text-foreground">{Math.round(100 - usedPercent)}%</span> remaining</>;
+function Remaining({ usedPercent, resetsAt, now }: { usedPercent: number; resetsAt?: string; now: number }) {
+  const reset = resetsIn(resetsAt, now);
+  return <><span className="font-medium text-foreground">{Math.round(100 - usedPercent)}%</span> remaining{reset && ` · ${reset}`}</>;
 }
 
 export function NewSessionButton({ onClick, iconOnly = false }: { onClick: () => void; iconOnly?: boolean }) {
@@ -316,6 +318,11 @@ export function NewSessionDialog({
   const [pickedHarness, setPickedHarness] = useState<Harness["id"]>();
   const [pickedProfile, setPickedProfile] = useState("");
   const [usage, setUsage] = useState<{ candidates: HarnessChoice[]; choice?: HeadroomChoice }>();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
   const { defaultMode, defaultHarness, defaultModel } = usePreferences();
   const [preferencesReady, setPreferencesReady] = useState(false);
   useEffect(() => {
@@ -497,7 +504,10 @@ export function NewSessionDialog({
       ? lowestUsageHarness(hostId, candidates, defaultModel?.antigravity)
       : readHarnessUsage(hostId, candidates[0]);
     void reading.then((choice) => {
-      if (live) setUsage({ candidates, choice });
+      if (live) {
+        setNow(Date.now());
+        setUsage({ candidates, choice });
+      }
     });
     return () => {
       live = false;
@@ -849,13 +859,13 @@ export function NewSessionDialog({
       !composer && "justify-end pt-1",
     )}>
       {preferred !== "lowest-usage" && measured?.pools?.length ? measured.pools.map(pool => <span key={pool.name} className="ml-2 whitespace-nowrap">
-        {pool.name} <Remaining usedPercent={pool.usedPercent} />
+        {pool.name} <Remaining usedPercent={pool.usedPercent} resetsAt={pool.resetsAt} now={now} />
       </span>) : <span className="whitespace-nowrap">
-        {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} />}
+        {measured?.usedPercent === undefined ? usageStatus : <Remaining usedPercent={measured.usedPercent} resetsAt={measured.resetsAt} now={now} />}
       </span>}
       {measured?.fableUsedPercent !== undefined && (
         <span className="ml-2.5 whitespace-nowrap border-l border-border pl-2.5">
-          Fable <Remaining usedPercent={measured.fableUsedPercent} />
+          Fable <Remaining usedPercent={measured.fableUsedPercent} now={now} />
         </span>
       )}
     </span>

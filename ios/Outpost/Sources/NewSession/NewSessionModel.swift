@@ -373,7 +373,8 @@ final class NewSessionModel {
         if available.count == 1, available.first?.harness != .gemini { return available.first }
         guard available.allSatisfy(attempted.contains) else { return nil }
         let eligible = available.filter { $0.harness != .gemini || suggestedGeminiModel != nil }
-        return eligible.min { (Self.used(usage[$0], $0.harness) ?? .infinity) < (Self.used(usage[$1], $1.harness) ?? .infinity) }
+        let now = Date()
+        return eligible.min { Self.betterHeadroom((usage[$0], $0.harness), (usage[$1], $1.harness), now: now) }
     }
 
     /// The default agent where the machine has it. Otherwise, as for a lowest-usage default (and
@@ -419,9 +420,12 @@ final class NewSessionModel {
         }
     }
 
-    nonisolated static func used(_ result: UsageReadResult?, _ h: Harness) -> Double? {
-        let limits = (result?.limits ?? []).filter { limit in
-            switch h {
+    nonisolated private static let headroomReserve = 0.1
+
+    nonisolated private static func relevantWindows(_ result: UsageReadResult?, _ h: Harness) -> [CatalogLimit] {
+        (result?.limits ?? []).filter { limit in
+            guard limit.usedPercent.isFinite else { return false }
+            return switch h {
             case .claude: ["five_hour", "seven_day"].contains(limit.id)
             case .codex: true
             case .opencode, .pi: false
@@ -429,19 +433,88 @@ final class NewSessionModel {
             case .grok: true
             }
         }
-        return limits.map(\.usedPercent).max()
+    }
+
+    nonisolated private static func windowRate(_ limit: CatalogLimit, now: Date) -> Double {
+        let remaining = min(1, max(0, (100 - limit.usedPercent) / 100))
+        let spare = max(0, remaining - headroomReserve)
+        guard spare > 0 else { return 0 }
+        let fractionLeft: Double
+        if let at = limit.resetsAt.flatMap(Timestamp.parse), at > now,
+           let window = limit.windowSeconds, window > 0 {
+            fractionLeft = min(1, at.timeIntervalSince(now) / Double(window))
+        } else {
+            fractionLeft = 1
+        }
+        return spare / ((1 - headroomReserve) * fractionLeft)
+    }
+
+    /// Expiring capacity available to spend before the next reset. Higher wins.
+    /// Mirrors `headroomScore` in `web/src/outpost/catalog.ts`.
+    nonisolated static func headroomScore(_ result: UsageReadResult?, _ h: Harness, now: Date = Date()) -> Double? {
+        let windows = relevantWindows(result, h)
+        guard !windows.isEmpty else { return nil }
+        let maxWindow = windows.compactMap(\.windowSeconds).filter { $0 > 0 }.max() ?? 0
+        let primary = maxWindow > 0
+            ? windows.filter { ($0.windowSeconds ?? 0) <= 0 || $0.windowSeconds == maxWindow }
+            : windows
+        let shorter = maxWindow > 0
+            ? windows.filter { ($0.windowSeconds ?? 0) > 0 && ($0.windowSeconds ?? 0) < maxWindow }
+            : []
+        let primaryRate = primary.map { windowRate($0, now: now) }.min() ?? 0
+        let shortRate = shorter.map { windowRate($0, now: now) }.min() ?? 1
+        return primaryRate <= 1 ? min(primaryRate, shortRate) : primaryRate * min(1, shortRate)
+    }
+
+    nonisolated static func tightest(_ result: UsageReadResult?, _ h: Harness, now: Date = Date()) -> CatalogLimit? {
+        let windows = relevantWindows(result, h)
+        return windows.dropFirst().reduce(windows.first) { best, w in
+            guard let best else { return w }
+            if w.usedPercent != best.usedPercent { return w.usedPercent > best.usedPercent ? w : best }
+            return windowRate(w, now: now) < windowRate(best, now: now) ? w : best
+        }
+    }
+
+    nonisolated static func used(_ result: UsageReadResult?, _ h: Harness) -> Double? {
+        tightest(result, h)?.usedPercent
+    }
+
+    /// True when `lhs` should rank strictly ahead of `rhs` for Most headroom.
+    nonisolated static func betterHeadroom(
+        _ lhs: (UsageReadResult?, Harness),
+        _ rhs: (UsageReadResult?, Harness),
+        now: Date = Date()
+    ) -> Bool {
+        let scoreL = headroomScore(lhs.0, lhs.1, now: now)
+        let scoreR = headroomScore(rhs.0, rhs.1, now: now)
+        switch (scoreL, scoreR) {
+        case (nil, nil): return false
+        case (_?, nil): return true
+        case (nil, _?): return false
+        case let (l?, r?):
+            if l != r { return l > r }
+            return (tightest(lhs.0, lhs.1, now: now)?.usedPercent ?? .infinity)
+                < (tightest(rhs.0, rhs.1, now: now)?.usedPercent ?? .infinity)
+        }
+    }
+
+    nonisolated static func usageLine(for result: UsageReadResult?, harness: Harness, now: Date = Date()) -> String? {
+        guard let result, let limit = tightest(result, harness, now: now) else { return nil }
+        var line = "\(Int((100 - limit.usedPercent).rounded()))% left"
+        let reset = UsageText.resetsIn(limit.resetsAt, now: now)
+        if !reset.isEmpty { line += " · \(reset)" }
+        if harness == .claude, let fable = result.limits.first(where: { $0.id == "seven_day_fable" }) {
+            line += " · Fable \(Int((100 - fable.usedPercent).rounded()))%"
+        }
+        return line
     }
 
     var usageLine: String {
         if selection == nil, candidates == [.gemini], attempted.contains(Choice(harness: .gemini)) {
             return "No native Gemini model available"
         }
-        guard let choice = selection, let result = usage[choice], let used = Self.used(result, choice.harness) else {
+        guard let choice = selection, let line = Self.usageLine(for: usage[choice], harness: choice.harness) else {
             return checkingUsage || (!connected && hostId != nil) ? "Checking usage…" : "Usage unavailable"
-        }
-        var line = "\(Int((100 - used).rounded()))% left"
-        if choice.harness == .claude, let fable = result.limits.first(where: { $0.id == "seven_day_fable" }) {
-            line += " · Fable \(Int((100 - fable.usedPercent).rounded()))%"
         }
         return line
     }

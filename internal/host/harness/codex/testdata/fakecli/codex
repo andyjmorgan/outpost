@@ -194,7 +194,7 @@ for line in sys.stdin:
             {'name': 'drive', 'runtimeStatus': 'authenticationRequired', 'tools': {}, 'toolsError': None, 'authStatus': 'notLoggedIn'}], 'nextCursor': None}})
     elif method == 'account/rateLimits/read':
         out({'id': m['id'], 'result': {'accountId': workspace, 'rateLimits': {'limitId': 'codex', 'primary': {'usedPercent': 24 if work else 39, 'windowDurationMins': 300, 'resetsAt': int(time.time()) + 3600},
-                                                       'secondary': {'usedPercent': 12, 'windowDurationMins': 10080, 'resetsAt': int(time.time()) + 5 * 86400}, 'planType': 'pro'}}})
+                                                       'secondary': {'usedPercent': 12 if work else 52, 'windowDurationMins': 10080, 'resetsAt': int(time.time()) + 5 * 86400}, 'planType': 'pro'}}})
     elif method == 'account/read':
         out({'id': m['id'], 'result': {'userId': 'user', 'workspaceRouting': {'chatgptAccountId': workspace}, 'account': {'type': 'chatgpt', 'planType': 'pro'}, 'requiresOpenaiAuth': False}})
     elif method == 'turn/start':
