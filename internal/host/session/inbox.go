@@ -19,6 +19,7 @@ const InboxCapability = "inbox.watch"
 
 // Retention and size bounds for durable agent notes.
 const (
+	InboxReadTTL           = 7 * 24 * time.Hour
 	InboxNoteTTL           = 30 * 24 * time.Hour
 	InboxMaxNotesPerHost   = 200
 	InboxMaxNotesPerSess   = 20

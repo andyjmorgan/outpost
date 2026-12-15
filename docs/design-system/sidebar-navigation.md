@@ -29,16 +29,19 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 ## Inbox (Labs)
 
 - With Inbox on in Labs, an "Inbox" destination sits at the top of the sidebar above Agents,
-  divided by a `border` hairline, showing a calm mono count in `info` when items are waiting.
+  divided by a `border` hairline, showing a calm mono unread count in `info` when unread
+  notifications are waiting.
 - Inbox replaces the footer Notes bell while enabled, leaving four icons in the footer: Usage,
   Triggers, Machines and Preferences.
-- Urgent approvals, questions and plans stay in the global Needs you banner, never in Inbox.
+- Inbox holds durable agent notifications, review notes and fired reminders (read messages stay
+  for 7 days unless dismissed). Urgent approvals, questions and plans stay in the global Needs you
+  banner, never in Inbox. Settled worker sessions are not listed in Inbox.
 - Idle worker sessions with unseen output (never named agents or completed sessions) show a 6px
   `info` spot beside their title on Activity rows, cards and the sidebar, and keep their harness
   mark un-dimmed. Folded groups roll up unread counts in `info` beside waiting counts.
-- On desktop, Inbox is a split-pane queue (All, Notes, Unread) beside the live session or stable
-  Markdown review card (with inline machine images and diagrams). On phones it is a list that
-  opens the session or note view.
+- On desktop, Inbox is a split-pane queue (All, Unread) beside the stable Markdown review card
+  (with inline machine images, diagrams, linked session card and quick reply). On phones it is a
+  list that opens the note view.
 
 ## Activity groups
 

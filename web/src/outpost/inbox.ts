@@ -9,6 +9,17 @@ import type { Session } from './sessions'
 export type InboxNote = wire.InboxNote
 export type InboxNoteAction = wire.InboxNoteAction
 
+/** Read Inbox messages stay visible for 7 days before expiring automatically. */
+export const INBOX_READ_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+
+/** True while a note should appear in Inbox: unread, or read within the last 7 days. */
+export function isInboxNoteVisible(note: Pick<InboxNote, 'readAt'>, now = Date.now()): boolean {
+  if (!note.readAt) return true
+  const readAtMs = Date.parse(note.readAt)
+  if (!Number.isFinite(readAtMs)) return true
+  return now - readAtMs < INBOX_READ_RETENTION_MS
+}
+
 /**
  * Whether a session counts as an unread worker: non-named-agent, not completed/archived,
  * currently idle, and holding unseen output (or manually marked unread).

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -585,6 +586,56 @@ type Retention struct {
 	Outbox time.Duration
 	// Notes: durable agent notifications older than this are pruned automatically.
 	Notes time.Duration
+	// ReadNotes: read durable notifications are pruned this long after being read.
+	ReadNotes time.Duration
+}
+
+// PruneInboxNotes deletes expired durable notes (read notes past readTTL, any note past unreadTTL)
+// and returns the removed IDs so live subscribers can drop them.
+func (s *Store) PruneInboxNotes(ctx context.Context, unreadTTL, readTTL time.Duration, now time.Time) ([]string, error) {
+	if unreadTTL <= 0 && readTTL <= 0 {
+		return nil, nil
+	}
+	var conds []string
+	var args []any
+	if unreadTTL > 0 {
+		conds = append(conds, `created_at < ?`)
+		args = append(args, ts(now.Add(-unreadTTL)))
+	}
+	if readTTL > 0 {
+		conds = append(conds, `(read_at IS NOT NULL AND read_at < ?)`)
+		args = append(args, ts(now.Add(-readTTL)))
+	}
+	where := strings.Join(conds, " OR ")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM inbox_notes WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM inbox_notes WHERE `+where, args...); err != nil {
+		return nil, err
+	}
+	return ids, tx.Commit()
 }
 
 // Prune drops what retention no longer covers. The newest event is always kept; Head would be
@@ -601,16 +652,13 @@ func (s *Store) Prune(ctx context.Context, r Retention, now time.Time) error {
 		{`DELETE FROM outbox WHERE status IN ('done','failed','cancelled') AND created_at < ?`, []any{ts(now.Add(-r.Outbox))}},
 		{`DELETE FROM outbox WHERE status = 'uncertain' AND created_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 	}
-	if r.Notes > 0 {
-		steps = append(steps, struct {
-			query string
-			args  []any
-		}{`DELETE FROM inbox_notes WHERE created_at < ?`, []any{ts(now.Add(-r.Notes))}})
-	}
 	for _, st := range steps {
 		if _, err := s.db.ExecContext(ctx, st.query, st.args...); err != nil {
 			return err
 		}
+	}
+	if _, err := s.PruneInboxNotes(ctx, r.Notes, r.ReadNotes, now); err != nil {
+		return err
 	}
 	return nil
 }

@@ -112,11 +112,12 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	if extend != nil {
 		extend(srv)
 	}
-	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
-		Description: "Send the user a durable Inbox notification (and alert) that links to this session. Supply a short lock-screen-safe message, or omit message for the generic alert. " +
-			"Optionally pass title and body (Markdown up to 32 KiB, including local image paths like ![alt](/path/to/file.png) and mermaid/svg diagrams) to post a stable review message directly into the user's Inbox; title and body stay encrypted on this machine and are never sent to the relay or Apple. " +
-			"kind says how much it should interrupt: steer (the default) when you are blocked and need the user to decide or act; info for a status report, such as a job result. " +
-			"The relay and Apple receive only message (never title or body). Leave out secrets, private data and command output from message."}, s.notifyOperator)
+	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Send to Outpost Inbox", Annotations: acts(false),
+		Description: "Send a message to the user's Outpost Inbox (and alert them when away), linked to this session. Every message sent with this tool lands in the user's Inbox (unread until opened; read messages stay in Inbox for 7 days unless dismissed). " +
+			"Supply a short lock-screen-safe message (1 to 200 characters), or omit message for the generic alert. " +
+			"Pass title and body (Markdown up to 32 KiB, including local image paths like ![alt](/path/to/file.png) and mermaid/svg diagrams) when handing the user a stable report, summary, or artifact to review in their Inbox; title and body stay encrypted on this machine and are never sent to the relay or Apple. " +
+			"kind controls interruption: steer (the default) when you are blocked and need the user to decide or act; info for a status report or finished job. " +
+			"The relay and Apple receive only message (never title or body); leave out secrets, private data and command output from message. Mention to the user when you send a message so they know to check their Inbox."}, s.notifyOperator)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -262,7 +263,7 @@ func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in n
 	} else if err := s.NotifyOperator(ctx, in.Message, kind); err != nil {
 		return nil, nil, err
 	}
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued. Delivered to the user's Outpost Inbox."}}}, nil, nil
 }
 
 // Access is what a machine says about this connection.
