@@ -1970,7 +1970,9 @@ for (const engine of engines) {
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
     await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label^="More for "]').length < n, idleBefore)
     ok('a session is marked complete from the list', (await page.locator(`${rowMenus('idle')}:visible`).count()) === idleBefore - 1)
-    await page.getByRole('button', { name: /^Complete/ }).click()
+    // An earlier reopen left Complete unfolded, and that fold is kept. Open it only when it is shut.
+    const completeHeading = page.getByRole('button', { name: /^Complete/ })
+    if (await completeHeading.getAttribute('aria-expanded') !== 'true') await completeHeading.click()
     await page.locator(`${rowMenus('complete')}:visible`).first().click()
     await page.getByRole('menuitem', { name: 'Reopen' }).click()
     await page.waitForFunction(() => !document.querySelector('[data-group="complete"]'))
