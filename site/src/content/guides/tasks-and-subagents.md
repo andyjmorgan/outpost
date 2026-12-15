@@ -52,6 +52,8 @@ Grok children support inspection, stopping and tool approvals, but cannot receiv
 
 Choose **Mark complete** from the session menu when its work is finished. On host v0.1.386 or later, this archives the session and stops its coding process. Pending requests, queued instructions and active work are interrupted. Conversation history and project files remain.
 
+On hosts that support [Inbox](/docs/inbox/), completing the session removes all its saved Inbox notes. Save any reports you need before marking it complete.
+
 Choose **Reopen** to use the session again. Reopening leaves it idle; your next message resumes the saved conversation in a fresh coding process. Check any external effects of interrupted work before asking it to repeat an action.
 
 ## Delete completed sessions automatically

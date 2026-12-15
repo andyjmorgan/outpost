@@ -38,7 +38,7 @@ Your favourite agents are stored on each agent's home machine. They sync to your
 
 Your host stores conversations, code, files, terminal sessions and attachments on your own machines.
 
-Supporting hosts also save agent notes, fired reminders and their read state. [Inbox](/docs/inbox/) shares them with connected clients through the encrypted channel. A note’s separate title and Markdown body stay on the host; only the short alert message follows the notification path described below. Read notes expire after seven days from being marked read, and all notes after 30 days from creation. Limits of 20 notes per session and 200 per host can remove older notes sooner. Dismissing a note or deleting its session also removes it.
+Supporting hosts also save agent notes, fired reminders and their read state. [Inbox](/docs/inbox/) shares them with connected clients through the encrypted channel. A note’s separate title and Markdown body stay on the host; only the short alert message follows the notification path described below. Read notes expire after seven days from being marked read, and all notes after 30 days from creation. Limits of 20 notes per session and 200 per host can remove older notes sooner. Dismissing a note removes it. Completing or deleting a session removes all its Inbox notes.
 
 When you use the app or dashboard, each device opens an end-to-end encrypted channel to your machine. The cloud relay forwards that traffic without the keys to read it.
 

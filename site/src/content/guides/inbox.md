@@ -42,7 +42,7 @@ The title and body stay on the host and reach your app through its encrypted con
 
 Inbox notes and their read state live on each host and sync to connected clients. Supporting hosts save these notes even when the Inbox view is off. This differs from the older Notes bell, whose history belongs to one app or browser.
 
-Read notes remain for up to seven days after being marked read. All notes, including unread ones, expire after 30 days from creation. A host keeps at most 20 notes per session and 200 in total; newer notes can evict older ones sooner. Dismissing a note or deleting its session also removes it. Save lasting reports separately.
+Read notes remain for up to seven days after being marked read. All notes, including unread ones, expire after 30 days from creation. A host keeps at most 20 notes per session and 200 in total; newer notes can evict older ones sooner. Dismissing a note removes it immediately. Completing or deleting a session removes all its Inbox notes. Save lasting reports before completing the session.
 
 ## Find unread session replies
 
