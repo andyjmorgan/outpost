@@ -59,15 +59,14 @@ function CurrentSessions({ rows, named = false, showUnread = false, onOpen }: { 
 }
 
 /**
- * The sessions under Activity. While Activity is grouped by the person's groups (the Labs switch
- * on), they are grouped here too: sessions in no group first, then each group with something
- * open, under a heading that folds. Folds are the page's, so a group folds in both places.
- * Group by Status keeps the flat list.
+ * The sessions under Activity. While Activity is grouped by the person's groups, they are
+ * grouped here too: sessions in no group first, then each group with something open, under a
+ * heading that folds. Folds are the page's, so a group folds in both places. Group by Status
+ * keeps the flat list.
  */
 function ActivitySessions({ rows, limit, showUnread = false, onOpen }: { rows: ActivityRow[]; limit?: number; showUnread?: boolean; onOpen: () => void }) {
-  const groupsOn = useFeature('activity_groups')
   const groupBy = useActivityGroupBy()
-  const byGroups = groupsOn && groupBy === 'groups'
+  const byGroups = groupBy === 'groups'
   const { groups, members, loaded } = useGroups(byGroups)
   const folded = useActivityFolded()
   if (!byGroups || !loaded) return <CurrentSessions rows={limit === undefined ? rows : rows.slice(0, limit)} showUnread={showUnread} onOpen={onOpen} />

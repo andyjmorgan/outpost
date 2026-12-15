@@ -133,13 +133,13 @@ const (
 	MethodGithubToken = "github.token"
 	// MethodGithubList: The account's GitHub repositories (kind repos, filtered by query) or one repository's branches, default first (kind branches, with repo), as the web app lists them: for the machine's on-device Outpost MCP server, whose named agents have no sign-in of their own. 404 when the account has not connected GitHub.
 	MethodGithubList = "github.list"
-	// MethodGroupsList: The account's groups on Activity and every membership, as GET /api/v1/groups answers. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
+	// MethodGroupsList: The account's groups on Activity and every membership, as GET /api/v1/groups answers. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
 	MethodGroupsList = "groups.list"
-	// MethodGroupsCreate: Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
+	// MethodGroupsCreate: Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
 	MethodGroupsCreate = "groups.create"
-	// MethodGroupsRename: Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
+	// MethodGroupsRename: Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
 	MethodGroupsRename = "groups.rename"
-	// MethodGroupsMember: Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
+	// MethodGroupsMember: Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.
 	MethodGroupsMember = "groups.member"
 	// MethodHostWakeDue: Timers whose deadline has passed, sent after host.wake.ready and on each host.ping until host.wake.clear acknowledges them. The agent checks each against its own record before acting.
 	MethodHostWakeDue = "host.wake.due"

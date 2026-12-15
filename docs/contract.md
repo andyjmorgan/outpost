@@ -1615,9 +1615,8 @@ and surface other failures.
 
 ## 10b. Groups on Activity
 
-Groups arrange Activity: a named set of sessions that can span machines. The per-user Labs switch
-`activity_groups` must be on for the account; otherwise every call below is 404. Machines keep
-nothing about groups, and a machine of any version works with them.
+Groups arrange Activity: a named set of sessions that can span machines. They are on for every
+account. Machines keep nothing about groups, and a machine of any version works with them.
 
 Who may call:
 

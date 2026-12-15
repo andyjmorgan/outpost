@@ -56,24 +56,18 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
   const canInbox = new Set(hosts.filter((h) => h.inbox).map((h) => h.hostId));
   // Which sections are folded, and how they are grouped. Complete and groups with nothing open
-  // start folded; the rest start open.
-  const groupsOn = useFeature("activity_groups");
+  // start folded; the rest start open. Folds and the grouping are kept for the account.
   const inboxOn = useFeature("inbox");
-  // Kept for the account with groups on; otherwise for this visit only, as before.
-  const savedFolded = useActivityFolded();
-  const [visitFolded, setVisitFolded] = useState<Record<string, boolean>>({});
-  const folded = groupsOn ? savedFolded : visitFolded;
-  const setFolded = (id: string, fold: boolean, byDefault: boolean) =>
-    groupsOn ? setActivityFolded(id, fold, byDefault) : setVisitFolded((f) => ({ ...f, [id]: fold }));
-  const chosenGroupBy = useActivityGroupBy();
-  const groupBy = groupsOn ? chosenGroupBy : "status";
+  const folded = useActivityFolded();
+  const setFolded = (id: string, fold: boolean, byDefault: boolean) => setActivityFolded(id, fold, byDefault);
+  const groupBy = useActivityGroupBy();
   // Cards from a tablet up; a phone always shows rows.
   const chosenView = useActivityView();
   const wide = useMedia(DESKTOP);
-  const cards = groupsOn && wide && chosenView === "cards";
+  const cards = wide && chosenView === "cards";
   // Arrange, on a phone in Groups: grips on every row and heading, and no menus.
   const [arranging, setArranging] = useState(false);
-  const { groups: groupList, members, loaded: groupsLoaded } = useGroups(groupsOn);
+  const { groups: groupList, members, loaded: groupsLoaded } = useGroups(true);
   const byName = useMemo(() => [...groupList].sort((a, b) => a.name.localeCompare(b.name)), [groupList]);
   // New group… from a row's menu, which then moves that row into it.
   // A new group's request key is minted once per dialog, so a second Create after a lost answer
@@ -163,7 +157,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
             unread={unread}
             onToggleUnread={toggleUnread}
             reminder={s.reminder}
-            groups={groupsOn && groupsLoaded ? {
+            groups={groupsLoaded ? {
               list: byName,
               current: members[rowKey(r)],
               onMove: (id) => void move(r, id),
@@ -201,9 +195,9 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
         title="Activity"
         actions={
           <>
-            {groupsOn && <ActivityView value={chosenView} />}
-            {groupsOn && groupBy === "groups" && !wide && <ActivityArrange on={arrange} onChange={setArranging} />}
-            {groupsOn && <ActivityGroupBy value={groupBy} />}
+            <ActivityView value={chosenView} />
+            {groupBy === "groups" && !wide && <ActivityArrange on={arrange} onChange={setArranging} />}
+            <ActivityGroupBy value={groupBy} />
             <ActivityFilters rows={rows} hosts={hosts} value={filters} onApply={setFilters} matches={filteredRows.length} isFlagged={isFlagged} disabled={!loaded} />
             <NewSessionButton onClick={onNewSession} />
           </>

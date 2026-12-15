@@ -125,7 +125,7 @@ final class NewSessionModel {
     private(set) var startError: String?
     private var unanswered: Start?
 
-    /// The prompt-first layout, from the account's new_session_ui switch.
+    /// The prompt-first layout. It is on for every account.
     let promptFirst: Bool
     @ObservationIgnored private let workspaces: SessionWorkspaces
     /// The workspace remembered for the chosen machine, until it has been applied.

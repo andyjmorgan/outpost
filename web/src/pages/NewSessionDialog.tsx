@@ -294,8 +294,9 @@ export function NewSessionDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const composer = useFeature("new_session_ui");
-  const groupsOn = useFeature("activity_groups") && composer;
+  // The prompt-first layout, and a group on that layout, are on for every account.
+  const composer = true;
+  const groupsOn = true;
   const { groups, loaded: groupsLoaded } = useGroups(groupsOn);
   const [previousHost] = useState(() => composer ? initialHostId ?? lastMachine() : undefined);
   const [saved, setSaved] = useState(() => readWorkspace(previousHost));

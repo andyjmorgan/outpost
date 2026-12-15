@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 // Use the same host, subscriptions and Git repository as the ordinary dialog tests.
-export async function checkNewSession({ page, base, home, ok, setLab, chooseAgent }) {
+export async function checkNewSession({ page, base, home, ok, chooseAgent }) {
   const dialog = page.getByRole('dialog', { name: 'New session' })
   const button = name => dialog.getByRole('button', { name, exact: true })
   const field = name => dialog.getByLabel(name, { exact: true })
@@ -10,13 +10,7 @@ export async function checkNewSession({ page, base, home, ok, setLab, chooseAgen
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await button('Agent').waitFor()
   }
-  const labs = async on => {
-    await page.goto(base + '/preferences')
-    await setLab('new_session_ui', 'New session layout', on)
-    await setLab('activity_groups', 'Groups on Activity', on)
-  }
   await page.setViewportSize({ width: 1100, height: 680 })
-  await labs(true)
   const group = await (await page.request.post(base + '/api/v1/groups', {
     data: { name: 'Mobile ' + randomUUID().slice(0, 6), requestKey: randomUUID() },
   })).json()
@@ -106,9 +100,4 @@ export async function checkNewSession({ page, base, home, ok, setLab, chooseAgen
   for (const path of ['features', 'github', 'github/repos*', 'github/branches*']) {
     await page.unroute('**/api/v1/' + path)
   }
-  await labs(false)
-  await open()
-  ok('turning off New session layout restores the original dialog',
-    await dialog.evaluate(el => el.offsetWidth === 448) && await button('Expand').count() === 0 && await field('Group').count() === 0)
-  await button('Cancel').click()
 }

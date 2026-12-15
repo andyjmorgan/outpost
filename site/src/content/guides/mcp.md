@@ -91,7 +91,7 @@ The result omits the provider’s account key. Unlike the app’s [Usage panel](
 
 ## Keep related sessions in a group
 
-With **Groups on Activity** enabled under **Preferences → Labs**, an MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.
+An MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.
 
 | Tool | Use it to |
 | --- | --- |
@@ -104,11 +104,11 @@ Reading needs view access; changes need steering access. The tools are available
 
 ### Start a session in the right group
 
-With Groups enabled and `outpost-local` on host v0.1.560 or later, `session_start` puts a new session in the calling session’s group when you omit `group`. For example, an investigation in “Checkout fix” can start a test session on another machine and keep it in the same group.
+With `outpost-local` on host v0.1.560 or later, `session_start` puts a new session in the calling session’s group when you omit `group`. For example, an investigation in “Checkout fix” can start a test session on another machine and keep it in the same group.
 
 Pass a group ID from `groups_list` as `group` to choose another group, or `group: "none"` to leave the new session ungrouped. A supporting hosted MCP service accepts the same input but has no calling session: pass an explicit group ID to join a group.
 
-An invalid group ID, or a named group while Groups is off, stops the request before a session starts. If the session starts but joining the group fails, the result says so in `error`. Keep that running session and fix its membership with `session_group`; repeating `session_start` would create another session.
+An invalid group ID stops the request before a session starts. If the session starts but joining the group fails, the result says so in `error`. Keep that running session and fix its membership with `session_group`; repeating `session_start` would create another session.
 
 Group names and memberships are stored with your account on the server. Names use server-managed encryption at rest, rather than the encrypted session channel. Keep that distinction in mind when naming a group. See [what Outpost Cloud sees](/docs/security/#what-outpost-cloud-sees).
 

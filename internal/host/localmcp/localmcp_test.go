@@ -899,7 +899,7 @@ func TestTheDeviceServerReachesTheAccountsGroups(t *testing.T) {
 		t.Fatalf("stale: %s", out)
 	}
 	off = true
-	if out, ok := call("group_create", map[string]any{"name": "New"}); ok || !strings.Contains(out, "Groups on Activity") {
+	if out, ok := call("group_create", map[string]any{"name": "New"}); ok || !strings.Contains(out, "This server does not keep groups.") {
 		t.Fatalf("off: %s", out)
 	}
 	// An older control plane does not know the calls.

@@ -32,8 +32,7 @@ type groupsRig struct {
 	store *MemoryStore
 }
 
-// newGroupsRig is a server whose accounts alice and bob each have one machine, with the groups
-// switch on for alice only.
+// newGroupsRig is a server whose accounts alice and bob each have one machine.
 func newGroupsRig(t *testing.T) *groupsRig {
 	store := &MemoryStore{Sealer: testSealer(t)}
 	s := &Server{Auth: groupsAuth{}, Devices: store}
@@ -46,17 +45,7 @@ func newGroupsRig(t *testing.T) *groupsRig {
 			t.Fatal(err)
 		}
 	}
-	r.switches("alice", true)
 	return r
-}
-
-func (r *groupsRig) switches(owner string, on bool) {
-	r.t.Helper()
-	for _, name := range []string{FeatureActivityGroups} {
-		if code, body := r.do("PUT", "/api/v1/features/options/"+name, "web:"+owner, fmt.Sprintf(`{"on":%v}`, on)); code != 200 {
-			r.t.Fatalf("%s: %d %s", name, code, body)
-		}
-	}
 }
 
 func (r *groupsRig) create(token, key, name string) (int, Group) {
@@ -82,18 +71,15 @@ func (r *groupsRig) list(token string) (int, struct {
 	return code, out
 }
 
-func TestGroupsNeedTheSwitch(t *testing.T) {
+func TestGroupsAreNotASwitch(t *testing.T) {
 	r := newGroupsRig(t)
-	if code, _ := r.do("GET", "/api/v1/groups", "web:bob", ""); code != 404 {
-		t.Fatalf("switch off: %d", code)
-	}
-	_, body := r.do("GET", "/api/v1/features/options", "web:bob", "")
-	if !strings.Contains(body, `"name":"activity_groups"`) {
-		t.Fatalf("not offered in Labs: %s", body)
-	}
-	r.do("PUT", "/api/v1/features/options/"+FeatureActivityGroups, "web:bob", `{"on":true}`)
 	if code, _ := r.do("GET", "/api/v1/groups", "web:bob", ""); code != 200 {
-		t.Fatalf("switch on: %d", code)
+		t.Fatalf("groups: %d", code)
+	}
+	for _, name := range []string{"activity_groups", "new_session_ui"} {
+		if code, _ := r.do("PUT", "/api/v1/features/options/"+name, "web:bob", `{"on":false}`); code != 404 {
+			t.Fatalf("%s is still a Labs switch: %d", name, code)
+		}
 	}
 }
 
@@ -289,7 +275,6 @@ func TestGroupsAuthorisation(t *testing.T) {
 	r := newGroupsRig(t)
 	_, g := r.create("web:alice", "key-1", groupCanary)
 	r.do("PUT", "/api/v1/groups/members/host-a/ses_1", "web:alice", `{"groupId":"`+g.ID+`"}`)
-	r.switches("bob", true)
 
 	// Another account: its own empty list, and 404 for alice's group.
 	if code, l := r.list("web:bob"); code != 200 || len(l.Groups) != 0 || len(l.Members) != 0 {
@@ -368,9 +353,6 @@ func TestGroupNamesAreSealed(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	h := &harness{t, srv}
-	for _, name := range []string{FeatureActivityGroups} {
-		h.do("PUT", "/api/v1/features/options/"+name, "web:alice", `{"on":true}`)
-	}
 	if code, body := h.do("POST", "/api/v1/groups", "web:alice", `{"requestKey":"k","name":"`+groupCanary+`"}`); code != 500 || strings.Contains(body, groupCanary) {
 		t.Fatalf("without a key: %d %s", code, body)
 	}
@@ -486,18 +468,6 @@ func TestGroupsOverAMachinesSocket(t *testing.T) {
 			t.Fatalf("%s: %+v %s", what, msg.Error, msg.Result)
 		}
 	}
-	switches := func(owner string, on bool) {
-		t.Helper()
-		if code, body := r.h.do("PUT", "/api/v1/features/options/"+FeatureActivityGroups, "web:"+owner, fmt.Sprintf(`{"on":%v}`, on)); code != 200 {
-			t.Fatalf("switch: %d %s", code, body)
-		}
-	}
-
-	// The switch is the account's: off, every call is 404.
-	refused("list, off", alice.ask(t, wire.MethodGroupsList, `{}`), 404)
-	refused("create, off", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k1","name":"`+groupCanary+`"}`), 404)
-	switches("alice", true)
-
 	var group Group
 	result("create", alice.ask(t, wire.MethodGroupsCreate, `{"requestKey":"k1","name":"  `+groupCanary+`  "}`), &group)
 	if group.Name != groupCanary || !groupIDForm.MatchString(group.ID) {
@@ -550,8 +520,7 @@ func TestGroupsOverAMachinesSocket(t *testing.T) {
 	refused("rename, bad name", alice.ask(t, wire.MethodGroupsRename, `{"id":"`+group.ID+`","name":"","revision":"`+renamed.Revision+`"}`), 422)
 	refused("rename, unknown", alice.ask(t, wire.MethodGroupsRename, `{"id":"grp_nope","name":"x","revision":"`+renamed.Revision+`"}`), 404)
 
-	// Another account, its switch on, sees none of it and can change none of it.
-	switches("bob", true)
+	// Another account sees none of it and can change none of it.
 	var theirs struct {
 		Groups  []Group
 		Members []GroupMember
@@ -566,10 +535,6 @@ func TestGroupsOverAMachinesSocket(t *testing.T) {
 	if result("list again", alice.ask(t, wire.MethodGroupsList, `{}`), &listed); len(listed.Members) != 1 {
 		t.Fatalf("bob took alice's session out: %+v", listed)
 	}
-
-	// The switch turned off again closes the socket's way too.
-	switches("alice", false)
-	refused("list, off again", alice.ask(t, wire.MethodGroupsList, `{}`), 404)
 
 	mu.Lock()
 	defer mu.Unlock()

@@ -238,15 +238,9 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "answered already", "session_answer", answer)
 	g.tool(cs, "with sessions", "folders_list", machine)
 
-	// Groups on Activity: off until the account's Labs switch is on. A named agent's chat is
-	// refused; the session is put in a group, the group renamed, and the session taken out.
-	g.tool(cs, "off", "groups_list", map[string]any{})
-	req, _ = http.NewRequestWithContext(r.ctx, http.MethodPut, r.url+"/api/v1/features/options/"+server.FeatureActivityGroups, strings.NewReader(`{"on":true}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer web")
-	resp, err = http.DefaultClient.Do(req)
-	must(t, err)
-	resp.Body.Close()
+	// Groups on Activity are on for the account. A named agent's chat is refused; the session
+	// is put in a group, the group renamed, and the session taken out.
+	g.tool(cs, "empty", "groups_list", map[string]any{})
 	made := g.tool(cs, "", "group_create", mcptools.GroupCreateInput{Name: "Releases"})
 	var group mcptools.Group
 	raw, _ = json.Marshal(made.StructuredContent)

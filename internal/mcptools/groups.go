@@ -17,7 +17,7 @@ import (
 // here that is a refusal repeats one.
 
 // GroupError is the server refusing a groups call. Status is its HTTP status, which a machine's
-// socket carries as the JSON-RPC code: 404 (the switch is off, or no such group or machine), 409
+// socket carries as the JSON-RPC code: 404 (the server keeps no groups, or no such group or machine), 409
 // (a stale revision; Current is the group as it is) or 422 (a bad name, or past the limits).
 type GroupError struct {
 	Status  int
@@ -27,16 +27,16 @@ type GroupError struct {
 
 func (e *GroupError) Error() string { return e.Message }
 
-// ErrGroupsOff is every group tool's answer while the account's Labs switch is off.
-var ErrGroupsOff = Linked(AnchorLabs, errors.New(`Groups are off for this account; turn on "Groups on Activity" under Preferences → Labs.`))
+// ErrGroupsOff is a group tool's answer when the server keeps no groups (it answers 404).
+var ErrGroupsOff = errors.New("This server does not keep groups.")
 
 func groupStatus(err error, status int) bool {
 	var ge *GroupError
 	return errors.As(err, &ge) && ge.Status == status
 }
 
-// groupRefused puts a write's refusal in plain words. A 404 is the switch, or what notFound
-// says once a listing shows the switch is on.
+// groupRefused puts a write's refusal in plain words. A 404 on the listing means this server
+// keeps no groups; otherwise notFound says what was missing.
 func (s *Tools) groupRefused(ctx context.Context, u Caller, err error, notFound string) error {
 	var ge *GroupError
 	if !errors.As(err, &ge) {

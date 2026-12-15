@@ -618,7 +618,7 @@
     },
     {
       "name": "groups.list",
-      "summary": "The account's groups on Activity and every membership, as GET /api/v1/groups answers. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "summary": "The account's groups on Activity and every membership, as GET /api/v1/groups answers. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
@@ -628,7 +628,7 @@
     },
     {
       "name": "groups.create",
-      "summary": "Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "summary": "Makes a group, as POST /api/v1/groups does: a repeat with the same requestKey returns the same group. 422 for a bad name or past the account's limits. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
@@ -638,7 +638,7 @@
     },
     {
       "name": "groups.rename",
-      "summary": "Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "summary": "Renames a group, as PATCH /api/v1/groups/{id} does. 404 for a group that is not the account's; 409 when revision is stale, with the current group as data; 422 for a bad name. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",
@@ -648,7 +648,7 @@
     },
     {
       "name": "groups.member",
-      "summary": "Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. 404 while the account's activity_groups Labs switch is off. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
+      "summary": "Puts a session in a group, moving it out of any other, or with groupId absent or null takes it out of its group, as PUT and DELETE /api/v1/groups/members/{hostId}/{sessionId} do. 404 for a machine or group that is not the account's; 422 past the account's limits. For the machine's on-device Outpost MCP server; the HTTP API is docs/contract.md, section 10b.",
       "x-direction": "agent",
       "x-transport": "socket",
       "paramStructure": "by-name",

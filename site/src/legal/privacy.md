@@ -28,7 +28,7 @@ We handle the following account and service information:
 | Settings | Your choices in Preferences, such as appearance, default permissions and quiet mode | You |
 | GitHub connection | Your GitHub username and the access token GitHub gives us | GitHub, only if you connect it |
 | Agent schedules and wakes | When an agent or session on one of your machines should next run | Your machines |
-| Optional session groups | Group names and the machine and session IDs belonging to each group | You or an authorized MCP client, with Groups on Activity enabled |
+| Session groups | Group names and the machine and session IDs belonging to each group | You or an authorized MCP client |
 | Optional diagnostics | The field names and types of messages Outpost could not display, never their contents | Your machines, only if you turn on "Report messages Outpost cannot show" |
 | Server logs and counts | Request times, IP addresses and error details in our logs, and totals such as how many machines are connected | Our server, as it runs |
 
