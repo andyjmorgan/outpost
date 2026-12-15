@@ -48,6 +48,7 @@ import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
+import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
@@ -116,7 +117,7 @@ function SentImage({ path, load, label, wide }: { path: string; load?: (path: st
   if (failed) return <span className="rounded-md border border-border px-2 py-1 font-mono text-[11px] text-faint-foreground">{label || name}</span>
   if (!url) return <span className="inline-block size-20 animate-pulse rounded-md border border-border bg-elevated" />
   return (
-    <>
+    <ImageMenu name={name}>
       <button type="button" onClick={() => setBig(true)} className="cursor-zoom-in" aria-label={`Open ${name}`}>
         <img src={url} alt={label || 'Attached image'} className={cn('max-w-full rounded-md border border-border object-contain', wide ? 'max-h-80' : 'max-h-40')} />
       </button>
@@ -125,7 +126,7 @@ function SentImage({ path, load, label, wide }: { path: string; load?: (path: st
           <img src={url} alt={label || 'Attached image'} className="max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] rounded-md object-contain" />
         </button>
       )}
-    </>
+    </ImageMenu>
   )
 }
 
@@ -181,6 +182,7 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
   const [showSource, setShowSource] = useState(false)
   return (
     <div className="my-2" data-shape-part="drawing">
+      <ImageMenu name="drawing.svg" vector>
       <button type="button" onClick={() => setBig(true)} aria-label="Open the drawing" className="block w-full cursor-zoom-in rounded-md border border-border bg-card p-3">
         <img src={url} alt="A drawing in the reply" decoding="sync" className="mx-auto max-h-96 max-w-full" />
       </button>
@@ -193,6 +195,7 @@ const Drawing = memo(function Drawing({ source }: { source: string }) {
           <img src={url} alt="A drawing in the reply" className="max-h-full max-w-full" />
         </button>
       )}
+      </ImageMenu>
     </div>
   )
 })
