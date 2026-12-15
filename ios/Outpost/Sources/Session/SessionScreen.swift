@@ -418,7 +418,7 @@ private struct SessionContent: View {
             keys.jumpToLatest = { pinnedToBottom = true; toLatest += 1 }
             if model.canSteer { keys.focusComposer = { composerFocused = true } }
             if model.canAttach { keys.attachImage = { choosingPhotos = true } }
-            if model.canSteer, session.agent == nil { keys.settings = { composerPanel = true } }
+            if model.canSteer { keys.settings = { composerPanel = true } }
             if showsPane {
                 keys.agents = { show(.agents) }
             } else if subagentsOrTasks {

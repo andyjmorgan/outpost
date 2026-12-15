@@ -454,7 +454,7 @@ struct ComposerPanel: View {
             }
             .buttonStyle(.plain)
             .disabled(!model.canAttach)
-            if model.session?.agent == nil, let s = model.session {
+            if let s = model.session {
                 SettingsRows(model: model, session: s)
             }
         }
