@@ -190,6 +190,15 @@ describe('design rules', () => {
     expect(controls).toContain('<span className="shrink-0">Wake</span>')
   })
 
+  it('uses info for the sent note header and only dims the bell while sending', () => {
+    const controls = sources['./session/controls.tsx']
+    const start = controls.indexOf('function OperatorNoteRow(')
+    const row = controls.slice(start, controls.indexOf('\n}', start))
+    expect(row).toContain("steer ? 'text-warning' : 'text-info'")
+    expect(row).toContain("note.running && 'text-faint-foreground'")
+    expect(row).toContain('border-l border-border')
+  })
+
   it('names the compact machine update action and confirms the restart', () => {
     const software = sources['./machine/Software.tsx']
     expect(software).toContain('aria-label="Update Outpost"')

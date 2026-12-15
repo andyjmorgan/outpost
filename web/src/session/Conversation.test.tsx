@@ -138,14 +138,22 @@ it('draws a notify_operator call as the note, outside the folded run', () => {
     output: 'Notification queued.', isError: false,
   })
   const steer = tool('steer', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'steer', message: 'Come and look' }, output: 'Notification queued.' })
+  const sending = tool('sending', info.body, 'running')
   const fail = tool('fail', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished' }, output: 'nobody to notify: no phone', isError: true }, 'failed')
   const grouped = groupConversation([read, info, grep], new Map())
   expect(grouped.blocks.map(b => b.kind === 'work' ? b.items.map(i => i.id) : b.item.id)).toEqual([['read'], 'info', ['grep']])
 
   const html = renderToStaticMarkup(
-    <Conversation items={[info, steer, fail]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+    <Conversation items={[info, steer, sending, fail]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
   )
-  expect(html.match(/data-shape="operator_note"/g)).toHaveLength(3)
+  const rows = html.split('data-shape="operator_note"').slice(1)
+  expect(rows).toHaveLength(4)
+  expect(rows[0]).toContain('text-info')
+  expect(rows[0]).not.toContain('text-faint-foreground')
+  expect(rows[1]).toContain('text-warning')
+  expect(rows[2]).toContain('text-faint-foreground')
+  expect(rows[2]).not.toContain('text-info')
+  expect(rows[3]).toContain('text-danger')
   expect(html).toContain('data-kind="info"')
   expect(html).toContain('Notified you')
   expect(html).toContain('Agent v0.1.527 is live')
