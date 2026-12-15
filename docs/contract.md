@@ -1561,12 +1561,18 @@ not (Gemini on a machine without it, Grok with the switch off, or one the client
 dialog behaves as for `lowest-usage` among the agents the machine has. An agent picked in the
 dialog falls back the same way when another machine is chosen.
 
-With `lowest-usage`, the New session dialog compares installed agents on the chosen machine.
-It compares the fullest account-wide window for each Claude and Codex sign-in with the fullest native
-Gemini window (`gemini-` bucket IDs). Gemini is eligible when its catalog offers a native model.
-If it wins, the picker preselects an explicit native model from that catalog. An agent with
-reported usage takes precedence over one with unknown usage. Claude Code wins ties when installed,
-including when all readings are unknown. Choosing an agent manually applies to that session.
+With `lowest-usage`, the New session dialog compares installed agents on the chosen machine
+by expiring capacity across account-wide windows for each Claude, Codex and Grok sign-in and
+native Gemini windows (`gemini-` bucket IDs). Each window's rate is its usable capacity above
+a 10% remaining reserve divided by the remaining fraction of the window (`timeLeft / windowSeconds`,
+or `1` when reset time or window duration is missing or passed). A subscription's longest window
+sets the base rate, and any shorter window (such as 5 hours) throttles it smoothly when running
+behind pace or below the reserve. Windows with 10% or less remaining receive no reset boost and
+fall back to raw remaining percentage when all candidates are below the reserve. Gemini is eligible
+when its catalog offers a native model; if it wins, the picker preselects an explicit native model
+from that catalog. An agent with reported usage takes precedence over one with unknown usage.
+Claude Code wins ties when installed, including when all readings are unknown. Choosing an agent
+manually applies to that session.
 
 ### Account deletion
 

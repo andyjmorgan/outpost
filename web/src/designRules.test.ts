@@ -24,6 +24,7 @@ describe('design rules', () => {
     expect(dialog).toContain('<Button variant="primary" type="submit"')
     expect(dialog).toContain('<Switch')
     expect(dialog).toContain('focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/15')
+    expect(dialog).toContain('resetsIn(resetsAt, now)')
     expect(composer).toContain('<Segmented aria-label="Work in"')
     expect(composer).toContain('aria-expanded={expanded}')
     expect(composer).toContain('hidden={!expanded}')
