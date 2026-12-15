@@ -116,7 +116,7 @@ Group names and memberships are stored with your account on the server. Names us
 
 **Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. `session_start` defaults to **Ask**. Creating a named agent with `agent_create` defaults to **Full access** where allowed; specify `permissions` to choose another mode.
 
-Both hosted MCP and `outpost-local` can set a named agent's working folder and model on creation or through revision-checked `agent_profile` edits. Folder changes require **Agent migration** and an idle agent; both settings need updated hosts. See [named-agent profile editing](/docs/agents/#manage-an-agent-through-mcp).
+Both hosted MCP and `outpost-local` can set a named agent's working folder and model on creation or through revision-checked `agent_profile` edits. Folder changes require **Agent migration** and an idle agent; both settings need supporting hosts and an updated MCP service or local bridge. See [named-agent profile editing](/docs/agents/#manage-an-agent-through-mcp).
 
 **Allow steering** includes starting sessions in full access, which run commands and edit files without asking. To stop new assignments while keeping read access, turn off **Allow steering**.
 

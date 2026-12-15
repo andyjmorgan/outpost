@@ -21,6 +21,8 @@ The actions need a supporting host and access to its files. Use host v0.1.491 or
 
 ## Create a folder
 
+Use an updated web or desktop app, or a supporting native iOS build. **New folder** appears when the host supports folder creation and your device has file access.
+
 In **Files** or when choosing a working folder for a session or agent, select the parent folder. Check the path, then choose **New folder** (the folder with a plus sign). Enter one name and choose **Create**.
 
 Outpost creates the folder on the host and selects it. In a folder picker, select **Choose** or tap the checkmark to use it. Cancelling the picker leaves the folder on the host.

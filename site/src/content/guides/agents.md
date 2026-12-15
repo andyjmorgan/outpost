@@ -27,9 +27,17 @@ Use **Agents → Add** to create a Gemini agent. Creating one through MCP also n
 
 For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
 
+## Change how an agent runs
+
+In the web console or desktop app, open the agent’s conversation and choose **Session settings** beside the message box. On a supporting native iOS build, tap **+** beside the message box. Choose the **Model**, **Reasoning** level when offered, and **Permissions** for that agent.
+
+These settings are saved for the agent, including future scheduled runs. For example, switching a scheduled reviewer to **Ask** can leave its next unattended run waiting for approval. The choices depend on the coding CLI and host; changing them needs steering access. Use **Edit agent** to change its standing prompt or schedule.
+
 ## Choose the working folder
 
-Turn on **Preferences → Labs → Agent migration**. In **Add an agent** or **Edit agent**, use the folder icon beside **Working folder** to browse the selected machine. Choose an existing folder or type its full path, such as `/home/alex/projects/client`. Leave the field blank to start in the machine user's home directory. This sets where the coding CLI starts. The CLI keeps its usual sign-in and settings.
+Use an updated host and a supporting web, desktop or native iOS build. Turn on **Preferences → Labs → Agent migration**. In **Add an agent** or **Edit agent**, use the folder icon beside **Working folder** to browse the selected machine. Choose an existing folder or type its full path, such as `/home/alex/projects/client`. Leave the field blank to start in the machine user's home directory. This sets where the coding CLI starts. The CLI keeps its usual sign-in and settings.
+
+To make a project folder first, use [**New folder** in the picker](/docs/files/#create-a-folder).
 
 Wait until the agent is idle before changing folders. The Outpost chat remains readable and the next assignment starts a fresh CLI conversation. Check the standing prompt and scheduled tasks for paths that refer to the old folder.
 
@@ -119,7 +127,7 @@ Favorites are stored on each agent’s home machine and sync to connected web, d
 
 `agent_create`, from an external MCP client or `outpost-local`, starts the agent in **Full access** unless you ask for another mode with `permissions`. An external client needs **Allow steering**. If the machine doesn't allow full access, the agent gets the most permissive mode it does allow. Check the returned `permissions` and any `note`. Existing agents keep their permissions.
 
-Both `agent_create` and `agent_profile` accept `folder` and `model` through hosted MCP and `outpost-local`. `folder` sets the coding CLI's actual working folder on the agent's home machine. Use an existing absolute path; **Preferences → Labs → Agent migration** must be on. `model` selects a model for the agent's existing harness. Both need an updated host; an older host reports that it needs updating before making a settings change.
+Both `agent_create` and `agent_profile` accept `folder` and `model` through hosted MCP and `outpost-local`. `folder` sets the coding CLI's actual working folder on the agent's home machine. Use an existing absolute path; **Preferences → Labs → Agent migration** must be on. `model` selects a model for the agent's existing harness. Both need a host and MCP service or local bridge that support these settings. An older host reports that it needs updating; an older MCP tool may not offer the fields at all.
 
 For an existing agent, use `agent_profile` with `action: "get"` to read its stored profile and revision. Then use `action: "set"` with that revision and any of `prompt`, `folder` or `model`. Omitted fields stay unchanged. An empty `folder` resets to the machine user's home; an empty `model` resets to the harness default. A supplied prompt replaces the whole standing prompt. On creation, omitted or empty folder/model use those defaults. A creation retry returns the existing agent; use `agent_profile` to change it.
 

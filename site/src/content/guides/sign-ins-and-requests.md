@@ -30,6 +30,12 @@ Grok supports forms in its main conversation, but not MCP URL requests. Outpost 
 
 Codex can ask a question while continuing other work. You can still answer that question after its current turn finishes.
 
+## Answer Gemini’s questions
+
+When Gemini’s standard question tool asks several questions, a supporting host shows them one at a time. Choose an option or type your own answer. When several choices are allowed, you can select more than one and add text.
+
+Review your answers on the **Submit** tab. Select an answer there to edit it, then choose **Submit** to send the set. **Skip** declines the request. Other tools and forms can still use the standard form above.
+
 ## Review an approval
 
 Read the action and its working folder before choosing **Allow** or **Deny**. Allow becomes available after a brief pause. For a long command, scroll to the end first. These checks help prevent an accidental approval before you have seen the whole command.
