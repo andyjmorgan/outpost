@@ -74,6 +74,10 @@ const FeatureActivityGroups = "activity_groups"
 // FeatureNewSessionUI offers the prompt-first new session layout in every app.
 const FeatureNewSessionUI = "new_session_ui"
 
+// FeatureInbox offers the unified Inbox for unread worker sessions and durable agent notes,
+// replacing the sidebar Notes bell while enabled.
+const FeatureInbox = "inbox"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -114,6 +118,8 @@ var featureDefs = map[string]FeatureDef{
 		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
 	FeatureNewSessionUI: {PerUser: true, Label: "New session layout",
 		Description: "Give the first prompt more room and remember your workspace on this device."},
+	FeatureInbox: {PerUser: true, Label: "Inbox",
+		Description: "Review unread worker sessions and durable agent notes in one place, replacing the sidebar Notes bell."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

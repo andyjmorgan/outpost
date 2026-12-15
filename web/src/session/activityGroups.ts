@@ -5,6 +5,7 @@
 
 import type { ActivityRow } from './activity'
 import { needsYou } from '../outpost/sessions'
+import { isUnreadWorker } from '../outpost/inbox'
 import { rankFirst } from './sessionMarks'
 import { rowKey } from './rowKey'
 import type { Group } from './groups'
@@ -61,15 +62,17 @@ export function groupSections(rows: ActivityRow[], groups: Group[], members: Rea
   ]
 }
 
-/** What a group's heading says: its open pull requests, and how many sessions wait on the person. */
-export function groupRollup(rows: ActivityRow[]): { openPRs: number; waiting: number } {
+/** What a group's heading says: its open pull requests, how many sessions wait on the person, and how many idle workers are unread. */
+export function groupRollup(rows: ActivityRow[]): { openPRs: number; waiting: number; unread: number } {
   let openPRs = 0
   let waiting = 0
+  let unread = 0
   for (const r of rows) {
     openPRs += (r.session.pullRequests ?? []).filter((pr) => pr.state === 'open').length
     if (needsYou(r.session)) waiting++
+    if (isUnreadWorker(r.session)) unread++
   }
-  return { openPRs, waiting }
+  return { openPRs, waiting, unread }
 }
 
 /**

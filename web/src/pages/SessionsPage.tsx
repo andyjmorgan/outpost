@@ -9,6 +9,7 @@ import { Callout } from "../components/Callout";
 import { Button } from "../ui/components/button";
 import { toast } from "sonner";
 import { chatPath, command, needsYou, refusal } from "../outpost/sessions";
+import { isUnreadWorker, markSessionRead, markSessionUnread } from "../outpost/inbox";
 import { NewSessionButton } from "./NewSessionDialog";
 import { SessionRow } from "../session/SessionRow";
 import { SessionCard, SessionCards } from "../session/SessionCard";
@@ -53,9 +54,11 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
       .then(() => at && toast.success(`Reminder set for ${at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`))
       .catch((e) => toast.error(refusal(e)));
   const canRemind = new Set(hosts.filter((h) => h.remind).map((h) => h.hostId));
+  const canInbox = new Set(hosts.filter((h) => h.inbox).map((h) => h.hostId));
   // Which sections are folded, and how they are grouped. Complete and groups with nothing open
   // start folded; the rest start open.
   const groupsOn = useFeature("activity_groups");
+  const inboxOn = useFeature("inbox");
   // Kept for the account with groups on; otherwise for this visit only, as before.
   const savedFolded = useActivityFolded();
   const [visitFolded, setVisitFolded] = useState<Record<string, boolean>>({});
@@ -90,11 +93,11 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
   const groups = useMemo((): ActivitySection[] | null => {
     if (!loaded || (groupBy === "groups" && !groupsLoaded)) return null;
     // Named agents have their own page; Activity is for plain sessions only (filterActivity).
-    const rank = (r: Row) => (marks[rowKey(r)]?.pinned ? 2 : r.session.reminder?.firedAt ? 1 : 0);
+    const rank = (r: Row) => (marks[rowKey(r)]?.pinned ? 3 : r.session.reminder?.firedAt ? 2 : inboxOn && isUnreadWorker(r.session) ? 1 : 0);
     return groupBy === "groups"
       ? groupSections(filteredRows, groupList, members, rank)
       : statusSections(filteredRows, rank);
-  }, [filteredRows, loaded, marks, groupBy, groupsLoaded, groupList, members]);
+  }, [filteredRows, loaded, marks, groupBy, groupsLoaded, groupList, members, inboxOn]);
   // In Groups, a row can be dragged onto a group, or onto the sessions in no group.
   const drag = useRowDrag<Row>({
     enabled: groupBy === "groups" && groupsLoaded,
@@ -133,11 +136,16 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
     const mark = markOf(r);
     // Not while it is reconnecting or setting up its worktree.
     const settled = !r.stale && !(s.preparation && s.status === "starting");
+    const unread = inboxOn && isUnreadWorker(s);
+    const toggleUnread = inboxOn && !r.stale && canInbox.has(r.hostId) && !s.agent && !s.archivedAt && s.status === "idle"
+      ? () => void (unread ? markSessionRead(r.hostId, s.id, s.unreadSeq) : markSessionUnread(r.hostId, s.id)).catch((e) => toast.error(refusal(e)))
+      : undefined;
     const common = {
       session: s,
       title: r.title,
       machine: r.machine,
       stale: r.stale,
+      unread,
       folder: r.folder,
       marks: (mark.pinned || s.reminder) && (
         <>
@@ -152,6 +160,8 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
             title={r.title}
             mark={mark}
             complete={!!s.archivedAt}
+            unread={unread}
+            onToggleUnread={toggleUnread}
             reminder={s.reminder}
             groups={groupsOn && groupsLoaded ? {
               list: byName,
@@ -290,6 +300,7 @@ export function SessionsPage({ onNewSession }: { onNewSession: () => void }) {
               reorder={g.group ? { handle: groupDrag.handle(g.id), lifted: groupDrag.dragging === g.id, grip: arrange } : undefined}
               aside={aside || undefined}
               waiting={rollup?.waiting}
+              unread={inboxOn ? rollup?.unread : 0}
               menu={g.group && !arrange && (
                 <RowMenu title={g.label}>
                   <DropdownMenuItem onSelect={() => setNaming({ group: g.group })}><Pencil /> Rename…</DropdownMenuItem>

@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { TerminalPage } from './terminal/FloatingTerminals'
 import { AppLayout } from './components/AppLayout'
 import { AgentsPage } from './pages/AgentsPage'
+import { InboxPage } from './pages/InboxPage'
 import { SessionsPage } from './pages/SessionsPage'
 import { NewSessionDialog } from './pages/NewSessionDialog'
 import { MachinesPage } from './pages/MachinesPage'
@@ -20,6 +21,7 @@ export function App() {
   return (
     <AppLayout onNewSession={newSession}>
       <Routes>
+        <Route path="/inbox" element={<InboxPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/agents/:hostId/:sessionId" element={<SessionRoute />} />
         <Route path="/activity" element={<SessionsPage onNewSession={newSession} />} />

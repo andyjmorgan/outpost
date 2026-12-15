@@ -30,7 +30,7 @@ export const short = (ago: string) =>
 const ASKS: Record<string, string> = { question: 'Question', elicitation: 'Question', plan: 'Plan to review' }
 
 /** What the agent is doing, in a word or two: busy, at rest, or held up and on what. */
-export function sessionState(s: Session, stale = false): { tone: Tone; label: string; live: boolean } {
+export function sessionState(s: Session, stale = false, unread = false): { tone: Tone; label: string; live: boolean } {
   if (s.archivedAt) return { tone: 'muted', label: 'Complete', live: false }
   const p = s.preparation
   if (p) {
@@ -46,6 +46,7 @@ export function sessionState(s: Session, stale = false): { tone: Tone; label: st
     case 'failed':
       return { tone: 'danger', label: s.lastError?.class === 'usage_limit' ? 'Usage limit' : 'Failed', live: false }
     default:
+      if (unread && s.status === 'idle') return { tone: 'info', label: 'Unread', live: false }
       return { tone: 'muted', label: SESSION_STATUS[s.status]?.label ?? s.status, live: false }
   }
 }
@@ -62,6 +63,7 @@ export function SessionRow({
   machine,
   folder,
   stale,
+  unread = false,
   onOpen,
   lead,
   marks,
@@ -73,6 +75,8 @@ export function SessionRow({
   machine?: string
   folder: string
   stale?: boolean
+  /** Idle worker with unseen output: shows the unread spot beside the title and keeps the mark crisp. */
+  unread?: boolean
   onOpen: () => void
   /** A small icon before the title, such as a flag. */
   lead?: ReactNode
@@ -81,10 +85,10 @@ export function SessionRow({
   /** Replaces the complete/reopen button at the end of the row, such as with a menu. */
   action?: ReactNode
 }) {
-  const st = sessionState(s, stale)
+  const st = sessionState(s, stale, unread)
   const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
   // On a phone the group heading and the animated icon already say Working/Starting/Idle/
-  // Complete; the word earns its space only for setup progress, a hold-up or a failure.
+  // Complete; the word earns its space only for setup progress, a hold-up, unread or a failure.
   const said = !!s.preparation || (!st.live && st.tone !== 'muted')
   const machineName = stale ? 'Reconnecting…' : machine
   const repo = s.repositories?.[0]
@@ -99,17 +103,19 @@ export function SessionRow({
   const location = branch || (folder === '~' ? '' : folder.split('/.claude/worktrees/')[0].split('/').filter(Boolean).at(-1))
   const reportedAt = s.preparation?.reportedAt ?? s.updatedAt
   const ago = relativeTime(reportedAt)
-  const quiet = s.status === 'idle'
+  const quiet = s.status === 'idle' && !unread
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
+  const unreadSpot = unread ? <span aria-label="Unread" data-unread-spot className="size-1.5 shrink-0 rounded-full bg-info" /> : null
   return (
     <>
       <div className={cn('group flex items-center hover:bg-elevated focus-within:bg-elevated', cols && 'md:hidden')}>
         <button type="button" onClick={onOpen} className="session-summary min-w-0 flex-1 cursor-pointer text-left focus-visible:-outline-offset-2" data-show-status={said}>
           <SessionIcon session={s} size="inline" dim={quiet} working={st.live} count={tasks} attention={attention} className="[grid-area:mark] @min-[700px]/activity:size-9" />
-          {lead || marks ? (
+          {lead || marks || unreadSpot ? (
             <span className="flex min-w-0 items-center gap-1.5 [grid-area:title]">
+              {unreadSpot}
               {lead}
-              <span className="truncate text-sm font-medium leading-5" title={title}>{title}</span>
+              <span className={cn('truncate text-sm leading-5', unread ? 'font-semibold text-foreground' : 'font-medium')} title={title}>{title}</span>
               {marks}
             </span>
           ) : <span className="truncate text-sm font-medium leading-5 [grid-area:title]" title={title}>{title}</span>}

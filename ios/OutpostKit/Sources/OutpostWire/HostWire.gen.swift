@@ -7224,6 +7224,14 @@ public struct Session: Codable, Hashable, Sendable {
     public var forkedFrom: SessionForkedFrom?
     public var reminder: SessionReminder?
     public var ownedWorktree: SessionOwnedWorktree?
+    /// True when an idle worker session has output the owner has not seen yet, or was manually marked unread. Absent for named agents and completed sessions.
+    public var unread: Bool?
+    /// Monotonic counter bumped when unread output settles; passed to inbox.markSession as upToSeq.
+    public var unreadSeq: Int?
+    /// When the unread output settled.
+    public var unreadAt: String?
+    /// Short single-line preview of the latest assistant reply, for Inbox rows.
+    public var lastMessagePreview: String?
 
     enum CodingKeys: String, CodingKey {
         case preparation
@@ -7257,9 +7265,13 @@ public struct Session: Codable, Hashable, Sendable {
         case forkedFrom
         case reminder
         case ownedWorktree
+        case unread
+        case unreadSeq
+        case unreadAt
+        case lastMessagePreview
     }
 
-    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil, reminder: SessionReminder? = nil, ownedWorktree: SessionOwnedWorktree? = nil) {
+    public init(preparation: SessionPreparation? = nil, id: String, agent: SessionAgent? = nil, harness: Harness, profile: String? = nil, nativeId: String? = nil, title: String? = nil, titleBy: String? = nil, cwd: String, git: SessionGit? = nil, repositories: [SessionRepository]? = nil, pullRequests: [SessionPullRequest]? = nil, model: String? = nil, effort: String? = nil, mode: SessionMode, plan: Bool, status: SessionStatus, activeTurnId: String? = nil, pendingRequest: SessionPendingRequest? = nil, backgroundTasks: [SessionBackgroundTask], recentTasks: [SessionBackgroundTask]? = nil, lastError: SessionFailure? = nil, contextUsage: SessionContextUsage? = nil, external: Bool, createdAt: String, updatedAt: String, archivedAt: String? = nil, reloadedAt: String? = nil, forkedFrom: SessionForkedFrom? = nil, reminder: SessionReminder? = nil, ownedWorktree: SessionOwnedWorktree? = nil, unread: Bool? = nil, unreadSeq: Int? = nil, unreadAt: String? = nil, lastMessagePreview: String? = nil) {
         self.preparation = preparation
         self.id = id
         self.agent = agent
@@ -7291,6 +7303,10 @@ public struct Session: Codable, Hashable, Sendable {
         self.forkedFrom = forkedFrom
         self.reminder = reminder
         self.ownedWorktree = ownedWorktree
+        self.unread = unread
+        self.unreadSeq = unreadSeq
+        self.unreadAt = unreadAt
+        self.lastMessagePreview = lastMessagePreview
     }
 
     public init(from decoder: Decoder) throws {
@@ -7326,6 +7342,10 @@ public struct Session: Codable, Hashable, Sendable {
         self.forkedFrom = try c.decodeIfPresent(SessionForkedFrom.self, forKey: .forkedFrom)
         self.reminder = try c.decodeIfPresent(SessionReminder.self, forKey: .reminder)
         self.ownedWorktree = try c.decodeIfPresent(SessionOwnedWorktree.self, forKey: .ownedWorktree)
+        self.unread = try c.decodeIfPresent(Bool.self, forKey: .unread)
+        self.unreadSeq = try c.decodeIfPresent(Int.self, forKey: .unreadSeq)
+        self.unreadAt = try c.decodeIfPresent(String.self, forKey: .unreadAt)
+        self.lastMessagePreview = try c.decodeIfPresent(String.self, forKey: .lastMessagePreview)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -7361,6 +7381,286 @@ public struct Session: Codable, Hashable, Sendable {
         try c.encodeIfPresent(forkedFrom, forKey: .forkedFrom)
         try c.encodeIfPresent(reminder, forKey: .reminder)
         try c.encodeIfPresent(ownedWorktree, forKey: .ownedWorktree)
+        try c.encodeIfPresent(unread, forKey: .unread)
+        try c.encodeIfPresent(unreadSeq, forKey: .unreadSeq)
+        try c.encodeIfPresent(unreadAt, forKey: .unreadAt)
+        try c.encodeIfPresent(lastMessagePreview, forKey: .lastMessagePreview)
+    }
+}
+
+/// A durable notification or review message posted by an agent via notify_operator, stored on the host until dismissed or pruned.
+public struct InboxNote: Codable, Hashable, Sendable {
+    public var id: String
+    public var sessionId: String?
+    public var kind: NoticeKind
+    public var title: String?
+    public var body: String
+    public var requestId: String?
+    public var reason: NoticeReason?
+    public var createdAt: String
+    public var readAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId
+        case kind
+        case title
+        case body
+        case requestId
+        case reason
+        case createdAt
+        case readAt
+    }
+
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, title: String? = nil, body: String, requestId: String? = nil, reason: NoticeReason? = nil, createdAt: String, readAt: String? = nil) {
+        self.id = id
+        self.sessionId = sessionId
+        self.kind = kind
+        self.title = title
+        self.body = body
+        self.requestId = requestId
+        self.reason = reason
+        self.createdAt = createdAt
+        self.readAt = readAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.kind = try c.decode(NoticeKind.self, forKey: .kind)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title)
+        self.body = try c.decode(String.self, forKey: .body)
+        self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
+        self.createdAt = try c.decode(String.self, forKey: .createdAt)
+        self.readAt = try c.decodeIfPresent(String.self, forKey: .readAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encode(body, forKey: .body)
+        try c.encodeIfPresent(requestId, forKey: .requestId)
+        try c.encodeIfPresent(reason, forKey: .reason)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(readAt, forKey: .readAt)
+    }
+}
+
+public enum InboxEventType: Codable, Hashable, Sendable {
+    case noteAdded
+    case noteUpdated
+    case noteRemoved
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "note.added": self = .noteAdded
+        case "note.updated": self = .noteUpdated
+        case "note.removed": self = .noteRemoved
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .noteAdded: "note.added"
+        case .noteUpdated: "note.updated"
+        case .noteRemoved: "note.removed"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct InboxEvent: Codable, Hashable, Sendable {
+    public var type: InboxEventType
+    public var id: String
+    public var note: InboxNote?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case id
+        case note
+    }
+
+    public init(type: InboxEventType, id: String, note: InboxNote? = nil) {
+        self.type = type
+        self.id = id
+        self.note = note
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.type = try c.decode(InboxEventType.self, forKey: .type)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.note = try c.decodeIfPresent(InboxNote.self, forKey: .note)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(type, forKey: .type)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(note, forKey: .note)
+    }
+}
+
+public struct InboxWatchResult: Codable, Hashable, Sendable {
+    public var sub: String
+    public var notes: [InboxNote]
+
+    enum CodingKeys: String, CodingKey {
+        case sub
+        case notes
+    }
+
+    public init(sub: String, notes: [InboxNote]) {
+        self.sub = sub
+        self.notes = notes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sub = try c.decode(String.self, forKey: .sub)
+        self.notes = try c.decodeLossyArray(InboxNote.self, forKey: .notes) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sub, forKey: .sub)
+        try c.encode(notes, forKey: .notes)
+    }
+}
+
+public struct InboxEventsParams: Codable, Hashable, Sendable {
+    public var sub: String
+    public var events: [InboxEvent]
+
+    enum CodingKeys: String, CodingKey {
+        case sub
+        case events
+    }
+
+    public init(sub: String, events: [InboxEvent]) {
+        self.sub = sub
+        self.events = events
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sub = try c.decode(String.self, forKey: .sub)
+        self.events = try c.decodeLossyArray(InboxEvent.self, forKey: .events) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sub, forKey: .sub)
+        try c.encode(events, forKey: .events)
+    }
+}
+
+public struct InboxMarkSessionParams: Codable, Hashable, Sendable {
+    public var sessionId: String?
+    public var unread: Bool
+    public var upToSeq: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case unread
+        case upToSeq
+    }
+
+    public init(sessionId: String? = nil, unread: Bool, upToSeq: Int? = nil) {
+        self.sessionId = sessionId
+        self.unread = unread
+        self.upToSeq = upToSeq
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        self.unread = try c.decode(Bool.self, forKey: .unread)
+        self.upToSeq = try c.decodeIfPresent(Int.self, forKey: .upToSeq)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+        try c.encode(unread, forKey: .unread)
+        try c.encodeIfPresent(upToSeq, forKey: .upToSeq)
+    }
+}
+
+public enum InboxNoteAction: Codable, Hashable, Sendable {
+    case read
+    case unread
+    case dismiss
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "read": self = .read
+        case "unread": self = .unread
+        case "dismiss": self = .dismiss
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .read: "read"
+        case .unread: "unread"
+        case .dismiss: "dismiss"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct InboxUpdateNoteParams: Codable, Hashable, Sendable {
+    public var id: String?
+    public var action: InboxNoteAction
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case action
+    }
+
+    public init(id: String? = nil, action: InboxNoteAction) {
+        self.id = id
+        self.action = action
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+        self.action = try c.decode(InboxNoteAction.self, forKey: .action)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encode(action, forKey: .action)
     }
 }
 
@@ -8696,7 +8996,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public var mode: SessionMode?
     public var plan: Bool?
     public var model: String?
-    /// Working folder on this machine (agents.cwd capability). Admin only. An absolute path, empty for the host user's home, omitted to keep the current folder.
+    /// Working folder on this machine (agents.cwd capability; agents.profileSettings for steering callers and agents.create). Requires Agent migration. An absolute path, empty for the host user's home, omitted to keep the current folder (home on creation). Changes require idle. Read omits this field when Agent migration is off.
     public var cwd: String?
     /// agents.create only: the caller's creation key.
     public var requestKey: String?

@@ -34,6 +34,7 @@ class ReadingViewport {
     private initial: ReadingPosition | undefined,
     private changed: (away: boolean, restoring: boolean) => void,
     private activity: Presence,
+    private onSeenLatest?: () => void,
   ) {
     this.following = !initial
     this.restoring = !!initial
@@ -201,18 +202,24 @@ class ReadingViewport {
       if (this.stopped || this.restoring || !this.activity.check()) return
       this.captureAnchor()
       const bounds = this.pane.getBoundingClientRect()
-      for (const row of rowsOf(this.pane)) {
+      const rows = rowsOf(this.pane)
+      let sawLast = rows.length === 0 && !this.history?.hasMore
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
         const rect = row.getBoundingClientRect()
         if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || rect.height <= 0) continue
+        const complete = rect.bottom <= bounds.bottom + 1 && row.dataset.readingComplete === 'true'
+        if (i === rows.length - 1 && complete) sawLast = true
         this.seen = fartherSeen(this.seen, {
           id: row.dataset.readingEnd!, ordinal: Number(row.dataset.readingEndOrdinal), stamp: row.dataset.readingStamp!,
-          complete: rect.bottom <= bounds.bottom + 1 && row.dataset.readingComplete === 'true',
+          complete,
         })
       }
       if (this.anchor) {
         this.latest = { anchor: this.anchor, seen: this.seen, following: this.following, at: Date.now() }
         this.flush()
       }
+      if (sawLast) this.onSeenLatest?.()
     }, 250)
   }
 
@@ -241,15 +248,17 @@ class ReadingViewport {
   }
 }
 
-export function useConversationReading(key: string, snapshot: History, older: () => Promise<void>) {
+export function useConversationReading(key: string, snapshot: History, older: () => Promise<void>, onSeenLatest?: () => void) {
   const pane = useRef<HTMLDivElement>(null)
   const viewport = useRef<ReadingViewport | null>(null)
+  const seenLatestRef = useRef(onSeenLatest)
+  seenLatestRef.current = onSeenLatest
   const initial = useMemo(() => readPosition(key), [key])
   const [away, setAway] = useState(false)
   const [restoring, setRestoring] = useState(!!initial)
   useLayoutEffect(() => {
     if (!pane.current) return
-    const v = new ReadingViewport(pane.current, key, initial, (away, restoring) => { setAway(away); setRestoring(restoring) }, presence())
+    const v = new ReadingViewport(pane.current, key, initial, (away, restoring) => { setAway(away); setRestoring(restoring) }, presence(), () => seenLatestRef.current?.())
     viewport.current = v
     return () => { v.dispose(); viewport.current = null }
   }, [key, initial])

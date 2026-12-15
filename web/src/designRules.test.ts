@@ -82,6 +82,12 @@ describe('design rules', () => {
     expect(footer).toContain('aria-label="Utilities"')
     expect(footer).toContain('<SidebarUsage />')
     expect(footer).toContain('<SidebarNotes onOpen={onOpen} />')
+    expect(footer).toContain('{!inboxOn && <SidebarNotes onOpen={onOpen} />}')
+    expect(navigation).toContain('data-sidebar-inbox')
+    expect(navigation).toContain('data-unread-spot')
+    expect(sources['./session/SessionRow.tsx']).toContain('data-unread-spot')
+    expect(sources['./session/SessionRow.tsx']).toContain('bg-info')
+    expect(sources['./pages/InboxPage.tsx']).toContain('<MachineImages.Provider value={loadImage}>')
     expect(footer).not.toContain('Collapse navigation')
     expect(navigation).toContain('w-64')
     expect(navigation).not.toContain('md:w-16')
@@ -278,7 +284,7 @@ describe('design rules', () => {
       './agents/AgentProfileDialog.tsx', './agents/ScheduleFields.tsx', './components/HarnessIcon.tsx', './components/JsonTree.tsx',
       './components/SettingsList.tsx', './components/SidebarUsage.tsx', './components/StatusPill.tsx', './fabric/DirectoryTree.tsx',
       './machine/AreaChart.tsx', './machine/Performance.tsx', './pages/ActivityFilters.tsx', './pages/GitHubSource.tsx',
-      './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',
+      './pages/InboxPage.tsx', './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',
       './session/Agents.tsx', './session/SessionRow.tsx', './session/SessionSheet.tsx', './session/SubagentCard.tsx',
       './session/WorktreePreparation.tsx', './session/controls.tsx', './ui/components/dropdown-menu.tsx',
       './ui/components/input.tsx',

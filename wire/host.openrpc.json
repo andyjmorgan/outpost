@@ -944,6 +944,44 @@
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/SubscriptionClosedParams" } }]
     },
     {
+      "name": "inbox.watch",
+      "summary": "Every durable agent note on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/InboxWatchResult" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "inbox.events",
+      "summary": "Changes to the durable agent notes for an inbox.watch subscription.",
+      "x-direction": "agent",
+      "x-notification": true,
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/InboxEventsParams" } }]
+    },
+    {
+      "name": "inbox.markSession",
+      "summary": "Mark a worker session read (optionally guarded by upToSeq so newer output is never cleared) or manually mark it unread. Omit sessionId with unread false to mark every unread worker session read.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/InboxMarkSessionParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "inbox.updateNote",
+      "summary": "Mark a durable agent note read, unread, or dismissed (deleted). Omit id to apply read or dismiss to every stored note.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/InboxUpdateNoteParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "agents.create",
       "summary": "Create a named agent's idle permanent session. Optional cwd selects a validated absolute folder (empty or omitted: host user's home) and requires Agent migration; model selects the harness model (empty or omitted: default). agents.profileSettings advertises folder/model support for steering callers. mode defaults to the most permissive mode offered to this caller; full-access needs terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns the existing session without changing its run settings. Refuses id, revision and plan. Reachable by the Outpost MCP key.",
       "x-direction": "plane",
@@ -3009,9 +3047,85 @@
           "reloadedAt": { "type": "string", "format": "date-time", "description": "When an explicit harness reload last succeeded." },
           "forkedFrom": { "$ref": "#/components/schemas/SessionForkedFrom" },
           "reminder": { "$ref": "#/components/schemas/SessionReminder", "description": "While a reminder is set (session.remind capability)." },
-          "ownedWorktree": { "$ref": "#/components/schemas/SessionOwnedWorktree", "description": "The worktree this machine made for the session. Deleting the session removes it when git agrees (it is never forced), unless another session works in it; the branch stays." }
+          "ownedWorktree": { "$ref": "#/components/schemas/SessionOwnedWorktree", "description": "The worktree this machine made for the session. Deleting the session removes it when git agrees (it is never forced), unless another session works in it; the branch stays." },
+          "unread": { "type": "boolean", "description": "True when an idle worker session has output the owner has not seen yet, or was manually marked unread. Absent for named agents and completed sessions." },
+          "unreadSeq": { "type": "integer", "description": "Monotonic counter bumped when unread output settles; passed to inbox.markSession as upToSeq." },
+          "unreadAt": { "type": "string", "format": "date-time", "description": "When the unread output settled." },
+          "lastMessagePreview": { "type": "string", "description": "Short single-line preview of the latest assistant reply, for Inbox rows." }
         },
         "required": ["id", "harness", "nativeId", "title", "cwd", "git", "model", "effort", "mode", "plan", "status", "activeTurnId", "pendingRequest", "backgroundTasks", "lastError", "contextUsage", "external", "createdAt", "updatedAt", "archivedAt"]
+      },
+      "InboxNote": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "A durable notification or review message posted by an agent via notify_operator, stored on the host until dismissed or pruned.",
+        "properties": {
+          "id": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/NoticeKind" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "requestId": { "type": "string" },
+          "reason": { "$ref": "#/components/schemas/NoticeReason" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "readAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "kind", "body", "createdAt"]
+      },
+      "InboxEventType": {
+        "type": "string",
+        "enum": ["note.added", "note.updated", "note.removed"]
+      },
+      "InboxEvent": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "type": { "$ref": "#/components/schemas/InboxEventType" },
+          "id": { "type": "string" },
+          "note": { "$ref": "#/components/schemas/InboxNote" }
+        },
+        "required": ["type", "id"]
+      },
+      "InboxWatchResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "sub": { "type": "string" },
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/InboxNote" } }
+        },
+        "required": ["sub", "notes"]
+      },
+      "InboxEventsParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "sub": { "type": "string" },
+          "events": { "type": "array", "items": { "$ref": "#/components/schemas/InboxEvent" } }
+        },
+        "required": ["sub", "events"]
+      },
+      "InboxMarkSessionParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "sessionId": { "type": "string" },
+          "unread": { "type": "boolean" },
+          "upToSeq": { "type": "integer" }
+        },
+        "required": ["unread"]
+      },
+      "InboxNoteAction": {
+        "type": "string",
+        "enum": ["read", "unread", "dismiss"]
+      },
+      "InboxUpdateNoteParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "action": { "$ref": "#/components/schemas/InboxNoteAction" }
+        },
+        "required": ["action"]
       },
       "SessionTurn": {
         "type": "object",

@@ -140,9 +140,9 @@ export function PageRows({ container = 'rows', children }: { container?: Contain
  * heading's right (a summary), `menu` after it, and `waiting` puts a dot and a count on a folded
  * heading for rows that wait on the person.
  */
-export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, plain = false, drop, dropping = false, reorder, children }: {
+export function RowGroup({ id, label, count, open, onToggle, container, aside, menu, waiting = 0, unread = 0, plain = false, drop, dropping = false, reorder, children }: {
   id?: string; label: string; count: number; open: boolean; onToggle: () => void; container?: Container
-  aside?: ReactNode; menu?: ReactNode; waiting?: number
+  aside?: ReactNode; menu?: ReactNode; waiting?: number; unread?: number
   /** Children drawn as they are rather than as rows, such as cards. */
   plain?: boolean
   /** Rows can be dragged onto it: what a drop here is called (`data-drop`). `dropping` while one is over it, which fills it like a row under the pointer. */
@@ -162,6 +162,12 @@ export function RowGroup({ id, label, count, open, onToggle, container, aside, m
         <span data-group-waiting className="flex shrink-0 items-center gap-1 pl-1 text-warning">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
           {waiting} waiting
+        </span>
+      )}
+      {!open && unread > 0 && (
+        <span data-group-unread className="flex shrink-0 items-center gap-1 pl-1 text-info">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
+          {unread} unread
         </span>
       )}
       {aside && <span className="ml-auto shrink-0 truncate pl-3 font-normal text-faint-foreground">{aside}</span>}

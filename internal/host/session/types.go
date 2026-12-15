@@ -223,6 +223,12 @@ type Session struct {
 	// OwnedWorktree is the worktree this machine made for the session (tidy.go). Only the
 	// host sets it, when it makes one: a client's git field never makes a session an owner.
 	OwnedWorktree *wire.SessionOwnedWorktree `json:"ownedWorktree,omitempty"`
+	// Unread is set when an idle worker session has output the owner has not seen yet, or was
+	// manually marked unread. Never set for named agents or archived sessions.
+	Unread             bool       `json:"unread,omitempty"`
+	UnreadSeq          int64      `json:"unreadSeq,omitempty"`
+	UnreadAt           *time.Time `json:"unreadAt,omitempty"`
+	LastMessagePreview string     `json:"lastMessagePreview,omitempty"`
 }
 
 // ForkedFrom says where a forked session came from. The fork carries the source's conversation

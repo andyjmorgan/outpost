@@ -114,6 +114,9 @@ func (s *Service) remind(ctx context.Context, cmd Command) (seq int64, err error
 		l.loaded = false
 		return 0, err
 	}
+	if a.At == nil {
+		s.clearSessionReminderNotes(ctx, sess.ID)
+	}
 	withdraw = previous
 	return seq, nil
 }

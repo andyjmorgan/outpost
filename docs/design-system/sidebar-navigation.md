@@ -24,7 +24,21 @@ uses the same layout.
 - Bound the whole agents section to half the navigation area so Activity remains reachable
   below a hairline. Keep the heading visible; favorites and lists scroll together when long.
 
-Read/unread results are not tracked by the current client.
+Read/unread results are not tracked by the current client unless the Inbox Labs switch is on.
+
+## Inbox (Labs)
+
+- With Inbox on in Labs, an "Inbox" destination sits at the top of the sidebar above Agents,
+  divided by a `border` hairline, showing a calm mono count in `info` when items are waiting.
+- Inbox replaces the footer Notes bell while enabled, leaving four icons in the footer: Usage,
+  Triggers, Machines and Preferences.
+- Urgent approvals, questions and plans stay in the global Needs you banner, never in Inbox.
+- Idle worker sessions with unseen output (never named agents or completed sessions) show a 6px
+  `info` spot beside their title on Activity rows, cards and the sidebar, and keep their harness
+  mark un-dimmed. Folded groups roll up unread counts in `info` beside waiting counts.
+- On desktop, Inbox is a split-pane queue (All, Notes, Unread) beside the live session or stable
+  Markdown review card (with inline machine images and diagrams). On phones it is a list that
+  opens the session or note view.
 
 ## Activity groups
 
@@ -69,4 +83,4 @@ Read/unread results are not tracked by the current client.
   has no collapsed rail.
 
 Sources: `web/src/components/SidebarControl.tsx`, `web/src/components/SidebarUsage.tsx`, `web/src/components/SidebarNotes.tsx`, `web/src/components/AppLayout.tsx`, `web/src/components/SidebarDisclosure.tsx`,
-`web/src/session/notes.ts` and `web/src/session/activity.ts`.
+`web/src/session/notes.ts`, `web/src/session/activity.ts` and `web/src/pages/InboxPage.tsx`.

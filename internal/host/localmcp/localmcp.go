@@ -76,6 +76,7 @@ type Server struct {
 	// groups.create, groups.rename, groups.member; nil: not here). A refusal is its *wire.Error.
 	Groups         func(ctx context.Context, method string, params any) (json.RawMessage, error)
 	NotifyOperator func(context.Context, wire.HostNotifyOperatorParams) error
+	NotifyInbox    func(context.Context, wire.HostNotifyOperatorParams, *string, *string) error
 	Handoff        func(context.Context, string, func(wire.Session, func() error) error) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
@@ -240,13 +241,16 @@ func (s *Server) tools(who string) *mcptools.Tools {
 		}
 		t.LocalTarget = func() (string, string, bool) { return s.DeviceID, sessionID, true }
 	}
-	if s.NotifyOperator != nil {
-		t.NotifyOperator = func(ctx context.Context, message *string, kind string) error {
+	if s.NotifyInbox != nil || s.NotifyOperator != nil {
+		t.NotifyInbox = func(ctx context.Context, message *string, kind string, title, body *string) error {
 			p := wire.HostNotifyOperatorParams{Message: message, Kind: wire.Ptr(wire.NoticeKind(kind))}
 			if attributed && wire.IsOpaqueSessionID(sessionID) {
 				p.SessionID = &sessionID
-			} else if message != nil {
+			} else if message != nil || title != nil || body != nil {
 				return errors.New("cannot link this notification to an identified Outpost session")
+			}
+			if s.NotifyInbox != nil {
+				return s.NotifyInbox(ctx, p, title, body)
 			}
 			return s.NotifyOperator(ctx, p)
 		}

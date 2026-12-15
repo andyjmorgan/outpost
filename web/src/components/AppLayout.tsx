@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { ChevronDown, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
+import { ChevronDown, Inbox, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, trackKeyboardViewport, useMedia } from '../lib'
@@ -13,6 +13,8 @@ import { useSessionPeek } from './SessionPeek'
 import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '../terminal/store'
 import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
+import { isUnreadWorker } from '../outpost/inbox'
+import { inboxCounts } from '../session/inbox'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
 import { CountBadge } from './CountBadge'
@@ -45,12 +47,12 @@ function SidebarDestination({ title, to, onOpen }: { title: string; to: string; 
   )
 }
 
-function CurrentSessions({ rows, named = false, onOpen }: { rows: ActivityRow[]; named?: boolean; onOpen: () => void }) {
+function CurrentSessions({ rows, named = false, showUnread = false, onOpen }: { rows: ActivityRow[]; named?: boolean; showUnread?: boolean; onOpen: () => void }) {
   if (!rows.length) return null
   return (
     <div data-current-sessions={named ? undefined : true} className="space-y-px">
       {rows.map((r) => (
-        <SessionLink key={rowKey(r)} row={r} onOpen={onOpen} />
+        <SessionLink key={rowKey(r)} row={r} showUnread={showUnread && !named} onOpen={onOpen} />
       ))}
     </div>
   )
@@ -62,36 +64,49 @@ function CurrentSessions({ rows, named = false, onOpen }: { rows: ActivityRow[];
  * open, under a heading that folds. Folds are the page's, so a group folds in both places.
  * Group by Status keeps the flat list.
  */
-function ActivitySessions({ rows, limit, onOpen }: { rows: ActivityRow[]; limit?: number; onOpen: () => void }) {
+function ActivitySessions({ rows, limit, showUnread = false, onOpen }: { rows: ActivityRow[]; limit?: number; showUnread?: boolean; onOpen: () => void }) {
   const groupsOn = useFeature('activity_groups')
   const groupBy = useActivityGroupBy()
   const byGroups = groupsOn && groupBy === 'groups'
   const { groups, members, loaded } = useGroups(byGroups)
   const folded = useActivityFolded()
-  if (!byGroups || !loaded) return <CurrentSessions rows={limit === undefined ? rows : rows.slice(0, limit)} onOpen={onOpen} />
+  if (!byGroups || !loaded) return <CurrentSessions rows={limit === undefined ? rows : rows.slice(0, limit)} showUnread={showUnread} onOpen={onOpen} />
   const sections = sidebarSections(rows, groups, members, (s) => sectionFolded(s, folded), limit)
   return (
     <div data-sidebar-groups className="space-y-px">
       {sections.map((s) => {
-        if (!s.group) return <CurrentSessions key={s.id} rows={s.rows} onOpen={onOpen} />
+        if (!s.group) return <CurrentSessions key={s.id} rows={s.rows} showUnread={showUnread} onOpen={onOpen} />
         const open = !sectionFolded(s, folded)
-        const waiting = groupRollup(s.rows).waiting
+        const rollup = groupRollup(s.rows)
+        const waiting = rollup.waiting
+        const unread = showUnread ? rollup.unread : 0
+        const hasRollup = !open && (waiting > 0 || unread > 0)
         return (
           <section key={s.id} aria-label={s.label} data-sidebar-group={s.id}>
             <button type="button" aria-expanded={open} onClick={() => setActivityFolded(s.id, open, !!s.foldedByDefault)}
               className="mt-1.5 flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-left text-[11px] font-medium text-muted-foreground hover:bg-elevated hover:text-foreground max-md:min-h-11">
               <span className="truncate">{s.label}</span>
               <span className="font-mono text-faint-foreground">{s.rows.length}</span>
-              {!open && waiting > 0 && (
-                <span data-group-waiting className="ml-auto flex shrink-0 items-center gap-1 text-warning">
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-                  {waiting}<span className="sr-only"> waiting</span>
+              {hasRollup && (
+                <span className="ml-auto flex shrink-0 items-center gap-2">
+                  {waiting > 0 && (
+                    <span data-group-waiting className="flex shrink-0 items-center gap-1 text-warning">
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
+                      {waiting}<span className="sr-only"> waiting</span>
+                    </span>
+                  )}
+                  {unread > 0 && (
+                    <span data-group-unread className="flex shrink-0 items-center gap-1 text-info">
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
+                      {unread}<span className="sr-only"> unread</span>
+                    </span>
+                  )}
                 </span>
               )}
               {/* Down to open, up to fold, as the sidebar's other disclosures. */}
-              <ChevronDown aria-hidden="true" className={cn('size-3 shrink-0', !(!open && waiting > 0) && 'ml-auto', open && 'rotate-180')} />
+              <ChevronDown aria-hidden="true" className={cn('size-3 shrink-0', !hasRollup && 'ml-auto', open && 'rotate-180')} />
             </button>
-            {open && <CurrentSessions rows={s.rows} onOpen={onOpen} />}
+            {open && <CurrentSessions rows={s.rows} showUnread={showUnread} onOpen={onOpen} />}
           </section>
         )
       })}
@@ -100,8 +115,9 @@ function ActivitySessions({ rows, limit, onOpen }: { rows: ActivityRow[]; limit?
 }
 
 /** One session in the sidebar; resting the mouse on it shows what it is in full. */
-function SessionLink({ row: r, tile = false, onOpen }: { row: ActivityRow; tile?: boolean; onOpen: () => void }) {
-  const st = sessionState(r.session, r.stale)
+function SessionLink({ row: r, tile = false, showUnread = false, onOpen }: { row: ActivityRow; tile?: boolean; showUnread?: boolean; onOpen: () => void }) {
+  const unread = showUnread && isUnreadWorker(r.session)
+  const st = sessionState(r.session, r.stale, unread)
   const busyAgent = !!r.session.agent && isBusyAgent(r.session)
   const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
   const { handlers, peek } = useSessionPeek(r)
@@ -110,20 +126,21 @@ function SessionLink({ row: r, tile = false, onOpen }: { row: ActivityRow; tile?
       <NavLink
         to={chatPath(r.hostId, r.session, r.session.pendingRequest?.id)}
         aria-label={r.title}
-        aria-description={tile ? `${r.machine}, ${st.label}` : attention ? st.label : undefined}
+        aria-description={tile ? `${r.machine}, ${st.label}` : attention ? st.label : unread ? 'Unread' : undefined}
         {...handlers}
         onClick={() => {
           handlers.onClick()
           onOpen()
         }}
         data-state={r.session.status}
-        className={({ isActive }) => cn(SUB, 'min-h-8 max-md:min-h-11 max-md:py-1.5', tile && 'min-w-0 w-16 flex-col gap-1 px-1 py-1', isActive ? 'bg-elevated text-foreground' : ROW_REST)}
+        className={({ isActive }) => cn(SUB, 'min-h-8 max-md:min-h-11 max-md:py-1.5', tile && 'min-w-0 w-16 flex-col gap-1 px-1 py-1', isActive ? 'bg-elevated text-foreground' : unread ? 'font-medium text-foreground hover:bg-elevated/50' : ROW_REST)}
       >
         <SessionIcon session={r.session} size={tile ? 'lg' : 'inline'} attention={attention}
           working={st.live || busyAgent} workingLabel={busyAgent && st.tone === 'warning' ? st.label : undefined}
           count={r.session.archivedAt ? 0 : (r.session.backgroundTasks?.length ?? 0)}
-          dim={!busyAgent && st.tone === 'muted'} className={cn('bg-transparent', !tile && 'size-6')} />
-        <span className="max-w-full truncate">{r.title}</span>
+          dim={!busyAgent && !unread && st.tone === 'muted'} className={cn('bg-transparent', !tile && 'size-6')} />
+        <span className="max-w-full min-w-0 flex-1 truncate">{r.title}</span>
+        {unread && !tile && <span aria-label="Unread" data-unread-spot className="size-1.5 shrink-0 rounded-full bg-info" />}
       </NavLink>
       {peek}
     </>
@@ -133,7 +150,9 @@ function SessionLink({ row: r, tile = false, onOpen }: { row: ActivityRow; tile?
 export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
   desktop: boolean; onOpen: () => void; onNewSession: () => void
 }) {
-  const { rows } = useActivity()
+  const { rows, notes } = useActivity()
+  const inboxOn = useFeature('inbox')
+  const inboxTotal = inboxOn ? inboxCounts(rows, notes).total : 0
   const selected = useMatch('/agents/:hostId/:sessionId')
   const selectedKey = selected ? rowKey({ hostId: selected.params.hostId!, session: { id: selected.params.sessionId! } }) : undefined
   const { favorites, active, idle } = sidebarAgentGroups(rows)
@@ -154,6 +173,28 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
   }, [selectedKey, selectedAgent, selectedIsIdle, agentsFolded, toggleAgents])
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
+      {inboxOn && (
+        <div className="shrink-0 border-b border-border px-4 py-2">
+          <NavLink
+            to="/inbox"
+            onClick={onOpen}
+            aria-label={inboxTotal > 0 ? `Inbox (${inboxTotal})` : 'Inbox'}
+            data-sidebar-inbox
+            className={({ isActive }) => cn(
+              'flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors max-md:min-h-11',
+              isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground',
+            )}
+          >
+            <Inbox aria-hidden="true" className="size-4 shrink-0" />
+            <span className="truncate">Inbox</span>
+            {inboxTotal > 0 && (
+              <span data-inbox-count className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border-strong bg-card px-1.5 font-mono text-[11px] font-semibold text-info">
+                {inboxTotal > 99 ? '99+' : inboxTotal}
+              </span>
+            )}
+          </NavLink>
+        </div>
+      )}
       <section aria-label="Agents" className="flex max-h-1/2 min-h-0 shrink-0 flex-col px-4 py-1">
         <div className="flex shrink-0 items-center">
           <SidebarDestination title="Agents" to="/agents" onOpen={onOpen} />
@@ -178,7 +219,7 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
           {desktop && <NewSessionButton iconOnly onClick={onNewSession} />}
         </div>
         <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <ActivitySessions rows={sessions} limit={desktop ? undefined : 10} onOpen={onOpen} />
+          <ActivitySessions rows={sessions} limit={desktop ? undefined : 10} showUnread={inboxOn} onOpen={onOpen} />
         </div>
       </div>
     </nav>
@@ -261,6 +302,7 @@ function MachinesLink({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
 }
 
 export function SidebarFooter({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
+  const inboxOn = useFeature('inbox')
   return (
     <Tooltip.Provider delayDuration={200}>
       <nav aria-label="Utilities" className="flex shrink-0 items-center justify-between border-t border-border px-3 py-1">
@@ -268,7 +310,7 @@ export function SidebarFooter({ fill, onOpen }: { fill: boolean; onOpen: () => v
         <FooterLink to="/triggers" name="Triggers" icon={<Timer aria-hidden="true" className="size-4" />} onOpen={onOpen} />
         <MachinesLink fill={fill} onOpen={onOpen} />
         <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal aria-hidden="true" className="size-4" />} onOpen={onOpen} />
-        <SidebarNotes onOpen={onOpen} />
+        {!inboxOn && <SidebarNotes onOpen={onOpen} />}
       </nav>
     </Tooltip.Provider>
   )
@@ -276,7 +318,7 @@ export function SidebarFooter({ fill, onOpen }: { fill: boolean; onOpen: () => v
 
 export function AppLayout({ children, onNewSession }: { children: ReactNode; onNewSession: () => void }) {
   const { pathname } = useLocation()
-  const fill = /\/sessions\/[^/]+$|^\/terminals\/|^\/agents\/[^/]+\/[^/]+$/.test(pathname)
+  const fill = /\/sessions\/[^/]+$|^\/terminals\/|^\/agents\/[^/]+\/[^/]+$|^\/inbox(?:\/|$)/.test(pathname)
   useEffect(() => {
     void loadPreferences()
   }, [])

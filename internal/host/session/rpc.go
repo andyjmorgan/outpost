@@ -30,14 +30,20 @@ const (
 )
 
 type subscriptions struct {
-	mu   sync.Mutex
-	subs map[string]subscription
+	mu    sync.Mutex
+	subs  map[string]subscription
+	inbox map[string]inboxSubEntry
 }
 
 // subscription is one open subscription and the connection it was opened on, which alone may
 // cancel it.
 type subscription struct {
 	sub *Subscriber
+	mux *channel.Mux
+}
+
+type inboxSubEntry struct {
+	sub *inboxSubscriber
 	mux *channel.Mux
 }
 
@@ -54,7 +60,7 @@ func (s *Service) Register(r *rpc.Router) {
 	s.registerFolders(r)
 	s.registerImport(r)
 	s.registerTidy(r)
-	subs := &subscriptions{subs: map[string]subscription{}}
+	subs := &subscriptions{subs: map[string]subscription{}, inbox: map[string]inboxSubEntry{}}
 	if s.Prepare != nil {
 		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
 			d, err := s.setupDraft(c.Ctx, p.SessionID)
@@ -137,15 +143,81 @@ func (s *Service) Register(r *rpc.Router) {
 		return wire.SessionSubscribeResult{Events: wire.Each(events, Event.wire), Mode: wire.ModeReplay, Sub: id}, nil
 	}), false)
 
+	r.Handle(wire.MethodInboxWatch, func(c *rpc.Call) (any, error) {
+		sub, notes, err := s.WatchInbox(c.Ctx)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		id := newID("isub")
+		subs.mu.Lock()
+		subs.inbox[id] = inboxSubEntry{sub: sub, mux: c.Mux}
+		subs.mu.Unlock()
+		mux := c.Mux
+		c.After(func() {
+			go func() {
+				<-mux.Done()
+				s.inbox.unsubscribe(sub)
+			}()
+			go func() {
+				defer func() {
+					subs.mu.Lock()
+					delete(subs.inbox, id)
+					subs.mu.Unlock()
+				}()
+				for e := range sub.C {
+					batch := []InboxEvent{e}
+				drain:
+					for len(batch) < 64 {
+						select {
+						case more, ok := <-sub.C:
+							if !ok {
+								break drain
+							}
+							batch = append(batch, more)
+						default:
+							break drain
+						}
+					}
+					if mux.Notify(wire.MethodInboxEvents, wire.InboxEventsParams{Events: wire.Each(batch, InboxEvent.wire), Sub: id}) != nil {
+						s.inbox.unsubscribe(sub)
+						return
+					}
+				}
+				if sub.Lost() {
+					_ = mux.Notify(wire.MethodSubscriptionClosed, wire.SubscriptionClosedParams{Reason: "resume_required", Sub: id})
+				}
+			}()
+		})
+		return wire.InboxWatchResult{Notes: wire.Each(notes, InboxNote.wire), Sub: id}, nil
+	}, false)
+
+	r.Handle(wire.MethodInboxMarkSession, rpc.Typed(func(c *rpc.Call, p *wire.InboxMarkSessionParams) (any, error) {
+		if err := s.MarkSessionUnread(c.Ctx, wire.Val(p.SessionID, ""), p.Unread, p.UpToSeq); err != nil {
+			return nil, WireError(err)
+		}
+		return wire.EmptyResult{}, nil
+	}), false)
+
+	r.Handle(wire.MethodInboxUpdateNote, rpc.Typed(func(c *rpc.Call, p *wire.InboxUpdateNoteParams) (any, error) {
+		if err := s.UpdateInboxNote(c.Ctx, wire.Val(p.ID, ""), p.Action); err != nil {
+			return nil, WireError(err)
+		}
+		return wire.EmptyResult{}, nil
+	}), false)
+
 	r.Handle(wire.MethodSubscriptionCancel, rpc.Typed(func(c *rpc.Call, p *wire.SubscriptionCancelParams) (any, error) {
 		// Only the connection that opened a subscription may end it: another client that came
 		// to know its id must not cut someone else's view short. The answer is the same either
 		// way, so it does not tell whether such an id exists.
 		subs.mu.Lock()
 		open, ok := subs.subs[p.Sub]
+		iopen, iok := subs.inbox[p.Sub]
 		subs.mu.Unlock()
 		if ok && open.mux == c.Mux {
 			open.sub.Close()
+		}
+		if iok && iopen.mux == c.Mux {
+			s.inbox.unsubscribe(iopen.sub)
 		}
 		return wire.EmptyResult{}, nil
 	}), false)

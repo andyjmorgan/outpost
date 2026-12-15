@@ -67,7 +67,7 @@ func (s *Service) Recover(ctx context.Context) error {
 // retention is what the store keeps. A subscriber is caught up by replay only while it has
 // missed at most replayMaxEvents of its session's events (more and it gets a snapshot), so
 // older ones are never read again; a retry comes within minutes, not days.
-var retention = Retention{Events: 7 * 24 * time.Hour, PerSession: replayMaxEvents + 1, Receipts: 3 * 24 * time.Hour, Outbox: 24 * time.Hour}
+var retention = Retention{Events: 7 * 24 * time.Hour, PerSession: replayMaxEvents + 1, Receipts: 3 * 24 * time.Hour, Outbox: 24 * time.Hour, Notes: InboxNoteTTL}
 
 const pruneEvery = time.Hour
 

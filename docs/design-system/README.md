@@ -111,6 +111,7 @@ One note per component is in [components/](components/). Each names its source f
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- With Inbox on in Labs, Inbox sits at the top of the sidebar (replacing the footer Notes bell), holds durable agent notes and unread idle worker sessions while approvals stay in Needs you, and marks unread idle worker sessions with an `info` spot on Activity and the sidebar: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-15).
 - In New session on web and iOS, the agent usage hint shows the tightest window's reset time (`· resets in …`) alongside its remaining percentage when available: [Dialog](components/Dialog.md#new-session) (2026-12-15).
 - A sent info note shows the bell and “Notified you” in `info`, with the message and rule still neutral. See [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-15).
 - On iOS, Activity cards from 768pt up have no ⋯ button: their actions are the long-press menu: [ListCard](components/ListCard.md#cards-on-activity) (2026-12-13).

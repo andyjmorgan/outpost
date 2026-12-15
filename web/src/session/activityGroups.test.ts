@@ -54,12 +54,12 @@ describe('group sections', () => {
 })
 
 describe('group roll-up', () => {
-  it('counts open pull requests and sessions waiting', () => {
+  it('counts open pull requests, sessions waiting, and unread idle workers', () => {
     const rows = [
-      row('a', 'idle', '2026-12-01T10:00:00Z', { pullRequests: [{ repo: 'o/r', number: 1, state: 'open', title: '' }, { repo: 'o/r', number: 2, state: 'merged', title: '' }] }),
+      row('a', 'idle', '2026-12-01T10:00:00Z', { unread: true, pullRequests: [{ repo: 'o/r', number: 1, state: 'open', title: '' }, { repo: 'o/r', number: 2, state: 'merged', title: '' }] }),
       row('b', 'waiting', '2026-12-01T11:00:00Z', { pendingRequest: { id: 'r', kind: 'approval' } }),
     ]
-    expect(groupRollup(rows)).toEqual({ openPRs: 1, waiting: 1 })
+    expect(groupRollup(rows)).toEqual({ openPRs: 1, waiting: 1, unread: 1 })
   })
 })
 
