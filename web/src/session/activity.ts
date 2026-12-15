@@ -5,6 +5,7 @@ import type { SessionMode } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 import { connect, FINAL, listRelayHosts, machineLabel, MOVED, reasonOf, supportsGemini, supportsGrok, whenBack, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
+import { watchInbox, type InboxNote } from '../outpost/inbox'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
 import type { OperatorNotice } from './operatorNotice'
@@ -19,14 +20,22 @@ export interface ActivityRow {
   folder: string
 }
 
+export interface InboxNoteRow {
+  hostId: string
+  machine: string
+  note: InboxNote
+}
+
 export interface Activity {
   loaded: boolean
   /** Active sessions first, each held where it landed when it became active; then the rest
    *  by when each last moved. */
   rows: ActivityRow[]
+  /** Durable agent notes across all online machines that support inbox.watch, newest first. */
+  notes: InboxNoteRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -95,15 +104,17 @@ const pins = new Map<string, number>()
 /** How long a machine whose path moved keeps its rows as they were, waiting for it to be back. */
 export const MOVE_GRACE = 5000
 
-let state: Activity = { loaded: false, rows: [], machines: null, hosts: [] }
+let state: Activity = { loaded: false, rows: [], notes: [], machines: null, hosts: [] }
 let known: Record<string, Activity['hosts'][number]> = {}
 let byHost: Record<string, ActivityRow[]> = {}
+let notesByHost: Record<string, InboxNoteRow[]> = {}
 const listeners = new Set<() => void>()
 let stop: (() => void) | undefined
 
-function publish(patch: Partial<Omit<Activity, 'rows'>> = {}) {
+function publish(patch: Partial<Omit<Activity, 'rows' | 'notes'>> = {}) {
   const rows = orderRows(Object.values(byHost).flat(), pins)
-  state = { ...state, ...patch, rows }
+  const notes = Object.values(notesByHost).flat().sort((a, b) => b.note.createdAt.localeCompare(a.note.createdAt) || a.note.id.localeCompare(b.note.id))
+  state = { ...state, ...patch, rows, notes }
   listeners.forEach((l) => l())
 }
 
@@ -131,6 +142,7 @@ function start(): () => void {
   const disconnected = (hostId: string, forget = false) => {
     const rows = forget ? [] : (byHost[hostId] ?? []).filter((row) => row.session.preparation).map((row) => ({ ...row, stale: true }))
     byHost = { ...byHost, [hostId]: rows }
+    notesByHost = { ...notesByHost, [hostId]: [] }
     publish()
   }
   // A moved path that did not come straight back: the rows stay as they were while hosts.ts
@@ -184,6 +196,7 @@ function start(): () => void {
         compactSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.compactAfter')),
         terminal: info.scopes?.includes('terminal') ?? false,
         remind: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('session.remind')),
+        inbox: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('inbox.watch')),
       } }
       const off = watchSessions(
         conn,
@@ -201,6 +214,14 @@ function start(): () => void {
           drop(hostId, self)
         },
       )
+      const offInbox = info.host.capabilities?.includes('inbox.watch')
+        ? watchInbox(conn, (notes) => {
+            if (!live || watches.get(hostId) !== self) return
+            const name = known[hostId]?.machine ?? machine
+            notesByHost = { ...notesByHost, [hostId]: notes.map((note) => ({ hostId, machine: name, note })) }
+            publish()
+          })
+        : () => {}
       const offNotice = conn.on('operator.notice', (p) => {
         if (!live || watches.get(hostId) !== self) return
         const notice = { ...p, hostId, machine: known[hostId]?.machine ?? machine }
@@ -217,6 +238,7 @@ function start(): () => void {
       })
       self.off = () => {
         off()
+        offInbox()
         offNotice()
         offClose()
       }
@@ -247,10 +269,12 @@ function start(): () => void {
         if (!was || !name || name === was.machine) continue
         known = { ...known, [h.hostId]: { ...was, machine: name } }
         if (byHost[h.hostId]) byHost = { ...byHost, [h.hostId]: byHost[h.hostId].map((row) => ({ ...row, machine: name })) }
+        if (notesByHost[h.hostId]) notesByHost = { ...notesByHost, [h.hostId]: notesByHost[h.hostId].map((row) => ({ ...row, machine: name })) }
       }
       await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h)))
       if (!live) return
       byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
+      notesByHost = Object.fromEntries(Object.entries(notesByHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
       known = Object.fromEntries(Object.entries(known).filter(([id]) => watches.has(id)))
       const seen = Object.values(known)
       publish({ hosts: sameHosts(seen, state.hosts) ? state.hosts : seen, loaded: true, machines: { total: hosts.length, online: online.length, unreachable: failed.size } })

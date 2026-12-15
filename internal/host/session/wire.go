@@ -17,6 +17,7 @@ func (s *Session) Wire() wire.Session {
 		ContextUsage: s.ContextUsage.wire(), External: s.External, CreatedAt: wire.Time(s.CreatedAt),
 		UpdatedAt: wire.Time(s.UpdatedAt), ArchivedAt: wire.TimePtr(s.ArchivedAt), ReloadedAt: wire.TimePtr(s.ReloadedAt), ForkedFrom: s.ForkedFrom.wire(),
 		Reminder: s.Reminder.wire(), OwnedWorktree: s.OwnedWorktree,
+		Unread: wire.Opt(s.Unread), UnreadSeq: wire.Opt(s.UnreadSeq), UnreadAt: wire.TimePtr(s.UnreadAt), LastMessagePreview: wire.Opt(s.LastMessagePreview),
 	}
 }
 

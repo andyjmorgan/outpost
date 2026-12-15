@@ -137,9 +137,15 @@ public enum HostMethods {
     public static let sessionWorktreeDraft = HostMethod<SessionIdParams, WorktreeDraft>("session.worktreeDraft", scope: "view")
     /// Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. session.start refuses a cwd (or a worktree's repository) that is not an existing directory, 422, or the agent's state directory, 403, with data.reason folderMissing, notAFolder, folderUnreadable or protected. Reachable by the Outpost MCP key.
     public static let command = HostMethod<Command, CommandResult>("command", scope: "steer")
-    /// Create a named agent's idle permanent session (home directory). mode is optional (default ask); full-access needs the terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns that session. Refuses id, revision, plan and model. Reachable by the Outpost MCP key.
+    /// Every durable agent note on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.
+    public static let inboxWatch = HostMethod<NoParams, InboxWatchResult>("inbox.watch", scope: "view")
+    /// Mark a worker session read (optionally guarded by upToSeq so newer output is never cleared) or manually mark it unread. Omit sessionId with unread false to mark every unread worker session read.
+    public static let inboxMarkSession = HostMethod<InboxMarkSessionParams, EmptyResult>("inbox.markSession", scope: "steer")
+    /// Mark a durable agent note read, unread, or dismissed (deleted). Omit id to apply read or dismiss to every stored note.
+    public static let inboxUpdateNote = HostMethod<InboxUpdateNoteParams, EmptyResult>("inbox.updateNote", scope: "steer")
+    /// Create a named agent's idle permanent session. Optional cwd selects a validated absolute folder (empty or omitted: host user's home) and requires Agent migration; model selects the harness model (empty or omitted: default). agents.profileSettings advertises folder/model support for steering callers. mode defaults to the most permissive mode offered to this caller; full-access needs terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns the existing session without changing its run settings. Refuses id, revision and plan. Reachable by the Outpost MCP key.
     public static let agentsCreate = HostMethod<AgentProfile, Session>("agents.create", scope: "steer")
-    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without the admin scope (the Outpost MCP key) may only change an existing named agent's standing prompt and name, at a revision it read: other fields it sends must match the stored profile (403), and those it leaves out keep their stored values.
+    /// Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without admin may change an existing named agent's prompt, name, cwd and model at the revision it read (agents.profileSettings capability); other fields it sends must match the stored profile (403). Omitted cwd/model keep their values; empty resets to the host user's home/harness default. Folder changes require Agent migration, a validated absolute path and an idle agent; the Outpost chat and timers remain, with a fresh CLI conversation.
     public static let agentsSaveProfile = HostMethod<AgentProfile, Session>("agents.saveProfile", scope: "steer")
     /// Save a standalone definition (id and prompt only). Refused for a named agent's id (409).
     public static let agentsSaveDefinition = HostMethod<AgentProfile, EmptyResult>("agents.saveDefinition", scope: "admin")
@@ -212,6 +218,8 @@ public enum HostNotifications {
     public static let sessionEvents = HostNotification<SessionEventsParams>("session.events")
     /// The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.
     public static let subscriptionClosed = HostNotification<SubscriptionClosedParams>("subscription.closed")
+    /// Changes to the durable agent notes for an inbox.watch subscription.
+    public static let inboxEvents = HostNotification<InboxEventsParams>("inbox.events")
 }
 
 public enum ClientNotifications {
@@ -301,6 +309,9 @@ extension HostMethods {
         "session.mcpReconnect": MethodCodec(HostMethods.sessionMcpReconnect),
         "session.worktreeDraft": MethodCodec(HostMethods.sessionWorktreeDraft),
         "command": MethodCodec(HostMethods.command),
+        "inbox.watch": MethodCodec(HostMethods.inboxWatch),
+        "inbox.markSession": MethodCodec(HostMethods.inboxMarkSession),
+        "inbox.updateNote": MethodCodec(HostMethods.inboxUpdateNote),
         "agents.create": MethodCodec(HostMethods.agentsCreate),
         "agents.saveProfile": MethodCodec(HostMethods.agentsSaveProfile),
         "agents.saveDefinition": MethodCodec(HostMethods.agentsSaveDefinition),
@@ -343,5 +354,6 @@ extension HostNotifications {
         "sessions.events": NotificationCodec(HostNotifications.sessionsEvents),
         "session.events": NotificationCodec(HostNotifications.sessionEvents),
         "subscription.closed": NotificationCodec(HostNotifications.subscriptionClosed),
+        "inbox.events": NotificationCodec(HostNotifications.inboxEvents),
     ]
 }

@@ -12,13 +12,14 @@ import { FlagMark } from './SessionRowMenu'
  * and where it runs (machine, first repository, latest pull request, with a count of the rest).
  * A design-system exception to "rows, not cards", for this view only.
  */
-export function SessionCard({ session: s, title, machine, stale, onOpen, flagged = false, marks, action }: {
+export function SessionCard({ session: s, title, machine, stale, unread = false, onOpen, flagged = false, marks, action }: {
   /** Taken so a card and a row take the same props; a card does not show it. */
   folder?: string
   session: Session
   title: string
   machine?: string
   stale?: boolean
+  unread?: boolean
   onOpen: () => void
   /** Flagged on this device: the flag sits on the right, beside the menu. */
   flagged?: boolean
@@ -27,7 +28,7 @@ export function SessionCard({ session: s, title, machine, stale, onOpen, flagged
   /** The ⋯ menu. */
   action?: ReactNode
 }) {
-  const st = sessionState(s, stale)
+  const st = sessionState(s, stale, unread)
   // As on a row: a ! on the mark for a hold-up or a failure, and a count of background tasks.
   const attention = st.tone === 'warning' || st.tone === 'danger' ? st.tone : undefined
   const tasks = s.archivedAt ? 0 : (s.backgroundTasks?.length ?? 0)
@@ -45,8 +46,9 @@ export function SessionCard({ session: s, title, machine, stale, onOpen, flagged
       <button type="button" onClick={onOpen} aria-label={title} className="absolute inset-0 cursor-pointer rounded-xl focus-visible:-outline-offset-2" />
       <div className="pointer-events-none flex min-w-0 items-center gap-1.5">
         {/* The agent's mark, as on a row: working dots under it, a ! or a task count on its corner. */}
-        <SessionIcon session={s} size="inline" dim={s.status === 'idle'} working={st.live} count={tasks} attention={attention} />
-        <span className="truncate text-sm font-medium leading-5" title={title}>{title}</span>
+        <SessionIcon session={s} size="inline" dim={s.status === 'idle' && !unread} working={st.live} count={tasks} attention={attention} />
+        {unread && <span aria-label="Unread" data-unread-spot className="size-1.5 shrink-0 rounded-full bg-info" />}
+        <span className={cn('truncate text-sm leading-5', unread ? 'font-semibold text-foreground' : 'font-medium')} title={title}>{title}</span>
         {marks}
         <span className="ml-auto" />
         {flagged && <FlagMark />}

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Mail, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -12,6 +12,8 @@ import { Input } from '../ui/components/input'
 import { HarnessIcon, SessionIcon, harnessName } from '../components/HarnessIcon'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { chatPath, command, forkPoints, refusal, SessionView, type Answer, type CommandArgs, type Item, type Session, type SessionStatus } from '../outpost/sessions'
+import { isUnreadWorker, markSessionRead, markSessionUnread } from '../outpost/inbox'
+import { useFeature } from '../features'
 import { setAgentFavorite } from '../agents/profiles'
 import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
@@ -109,9 +111,18 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
   return was && was.window > 0 ? { used: was.used, window: was.window } : undefined
 }
 
-function SessionPage() {
+export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embedded = false, onCompleted }: {
+  hostId?: string
+  sessionId?: string
+  /** Rendered inside the Inbox split-pane instead of as a full-screen route. */
+  embedded?: boolean
+  onCompleted?: () => void
+} = {}) {
   const mobileMenu = useContext(MobileMenuContext)
-  const { hostId, sessionId } = useParams() as { hostId: string; sessionId: string }
+  const params = useParams() as { hostId?: string; sessionId?: string }
+  const hostId = propHostId ?? params.hostId ?? ''
+  const sessionId = propSessionId ?? params.sessionId ?? ''
+  const inboxOn = useFeature('inbox')
   const location = useLocation()
   const [search, setSearch] = useSearchParams()
   const linkedRequest = search.get('request') || undefined
@@ -344,8 +355,24 @@ function SessionPage() {
     [snap.items, snap.requests, canSteer, pinnedRequest?.id, onAnswer],
   )
 
+  const canInbox = canSteer && !!machine?.capabilities?.includes('inbox.watch')
+  // Remember when the person chose "Keep unread" during this visit so auto-read does not undo it.
+  const [keptUnread, setKeptUnread] = useState(false)
+  const markingReadSeq = useRef<number | undefined>(undefined)
+  const sessionRef = useRef(session)
+  sessionRef.current = session
   const older = useCallback(() => view.older(), [view])
-  const { pane, away, restoring, toLatest, lastSeen } = useConversationReading(readingKey(accountSubject(), hostId, sessionId), snap, older)
+  const onSeenLatest = useCallback(() => {
+    const s = sessionRef.current
+    if (!inboxOn || !canInbox || keptUnread || !s || !isUnreadWorker(s)) return
+    const seq = s.unreadSeq ?? 0
+    if (markingReadSeq.current === seq) return
+    markingReadSeq.current = seq
+    void markSessionRead(hostId, sessionId, s.unreadSeq).catch(() => {
+      if (markingReadSeq.current === seq) markingReadSeq.current = undefined
+    })
+  }, [inboxOn, canInbox, keptUnread, hostId, sessionId])
+  const { pane, away, restoring, toLatest, lastSeen } = useConversationReading(readingKey(accountSubject(), hostId, sessionId), snap, older, onSeenLatest)
   const top = useRef<HTMLDivElement>(null)
   // Older items are read when the top of the list comes into view.
   useEffect(() => {
@@ -543,10 +570,12 @@ function SessionPage() {
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
-          {mobileMenu}
-          <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 hidden size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground md:grid">
-            <ChevronLeft className="size-4" />
-          </Link>
+          {!embedded && mobileMenu}
+          {!embedded && (
+            <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 hidden size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground md:grid">
+              <ChevronLeft className="size-4" />
+            </Link>
+          )}
           {session?.agent && <SessionIcon session={session} size="inline" working={session.status === 'starting' || session.status === 'running'} />}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
@@ -582,6 +611,49 @@ function SessionPage() {
             )}
           </div>
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? (signingIn ? 'Signing in' : 'Connecting') : 'Offline'}</StatusPill>}
+          {embedded && session && !preparing && !session.agent && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canInbox && !session.archivedAt && session.status === 'idle' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={isUnreadWorker(session) ? 'Keep unread' : 'Mark as unread'}
+                  onClick={() => {
+                    setKeptUnread(true)
+                    if (!isUnreadWorker(session)) {
+                      void markSessionUnread(hostId, sessionId).catch((e) => toast.error(refusal(e)))
+                    }
+                  }}
+                >
+                  <Mail />
+                  <span>{isUnreadWorker(session) ? 'Keep unread' : 'Mark unread'}</span>
+                </Button>
+              )}
+              {canSteer && !session.archivedAt && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  aria-label="Mark session complete"
+                  onClick={() => {
+                    run('session.archive', { archived: true })
+                    onCompleted?.()
+                  }}
+                >
+                  <CircleCheck />
+                  <span>Complete</span>
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="iconSm"
+                aria-label="Open full session"
+                title="Open full session"
+                onClick={() => navigate(chatPath(hostId, session, session.pendingRequest?.id))}
+              >
+                <Maximize2 />
+              </Button>
+            </div>
+          )}
           {session && !preparing && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -628,13 +700,30 @@ function SessionPage() {
                 {canSteer && !session.agent && (
                   <>
                     <DropdownMenuSeparator />
+                    {inboxOn && canInbox && !session.archivedAt && session.status === 'idle' && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setKeptUnread(true)
+                          void markSessionUnread(hostId, sessionId)
+                            .then(() => {
+                              if (!embedded) navigate('/inbox')
+                            })
+                            .catch((e) => toast.error(refusal(e)))
+                        }}
+                      >
+                        <Mail /> Mark as unread
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
                       <Pencil /> Rename
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() => {
                         run('session.archive', { archived: !session.archivedAt })
-                        if (!session.archivedAt) navigate('/activity')
+                        if (!session.archivedAt) {
+                          if (embedded) onCompleted?.()
+                          else navigate('/activity')
+                        }
                       }}
                     >
                       {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}

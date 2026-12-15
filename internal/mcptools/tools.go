@@ -113,10 +113,10 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		extend(srv)
 	}
 	tool(s, srv, place, &mcp.Tool{Name: "notify_operator", Title: "Notify the operator", Annotations: acts(false),
-		Description: "Send the user a one-way alert that opens this agent's conversation. Supply a short lock-screen-safe message, or omit message for the generic alert. " +
+		Description: "Send the user a durable Inbox notification (and alert) that links to this session. Supply a short lock-screen-safe message, or omit message for the generic alert. " +
+			"Optionally pass title and body (Markdown up to 32 KiB, including local image paths like ![alt](/path/to/file.png) and mermaid/svg diagrams) to post a stable review message directly into the user's Inbox; title and body stay encrypted on this machine and are never sent to the relay or Apple. " +
 			"kind says how much it should interrupt: steer (the default) when you are blocked and need the user to decide or act; info for a status report, such as a job result. " +
-			"A steer alert reaches the user wherever they are: in the Outpost app if they are using it, otherwise as a notification on their computer or phone. An info alert is shown in the app if they are using it, and otherwise sent to the phone. " +
-			"The relay and Apple receive the text. Leave out secrets, private data and command output. Returns when queued; fails when the user has no phone registered and is not using Outpost."}, s.notifyOperator)
+			"The relay and Apple receive only message (never title or body). Leave out secrets, private data and command output from message."}, s.notifyOperator)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),
@@ -216,6 +216,8 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 type notifyOperatorInput struct {
 	Message *string `json:"message,omitempty" jsonschema:"optional lock-screen message of 1 to 200 Unicode characters"`
 	Kind    string  `json:"kind,omitempty" jsonschema:"steer (the default): you need the user to decide or act. info: a status report that needs no answer"`
+	Title   *string `json:"title,omitempty" jsonschema:"optional short heading for the Inbox review note (stays E2EE on this machine, never sent to push)"`
+	Body    *string `json:"body,omitempty" jsonschema:"optional Markdown review body up to 32 KiB for the Inbox note (supports images and diagrams; stays E2EE on this machine, never sent to push)"`
 }
 
 // The kinds of operator alert. Steer interrupts; info does not.
@@ -225,11 +227,25 @@ const (
 )
 
 func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in notifyOperatorInput) (*mcp.CallToolResult, any, error) {
-	if s.NotifyOperator == nil {
+	if s.NotifyInbox == nil && s.NotifyOperator == nil {
 		return nil, nil, errUnsupported
 	}
 	if err := wire.ValidatePushMessage(in.Message); err != nil {
 		return nil, nil, err
+	}
+	if in.Title != nil {
+		t := strings.TrimSpace(*in.Title)
+		if t == "" || len([]rune(t)) > 200 {
+			return nil, nil, errors.New("title must be 1 to 200 characters")
+		}
+		in.Title = &t
+	}
+	if in.Body != nil {
+		b := strings.TrimSpace(*in.Body)
+		if b == "" || len(b) > 32<<10 {
+			return nil, nil, errors.New("body must be 1 byte to 32 KiB")
+		}
+		in.Body = &b
 	}
 	// Left out, it is steer: a caller that says nothing is never quietly made less urgent.
 	kind := in.Kind
@@ -239,7 +255,11 @@ func (s *Tools) notifyOperator(ctx context.Context, _ *mcp.CallToolRequest, in n
 	if kind != NoticeSteer && kind != NoticeInfo {
 		return nil, nil, errors.New("kind must be steer or info")
 	}
-	if err := s.NotifyOperator(ctx, in.Message, kind); err != nil {
+	if s.NotifyInbox != nil {
+		if err := s.NotifyInbox(ctx, in.Message, kind, in.Title, in.Body); err != nil {
+			return nil, nil, err
+		}
+	} else if err := s.NotifyOperator(ctx, in.Message, kind); err != nil {
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Notification queued."}}}, nil, nil

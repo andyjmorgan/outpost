@@ -37,7 +37,8 @@ func fullSession() *Session {
 		ContextUsage: &ContextUsage{Used: 1, Window: 2}, External: true, CreatedAt: at, UpdatedAt: local, ArchivedAt: &at, ReloadedAt: &at,
 		ForkedFrom: &ForkedFrom{SessionID: "ses_0", Title: "src", ItemID: "itm_0", TurnID: "trn_0", NativeID: "n0", NativeTurnID: "nt", Inexact: true},
 		Reminder:   &Reminder{At: local, FiredAt: &at},
-		MCPURL:     "hidden", Instructions: "hidden",
+		Unread:     true, UnreadSeq: 3, UnreadAt: &at, LastMessagePreview: "All tests pass.",
+		MCPURL: "hidden", Instructions: "hidden",
 	}
 }
 

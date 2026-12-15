@@ -761,6 +761,7 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 		l.srv.Handoff = a.Sessions2.Handoff
 	}
 	l.srv.NotifyOperator = notifyOwner(a, peers, relay)
+	l.srv.NotifyInbox = notifyOwnerInbox(a, peers, relay)
 	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)
 		if err != nil {
@@ -777,7 +778,14 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 // those, and it waits for a client in use to say it showed this. Nobody connected is no
 // failure; the relay then alerts the phone.
 func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, wire.HostNotifyOperatorParams) error {
+	deliver := notifyOwnerInbox(a, peers, relay)
 	return func(ctx context.Context, p wire.HostNotifyOperatorParams) error {
+		return deliver(ctx, p, nil, nil)
+	}
+}
+
+func notifyOwnerInbox(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, wire.HostNotifyOperatorParams, *string, *string) error {
+	return func(ctx context.Context, p wire.HostNotifyOperatorParams, title, body *string) error {
 		if p.Message == nil && p.Reason == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
 		}
@@ -792,10 +800,54 @@ func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(con
 		if p.Kind != nil {
 			kind = *p.Kind
 		}
+		id := wire.NewUUID()
+		now := time.Now().UTC()
+		persisted := false
+		if a.Sessions2 != nil {
+			noteBody := ""
+			switch {
+			case body != nil && *body != "":
+				noteBody = *body
+			case p.Message != nil && *p.Message != "":
+				noteBody = *p.Message
+			case p.Reason != nil && *p.Reason == wire.NoticeReasonReminder:
+				noteBody = "Reminder"
+			case kind == wire.NoticeKindSteer:
+				noteBody = "Needs your attention"
+			default:
+				noteBody = "Sent you a note"
+			}
+			_, err := a.Sessions2.RecordInboxNote(ctx, session.InboxNote{
+				ID:        id,
+				SessionID: wire.Val(p.SessionID, ""),
+				Kind:      string(kind),
+				Title:     wire.Val(title, ""),
+				Body:      noteBody,
+				RequestID: wire.Val(p.RequestID, ""),
+				Reason:    string(wire.Val(p.Reason, "")),
+				CreatedAt: now,
+			})
+			if err == nil {
+				persisted = true
+			} else {
+				log.Printf("inbox: persisting note: %v", err)
+			}
+		}
+		// Only the short lock-screen-safe message goes over operator.notice and to the relay;
+		// title and rich markdown body stay on this machine in inbox_notes.
 		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
-			ID: wire.NewUUID(), SessionID: p.SessionID, Kind: kind, Message: p.Message, Reason: p.Reason, RequestID: p.RequestID, At: wire.Time(time.Now()),
+			ID: id, SessionID: p.SessionID, Kind: kind, Message: p.Message, Reason: p.Reason, RequestID: p.RequestID, At: wire.Time(now),
 		})
-		return relay.NotifyOperator(ctx, p)
+		if err := relay.NotifyOperator(ctx, p); err != nil {
+			// When the note is already persisted in Inbox, no registered phone or open browser
+			// right now is not a delivery failure.
+			var we *wire.Error
+			if persisted && errors.As(err, &we) && we.Code == wire.CodeNotFound {
+				return nil
+			}
+			return err
+		}
+		return nil
 	}
 }
 

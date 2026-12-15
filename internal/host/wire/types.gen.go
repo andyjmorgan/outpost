@@ -1241,6 +1241,16 @@ type Session struct {
 	ForkedFrom    *SessionForkedFrom    `json:"forkedFrom,omitempty"`
 	Reminder      *SessionReminder      `json:"reminder,omitempty"`
 	OwnedWorktree *SessionOwnedWorktree `json:"ownedWorktree,omitempty"`
+	// True when an idle worker session has output the owner has not seen yet, or was manually
+	// marked unread. Absent for named agents and completed sessions.
+	Unread *bool `json:"unread,omitempty"`
+	// Monotonic counter bumped when unread output settles; passed to inbox.markSession as
+	// upToSeq.
+	UnreadSeq *int64 `json:"unreadSeq,omitempty"`
+	// When the unread output settled.
+	UnreadAt *string `json:"unreadAt,omitempty"`
+	// Short single-line preview of the latest assistant reply, for Inbox rows.
+	LastMessagePreview *string `json:"lastMessagePreview,omitempty"`
 }
 
 // Set on a named agent's permanent session.
@@ -1630,6 +1640,47 @@ type SessionTaskOutput struct {
 	// Earlier output is not kept, or was not seen: text is not all the command printed.
 	Truncated bool                 `json:"truncated"`
 	Status    BackgroundTaskStatus `json:"status"`
+}
+
+type InboxWatchResult struct {
+	Sub   string      `json:"sub"`
+	Notes []InboxNote `json:"notes"`
+}
+
+// A durable notification or review message posted by an agent via notify_operator, stored
+// on the host until dismissed or pruned.
+type InboxNote struct {
+	ID        string        `json:"id"`
+	SessionID *string       `json:"sessionId,omitempty"`
+	Kind      NoticeKind    `json:"kind"`
+	Title     *string       `json:"title,omitempty"`
+	Body      string        `json:"body"`
+	RequestID *string       `json:"requestId,omitempty"`
+	Reason    *NoticeReason `json:"reason,omitempty"`
+	CreatedAt string        `json:"createdAt"`
+	ReadAt    *string       `json:"readAt,omitempty"`
+}
+
+type InboxEventsParams struct {
+	Sub    string       `json:"sub"`
+	Events []InboxEvent `json:"events"`
+}
+
+type InboxEvent struct {
+	Type InboxEventType `json:"type"`
+	ID   string         `json:"id"`
+	Note *InboxNote     `json:"note,omitempty"`
+}
+
+type InboxMarkSessionParams struct {
+	SessionID *string `json:"sessionId,omitempty"`
+	Unread    bool    `json:"unread"`
+	UpToSeq   *int64  `json:"upToSeq,omitempty"`
+}
+
+type InboxUpdateNoteParams struct {
+	ID     *string         `json:"id,omitempty"`
+	Action InboxNoteAction `json:"action"`
 }
 
 type SessionPage struct {
@@ -2274,13 +2325,29 @@ const (
 	TurnStatusWaiting     TurnStatus = "waiting"
 )
 
+type InboxEventType string
+
+const (
+	InboxEventTypeNoteAdded   InboxEventType = "note.added"
+	InboxEventTypeNoteRemoved InboxEventType = "note.removed"
+	InboxEventTypeNoteUpdated InboxEventType = "note.updated"
+)
+
+type InboxNoteAction string
+
+const (
+	InboxNoteActionDismiss InboxNoteAction = "dismiss"
+	InboxNoteActionRead    InboxNoteAction = "read"
+	InboxNoteActionUnread  InboxNoteAction = "unread"
+)
+
 type Action string
 
 const (
 	ActionOpen  Action = "open"
+	ActionRead  Action = "read"
 	ActionClose Action = "close"
 	ActionPrime Action = "prime"
-	ActionRead  Action = "read"
 )
 
 // in: from the CLI; out: to it.

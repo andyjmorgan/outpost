@@ -60,6 +60,7 @@ type Service struct {
 	PublicMCP func() bool
 	store     *Store
 	hub       *Hub
+	inbox     *inboxHub
 	adapters  map[profiles.Ref]Adapter
 	Logf      func(format string, args ...any)
 	// AnnounceSignIn lets a sign-in's localhost callback be replayed from another device.
@@ -227,7 +228,7 @@ func (s *Service) adapter(harness, profile string) Adapter {
 
 // New returns a service over store. Call Recover before serving clients.
 func New(store *Store, adapters ...Adapter) *Service {
-	s := &Service{pullRefresh: make(chan struct{}, 1), tidyStop: make(chan struct{}), store: store, hub: newHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
+	s := &Service{pullRefresh: make(chan struct{}, 1), tidyStop: make(chan struct{}), store: store, hub: newHub(), inbox: newInboxHub(), adapters: map[profiles.Ref]Adapter{}, live: map[string]*live{}, Logf: func(string, ...any) {}}
 	for _, a := range adapters {
 		s.AddProfile("", a)
 	}
@@ -547,6 +548,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			sess.ArchivedAt = nil
 		} else {
 			sess.ArchivedAt = ptr(time.Now().UTC())
+			sess.Unread = false
+			sess.UnreadAt = nil
 			if pendingWakeTokens, err = s.store.wakeTokens(ctx, sess.ID); err == nil {
 				err = s.planComplete(ctx, l, sess, &w)
 			}
@@ -571,6 +574,16 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if err != nil {
 		return 0, err
 	}
+	var deletedNoteIDs []string
+	if cmd.Op == "session.delete" {
+		if notes, nerr := s.store.ListInboxNotes(ctx); nerr == nil {
+			for _, n := range notes {
+				if n.SessionID == sess.ID {
+					deletedNoteIDs = append(deletedNoteIDs, n.ID)
+				}
+			}
+		}
+	}
 	seq, err := s.commit(ctx, w)
 	if err != nil {
 		// The ordinals this command counted on were not written; they are read again next time.
@@ -580,6 +593,16 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			err = errors.Join(err, l.stopRuntime())
 		}
 		return 0, err
+	}
+	if cmd.Op == "session.archive" && sess.ArchivedAt != nil {
+		s.clearSessionNotes(ctx, sess.ID)
+	}
+	if cmd.Op == "session.delete" && len(deletedNoteIDs) > 0 {
+		events := make([]InboxEvent, 0, len(deletedNoteIDs))
+		for _, id := range deletedNoteIDs {
+			events = append(events, InboxEvent{Type: wire.InboxEventTypeNoteRemoved, ID: id})
+		}
+		s.inbox.publish(events...)
 	}
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
 		// Release the runtime and withdraw cloud timers only after the record commits. A
@@ -900,6 +923,8 @@ func (s *Service) pendingAfter(ctx context.Context, sessionID string, w *Write) 
 // turn behind it, or as a new turn.
 func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write, in TurnInput, delivery string) ([]func(), error) {
 	now := time.Now().UTC()
+	sess.Unread = false
+	sess.UnreadAt = nil
 	// Until something better comes along, a session is called by the first thing asked of it.
 	if sess.Title == nil {
 		if title := clipTitle(in.Text); title != "" {
@@ -1976,6 +2001,21 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			return err
 		} else if f != nil {
 			after = append(after, f)
+		}
+		// A worker session that settled into idle without another turn starting immediately has
+		// unseen output for the owner until they view it.
+		if f == nil && !exited && sess.Agent == nil && sess.ArchivedAt == nil && sess.Status == StatusIdle && (status == TurnCompleted || status == TurnInterrupted) {
+			settledAt := time.Now().UTC()
+			sess.Unread = true
+			sess.UnreadSeq++
+			sess.UnreadAt = &settledAt
+			preview := previewFromChanges(w.Changes, endedTurn)
+			if preview == "" {
+				preview = s.store.latestReplyPreview(ctx, sess.ID, endedTurn)
+			}
+			if preview != "" {
+				sess.LastMessagePreview = preview
+			}
 		}
 		if !exited {
 			ordinal, started := l.turnOrd, f != nil

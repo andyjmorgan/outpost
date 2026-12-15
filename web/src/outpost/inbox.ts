@@ -1,0 +1,114 @@
+// Durable agent notes and unread state for worker sessions (inbox.watch / inbox.markSession / inbox.updateNote).
+// All state lives on each host machine over the end-to-end encrypted channel; nothing is stored on the relay.
+
+import type * as wire from '@wire/hostWire'
+import { ChannelClosed, type HostConnection } from './connection'
+import { connect } from './hosts'
+import type { Session } from './sessions'
+
+export type InboxNote = wire.InboxNote
+export type InboxNoteAction = wire.InboxNoteAction
+
+/**
+ * Whether a session counts as an unread worker: non-named-agent, not completed/archived,
+ * currently idle, and holding unseen output (or manually marked unread).
+ */
+export function isUnreadWorker(s: Pick<Session, 'agent' | 'archivedAt' | 'status' | 'unread'>): boolean {
+  return !s.agent && !s.archivedAt && s.status === 'idle' && !!s.unread
+}
+
+/** Follows durable agent notes on one machine. Calls back with the sorted list on every change. */
+export function watchInbox(conn: HostConnection, onChange: (notes: InboxNote[]) => void, onFail?: (e: unknown) => void): () => void {
+  const byId = new Map<string, InboxNote>()
+  let sub = ''
+  let live = true
+  let retry: ReturnType<typeof setTimeout> | undefined
+  const publish = () => {
+    if (!live) return
+    const list = [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+    onChange(list)
+  }
+  const start = async () => {
+    try {
+      const res = await conn.call('inbox.watch')
+      if (!live) return void conn.call('subscription.cancel', { sub: res.sub }).catch(() => {})
+      sub = res.sub
+      byId.clear()
+      for (const n of res.notes ?? []) byId.set(n.id, n)
+      publish()
+    } catch (e) {
+      if (!live || conn.closedReason !== null) return
+      sub = ''
+      if (onFail) onFail(e)
+      else retry = setTimeout(() => void start(), 5000)
+    }
+  }
+  const offEvents = conn.on('inbox.events', (p) => {
+    if (p.sub !== sub) return
+    for (const e of p.events ?? []) {
+      if (e.type === 'note.removed') byId.delete(e.id)
+      else if (e.note) byId.set(e.note.id, e.note)
+    }
+    publish()
+  })
+  const offClosed = conn.on('subscription.closed', (p) => {
+    if (p.sub === sub) void start()
+  })
+  void start()
+  return () => {
+    live = false
+    clearTimeout(retry)
+    offEvents()
+    offClosed()
+    if (sub) conn.call('subscription.cancel', { sub }).catch(() => {})
+  }
+}
+
+async function callWithRetry<T>(hostId: string, fn: (conn: HostConnection) => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const conn = await connect(hostId)
+      return await fn(conn)
+    } catch (e) {
+      if (!(e instanceof ChannelClosed) || attempt >= 2) throw e
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
+    }
+  }
+}
+
+/** Marks one worker session read (optionally guarded by upToSeq so newer output stays unread). */
+export function markSessionRead(hostId: string, sessionId: string, upToSeq?: number): Promise<void> {
+  return callWithRetry(hostId, async (conn) => {
+    await conn.call('inbox.markSession', { sessionId, unread: false, ...(upToSeq !== undefined && { upToSeq }) })
+  })
+}
+
+/** Manually marks an idle worker session unread so it appears in Inbox and shows the unread spot. */
+export function markSessionUnread(hostId: string, sessionId: string): Promise<void> {
+  return callWithRetry(hostId, async (conn) => {
+    await conn.call('inbox.markSession', { sessionId, unread: true })
+  })
+}
+
+/** Marks every unread worker session read on the given hosts. */
+export async function markAllSessionsRead(hostIds: string[]): Promise<void> {
+  await Promise.allSettled(
+    hostIds.map((hostId) =>
+      callWithRetry(hostId, async (conn) => {
+        await conn.call('inbox.markSession', { unread: false })
+      }),
+    ),
+  )
+}
+
+/** Marks one durable note read, unread, or dismissed (deleted). Omit id to apply read/dismiss to all notes on hostId. */
+export function updateInboxNote(hostId: string, id: string | undefined, action: InboxNoteAction): Promise<void> {
+  return callWithRetry(hostId, async (conn) => {
+    await conn.call('inbox.updateNote', { ...(id ? { id } : {}), action })
+  })
+}
+
+/** Marks all durable notes read across the given hosts. */
+export async function markAllNotesRead(hostIds: string[]): Promise<void> {
+  await Promise.allSettled(hostIds.map((hostId) => updateInboxNote(hostId, undefined, 'read')))
+}

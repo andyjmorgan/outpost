@@ -1,4 +1,4 @@
-import { AlarmClock, BellOff, BellRing, CalendarClock, CircleCheck, Clock, Ellipsis, Flag, FlagOff, GitFork, Layers, Pin, PinOff, Plus, RotateCcw, Sunrise } from 'lucide-react'
+import { AlarmClock, BellOff, BellRing, CalendarClock, CircleCheck, Clock, Ellipsis, Flag, FlagOff, GitFork, Layers, Mail, MailOpen, Pin, PinOff, Plus, RotateCcw, Sunrise } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Button } from '../ui/components/button'
 import type { Session } from '../outpost/sessions'
@@ -19,11 +19,14 @@ export interface RowGroups {
   onNew: () => void
 }
 
-/** The ⋯ at the end of an Activity row: pin, flag, move to a group, remind, fork, and mark complete or reopen. */
-export function SessionRowMenu({ title, mark, complete, reminder, groups, onMark, onRemind, onCustomReminder, onFork, onArchive }: {
+/** The ⋯ at the end of an Activity row: read/unread, pin, flag, move to a group, remind, fork, and mark complete or reopen. */
+export function SessionRowMenu({ title, mark, complete, unread = false, onToggleUnread, reminder, groups, onMark, onRemind, onCustomReminder, onFork, onArchive }: {
   title: string
   mark: SessionMark
   complete: boolean
+  unread?: boolean
+  /** Left out when Inbox is off, the machine lacks inbox.watch, or the session is not an idle worker. */
+  onToggleUnread?: () => void
   reminder?: Session['reminder']
   /** Left out, groups are off. */
   groups?: RowGroups
@@ -53,6 +56,14 @@ export function SessionRowMenu({ title, mark, complete, reminder, groups, onMark
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
+        {onToggleUnread && (
+          <>
+            <DropdownMenuItem onSelect={onToggleUnread}>
+              {unread ? <><MailOpen /> Mark as read</> : <><Mail /> Mark as unread</>}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={() => onMark({ pinned: !mark.pinned })}>
           {mark.pinned ? <><PinOff /> Unpin</> : <><Pin /> Pin to top</>}
         </DropdownMenuItem>

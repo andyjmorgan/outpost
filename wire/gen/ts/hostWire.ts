@@ -1637,19 +1637,23 @@ export interface Session {
     /**
      * Other clients can drive it (Codex's shared daemon).
      */
-    external:       boolean;
-    forkedFrom?:    SessionForkedFrom;
-    git:            null | SessionGit;
-    harness:        Harness;
-    id:             string;
-    lastError:      null | SessionFailure;
-    mode:           SessionMode;
-    model:          null | string;
-    nativeId:       null | string;
-    ownedWorktree?: SessionOwnedWorktree;
-    pendingRequest: null | PendingRequest;
-    plan:           boolean;
-    preparation?:   SessionPreparation;
+    external:    boolean;
+    forkedFrom?: SessionForkedFrom;
+    git:         null | SessionGit;
+    harness:     Harness;
+    id:          string;
+    lastError:   null | SessionFailure;
+    /**
+     * Short single-line preview of the latest assistant reply, for Inbox rows.
+     */
+    lastMessagePreview?: string;
+    mode:                SessionMode;
+    model:               null | string;
+    nativeId:            null | string;
+    ownedWorktree?:      SessionOwnedWorktree;
+    pendingRequest:      null | PendingRequest;
+    plan:                boolean;
+    preparation?:        SessionPreparation;
     /**
      * Named local subscription profile, absent for the default sign-in.
      */
@@ -1678,8 +1682,22 @@ export interface Session {
     /**
      * prompt, harness or user.
      */
-    titleBy?:  string;
-    updatedAt: string;
+    titleBy?: string;
+    /**
+     * True when an idle worker session has output the owner has not seen yet, or was manually
+     * marked unread. Absent for named agents and completed sessions.
+     */
+    unread?: boolean;
+    /**
+     * When the unread output settled.
+     */
+    unreadAt?: string;
+    /**
+     * Monotonic counter bumped when unread output settles; passed to inbox.markSession as
+     * upToSeq.
+     */
+    unreadSeq?: number;
+    updatedAt:  string;
 }
 
 /**
@@ -2247,6 +2265,53 @@ export interface SessionTaskOutput {
      */
     truncated: boolean;
 }
+
+export interface InboxWatchResult {
+    notes: InboxNote[];
+    sub:   string;
+}
+
+/**
+ * A durable notification or review message posted by an agent via notify_operator, stored
+ * on the host until dismissed or pruned.
+ */
+export interface InboxNote {
+    body:       string;
+    createdAt:  string;
+    id:         string;
+    kind:       NoticeKind;
+    readAt?:    string;
+    reason?:    NoticeReason;
+    requestId?: string;
+    sessionId?: string;
+    title?:     string;
+}
+
+export interface InboxEventsParams {
+    events: InboxEvent[];
+    sub:    string;
+}
+
+export interface InboxEvent {
+    id:    string;
+    note?: InboxNote;
+    type:  InboxEventType;
+}
+
+export type InboxEventType = "note.added" | "note.updated" | "note.removed";
+
+export interface InboxMarkSessionParams {
+    sessionId?: string;
+    unread:     boolean;
+    upToSeq?:   number;
+}
+
+export interface InboxUpdateNoteParams {
+    action: InboxNoteAction;
+    id?:    string;
+}
+
+export type InboxNoteAction = "read" | "unread" | "dismiss";
 
 export interface SessionPage {
     hasMore: boolean;
@@ -2958,6 +3023,10 @@ export interface HostMethods {
     "sessions.events": { params: SessionEventsParams; result: void };
     "session.events": { params: SessionEventsParams; result: void };
     "subscription.closed": { params: SubscriptionClosedParams; result: void };
+    "inbox.watch": { params: undefined; result: InboxWatchResult };
+    "inbox.events": { params: InboxEventsParams; result: void };
+    "inbox.markSession": { params: InboxMarkSessionParams; result: EmptyResult };
+    "inbox.updateNote": { params: InboxUpdateNoteParams; result: EmptyResult };
     "agents.create": { params: AgentProfile; result: Session };
     "agents.saveProfile": { params: AgentProfile; result: Session };
     "agents.saveDefinition": { params: AgentProfile; result: EmptyResult };

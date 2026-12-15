@@ -44,6 +44,9 @@ CREATE INDEX IF NOT EXISTS outbox_session_kind ON outbox (session_id, kind, crea
 CREATE INDEX IF NOT EXISTS receipts_accepted ON receipts (accepted_at);
 CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS task_output (session_id TEXT NOT NULL, task_id TEXT NOT NULL, text TEXT NOT NULL, truncated INTEGER NOT NULL, updated INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, task_id));
+CREATE TABLE IF NOT EXISTS inbox_notes (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT);
+CREATE INDEX IF NOT EXISTS inbox_notes_created ON inbox_notes (created_at DESC);
+CREATE INDEX IF NOT EXISTS inbox_notes_session ON inbox_notes (session_id, created_at DESC);
 `
 
 // Open opens (and creates) the database at path.
@@ -324,7 +327,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 	case Removed:
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
-		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output"} {
+		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output", "inbox_notes"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}
@@ -580,6 +583,8 @@ type Retention struct {
 	// Outbox rows that are finished (done, failed, cancelled) are kept this long; a restart
 	// looks back at them to see whether a turn was stopped.
 	Outbox time.Duration
+	// Notes: durable agent notifications older than this are pruned automatically.
+	Notes time.Duration
 }
 
 // Prune drops what retention no longer covers. The newest event is always kept; Head would be
@@ -595,6 +600,12 @@ func (s *Store) Prune(ctx context.Context, r Retention, now time.Time) error {
 		{`DELETE FROM receipts WHERE accepted_at < ?`, []any{ts(now.Add(-r.Receipts))}},
 		{`DELETE FROM outbox WHERE status IN ('done','failed','cancelled') AND created_at < ?`, []any{ts(now.Add(-r.Outbox))}},
 		{`DELETE FROM outbox WHERE status = 'uncertain' AND created_at < ?`, []any{ts(now.Add(-r.Receipts))}},
+	}
+	if r.Notes > 0 {
+		steps = append(steps, struct {
+			query string
+			args  []any
+		}{`DELETE FROM inbox_notes WHERE created_at < ?`, []any{ts(now.Add(-r.Notes))}})
 	}
 	for _, st := range steps {
 		if _, err := s.db.ExecContext(ctx, st.query, st.args...); err != nil {
