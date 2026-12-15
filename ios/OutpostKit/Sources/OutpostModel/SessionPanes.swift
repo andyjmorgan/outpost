@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OutpostTransport
 
 public enum TokenCount {
@@ -164,14 +165,51 @@ public struct FileText: Equatable, Sendable {
     }
 }
 
+/// The folder picker and Files both keep listings until a refresh or a change on the machine.
+@MainActor @Observable
+public final class FolderListings {
+    public private(set) var children: [String: [FileEntry]] = [:]
+    public private(set) var errors: [String: Error] = [:]
+    private var requests: [String: UUID] = [:]
+
+    public init() {}
+
+    public func isLoading(_ path: String) -> Bool { requests[path] != nil }
+
+    public func forget(where gone: (String) -> Bool) {
+        children = children.filter { !gone($0.key) }
+        errors = errors.filter { !gone($0.key) }
+        requests = requests.filter { !gone($0.key) }
+    }
+
+    public func load(_ path: String, force: Bool = false, read: @escaping @MainActor () async throws -> [FileEntry]) async {
+        guard !path.isEmpty, force || (children[path] == nil && !isLoading(path)) else { return }
+        // A sheet may restart its view tasks. Finish the read unless a later refresh superseded it.
+        let request = UUID()
+        requests[path] = request
+        let result = await Task { try await read() }.result
+        guard requests[path] == request else { return }
+        requests[path] = nil
+        switch result {
+        case .success(let entries):
+            children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
+            errors[path] = nil
+        case .failure(let error):
+            errors[path] = error
+        }
+    }
+}
+
 /// Which file changes the Files browser offers on a machine: the `files` scope, and the machine
 /// answering the method (older agents have no files.rename).
 public struct FileActionsAllowed: Equatable, Sendable {
+    public var mkdir: Bool
     public var rename: Bool
     public var remove: Bool
 
     public init(scopes: Set<String>, capabilities: Set<String>) {
         let files = scopes.contains("files")
+        mkdir = files && capabilities.contains("files.mkdir")
         rename = files && capabilities.contains("files.rename")
         remove = files && capabilities.contains("files.remove")
     }
@@ -181,6 +219,15 @@ public struct FileActionsAllowed: Equatable, Sendable {
         var p = path
         while p.count > 1, p.hasSuffix("/") { p.removeLast() }
         return folders.contains { $0 == p || $0.hasPrefix(p + "/") }
+    }
+}
+
+extension HostConnection {
+    /// Create a single folder and use the path as the machine reports it.
+    public func createFolder(_ path: String) async throws -> String {
+        let result = try await call(HostMethods.filesMkdir, FilesMkdirParams(path: path, parents: false, allowOutsideHome: true))
+        guard result.created else { throw RpcError(code: 409, message: "A folder with this name already exists.") }
+        return result.path
     }
 }
 
@@ -370,8 +417,16 @@ public enum PathText {
     }
 
     public static func join(_ folder: String, _ relative: String) -> String {
+        if windowsRoot(folder) != nil {
+            let base = folder.replacingOccurrences(of: "/", with: "\\")
+            return base + (base.hasSuffix("\\") ? "" : "\\") + relative.replacingOccurrences(of: "/", with: "\\")
+        }
         let base = folder.count > 1 && folder.hasSuffix("/") ? String(folder.dropLast()) : folder
         return base == "/" ? "/" + relative : base + "/" + relative
+    }
+
+    public static func isFolderName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/") && !name.contains("\\")
     }
 
     public static func contains(_ folder: String, _ path: String) -> Bool {

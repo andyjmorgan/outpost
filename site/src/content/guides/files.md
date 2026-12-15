@@ -3,7 +3,7 @@ title: Move files to and from a host
 nav: Files
 group: Manage machines
 order: 9.5
-description: Upload, download, rename and delete files on a connected host.
+description: Create folders and upload, download, rename and delete files on a connected host.
 ---
 
 Use Files to bring an agent’s result back to your computer or send it material to work with. For example, download a generated report from your workstation, or upload a reference image into its project folder.
@@ -18,6 +18,12 @@ The files live on the selected [Outpost host](/docs/). Upload sends a file from 
 2. Browse to the folder you want to use. Check the path before changing anything.
 
 The actions need a supporting host and access to its files. Use host v0.1.491 or later and an updated client. If a control is missing, check the [host and app versions](/docs/updates/) and your device’s access.
+
+## Create a folder
+
+In **Files** or when choosing a working folder for a session or agent, select the parent folder. Check the path, then choose **New folder** (the folder with a plus sign). Enter one name and choose **Create**.
+
+Outpost creates the folder on the host and selects it. In a folder picker, select **Choose** or tap the checkmark to use it. Cancelling the picker leaves the folder on the host.
 
 ## Download or upload a file
 
@@ -41,6 +47,6 @@ Deletion is permanent. Deleting a folder removes its contents too; nothing goes 
 
 ## Check access before changing files
 
-Reading or downloading needs view access. Uploading, renaming and deleting need file access on the host. These actions do not grant permissions the host has not given.
+Reading or downloading needs view access. Creating folders, uploading, renaming and deleting need file access on the host. These actions do not grant permissions the host has not given.
 
 The hosted MCP service does not expose these file actions directly. Agents running on your machines have their own [local tool access rules](/docs/mcp/#use-the-local-tools-inside-outpost).

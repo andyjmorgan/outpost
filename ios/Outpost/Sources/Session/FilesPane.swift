@@ -10,7 +10,7 @@ struct FilesSheet: View {
     var inline = false
     var stamp = 0
     var title = "Files"
-    /// Rename and delete, where this machine and browser allow them.
+    /// File actions available on this machine.
     var ops = FileOps()
     @State private var file: String?
 
@@ -48,9 +48,12 @@ struct FileRef: Hashable {
     let path: String
 }
 
-/// Rename and delete in the Files browser. Each is nil where it is not offered
+typealias CreateFolder = (_ path: String) async throws -> String
+
+/// File actions in the Files browser. Each is nil where it is not offered
 /// (FileActionsAllowed). Deleting is permanent: the machine has no trash.
 struct FileOps {
+    var createFolder: CreateFolder?
     var rename: ((_ path: String, _ name: String) async throws -> Void)?
     var remove: ((_ path: String, _ isDir: Bool) async throws -> Void)?
     /// Folders sessions work in, to warn before removing or renaming one.
@@ -77,19 +80,23 @@ struct FilesBrowser: View {
     @State private var field = ""
     @State private var selected = ""
     @State private var hidden = true
-    @State private var children: [String: [FileEntry]] = [:]
-    @State private var errors: [String: String] = [:]
+    @State private var listings = FolderListings()
     @State private var open: Set<String> = []
-    @State private var listing: Set<String> = []
+    @State private var reveal: String?
     @Environment(\.op) private var c
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                rows(root, depth: 0)
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    rows(root, depth: 0)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .onChange(of: reveal) { _, path in
+                if let path { reader.scrollTo(path); reveal = nil }
+            }
         }
         .refreshable { await reload() }
         .safeAreaInset(edge: .top, spacing: 0) { toolbar }
@@ -103,8 +110,8 @@ struct FilesBrowser: View {
         .task(id: root) { await load(root) }
         .onChange(of: stamp) { _, _ in Task { await reload() } }
         .sheet(item: $renaming) { target in
-            FileRenameSheet(target: target,
-                            holdsSession: FileActionsAllowed.holdsSession(target.path, folders: ops.sessionFolders)) { name in
+            FileNameSheet(action: .rename(target),
+                          holdsSession: FileActionsAllowed.holdsSession(target.path, folders: ops.sessionFolders)) { name in
                 try await ops.rename?(target.path, name)
                 await changed(target.path, to: PathText.join(PathText.parent(target.path), name))
             }
@@ -122,7 +129,7 @@ struct FilesBrowser: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             tool(.cornerLeftUp, "Up one folder") { reroot(PathText.parent(root)) }
-                .disabled(root == "/" || root.isEmpty)
+                .disabled(root.isEmpty || root == PathText.parent(root))
             TextField("", text: $field, prompt: Text("Folder path").foregroundStyle(c.faintForeground))
                 .opFont(.mono).foregroundStyle(c.foreground)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -135,6 +142,17 @@ struct FilesBrowser: View {
                 .accessibilityAddTraits(.isToggle)
                 .accessibilityValue(hidden ? "on" : "off")
             tool(.refreshCw, "Refresh") { Task { await reload() } }
+            if let create = ops.createFolder {
+                NewFolderButton(parent: field.trimmingCharacters(in: .whitespaces), create: create) { path, dotName in
+                    if dotName { hidden = true }
+                    let parent = PathText.parent(path)
+                    reroot(parent, selecting: path)
+                    Task {
+                        await load(parent, force: true)
+                        if selected == path { reveal = path }
+                    }
+                }
+            }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(c.background)
@@ -155,7 +173,7 @@ struct FilesBrowser: View {
 
     private func go() {
         let path = field.trimmingCharacters(in: .whitespaces)
-        guard path.hasPrefix("/") else { field = selected; return }
+        guard PathText.isAbsolute(path) else { field = selected; return }
         selected = path
         if !PathText.contains(root, path) { reroot(path) }
     }
@@ -166,16 +184,16 @@ struct FilesBrowser: View {
 
     private func rows(_ path: String, depth: Int) -> AnyView {
         AnyView(Group {
-            if let error = errors[path] {
-                status(error, depth: depth, danger: true)
-            } else if let entries = children[path] {
+            if let error = listings.errors[path] {
+                status(SessionScreenModel.describe(error), depth: depth, danger: true)
+            } else if let entries = listings.children[path] {
                 let shown = visible(entries)
                 if shown.isEmpty { status("Empty", depth: depth) }
                 ForEach(shown, id: \.path) { entry in
-                    row(entry, depth: depth)
+                    row(entry, depth: depth).id(entry.path)
                     if entry.isDir, open.contains(entry.path) { rows(entry.path, depth: depth + 1) }
                 }
-            } else if listing.contains(path) {
+            } else if listings.isLoading(path) {
                 status("Listing…", depth: depth)
             }
         })
@@ -216,7 +234,7 @@ struct FilesBrowser: View {
     private func changed(_ path: String, to: String?) async {
         let gone = { (p: String) in p == path || PathText.contains(path, p) }
         open = Set(open.filter { !gone($0) })
-        children = children.filter { !gone($0.key) }
+        listings.forget(where: gone)
         if gone(selected) { selected = to ?? PathText.parent(path) }
         if gone(root) { reroot(to ?? PathText.parent(path)) }
         await load(PathText.parent(path), force: true)
@@ -229,7 +247,7 @@ struct FilesBrowser: View {
             open.remove(entry.path)
         } else {
             open.insert(entry.path)
-            if children[entry.path] == nil { Task { await load(entry.path) } }
+            Task { await load(entry.path) }
         }
     }
 
@@ -239,11 +257,11 @@ struct FilesBrowser: View {
             .frame(minHeight: 28, alignment: .leading)
     }
 
-    private func reroot(_ path: String) {
+    private func reroot(_ path: String, selecting child: String? = nil) {
         guard !path.isEmpty else { return }
         root = path
-        field = path
-        selected = path
+        field = child ?? path
+        selected = field
         open = []
     }
 
@@ -253,17 +271,7 @@ struct FilesBrowser: View {
     }
 
     private func load(_ path: String, force: Bool = false) async {
-        guard !path.isEmpty, force || children[path] == nil, !listing.contains(path) else { return }
-        listing.insert(path)
-        defer { listing.remove(path) }
-        do {
-            // A sheet restarts its view tasks while presenting; the duplicate guard would leave that cancel as the answer.
-            let entries = try await Task { try await list(path) }.value
-            children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
-            errors[path] = nil
-        } catch {
-            errors[path] = SessionScreenModel.describe(error)
-        }
+        await listings.load(path, force: force) { try await list(path) }
     }
 }
 
@@ -490,27 +498,71 @@ struct FileContent: View {
     }
 }
 
-/// Asks for a new name, in the same folder. An existing name is refused by the machine.
-struct FileRenameSheet: View {
-    let target: FileTarget
-    let holdsSession: Bool
+/// The picker and the Files pane create a child of the folder in the path field.
+struct NewFolderButton: View {
+    let parent: String
+    let create: CreateFolder
+    let onCreated: (_ path: String, _ dotName: Bool) -> Void
+    @State private var showing = false
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Button { showing = true } label: {
+            Image(systemName: "folder.badge.plus").font(.system(size: OPSize.icon))
+                .foregroundStyle(c.mutedForeground).opHitTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("New folder")
+        .disabled(!PathText.isAbsolute(parent))
+        .sheet(isPresented: $showing) {
+            FileNameSheet(action: .newFolder(parent)) { name in
+                let path = try await create(PathText.join(parent, name))
+                onCreated(path, name.hasPrefix("."))
+            }
+        }
+    }
+}
+
+/// Both actions take a single name. The host refuses collisions.
+struct FileNameSheet: View {
+    enum Action {
+        case newFolder(String)
+        case rename(FileTarget)
+    }
+
+    let action: Action
+    var holdsSession = false
     let perform: (String) async throws -> Void
     @State private var name = ""
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
 
     private var clean: String { name.trimmingCharacters(in: .whitespaces) }
+    private var target: FileTarget? {
+        if case .rename(let target) = action { return target }
+        return nil
+    }
+    private var valid: Bool { PathText.isFolderName(clean) && clean != target?.name }
+    private var prompt: String { target == nil ? "Folder name" : "New name" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Rename \(target.isDir ? "folder" : "file")").opFont(.bodyStrong).foregroundStyle(c.foreground)
-            TextField("", text: $name, prompt: Text("New name").foregroundStyle(c.faintForeground))
+            Text(target.map { $0.isDir ? "Rename folder" : "Rename file" } ?? "New folder")
+                .opFont(.bodyStrong).foregroundStyle(c.foreground)
+            if case .newFolder(let parent) = action {
+                Text(parent).opFont(.monoSmall).foregroundStyle(c.mutedForeground).lineLimit(1).truncationMode(.head)
+            }
+            TextField("", text: $name, prompt: Text(prompt).foregroundStyle(c.faintForeground))
                 .opFont(.mono).foregroundStyle(c.foreground)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.done).onSubmit(submit)
-                .accessibilityLabel("New name")
+                .accessibilityLabel(prompt)
+                .focused($focused)
+                .disabled(busy)
+                .onChange(of: name) { error = nil }
                 .padding(8)
                 .overlay(RoundedRectangle(cornerRadius: OPRadius.sm).strokeBorder(c.border))
             if holdsSession {
@@ -522,10 +574,10 @@ struct FileRenameSheet: View {
             }
             HStack(spacing: 8) {
                 Spacer()
-                Button("Cancel") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction)
-                Button(busy ? "Working…" : "Rename", action: submit)
+                Button("Cancel") { dismiss() }.opStyle(.outline, size: .small).keyboardShortcut(.cancelAction).disabled(busy)
+                Button(busy ? "Working…" : (target == nil ? "Create" : "Rename"), action: submit)
                     .opStyle(.accentOutline, size: .small)
-                    .disabled(busy || clean.isEmpty || clean.contains("/") || clean == target.name)
+                    .disabled(busy || !valid)
             }
             .padding(.top, 4)
             Spacer(minLength: 0)
@@ -534,11 +586,15 @@ struct FileRenameSheet: View {
         .background(c.background)
         .presentationDetents([.height(holdsSession || error != nil ? 260 : 200)])
         .presentationDragIndicator(.visible)
-        .onAppear { name = target.name }
+        .interactiveDismissDisabled(busy)
+        .onAppear {
+            name = target?.name ?? ""
+            if target == nil { focused = true }
+        }
     }
 
     private func submit() {
-        guard !busy, !clean.isEmpty, clean != target.name else { return }
+        guard !busy, valid else { return }
         busy = true
         error = nil
         Task {
@@ -547,6 +603,7 @@ struct FileRenameSheet: View {
                 dismiss()
             } catch {
                 self.error = SessionScreenModel.describe(error)
+                focused = true
             }
             busy = false
         }

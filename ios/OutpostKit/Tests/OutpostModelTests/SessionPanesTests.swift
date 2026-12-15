@@ -1,19 +1,54 @@
 import Foundation
 import Testing
 @testable import OutpostModel
-import OutpostWire
+import OutpostTransport
 
 struct SessionPanesTests {
     @Test func fileActionsNeedTheScopeAndTheMethod() {
-        let all: Set<String> = ["files.rename", "files.remove"]
+        let all: Set<String> = ["files.mkdir", "files.rename", "files.remove"]
         #expect(FileActionsAllowed(scopes: ["view", "files"], capabilities: all) == .init(scopes: ["files"], capabilities: all))
         let allowed = FileActionsAllowed(scopes: ["view", "files"], capabilities: all)
-        #expect(allowed.rename && allowed.remove)
+        #expect(allowed.mkdir && allowed.rename && allowed.remove)
         let viewOnly = FileActionsAllowed(scopes: ["view"], capabilities: all)
-        #expect(!viewOnly.rename && !viewOnly.remove)
+        #expect(!viewOnly.mkdir && !viewOnly.rename && !viewOnly.remove)
         // An agent from before files.rename.
         let older = FileActionsAllowed(scopes: ["view", "files"], capabilities: ["files.remove"])
-        #expect(!older.rename && older.remove)
+        #expect(!older.mkdir && !older.rename && older.remove)
+    }
+
+    @Test func createsOneFolderAndReportsDuplicates() async throws {
+        let machine = FolderMachine()
+        let path = try await machine.createFolder("/work/./New project")
+        #expect(path == "/work/New project")
+        await #expect(throws: RpcError(code: 409, message: "A folder with this name already exists.")) {
+            try await machine.createFolder("/work/./New project")
+        }
+    }
+
+    @Test func aFolderNameIsOneComponent() {
+        for name in ["", ".", "..", "a/b", "a\\b", "../work", "/work"] {
+            #expect(!PathText.isFolderName(name))
+        }
+        #expect(PathText.isFolderName("New project"))
+        #expect(PathText.isFolderName(".hidden"))
+    }
+
+    @Test @MainActor func aLateListingCannotHideANewFolder() async {
+        let listings = FolderListings()
+        let gate = AsyncStream<Void>.makeStream()
+        let first = Task {
+            await listings.load("/work") {
+                for await _ in gate.stream {}
+                return []
+            }
+        }
+        while !listings.isLoading("/work") { await Task.yield() }
+        let folder = FileEntry(name: "app", path: "/work/app", isDir: true, isSymlink: false, size: 0, mtime: "")
+        await listings.load("/work", force: true) { [folder] }
+        gate.continuation.finish()
+        await first.value
+        #expect(listings.children["/work"] == [folder])
+        #expect(!listings.isLoading("/work"))
     }
 
     @Test func aSessionFolderIsHeld() {
@@ -112,6 +147,9 @@ struct SessionPanesTests {
         #expect(PathText.parent("\\\\build\\projects") == "\\\\build\\projects")
         #expect(PathText.join("/", "x") == "/x")
         #expect(PathText.join("/r/", "x/y") == "/r/x/y")
+        #expect(PathText.join("C:\\", "app") == "C:\\app")
+        #expect(PathText.join("D:/src/app/", "docs") == "D:\\src\\app\\docs")
+        #expect(PathText.join("\\\\build\\projects", "app") == "\\\\build\\projects\\app")
         #expect(PathText.contains("/r", "/r/x") && PathText.contains("/", "/x") && !PathText.contains("/r", "/rx"))
     }
 
@@ -126,4 +164,22 @@ struct SessionPanesTests {
         #expect(ToolServerState.aside(servers) == "1 of 2 connected")
         #expect(ToolServerState.aside([]) == nil)
     }
+}
+
+private actor FolderMachine: HostConnection {
+    let hostId = "h"
+    private var exists = false
+
+    func call(_ method: String, _ params: JSONValue?, timeout: Duration) async throws -> JSONValue {
+        #expect(method == "files.mkdir")
+        #expect(params == ["path": "/work/./New project", "parents": false, "allowOutsideHome": true])
+        defer { exists = true }
+        return ["path": "/work/New project", "created": .bool(!exists)]
+    }
+
+    func notifications(_ method: String) async -> AsyncStream<JSONValue> { AsyncStream { $0.finish() } }
+    func notify(_ method: String, _ params: JSONValue?) async {}
+    func close() async {}
+    func waitForClose() async -> CloseReason { .known(.localClose) }
+    var closeReason: CloseReason? { nil }
 }

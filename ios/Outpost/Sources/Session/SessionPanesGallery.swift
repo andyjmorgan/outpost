@@ -7,7 +7,7 @@ struct SessionPanesGallery: View {
     @Environment(\.op) private var c
 
     enum Sheet: String, Identifiable {
-        case files, markdown, json, text, rename, delete, deleteFolder
+        case files, markdown, json, text, newFolder, rename, delete, deleteFolder
         var id: String { rawValue }
     }
 
@@ -82,6 +82,7 @@ struct SessionPanesGallery: View {
             label("files · sheets")
             HStack(spacing: 8) {
                 Button("Files") { sheet = .files }.opStyle(.outline, size: .small)
+                Button("New folder") { sheet = .newFolder }.opStyle(.outline, size: .small)
                 Button("Markdown") { sheet = .markdown }.opStyle(.outline, size: .small)
                 Button("JSON") { sheet = .json }.opStyle(.outline, size: .small)
                 Button("Binary") { sheet = .text }.opStyle(.outline, size: .small)
@@ -97,9 +98,12 @@ struct SessionPanesGallery: View {
             switch which {
             case .files:
                 FilesSheet(start: "/Users/me/src/outpost", home: "/Users/me", list: Self.list, read: Self.read, ops: Self.ops)
+            case .newFolder:
+                FileNameSheet(action: .newFolder("/Users/me/src/outpost")) { name in
+                    if name == "src" { throw RpcError(code: 409, message: "A folder with this name already exists.") }
+                }
             case .rename:
-                FileRenameSheet(target: FileTarget(path: "/Users/me/src/outpost/notes.md", name: "notes.md", isDir: false),
-                                holdsSession: false) { name in
+                FileNameSheet(action: .rename(FileTarget(path: "/Users/me/src/outpost/notes.md", name: "notes.md", isDir: false))) { name in
                     if name == "README.md" { throw RpcError(code: 409, message: "already exists: /Users/me/src/outpost/README.md") }
                 }
             case .delete:
@@ -223,7 +227,7 @@ struct SessionPanesGallery: View {
     static func diff(_ path: String) async -> String { patch }
 
     /// Rename and delete that succeed without a machine (the tree does not change).
-    static let ops = FileOps(rename: { _, _ in }, remove: { _, _ in }, sessionFolders: ["/Users/me/src/outpost"])
+    static let ops = FileOps(createFolder: { $0 }, rename: { _, _ in }, remove: { _, _ in }, sessionFolders: ["/Users/me/src/outpost"])
 
     static func read(_ path: String) async -> FileText {
         if path.hasSuffix(".png") { return FileText(note: "Not text (11,226 bytes).") }

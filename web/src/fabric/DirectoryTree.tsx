@@ -14,6 +14,7 @@ export interface DirectoryTreeProps {
   /** Reads a folder (`files.list`); called for the root and each folder as it opens. */
   onLoad: (path: string, force?: boolean) => void
   showHidden: boolean
+  inert?: boolean
   /** The highlighted path: a folder in the picker, a file in the browser. */
   selected?: string
   onSelectDir?: (path: string) => void
@@ -29,6 +30,10 @@ export interface DirectoryTreeProps {
 
 const INDENT = 14
 
+function reveal(row: HTMLButtonElement | null) {
+  row?.scrollIntoView({ block: 'nearest' })
+}
+
 /**
  * A lazy directory tree after the prototype's: the root open, folders first, a folder reads
  * its listing the first time it opens, hidden entries behind the toggle. Which folders are
@@ -39,6 +44,7 @@ export function DirectoryTree({
   dirs,
   onLoad,
   showHidden,
+  inert,
   selected,
   onSelectDir,
   onSelectFile,
@@ -120,6 +126,7 @@ export function DirectoryTree({
           <button
             type="button"
             role="treeitem"
+            ref={isSelected ? reveal : undefined}
             aria-expanded={entry.isDirectory ? isOpen : undefined}
             aria-selected={isSelected}
             data-path={full}
@@ -176,6 +183,7 @@ export function DirectoryTree({
   return (
     <div
       role="tree"
+      inert={inert}
       aria-label={`Files under ${root}`}
       data-testid="directory-tree"
       className={cn('min-w-0 font-mono', className)}

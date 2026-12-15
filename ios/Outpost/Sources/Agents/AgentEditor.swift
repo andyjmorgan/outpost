@@ -54,7 +54,7 @@ struct AgentEditorSheet: View {
             }
             .navigationDestination(isPresented: $browsing) {
                 FolderPicker(folder: model.draft.cwd ?? "", home: model.agentHome, recents: model.recentFolders,
-                             list: { try await model.listFolder($0, hidden: $1) }) { chosen in
+                             list: { try await model.listFolder($0, hidden: $1) }, createFolder: model.createFolder) { chosen in
                     model.draft.cwd = chosen
                     browsing = false
                 }

@@ -533,11 +533,27 @@ for (const engine of engines) {
       await page.getByRole('button', { name: 'Use this folder' }).click()
       await page.getByRole('button', { name: 'Folder', exact: true }).filter({ hasText: '/' + name }).waitFor()
     }
+    // Creating a folder in the picker must not submit the New session form behind it.
+    const gone = 'gone-' + engine
+    await page.getByRole('button', { name: 'Folder', exact: true }).click()
+    await page.getByLabel('Folder path').fill(home)
+    const newFolder = page.getByRole('button', { name: 'New folder', exact: true })
+    const folderName = page.getByLabel('Folder name', { exact: true })
+    await newFolder.click()
+    await folderName.fill('../outside')
+    ok('new folders take a single name', await page.getByRole('form', { name: 'New folder' }).getByRole('button', { name: 'Create' }).isDisabled())
+    await folderName.fill('work')
+    await folderName.press('Enter')
+    await page.getByRole('alert').filter({ hasText: 'A folder with this name already exists.' }).waitFor()
+    ok('an existing folder leaves the name open for correction', await folderName.inputValue() === 'work')
+    await folderName.fill(gone)
+    await folderName.press('Enter')
+    await page.getByRole('treeitem', { name: gone, selected: true }).waitFor()
+    ok('the picker selects the new folder on the host', existsSync(join(home, gone)) && await page.getByLabel('Folder path').inputValue() === join(home, gone))
+    await page.getByRole('button', { name: 'Use this folder' }).click()
+    await page.getByRole('button', { name: 'Folder', exact: true }).filter({ hasText: '/' + gone }).waitFor()
     // A folder that is gone by the time Create is pressed is refused by the machine, and the
     // dialog keeps what was typed.
-    const gone = 'gone-' + engine
-    mkdirSync(join(home, gone))
-    await pick(gone)
     rmdirSync(join(home, gone))
     await page.getByLabel('First prompt').fill('keep me')
     await page.getByRole('button', { name: 'Create' }).click()
@@ -2235,6 +2251,12 @@ for (const engine of engines) {
     await confirmDelete.getByRole('button', { name: 'Delete' }).click()
     await page.getByRole('treeitem', { name: 'sub', exact: true }).waitFor({ state: 'detached' })
     ok('a folder and what it holds are deleted after a confirmation', !existsSync(join(filesBox, 'sub')))
+    await newFolder.click()
+    await folderName.fill('New project')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await page.getByRole('treeitem', { name: 'New project', selected: true }).waitFor()
+    ok('Files creates and selects a folder', existsSync(join(filesBox, 'New project')))
+    rmdirSync(join(filesBox, 'New project'))
     await page.getByRole('button', { name: 'Close' }).first().click()
 
     // All subscriptions remain in the modal, independent of the sidebar's width.
@@ -2672,6 +2694,11 @@ for (const engine of engines) {
     await browseFolders.click()
     await page.getByLabel('Folder path').fill(home)
     await page.getByRole('treeitem', { name: 'work', exact: true }).click()
+    await newFolder.click()
+    await folderName.fill('cancelled')
+    await folderName.press('Escape')
+    ok('cancelling New folder keeps the chosen agent folder', !existsSync(join(home, 'work', 'cancelled')) &&
+      await page.getByLabel('Folder path').inputValue() === join(home, 'work'))
     await page.getByRole('button', { name: 'Use this folder' }).click()
     ok('choosing a folder sets the agent working folder', await workingFolder.inputValue() === join(home, 'work'))
     await agentDialog.getByLabel('Permissions').selectOption('ask')

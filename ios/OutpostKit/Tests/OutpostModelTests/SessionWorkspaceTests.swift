@@ -26,6 +26,13 @@ struct SessionWorkspaceTests {
         #expect(store.workspace(for: "h") == nil)
     }
 
+    @Test func aWindowsFolderCanBeUsedAgain() {
+        let store = SessionWorkspaces(account: "u", defaults: defaults)
+        store.remember(SessionWorkspace(origin: .folder, folder: "C:\\src\\New project"), for: "h")
+        #expect(store.workspace(for: "h")?.folder == "C:\\src\\New project")
+        #expect(!SessionWorkspace(origin: .folder, folder: "C:project").valid)
+    }
+
     @Test func aGoneGroupFallsBackToNone() {
         let workspace = SessionWorkspace(origin: .folder, folder: "/a", groupId: "grp_gone")
         #expect(workspace.group(in: ["grp_a"]) == nil)

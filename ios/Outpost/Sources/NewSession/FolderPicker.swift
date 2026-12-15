@@ -9,25 +9,30 @@ struct FolderPicker: View {
     let recents: [String]
     var connected = true
     let list: @MainActor (String, Bool) async throws -> [FileEntry]
+    var createFolder: CreateFolder?
     let onChoose: (String) -> Void
     @Environment(\.op) private var c
     @State private var root = ""
     @State private var field = ""
     @State private var selected = ""
     @State private var hidden = true
-    @State private var children: [String: [FileEntry]] = [:]
-    @State private var errors: [String: String] = [:]
+    @State private var listings = FolderListings()
     @State private var open: Set<String> = []
-    @State private var listing: Set<String> = []
+    @State private var reveal: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if !recents.isEmpty { recentChips.padding(.bottom, 8) }
-                rowsFor(root, depth: 0)
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !recents.isEmpty { recentChips.padding(.bottom, 8) }
+                    rowsFor(root, depth: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .onChange(of: reveal) { _, path in
+                if let path { reader.scrollTo(path); reveal = nil }
+            }
         }
         .refreshable { await reload() }
         .safeAreaInset(edge: .top, spacing: 0) { pathBar }
@@ -71,8 +76,19 @@ struct FolderPicker: View {
                 .accessibilityLabel("Folder path")
             Button { if let home { reroot(home) } } label: { Image(systemName: "house") }
                 .accessibilityLabel("Home folder")
-            Button { hidden.toggle(); children = [:]; errors = [:] } label: { Image(systemName: hidden ? "eye" : "eye.slash") }
+            Button { hidden.toggle(); listings = FolderListings() } label: { Image(systemName: hidden ? "eye" : "eye.slash") }
                 .accessibilityLabel(hidden ? "Hide hidden entries" : "Show hidden entries")
+            if let create = createFolder {
+                NewFolderButton(parent: chosen, create: create) { path, dotName in
+                    if dotName && !hidden { hidden = true; listings = FolderListings() }
+                    let parent = PathText.parent(path)
+                    reroot(parent, selecting: path)
+                    Task {
+                        await load(parent, force: true)
+                        if selected == path { reveal = path }
+                    }
+                }
+            }
         }
         .font(.system(size: 13))
         .foregroundStyle(c.mutedForeground)
@@ -102,17 +118,17 @@ struct FolderPicker: View {
 
     private func rowsFor(_ path: String, depth: Int) -> AnyView {
         AnyView(VStack(alignment: .leading, spacing: 0) {
-            if let error = errors[path] {
-                status(error, depth: depth, danger: true)
-            } else if let entries = children[path] {
+            if let error = listings.errors[path] {
+                status(SessionScreenModel.describe(error), depth: depth, danger: true)
+            } else if let entries = listings.children[path] {
                 if entries.isEmpty {
                     status(hidden ? "Empty" : "Nothing here (hidden entries are off)", depth: depth)
                 }
                 ForEach(entries, id: \.path) { entry in
-                    row(entry, depth: depth)
+                    row(entry, depth: depth).id(entry.path)
                     if entry.isDir, open.contains(entry.path) { rowsFor(entry.path, depth: depth + 1) }
                 }
-            } else if listing.contains(path) {
+            } else if listings.isLoading(path) {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
                     Text("Listing…").opFont(.footnote).foregroundStyle(c.mutedForeground)
@@ -131,7 +147,7 @@ struct FolderPicker: View {
             field = entry.path
             if isOpen { open.remove(entry.path) } else {
                 open.insert(entry.path)
-                if children[entry.path] == nil { Task { await load(entry.path) } }
+                Task { await load(entry.path) }
             }
         } label: {
             HStack(spacing: 6) {
@@ -180,31 +196,21 @@ struct FolderPicker: View {
         return typed.isEmpty ? selected : typed
     }
 
-    private func reroot(_ path: String) {
+    private func reroot(_ path: String, selecting child: String? = nil) {
         guard !path.isEmpty else { return }
         root = path
-        field = path
-        selected = path
+        field = child ?? path
+        selected = field
         open = []
     }
 
     private func reload() async {
-        children = [:]
-        errors = [:]
+        listings = FolderListings()
         await load(root)
         for path in open { await load(path) }
     }
 
-    private func load(_ path: String) async {
-        guard !path.isEmpty, children[path] == nil else { return }
-        listing.insert(path)
-        defer { listing.remove(path) }
-        do {
-            let entries = try await list(path, hidden)
-            children[path] = entries.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
-            errors[path] = nil
-        } catch {
-            errors[path] = SessionScreenModel.describe(error)
-        }
+    private func load(_ path: String, force: Bool = false) async {
+        await listings.load(path, force: force) { try await list(path, hidden) }
     }
 }

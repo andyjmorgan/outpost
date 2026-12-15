@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { SheetOverlay } from "../ui/components/dialog";
 import { CornerLeftUp, Eye, EyeOff, Home, RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/components/button";
 import { Input, inputClassName } from "../ui/components/input";
 import { DirectoryTree } from "../fabric/DirectoryTree";
-import { isAbsolutePath, isWithinPath, normalizePath, parentPath, type DirEntry, type DirNode } from "../fabric/host";
+import { baseName, isAbsolutePath, isWithinPath, normalizePath, parentPath, type DirEntry, type DirNode } from "../fabric/host";
 import type { HostConnection } from "../outpost/connection";
 import { cn, tilde } from "../lib";
 import { FileView } from "../session/FileView";
-import { useFileActions, type FileActions } from "./FileActions";
+import { useFileActions, useNewFolder, type FileActions } from "./FileActions";
 
 // Choosing a folder on a machine, or, with nothing to choose, browsing its files. It takes the
 // whole screen on a phone and slides in from the right on a desktop, because a folder tree needs
@@ -18,20 +18,24 @@ import { useFileActions, type FileActions } from "./FileActions";
 /** The machine's folders as the tree reads them: one listing per folder, cached, again on force. */
 function useHostFs(conn: HostConnection | undefined) {
   const [dirs, setDirs] = useState<Record<string, DirNode>>({});
-  const asked = useRef(new Set<string>());
+  const asked = useRef(new Map<string, symbol>());
   const owner = useRef(conn);
   if (owner.current !== conn) {
     // Another machine: its tree never shows the last one's folders.
     owner.current = conn;
-    asked.current = new Set();
+    asked.current = new Map();
     if (Object.keys(dirs).length) setDirs({});
   }
   const load = useCallback(
     (path: string, force?: boolean) => {
       if (!conn || (!force && asked.current.has(path))) return;
-      asked.current.add(path);
-      const put = (update: (prev: DirNode | undefined) => DirNode) =>
+      // A listing from before a change must not overwrite the refresh after it.
+      const request = Symbol();
+      asked.current.set(path, request);
+      const put = (update: (prev: DirNode | undefined) => DirNode) => {
+        if (asked.current.get(path) !== request) return;
         setDirs((all) => ({ ...all, [path]: update(all[path]) }));
+      };
       put((prev) => ({ ...prev, loading: true }));
       conn
         .call("files.list", {
@@ -50,12 +54,13 @@ function useHostFs(conn: HostConnection | undefined) {
               })),
             })),
           (error: Error) => {
-            asked.current.delete(path);
+            if (asked.current.get(path) !== request) return;
             put((prev) => ({
               loading: false,
               entries: prev?.entries,
               error: error.message,
             }));
+            asked.current.delete(path);
           },
         );
     },
@@ -90,7 +95,7 @@ export function FolderPanel({
   inline?: boolean;
   /** In the side pane: whether its tab is in view. The open file is read again each time it is. */
   shown?: boolean;
-  /** Rename, delete, upload and download, where offered (fileActions). Only when browsing. */
+  /** Pickers offer only New folder. The Files browser also offers the other file actions. */
   actions?: FileActions;
   /** Folders sessions on this machine work in: removing or renaming one warns first. */
   sessionFolders?: readonly string[];
@@ -150,9 +155,26 @@ export function FolderPanel({
   const [showHidden, setShowHidden] = useState(true);
   const chosen = normalizePath(path.trim());
   const parent = parentPath(base);
+  const newFolder = useNewFolder({
+    conn, home, folder: chosen, enabled: !!actions?.mkdir && !file,
+    onCreated: (created) => {
+      // Show the new row even when its parent was collapsed or typed into the path field.
+      const dir = parentPath(created);
+      setBase(dir);
+      setPath(created);
+      if (baseName(created).startsWith(".")) setShowHidden(true);
+      load(dir, true);
+    },
+  });
+  const pathInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    // Keep the selected folder's name visible at the end of long paths.
+    const input = pathInput.current;
+    if (input && input !== document.activeElement) input.scrollLeft = input.scrollWidth;
+  }, [path, newFolder.open]);
   const ops = useFileActions({
     conn,
-    actions: browsing ? actions : undefined,
+    actions: browsing && !newFolder.open ? actions : undefined,
     folder: chosen || base,
     sessionFolders,
     reload: (dir) => load(dir, true),
@@ -169,7 +191,7 @@ export function FolderPanel({
   };
   const body = (
     <>
-          <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4">
+          <div className="space-y-2 border-b border-border bg-elevated/60 px-2 py-1.5 sm:px-4" hidden={newFolder.open}>
             <div className="flex items-center gap-1">
               <Button
                 variant="ghost"
@@ -184,6 +206,7 @@ export function FolderPanel({
                 <CornerLeftUp />
               </Button>
               <Input
+                ref={pathInput}
                 aria-label="Folder path"
                 className="min-w-0 flex-1 font-mono text-xs"
                 spellCheck={false}
@@ -225,6 +248,7 @@ export function FolderPanel({
               >
                 <RefreshCw />
               </Button>
+              {newFolder.button}
               {ops.uploadButton}
             </div>
             {recent.length > 0 && (
@@ -245,6 +269,7 @@ export function FolderPanel({
               </select>
             )}
           </div>
+          {newFolder.form}
           {ops.statusLine}
           {file && (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -272,6 +297,7 @@ export function FolderPanel({
             </div>
           )}
           <DirectoryTree
+            inert={newFolder.open}
             root={base}
             dirs={dirs}
             onLoad={load}
@@ -295,12 +321,17 @@ export function FolderPanel({
       </div>
     );
   return (
-    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && !newFolder.busy && onClose()}>
       <DialogPrimitive.Portal>
         <SheetOverlay />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => {
+            if (!newFolder.open) return;
+            e.preventDefault();
+            newFolder.cancel();
+          }}
           {...ops.dropTarget}
           className="fixed inset-0 z-[60] flex flex-col bg-card shadow-2xl outline-none sm:left-auto sm:w-full sm:max-w-xl sm:border-l sm:border-border data-[state=open]:animate-[panel-in_200ms_ease-out]"
         >
@@ -312,13 +343,14 @@ export function FolderPanel({
               variant="ghost"
               size="iconSm"
               aria-label="Close"
+              disabled={newFolder.busy}
               onClick={onClose}
             >
               <X />
             </Button>
           </div>
           {body}
-          <div className="flex items-center justify-end gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+          {!newFolder.open && <div className="flex items-center justify-end gap-3 border-t border-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
             {browsing ? (
               <Button variant="outline" onClick={onClose}>
                 Close
@@ -337,7 +369,7 @@ export function FolderPanel({
                 </Button>
               </>
             )}
-          </div>
+          </div>}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

@@ -574,11 +574,12 @@ private struct SessionContent: View {
         }
     }
 
-    /// Rename and delete in the Files pane, where the switch, the scope and the machine allow them.
+    /// File actions available to this device on the session's machine.
     private func fileOps(_ panes: SessionPanes, cwd: String) -> FileOps {
         guard case .ready(let scopes) = model.connection else { return FileOps() }
         let allowed = FileActionsAllowed(scopes: scopes, capabilities: model.capabilities)
-        return FileOps(rename: allowed.rename ? { try await panes.rename($0, to: $1) } : nil,
+        return FileOps(createFolder: allowed.mkdir ? { try await panes.createFolder($0) } : nil,
+                       rename: allowed.rename ? { try await panes.rename($0, to: $1) } : nil,
                        remove: allowed.remove ? { try await panes.remove($0, recursive: $1) } : nil,
                        sessionFolders: [cwd])
     }

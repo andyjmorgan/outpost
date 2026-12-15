@@ -7,6 +7,7 @@ import type { HostConnection } from '../outpost/connection'
 import { connect } from '../outpost/hosts'
 import { refusal } from '../outpost/sessions'
 import { FolderPanel } from '../pages/FolderPanel'
+import { fileActions, type FileActions } from '../pages/FileActions'
 import { Button } from '../ui/components/button'
 
 export function AgentFolder({ hostId, machine, home, value, onChange, changing }: {
@@ -14,6 +15,7 @@ export function AgentFolder({ hostId, machine, home, value, onChange, changing }
 }) {
   const [browsing, setBrowsing] = useState(false)
   const [conn, setConn] = useState<HostConnection>()
+  const [actions, setActions] = useState<FileActions>()
   const [recent, setRecent] = useState<string[]>([])
   const [error, setError] = useState('')
 
@@ -31,6 +33,9 @@ export function AgentFolder({ hostId, machine, home, value, onChange, changing }
       if (!live) return
       offClose = c.onClose(() => fail(new Error('Connection lost. Reopen the folder browser to try again.')))
       setConn(c)
+      c.call('host.info').then(info => {
+        if (live) setActions(fileActions(info.scopes, info.host?.capabilities))
+      }, () => {}) // Keep browsing available without write access.
       c.call('sessions.folders', { limit: 5 }).then(({ folders }) => {
         if (live) setRecent(folders.map(f => f.path))
       }, () => {}) // The tree works without recent folders.
@@ -42,6 +47,7 @@ export function AgentFolder({ hostId, machine, home, value, onChange, changing }
     setError('')
     setRecent([])
     setConn(undefined)
+    setActions(undefined)
     setBrowsing(true)
   }
 
@@ -60,7 +66,7 @@ export function AgentFolder({ hostId, machine, home, value, onChange, changing }
         title={`Browse folders on ${machine}`} disabled={browsing} onClick={open}>
         {browsing && !conn ? <Loader2 className="animate-spin" /> : <FolderOpen />}
       </Button>
-      {browsing && conn && <FolderPanel conn={conn} home={home} initial={isAbsolutePath(value) ? value : home}
+      {browsing && conn && <FolderPanel conn={conn} actions={actions} home={home} initial={isAbsolutePath(value) ? value : home}
         title={`Choose a folder on ${machine}`} recent={recent} onClose={() => setBrowsing(false)}
         onChoose={path => { onChange(path); setBrowsing(false) }} />}
     </Row>
