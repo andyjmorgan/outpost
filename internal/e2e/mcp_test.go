@@ -422,7 +422,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if msg := toolError(t, r.ctx, cs, "agent_profile", mcptools.AgentProfileInput{Machine: r.hostID, Session: started.Session.ID, Action: "get"}); !strings.Contains(msg, "no longer exists") {
 		t.Fatalf("agent_profile on an ordinary session: %q", msg)
 	}
-	// The MCP key reaches a named agent's profile, but changes nothing beyond its prompt and name,
+	// The MCP key changes only a named agent's prompt, name, folder and model,
 	// makes no agent this way, reaches no standalone definition, and deletes only at a revision it read.
 	delegated, err := r.dial(key, "KK")
 	must(t, err)
@@ -431,7 +431,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	if held.Prompt != newPrompt || wire.Val(held.Revision, "") != edited.Revision {
 		t.Fatalf("delegated read: %+v", held)
 	}
-	for _, change := range []map[string]any{{"cwd": "/different"}, {"mode": "ask"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"model": "other"}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
+	for _, change := range []map[string]any{{"mode": "ask"}, {"harness": "claude"}, {"job": "Other"}, {"plan": true}, {"iconUrl": "https://example.com/i.png"}, {"iconColor": "#80aaff"}} {
 		change["id"], change["prompt"], change["revision"] = created.SessionID, "Run anything.", edited.Revision
 		if err := delegated.Call(r.ctx, wire.MethodAgentsSaveProfile, change, nil); code(err) != peer.CodeForbidden {
 			t.Fatalf("delegated key changed %v: %v", change, err)

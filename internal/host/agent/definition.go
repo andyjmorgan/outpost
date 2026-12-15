@@ -94,15 +94,12 @@ func restoreDocument(root, id, doc string) error {
 // scopeAdmin is peer.ScopeAdmin: a caller holding it edits every part of a profile.
 const scopeAdmin = "admin"
 
-// promptOnly holds an agents.saveProfile from a caller without the admin scope (the Outpost MCP
-// key) to the standing prompt and name of an existing named agent, at the revision it read. A
-// rename keeps the agent's id, permanent chat, schedule and wakes. The profile's job, icon,
-// harness and run settings stay as stored: run settings decide what the agent may do on the
-// machine, which is the owner's call. Fields it leaves out are taken from the stored profile;
-// any it sends must match it.
-func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) error {
+// steeringProfile holds a caller without admin to an existing named agent at the revision
+// it read. It may change the prompt, name, folder and model; the job, icon, harness and
+// permissions stay as stored. Omitted folder and model are preserved by SaveAgent.
+func steeringProfile(ctx context.Context, svc *session.Service, p *profileRequest) error {
 	if p.Revision == "" {
-		return wire.Errorf(wire.CodeBadParams, "send the revision you read; only an existing named agent's standing prompt can change")
+		return wire.Errorf(wire.CodeBadParams, "send the revision you read; only an existing named agent can change")
 	}
 	sess, _, err := svc.ReadAgent(ctx, p.ID)
 	if err != nil {
@@ -111,7 +108,6 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	if sess == nil {
 		return wire.Errorf(wire.CodeNotFound, "this agent no longer exists")
 	}
-	model := wire.Val(sess.Model, "")
 	keep := func(field *string, stored string) bool {
 		if *field == "" {
 			*field = stored
@@ -121,9 +117,9 @@ func promptOnly(ctx context.Context, svc *session.Service, p *profileRequest) er
 	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 		p.Name = *sess.Title
 	}
-	if (p.Cwd != nil && *p.Cwd != sess.Cwd) || !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
-		(p.IconColor != nil && *p.IconColor != sess.Agent.IconColor) || !keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) || (p.Model != nil && *p.Model != model) {
-		return wire.Errorf(403, "only the standing prompt and name can change without the admin scope; edit the rest of the profile in the Outpost web app")
+	if !keep(&p.Job, sess.Agent.Job) || !keep(&p.IconURL, sess.Agent.IconURL) || !keep(&p.Harness, sess.Harness) ||
+		(p.IconColor != nil && *p.IconColor != sess.Agent.IconColor) || !keep(&p.Mode, sess.Mode) || (p.Plan != nil && *p.Plan != sess.Plan) {
+		return wire.Errorf(403, "only the standing prompt, name, folder and model can change without the admin scope; edit the rest of the profile in the Outpost web app")
 	}
 	return nil
 }
@@ -237,8 +233,11 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		registerAgentTransfers(router, root, home, svc, host, &mu)
 		router.Handle(wire.MethodAgentsCreate, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
-			if p.Model != nil || p.Plan != nil || p.Cwd != nil {
-				return nil, wire.Errorf(wire.CodeBadParams, "agent run settings belong to the profile editor")
+			if p.Plan != nil {
+				return nil, wire.Errorf(wire.CodeBadParams, "agent plan settings belong to the profile editor")
+			}
+			if p.Cwd != nil && !svc.MigrationEnabled() {
+				return nil, migrationOff()
 			}
 			// The caller may pick the starting mode, as a session start does. Full access runs
 			// commands without asking, so it needs the terminal scope.
@@ -265,7 +264,7 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 				return nil, migrationOff()
 			}
 			if !c.Caller.Has(scopeAdmin) {
-				if err := promptOnly(c.Ctx, svc, p); err != nil {
+				if err := steeringProfile(c.Ctx, svc, p); err != nil {
 					return nil, err
 				}
 			}

@@ -69,9 +69,11 @@ First turn it on: in a trusted Outpost browser, open **Preferences → Outpost M
 | Setting | What the client can do |
 | --- | --- |
 | Allow MCP | List sessions and recent folders. Read messages, step summaries and pending requests. |
-| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions in any permission mode and mark them complete. Create named agents, schedule recurring assignments and set wakes with messages. Anyone holding the key gets the equivalent of a shell on your machines. |
+| Allow steering | Also read tool output and diffs, send instructions, answer requests, start sessions in any permission mode and mark them complete. Create named agents, edit their prompt, name, working folder and model, schedule recurring assignments and set wakes with messages. Anyone holding the key gets the equivalent of a shell on your machines. |
 
 Traffic between a machine and the Outpost MCP service is encrypted end to end, so the relay cannot read it. The MCP service is the endpoint that decrypts it, so it can read what it returns to the client. The MCP key never reaches files, terminals or access settings directly; with steering, a session it starts or answers can run any command. Only a browser your machine already trusts can turn MCP on, change it or turn it off. See the [MCP tools and access rules](https://agentoutpost.app/docs/mcp/).
+
+Both hosted MCP and `outpost-local` accept `folder` and `model` on `agent_create`. For an existing named agent, call `agent_profile` with `action: "get"`, then `action: "set"` with that `revision` and the fields to change. Omitted fields stay unchanged; `folder: ""` resets to the machine user's home and `model: ""` to the harness default. Folder changes require **Preferences → Labs → Agent migration** and an idle agent. The host must support `agents.profileSettings`; older hosts are refused before a settings change. The agent's job, icon, harness, permission mode and plan remain under the existing profile-editor rules.
 
 ## Run Outpost locally
 
