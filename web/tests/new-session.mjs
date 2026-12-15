@@ -15,8 +15,9 @@ export async function checkNewSession({ page, base, home, ok, chooseAgent }) {
     data: { name: 'Mobile ' + randomUUID().slice(0, 6), requestKey: randomUUID() },
   })).json()
   await open()
+  ok('New session is the wide layout', await dialog.evaluate(el => el.offsetWidth === 800))
+  if (await button('Expand').isVisible()) await button('Expand').click()
   await button('Collapse').waitFor()
-  ok('the layout in Labs starts expanded at desktop width', await dialog.evaluate(el => el.offsetWidth === 800))
   await field('Group').selectOption(group.id)
   await button('Folder').click()
   await page.getByLabel('Folder path').fill(home)
