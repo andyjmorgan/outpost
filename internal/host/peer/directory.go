@@ -40,11 +40,12 @@ type Sibling struct {
 type directoryState struct {
 	// Owner and DeviceID key the cache: a file written for another account or device is
 	// ignored.
-	Owner    string `json:"owner"`
-	DeviceID string `json:"deviceId"`
-	Revision int64  `json:"revision"`
-	OpenCode bool   `json:"openCode,omitempty"`
-	Pi       bool   `json:"pi,omitempty"`
+	Owner          string `json:"owner"`
+	DeviceID       string `json:"deviceId"`
+	Revision       int64  `json:"revision"`
+	AgentMigration bool   `json:"agentMigration,omitempty"`
+	OpenCode       bool   `json:"openCode,omitempty"`
+	Pi             bool   `json:"pi,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -177,6 +178,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
+		AgentMigration: wire.Val(p.AgentMigration, false),
 		OpenCode:       p.OpenCode != nil && *p.OpenCode,
 		Pi:             p.Pi != nil && *p.Pi,
 		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
@@ -314,6 +316,13 @@ func (d *Directory) OpenCodeEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.OpenCode
+}
+
+// AgentMigrationEnabled requires a fresh snapshot on the current connection.
+func (d *Directory) AgentMigrationEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.AgentMigration
 }
 
 // PiEnabled reports the account's Labs setting from the current connection.

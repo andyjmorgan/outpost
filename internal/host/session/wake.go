@@ -88,9 +88,12 @@ func (s *Service) addWake(ctx context.Context, id string, at time.Time, message,
 	}
 	l := s.session(id)
 	l.mu.Lock()
-	if _, err := s.wakeTarget(ctx, id, caller); err != nil {
+	if target, err := s.wakeTarget(ctx, id, caller); err != nil {
 		l.mu.Unlock()
 		return Wake{}, err
+	} else if target.Agent != nil && target.Agent.PendingTimers {
+		l.mu.Unlock()
+		return Wake{}, errf("conflict", "restore or discard the imported timers before adding wakes")
 	}
 	if len(message) > MaxWakeMessage || !utf8.ValidString(message) {
 		l.mu.Unlock()

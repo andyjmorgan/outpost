@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS agent_pending_wakes (id TEXT PRIMARY KEY, session_id 
 CREATE INDEX IF NOT EXISTS agent_pending_wakes_session ON agent_pending_wakes (session_id, due_at);
 CREATE TABLE IF NOT EXISTS session_reminders (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, due_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_schedules (session_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, caller TEXT NOT NULL, definition TEXT NOT NULL, due_at TEXT NOT NULL, revision TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_timer_imports (session_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_documents (session_id TEXT PRIMARY KEY, document TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS turns_session ON turns (session_id, ordinal);
@@ -119,6 +120,7 @@ type Finished struct {
 // taken back or moved). Copies holds turns, items and requests written without an event each:
 // history copied into a session nobody is following yet, which a client reads as a snapshot.
 type Write struct {
+	agentTransfer *agentTransfer
 	schedule      *scheduleChange
 	reminder      *reminderChange
 	ConsumeWake   string
@@ -192,6 +194,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			return nil, err
 		}
 	}
+	if w.agentTransfer != nil {
+		if err := w.agentTransfer.apply(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	if w.schedule != nil {
 		if err := w.schedule.apply(ctx, tx); err != nil {
 			return nil, err
@@ -218,7 +225,7 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		}
 	}
 	for _, c := range w.Copies {
-		if _, _, _, err := upsert(ctx, tx, c); err != nil {
+		if _, _, _, err := upsert(ctx, tx, c, true); err != nil {
 			return nil, err
 		}
 	}
@@ -241,7 +248,7 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		if sess, ok := c.(*Session); ok && last[sess] != i {
 			continue
 		}
-		typ, sessionID, payload, err := upsert(ctx, tx, c)
+		typ, sessionID, payload, err := upsert(ctx, tx, c, false)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +284,15 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 }
 
 // upsert writes one entity (or removes a session) and says what event describes it.
-func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payload []byte, err error) {
+func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessionID string, payload []byte, err error) {
+	// A copied history may come from another machine. An ID collision must
+	// roll back the entire import, never replace a row of a different chat.
+	onConflict := func(update string) string {
+		if insertOnly {
+			return ""
+		}
+		return " ON CONFLICT(id) DO UPDATE SET " + update
+	}
 	switch v := c.(type) {
 	case *Session:
 		typ, sessionID = EventSessionUpdated, v.ID
@@ -294,21 +309,18 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 	case *Turn:
 		typ, sessionID = EventTurnUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
-		_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.Ordinal, v.Status, payload)
+		_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)`+onConflict("ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload"), v.ID, v.SessionID, v.Ordinal, v.Status, payload)
 	case *Item:
 		typ, sessionID = EventItemUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
 		// The turn and place are written again too: a message a harness would not take into a
 		// running turn moves to a turn of its own.
-		_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET turn_id=excluded.turn_id, ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload`,
+		_, err = tx.ExecContext(ctx, `INSERT INTO items (id, session_id, turn_id, ordinal, native_id, status, payload) VALUES (?,?,?,?,?,?,?)`+onConflict("turn_id=excluded.turn_id, ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload"),
 			v.ID, v.SessionID, v.TurnID, v.Ordinal, v.NativeID, v.Status, payload)
 	case *Request:
 		typ, sessionID = EventRequestUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
-		_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET status=excluded.status, payload=excluded.payload`, v.ID, v.SessionID, v.NativeID, v.Status, payload)
+		_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)`+onConflict("status=excluded.status, payload=excluded.payload"), v.ID, v.SessionID, v.NativeID, v.Status, payload)
 	case Removed:
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
@@ -318,7 +330,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any) (typ, sessionID string, payl
 			}
 		}
 		// A named agent's profile document, pending wakes and schedule go with its permanent chat.
-		for _, table := range []string{"agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
+		for _, table := range []string{"agent_timer_imports", "agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}
@@ -498,10 +510,14 @@ func (s *Store) Requests(ctx context.Context, sessionID string, onlyPending bool
 // worked on a prompt. A first launch that failed before acquiring a native ID is retryable.
 func (s *Store) hasNativeHistory(ctx context.Context, sess *Session) (bool, error) {
 	var history bool
+	var through int
+	if sess.Agent != nil {
+		through = sess.Agent.HistoryThrough
+	}
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM turns WHERE session_id = ? AND (status = 'completed' OR (? AND status IN ('failed', 'interrupted')))
+		SELECT 1 FROM turns WHERE session_id = ? AND ordinal > ? AND (status = 'completed' OR (? AND status IN ('failed', 'interrupted')))
 	) OR EXISTS (SELECT 1 FROM items WHERE session_id = ? AND native_id IS NOT NULL)`,
-		sess.ID, sess.NativeID != nil, sess.ID).Scan(&history)
+		sess.ID, through, sess.NativeID != nil, sess.ID).Scan(&history)
 	return history, err
 }
 

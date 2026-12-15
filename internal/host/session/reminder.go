@@ -91,6 +91,9 @@ func (s *Service) remind(ctx context.Context, cmd Command) (seq int64, err error
 	if sess == nil {
 		return 0, errf("not_found", "no such session")
 	}
+	if sess.Agent != nil && sess.Agent.PendingTimers {
+		return 0, errf("conflict", "restore or discard the imported timers before setting a reminder")
+	}
 	if err := l.load(ctx, s.store, sess.ID); err != nil {
 		return 0, err
 	}

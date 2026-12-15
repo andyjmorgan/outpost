@@ -27,6 +27,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +76,7 @@ type Server struct {
 	// groups.create, groups.rename, groups.member; nil: not here). A refusal is its *wire.Error.
 	Groups         func(ctx context.Context, method string, params any) (json.RawMessage, error)
 	NotifyOperator func(context.Context, wire.HostNotifyOperatorParams) error
+	Handoff        func(context.Context, string, func(wire.Session, func() error) error) error
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
 	Version string
@@ -194,14 +196,22 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 		_, _ = c.Write(append(msg, '\n'))
 		return
 	}
-	srv := s.tools(who).Server(mcptools.Device, nil)
+	tools := s.tools(who)
+	srv := tools.Server(mcptools.Device, nil)
 	// The switch is checked on every call too: turning it off stops connections already open.
 	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method == "tools/call" && s.Enabled != nil && !s.Enabled() {
 				return nil, ErrOff
 			}
-			return next(ctx, method, req)
+			result, err := next(ctx, method, req)
+			// Existing connections may list tools again after a Labs change.
+			// Session.Handoff checks the switch again before any work.
+			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil &&
+				(tools.Handoff == nil || s.Directory == nil || !s.Directory.AgentMigrationEnabled()) {
+				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == "session_handoff" })
+			}
+			return result, err
 		}
 	})
 	cctx, cancel := context.WithCancel(ctx)
@@ -223,6 +233,11 @@ func (s *Server) tools(who string) *mcptools.Tools {
 	}
 	t := mcptools.New(backend{s: s, sessionID: sessionID}, s.WebURL, s.Version, mcptools.LocalName)
 	if sessionID != "" && s.DeviceID != "" {
+		if s.Handoff != nil {
+			t.Handoff = func(ctx context.Context, send func(wire.Session, func() error) error) error {
+				return s.Handoff(ctx, sessionID, send)
+			}
+		}
 		t.LocalTarget = func() (string, string, bool) { return s.DeviceID, sessionID, true }
 	}
 	if s.NotifyOperator != nil {

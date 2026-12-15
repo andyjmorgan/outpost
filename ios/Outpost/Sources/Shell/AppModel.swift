@@ -26,6 +26,7 @@ final class AppModel {
     }
     /// The account's new_session_ui switch: the prompt-first New session layout.
     private(set) var newSessionOn = false
+    private(set) var agentMigrationOn = false
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {
@@ -142,6 +143,7 @@ final class AppModel {
             grok = features["grok"] == true
             groupsOn = features["activity_groups"] == true
             newSessionOn = features["new_session_ui"] == true
+            agentMigrationOn = features["agent_migration"] == true
         }
         if groupsOn { await groups.reload() }
     }

@@ -20,7 +20,29 @@ final class AgentCompactTests: XCTestCase {
             },
             cancelWake: { _, _, _ in },
             delete: { _, _ in },
-            models: { _, _ in [] })
+            models: { _, _ in [] },
+            listFolder: { host, path, _ in
+                [FileEntry(name: host, path: PathText.join(path, host), isDir: true, isSymlink: false, size: 0, mtime: "")]
+            },
+            recentFolders: { host in ["/" + host] })
+    }
+
+    @MainActor
+    func testSwitchingMachinesClearsAgentFolderAndUsesNewHost() async throws {
+        let machines = [AgentMachine(id: "one", name: "Laptop", agentHome: "/Users/alex"),
+                        AgentMachine(id: "two", name: "Builder", agentHome: "/home/build")]
+        let model = AgentEditorModel(creating: machines, mode: "ask", defaultModels: [:], backend: backend(Sent()))
+        model.draft.cwd = "/Users/alex/work"
+        await model.loadRecentFolders()
+        XCTAssertEqual(model.recentFolders, ["/one"])
+        model.setMachine("two")
+        XCTAssertNil(model.draft.cwd)
+        XCTAssertTrue(model.recentFolders.isEmpty)
+        XCTAssertEqual(model.agentHome, "/home/build")
+        await model.loadRecentFolders()
+        XCTAssertEqual(model.recentFolders, ["/two"])
+        let entries = try await model.listFolder("/home/build", hidden: false)
+        XCTAssertEqual(entries.first?.path, "/home/build/two")
     }
 
     @MainActor

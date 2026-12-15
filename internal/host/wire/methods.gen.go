@@ -211,6 +211,14 @@ const (
 	MethodAgentsReadDefinition = "agents.readDefinition"
 	// MethodAgentsDelete: Remove a named agent: its definition file, permanent session, profile, schedule and pending wakes, and their timers. Other sessions and worktrees are untouched. A caller without the admin scope (the Outpost MCP key) must send the revision it read; a different one is refused (409). Reachable by the Outpost MCP key.
 	MethodAgentsDelete = "agents.delete"
+	// MethodAgentsBackup: Download an idle named agent as a ZIP over a stream. The snapshot identifies the source state for a guarded move.
+	MethodAgentsBackup = "agents.backup"
+	// MethodAgentsRestore: Upload a ZIP over a stream into a new agent in cwd (default home). The host checks its size and SHA-256, saves it with timers held and replies with stream.eof on success or stream.error on failure.
+	MethodAgentsRestore = "agents.restore"
+	// MethodAgentsFinishMove: Remove the source after a verified restore, only while idle and still identical to the backup snapshot.
+	MethodAgentsFinishMove = "agents.finishMove"
+	// MethodAgentsApplyTimers: Activate or discard the timers held by a restored agent. Needs its current profile revision.
+	MethodAgentsApplyTimers = "agents.applyTimers"
 	// MethodAgentsSetFavorite: Star or unstar a named agent on its home machine. Import adds an old device-local star only if the host has never recorded a choice.
 	MethodAgentsSetFavorite = "agents.setFavorite"
 	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
@@ -347,6 +355,10 @@ var Methods = []MethodInfo{
 	{Name: MethodAgentsSaveDefinition, Direction: "plane", Notification: false},
 	{Name: MethodAgentsReadDefinition, Direction: "plane", Notification: false},
 	{Name: MethodAgentsDelete, Direction: "plane", Notification: false},
+	{Name: MethodAgentsBackup, Direction: "plane", Notification: false},
+	{Name: MethodAgentsRestore, Direction: "plane", Notification: false},
+	{Name: MethodAgentsFinishMove, Direction: "plane", Notification: false},
+	{Name: MethodAgentsApplyTimers, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetFavorite, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetWake, Direction: "plane", Notification: false},
 	{Name: MethodAgentsGetSchedule, Direction: "plane", Notification: false},

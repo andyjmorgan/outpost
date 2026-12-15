@@ -13,13 +13,15 @@ import { effortLabel } from '../session/SessionSettings'
 import { ScheduleFields } from './ScheduleFields'
 import { scheduleChange, scheduleDraft, type AgentSchedule, type ScheduleState } from './schedule'
 import { agentStartMode, modesForHarness, resolveMode } from '../session/modes'
+import { AgentFolder } from './AgentFolder'
 import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn, webUrl } from '../lib'
 import { useFeature } from '../features'
 
 /** The profile as the editor holds it: the wire's fields all set, plus where it runs and its effort. */
-export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'iconColor'>> & {
+export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'iconColor' | 'cwd'>> & {
+  cwd?: string
   iconColor?: string
   machine: string
   effort?: string
@@ -28,7 +30,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab, offerCompact }: {
   profile?: AgentProfile
   schedule?: ScheduleState
-  machines: { id: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[] }[]
+  machines: { id: string; home?: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[] }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   /** removedWakes are the ids of pending wakes to cancel. */
   onSave: (profile: AgentProfile, schedule?: AgentSchedule | null, removedWakes?: string[]) => void | Promise<void>
@@ -71,6 +73,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const machine = machines.find((m) => m.id === draft.machine)
   // Optional harnesses require a compatible machine and their server switch, where applicable.
+  const migration = useFeature('agent_migration')
   const grokOn = useFeature('grok')
   const openCodeOn = useFeature('opencode')
   const piOn = useFeature('pi')
@@ -161,9 +164,11 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                 <Row label="Home machine">
                   <Pick label="Home machine" value={draft.machine} disabled={!!profile} options={machines.map((m) => [m.id, m.name])} onChange={(machine) => {
                     const harness = offers(machines.find((m) => m.id === machine), draft.harness) ? draft.harness : 'codex'
-                    change({ machine, harness, model: '' })
+                    change({ machine, cwd: undefined, harness, model: '' })
                   }} />
                 </Row>
+                {migration && machine?.home && <AgentFolder key={machine.id} hostId={machine.id} machine={machine.name} home={machine.home} value={draft.cwd ?? ''} onChange={(cwd) => change({ cwd })}
+                  changing={!!profile && (draft.cwd || machine.home) !== profile.cwd} />}
                 <Row label="Harness">
                   {profile ? <HarnessLabel harness={draft.harness} /> : <>
                     <span className={harnesses.length > 3 ? undefined : 'sm:hidden'}><Pick label="Harness" value={draft.harness} options={harnesses.map((h) => [h, harnessName(h)])} onChange={(h) => chooseHarness(h as Harness)} /></span>

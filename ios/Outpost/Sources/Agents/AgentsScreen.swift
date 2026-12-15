@@ -20,7 +20,7 @@ struct AgentsScreen: View {
     private var items: [AgentListItem] {
         let hosts = hosts
         return app.activity.rows.filter { $0.session.agent != nil }
-            .map { AgentListItem(row: $0, host: hosts[$0.hostId], favorite: app.favorites.contains($0)) }
+            .map { AgentListItem(row: $0, host: hosts[$0.hostId], favorite: app.favorites.contains($0), migration: app.agentMigrationOn) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -28,7 +28,7 @@ struct AgentsScreen: View {
         app.activity.hosts.filter(\.manageAgents).map {
             AgentMachine(id: $0.hostId, name: $0.machine, gemini: $0.gemini, geminiModes: $0.geminiModes,
                          grok: app.grok && $0.grok, grokModes: $0.grokModes, openCodeModes: app.transport.openCodeOn ? $0.openCodeModes : nil,
-                         piModes: app.transport.piOn ? $0.piModes : nil)
+                         piModes: app.transport.piOn ? $0.piModes : nil, agentHome: app.agentMigrationOn ? $0.agentHome : nil)
         }
     }
 

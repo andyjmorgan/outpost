@@ -953,6 +953,9 @@ type DirectorySnapshotParams struct {
 	Owner string `json:"owner"`
 	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
 	Revision int64 `json:"revision"`
+	// Enable named agent working folders, backups and moves, and local session handoff for this
+	// account. Absent is off.
+	AgentMigration *bool `json:"agentMigration,omitempty"`
 	// Offer OpenCode for new work in local MCP for this account. Absent is off.
 	OpenCode *bool `json:"openCode,omitempty"`
 	// Offer Pi for new work in local MCP for this account. Absent is off.
@@ -1248,6 +1251,11 @@ type SessionAgent struct {
 	IconColor *string `json:"iconColor,omitempty"`
 	// When the home machine starred this agent.
 	FavoritedAt *string `json:"favoritedAt,omitempty"`
+	// Last turn ordinal before a move, restore or working folder change started a fresh CLI
+	// conversation.
+	HistoryThrough *int64 `json:"historyThrough,omitempty"`
+	// This restored agent has timers awaiting activation.
+	PendingTimers *bool `json:"pendingTimers,omitempty"`
 	// An explicit unstar takes precedence over a later import from an older client.
 	FavoriteCleared *bool  `json:"favoriteCleared,omitempty"`
 	Revision        string `json:"revision"`
@@ -1771,8 +1779,8 @@ type WorktreeDraft struct {
 
 type AgentIDParams struct {
 	ID string `json:"id"`
-	// agents.delete only: the profile revision the caller read. Required without the admin
-	// scope.
+	// Profile revision for agents.backup and agents.delete. Required for deletion without the
+	// admin scope.
 	Revision *string `json:"revision,omitempty"`
 }
 
@@ -1796,8 +1804,43 @@ type AgentProfile struct {
 	Mode     *SessionMode `json:"mode,omitempty"`
 	Plan     *bool        `json:"plan,omitempty"`
 	Model    *string      `json:"model,omitempty"`
+	// Working folder on this machine (agents.cwd capability). Admin only. An absolute path,
+	// empty for the host user's home, omitted to keep the current folder.
+	Cwd *string `json:"cwd,omitempty"`
 	// agents.create only: the caller's creation key.
 	RequestKey *string `json:"requestKey,omitempty"`
+}
+
+type AgentBackupResult struct {
+	Channel  int64  `json:"channel"`
+	Sha256   string `json:"sha256"`
+	Size     int64  `json:"size"`
+	Snapshot string `json:"snapshot"`
+}
+
+type AgentRestoreParams struct {
+	Cwd *string `json:"cwd,omitempty"`
+	// For a move, require this agent ID in the archive.
+	ID     *string `json:"id,omitempty"`
+	Sha256 string  `json:"sha256"`
+	Size   int64   `json:"size"`
+}
+
+type AgentRestoreResult struct {
+	Channel int64 `json:"channel"`
+	// The revision reserved for this upload. Verify it after stream.eof before finishing a move.
+	Revision string `json:"revision"`
+}
+
+type AgentFinishMoveParams struct {
+	ID       string `json:"id"`
+	Snapshot string `json:"snapshot"`
+}
+
+type AgentApplyTimersParams struct {
+	Discard  *bool  `json:"discard,omitempty"`
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
 }
 
 type AgentsSetWakeParams struct {

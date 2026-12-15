@@ -73,6 +73,7 @@ var places = map[string]Place{
 	"agent_profile":        Both,
 	"agent_create":         Both,
 	"agent_delete":         Both,
+	"session_handoff":      Device,
 	"session_start":        Both,
 	"session_answer":       Both,
 	"session_send":         Both,
@@ -159,6 +160,8 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"To delete, call again with confirm set to the agent's exact name and that revision. Deleting removes the agent's profile, permanent chat, schedule and pending wakes, as the web app's Delete does; other sessions and worktrees are untouched. It cannot be undone. Needs steer access."}, s.agentDelete)
 	tool(s, srv, place, &mcp.Tool{Name: "agent_create", Title: "Create a named agent", Annotations: acts(false),
 		Description: "Create a named agent on one of the user's machines, its home, with a permanent chat and standing instructions. Needs steer access. The agent runs unattended, so its chat starts idle in full access unless permissions names another mode the user chose, or the machine allows less; then it gets the most permissive mode the machine allows. permissions in the result is the mode it got, which its scheduled and woken runs use, and note says why it is not full access. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
+	tool(s, srv, place, &mcp.Tool{Name: "session_handoff", Title: "Hand off this session", Annotations: acts(false),
+		Description: "During /handoff, continue this ordinary session on another machine after committing and pushing the user's task branch. Verifies both checkouts, sends the handover to a new session, and marks this one complete when this turn ends successfully. Requires steer. Never repeat an uncertain handoff without checking the destination."}, s.sessionHandoff)
 	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex, Gemini through Antigravity, OpenCode, Pi or Grok where machines_list shows it) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +

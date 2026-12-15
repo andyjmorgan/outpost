@@ -340,6 +340,16 @@ private extension String {
 }
 
 public enum PathText {
+    // The host can be Windows even though the picker runs on iOS. Never go above a drive or share.
+    private static func windowsRoot(_ path: String) -> String? {
+        guard let range = path.range(of: #"^(?:[A-Za-z]:[\\/]|(?:\\\\|//)[^\\/]+[\\/][^\\/]+)"#, options: .regularExpression) else { return nil }
+        return String(path[range])
+    }
+
+    public static func isAbsolute(_ path: String) -> Bool {
+        path.hasPrefix("/") || windowsRoot(path) != nil
+    }
+
     public static func tilde(_ path: String, home: String?) -> String {
         guard let home, !home.isEmpty else { return path }
         let h = home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home
@@ -349,6 +359,11 @@ public enum PathText {
     }
 
     public static func parent(_ path: String) -> String {
+        if let root = windowsRoot(path) {
+            let components = path.dropFirst(root.count).split { $0 == "\\" || $0 == "/" }
+            guard components.count > 1, let parent = components.dropLast().last else { return root }
+            return String(path[..<parent.endIndex])
+        }
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
         guard let slash = trimmed.lastIndex(of: "/"), slash != trimmed.startIndex else { return "/" }
         return String(trimmed[..<slash])

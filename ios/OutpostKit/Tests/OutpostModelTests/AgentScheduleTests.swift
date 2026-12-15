@@ -161,6 +161,14 @@ struct AgentProfileFormTests {
         #expect(new.effort == "high")
     }
 
+    @Test func workingFolderIsOptionalAndClearingItResetsHome() {
+        var form = AgentProfileForm(definition: AgentProfile(prompt: "Review", cwd: "/work/client"), session: session(), machine: "h")
+        #expect(form.params(id: "navi", revision: "r1").cwd == "/work/client")
+        form.cwd = ""
+        #expect(form.params(id: "navi", revision: "r1").cwd == "")
+        #expect(AgentProfileForm().params(id: "navi", revision: nil).cwd == nil)
+    }
+
     @Test func trimsEverythingButThePrompt() {
         let form = AgentProfileForm(name: " Navi ", job: "\tShip\n", machine: "h", model: " m ", iconUrl: " https://a ", prompt: "  keep \n")
         #expect(form.trimmed == AgentProfileForm(name: "Navi", job: "Ship", machine: "h", model: "m", iconUrl: "https://a", prompt: "  keep \n"))

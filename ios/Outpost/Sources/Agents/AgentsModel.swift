@@ -12,6 +12,7 @@ struct AgentMachine: Identifiable, Hashable, Sendable {
     var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
     var piModes: [SessionMode]? = nil
+    var agentHome: String? = nil
 }
 
 /// The host calls the Agents screens make, as web/src/agents/profiles.ts makes them.
@@ -25,6 +26,8 @@ struct AgentsBackend: Sendable {
     var cancelWake: @Sendable (_ hostId: String, _ sessionId: String, _ id: String) async throws -> Void
     var delete: @Sendable (_ hostId: String, _ id: String) async throws -> Void
     var models: @Sendable (_ hostId: String, _ harness: String) async throws -> [CatalogModel]
+    var listFolder: @Sendable (_ hostId: String, _ path: String, _ hidden: Bool) async throws -> [FileEntry]
+    var recentFolders: @Sendable (_ hostId: String) async throws -> [String]
 
     static func live(_ manager: ConnectionManager) -> AgentsBackend {
         AgentsBackend(
@@ -58,6 +61,14 @@ struct AgentsBackend: Sendable {
             models: { hostId, harness in
                 try await manager.connect(hostId)
                     .call(HostMethods.modelsList, HarnessParams(harness: OutpostWire.Harness(rawValue: harness)), timeout: .seconds(60)).models
+            },
+            listFolder: { hostId, path, hidden in
+                try await manager.connect(hostId)
+                    .call(HostMethods.filesList, FilesListParams(path: path, includeDotNames: hidden, allowOutsideHome: true)).entries
+            },
+            recentFolders: { hostId in
+                try await manager.connect(hostId)
+                    .call(HostMethods.sessionsFolders, SessionsFoldersParams(limit: 5)).folders.map(\.path)
             }
         )
     }
@@ -105,6 +116,7 @@ struct AgentListItem: Identifiable, Hashable {
     var openCodeModes: [SessionMode]? = nil
     var compactSchedules = false
     var piModes: [SessionMode]? = nil
+    var agentHome: String? = nil
 
     var id: String { hostId + "/" + sessionId }
     var canEdit: Bool { manageProfile || manageSchedule }
@@ -130,12 +142,12 @@ struct AgentListItem: Identifiable, Hashable {
         self.deletable = deletable
     }
 
-    init(row: ActivityRow, host: ActivityHost?, favorite: Bool) {
+    init(row: ActivityRow, host: ActivityHost?, favorite: Bool, migration: Bool) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
                   machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
                   status: state.label, tone: state.tone, live: state.live, background: row.session.backgroundTasks.count,
-                  manageProfile: host?.manageAgents ?? false, manageSchedule: host?.manageSchedules ?? false,
+                  manageProfile: host?.manageAgents ?? false, manageSchedule: host?.manageSchedules == true && row.session.agent?.pendingTimers != true,
                   deletable: host?.deleteAgents ?? false)
         canFavorite = !row.stale && host?.favoriteAgents == true
         self.favorite = favorite
@@ -146,6 +158,7 @@ struct AgentListItem: Identifiable, Hashable {
         openCodeModes = host?.openCodeModes
         compactSchedules = host?.compactSchedules ?? false
         piModes = host?.piModes
+        agentHome = migration ? host?.agentHome : nil
     }
 }
 
@@ -231,6 +244,7 @@ final class AgentEditorModel: Identifiable {
     var removedWakes: [String] = []
     var tab: Tab
     private(set) var models: [CatalogModel]?
+    private(set) var recentFolders: [String] = []
     private var modelsKey = ""
     private(set) var saving = false
     private(set) var deleting = false
@@ -260,7 +274,7 @@ final class AgentEditorModel: Identifiable {
         id = item.sessionId
         creating = false
         machines = [AgentMachine(id: item.hostId, name: item.machine, gemini: item.gemini, geminiModes: item.geminiModes,
-                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes, piModes: item.piModes)]
+                                  grok: item.grok, grokModes: item.grokModes, openCodeModes: item.openCodeModes, piModes: item.piModes, agentHome: item.agentHome)]
         deletable = item.deletable
         agentName = profile?.name ?? item.name
         self.backend = backend
@@ -294,6 +308,19 @@ final class AgentEditorModel: Identifiable {
 
     private var machine: AgentMachine? { machines.first { $0.id == draft.machine } }
 
+    var agentHome: String? { machine?.agentHome }
+
+    func listFolder(_ path: String, hidden: Bool) async throws -> [FileEntry] {
+        try await backend.listFolder(hostId, path, hidden)
+    }
+
+    func loadRecentFolders() async {
+        let id = hostId
+        let folders = try? await backend.recentFolders(id)
+        guard !Task.isCancelled, id == hostId else { return }
+        recentFolders = folders ?? []
+    }
+
     private var offersGemini: Bool { machine?.gemini == true }
 
     private var offersGrok: Bool { machine?.grok == true }
@@ -307,6 +334,8 @@ final class AgentEditorModel: Identifiable {
     func setMachine(_ id: String) {
         guard id != draft.machine else { return }
         draft.machine = id
+        draft.cwd = nil
+        recentFolders = []
         draft.model = ""
         if !harnesses.contains(draft.harness) { draft.harness = "codex" }
         if draft.plan, !offeredPermissions.contains(.plan) { draft.plan = false }

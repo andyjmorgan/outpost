@@ -220,7 +220,7 @@ struct TriggersScreen: View {
     }
 
     private func edit(_ row: ActivityRow) {
-        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row))
+        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row), migration: app.agentMigrationOn)
         Task {
             if let refusal = await agents.edit(item, session: row.session, tab: .schedule) {
                 app.toasts.show(OPToast(id: "triggers-error", kind: .error, title: refusal))

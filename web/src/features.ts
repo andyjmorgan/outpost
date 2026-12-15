@@ -14,7 +14,7 @@ import { api, hasSession } from './auth'
 // that has the endpoint lists it.
 // activity_groups: the person's own groups on Activity, and Group by on its header (Labs).
 // new_session_ui: the wider session composer with a collapsible workspace (Labs).
-export type FeatureName = 'activity_groups' | 'new_session_ui' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
+export type FeatureName = 'agent_migration' | 'activity_groups' | 'new_session_ui' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

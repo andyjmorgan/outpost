@@ -56,6 +56,9 @@ func TestEachServerListsItsTools(t *testing.T) {
 	if !slices.Equal(device, all) {
 		t.Fatalf("the device list:\n%v\n%v", device, all)
 	}
+	if !slices.Contains(device, "session_handoff") || slices.Contains(public, "session_handoff") {
+		t.Fatal("only the local bridge can attribute the calling session for handoff")
+	}
 	if !slices.Contains(device, "notify_operator") || slices.Contains(public, "notify_operator") {
 		t.Fatal("notify_operator belongs on the host stdio server only")
 	}

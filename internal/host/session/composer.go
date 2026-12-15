@@ -35,16 +35,19 @@ func (s *Service) composerCommands(ctx context.Context, id string) ([]ComposerCo
 	if err != nil {
 		return nil, err
 	}
-	source, ok := rt.(commandSource)
-	if !ok {
-		return []ComposerCommand{}, nil
+	var commands []ComposerCommand
+	if source, ok := rt.(commandSource); ok {
+		commands, err = source.ComposerCommands()
+		if err != nil {
+			return nil, err
+		}
 	}
-	commands, err := source.ComposerCommands()
-	if err != nil {
-		return nil, err
-	}
-	list := make([]ComposerCommand, 0, len(commands))
+	list := make([]ComposerCommand, 0, len(commands)+1)
 	seen := map[string]bool{}
+	if s.offersHandoff(sess) {
+		list = append(list, ComposerCommand{Token: handoffToken, ArgumentHint: "<machine>", Description: "Push this branch and continue in a new session on another machine"})
+		seen[handoffToken] = true
+	}
 	for _, c := range commands {
 		if len(c.Token) < 2 || strings.IndexFunc(c.Token, unicode.IsSpace) >= 0 || seen[c.Token] {
 			continue
@@ -58,7 +61,10 @@ func (s *Service) composerCommands(ctx context.Context, id string) ([]ComposerCo
 
 // A command needs a turn of its own. Ask the running harness about the leading token
 // so ordinary text (including paths and Codex skill mentions) keeps its delivery policy.
-func commandTurn(rt Runtime, in TurnInput) bool {
+func (s *Service) commandTurn(rt Runtime, in TurnInput) bool {
+	if handoffRequested(in.Text) && s.MigrationEnabled() {
+		return true
+	}
 	if len(in.Images) != 0 || !strings.HasPrefix(strings.TrimSpace(in.Text), "/") {
 		return false
 	}

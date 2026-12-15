@@ -84,6 +84,9 @@ type Tools struct {
 	b Backend
 	// NotifyOperator queues a push through this machine's authenticated relay connection.
 	NotifyOperator func(ctx context.Context, message *string, kind string) error
+	// Handoff runs a transfer for the attributed local session and arranges to
+	// complete it only after the current turn finishes successfully.
+	Handoff func(context.Context, func(wire.Session, func() error) error) error
 	// LocalTarget returns this machine's ID and the calling session's ID when outpost-local
 	// attributed the caller to a tracked session process on this machine.
 	LocalTarget func() (machine, session string, ok bool)

@@ -27,6 +27,24 @@ Use **Agents → Add** to create a Gemini agent. Creating one through MCP also n
 
 For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
 
+## Choose the working folder
+
+Turn on **Preferences → Labs → Agent migration**. In **Add an agent** or **Edit agent**, use the folder icon beside **Working folder** to browse the selected machine. Choose an existing folder or type its full path, such as `/home/alex/projects/client`. Leave the field blank to start in the machine user's home directory. This sets where the coding CLI starts. The CLI keeps its usual sign-in and settings.
+
+Wait until the agent is idle before changing folders. The Outpost chat remains readable and the next assignment starts a fresh CLI conversation. Check the standing prompt and scheduled tasks for paths that refer to the old folder.
+
+## Back up or move an agent
+
+Turn on **Preferences → Labs → Agent migration** and open **Agents** in the web console or desktop app. You need admin access and updated hosts. Let the agent finish its work first. When moving or restoring, the folder icon browses the destination machine. Changing the destination clears the folder selection.
+
+- For a backup, open the agent's menu, choose **Back up to ZIP** and select **Save ZIP**. Keep the ZIP private. It is unencrypted and can contain private messages, tool output and approval details.
+- To move, prepare the project folder and sign in to the same coding CLI on the destination. Keep both machines online. Choose **Move to machine**, select the destination and working folder, then choose **Move**. Outpost checks the saved copy before removing the original. It restores the schedule, future wakes and reminder under your account. Paused schedules stay paused.
+- To restore a backup, choose **Restore** on the Agents page, pick a trusted ZIP and select the machine and folder. An existing agent with the same ID is never overwritten. Review the prompt and permissions, then use **Restore timers** in the agent menu to activate or discard saved timers.
+
+The ZIP and move carry the agent's permanent ID, profile, prompt, Outpost chat and favorite status. The coding CLI starts fresh. Project files, attachments and CLI sign-ins stay behind. The ZIP limit is 64 MiB and the expanded limit is 128 MiB.
+
+If the connection drops or the source changes during a move, check both machines. The destination may show **Timers on hold**. Make sure only one copy will run scheduled work before restoring timers. To continue a regular coding session elsewhere, use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine).
+
 ## Choose an icon for apps and notifications
 
 Open **Edit agent** and set **Icon URL** to a direct image URL. For an icon that works in the apps and iPhone notifications, use an HTTPS PNG, 256 × 256 pixels and under 512 KiB. The native iOS app only loads icons smaller than 512 KiB.

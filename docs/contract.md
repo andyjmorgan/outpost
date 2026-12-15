@@ -66,10 +66,19 @@ an empty string restores the theme accent.
 The browser generates the ID once at creation. A new agent starts in full access, or the most
 permissive mode the machine offers for its harness, until the person picks one. The account's
 Default permissions apply to sessions, not agents.
-The host starts the chat in the user's home directory. With no mode supplied, `saveProfile` keeps
-the agent's current mode; a new agent gets Ask.
+The per-user Labs switch `agent_migration` defaults to off. The server sends the effective value
+in `directory.snapshot.agentMigration` to the account's hosts. A missing or stale snapshot
+disables folder changes, transfers and session handoff. Turning the switch off preserves
+existing folders and active schedules. To manage timers held on a restored agent, turn it on again.
+
+With the switch on, hosts advertising `agents.cwd` take an optional `cwd` in `agents.saveProfile` and return it in
+`agents.readDefinition`. Only admin can change it. Supply an existing absolute folder on the host,
+omit it to keep the current folder on edit, or send an empty string to reset it to the host user's
+home directory (the default on creation). The CLI keeps the user's normal environment. A folder
+change requires an idle agent and starts a fresh CLI conversation with the same Outpost history.
+With no mode supplied, `saveProfile` keeps the agent's current mode. A new agent gets Ask.
 It returns the session, including
-`agent: { job, iconUrl, iconColor?, favoritedAt?, favoriteCleared?, revision }`. Agents appear in the existing session watch.
+`agent: { job, iconUrl, iconColor?, favoritedAt?, favoriteCleared?, historyThrough?, pendingTimers?, revision }`. Agents appear in the existing session watch.
 The name is the session title. Renaming through the profile editor preserves the chat ID.
 
 Each named agent's home machine keeps its favorite state. Owner clients with the admin scope use
@@ -82,8 +91,8 @@ starred agents appear above Activity. Only those three are omitted from the side
 
 `agents.readDefinition { id }` returns the editable profile and the exact standing prompt.
 An edit carries the revision read by that editor. Concurrent stale edits are refused and
-repeating an accepted save returns the existing session. The home machine and harness are
-fixed for the life of the chat. The host refuses session archive, delete and rename commands
+repeating an accepted save returns the existing session. Editing preserves the home machine and harness.
+A move preserves the harness and permanent session ID on another machine. The host refuses session archive, delete and rename commands
 for named agents. Interrupt continues to stop the current turn.
 
 The shared prompt is compiled into the host agent, which ships in signed releases. The host
@@ -100,7 +109,7 @@ The prompt-only `agents.saveDefinition { id, prompt }` remains available for sta
 permanent chat, profile document and pending wakes commit away in one SQLite transaction; an
 interrupted delete restores the file at startup. It then stops the process and cancels the cloud
 timers. `session.delete` still refuses a named agent.
-`agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt: it reads named agents only, an edit must carry the revision it read, and any name, job, icon, harness, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
+`agents.saveDefinition` and `agents.delete` require the admin scope. `agents.readDefinition` and `agents.saveProfile` need steer, and a caller without admin (the Outpost MCP key) is held to an existing named agent's standing prompt and name. It reads named agents only, an edit must carry the revision it read, and any job, icon, harness, cwd, mode, plan or model it sends must match the stored profile (403); those it leaves out keep their stored values. The separate `agents.create` host RPC accepts
 a `requestKey`, name, job, harness, standing prompt (`prompt`) and optional `iconUrl` and `mode` from a
 key with steer access. `full-access` needs the terminal scope (403 without it). With no `mode`, a
 new agent starts in full access when the caller holds the terminal scope, otherwise in the most
@@ -113,6 +122,39 @@ existing IDs and revisions. The agent starts idle and has no delegated credentia
 The harness receives the usual Outpost client notes, agent name and job, and the complete
 document when opening or resuming the conversation. Edits take effect when the next turn can
 safely resume the harness. A running turn, pending approval or background task keeps its process.
+
+**Named agent transfers.** These four methods require admin on the encrypted channel and are
+unavailable to sibling and MCP keys. Each host advertises the methods it supports.
+
+1. `agents.backup { id, revision? }` checks the optional profile revision and refuses active or
+   queued work, pending requests and timers still on hold from a restore. The result gives
+   `channel`, `size`, `sha256` for the ZIP bytes and `snapshot` for the portable record. Receive
+   and acknowledge the stream as for `files.pull`. Version 1 has one entry, `agent.json`, with
+   a 128 MiB expanded limit and 64 MiB ZIP limit. It includes the profile, standing prompt,
+   effort, favorite state, Outpost turns, items and requests, schedule, wakes and reminder.
+   File references can appear in history. Files, native transcripts and timer credentials stay local.
+2. `agents.restore { size, sha256, id?, cwd? }` opens a channel for upload. For a move, supply the
+   expected ID. The destination uses its own home by default and ignores the archived path. It
+   checks the ZIP, rebuilds its own compiled prompt, and creates the idle agent with a new revision.
+   Existing IDs are refused. Send EOF after the last byte. Wait for the host's `stream.eof` for
+   success or `stream.error` for failure. `agent.historyThrough` marks the last turn from before
+   the fresh CLI conversation. Any saved timers are held locally with `agent.pendingTimers` set.
+3. For a move, verify the saved definition matches the ID and revision reserved by `agents.restore`, then call `agents.finishMove { id, snapshot }`
+   on the source. It removes the original only if still idle and unchanged, including chat and
+   timer state. A conflict leaves both copies available with the destination timers on hold.
+4. After a successful move or explicit owner confirmation on restore,
+   `agents.applyTimers { id, revision, discard? }` on the destination registers new timers under
+   the owner's authority or discards them. Paused schedules stay paused. Past wakes are skipped.
+   A failed activation can be retried from the agent menu.
+
+**Ordinary session handoff.** The host offers `/handoff <machine>` via `session.commands` when
+`agent_migration` is enabled and the CLI can use the local bridge. Only the attributed source session can call the device-only
+`session_handoff` tool during a handoff turn. It uses existing Git, session and command methods
+with the source machine's Steer access. It prepares an empty session in Ask mode, checks both
+working trees and commit hashes, and sends the handover with `turn.send` once the destination
+is ready. The source archives after the destination starts and the source turn completes
+successfully, provided there is no newer input or outstanding work. The original conversation
+remains on its machine. The new session has its own ID and a new branch.
 
 The encrypted host method `agents.setWake { sessionId, at, message? }` requires steer access and a named session, except that an ordinary open non-draft coding session attributed over `outpost-local` may add, list (`agents.getSchedule`) or cancel wakes for itself alone (verified by the host's kernel-attributed caller identity, never request parameters; browsers, public MCP, siblings, unattributed callers and other local sessions are refused). Recurring edits (`agents.setSchedule`) stay named-agent only. It adds a wake and returns `{ at, id }`; a session may have up to 32 pending. `message` is plain text of at most 4096 bytes. Pass `cancel: true` in place of `at` with an `id` to remove that wake, or without one to remove them all; the result's `cancelled` says how many. An unknown `id` is refused with 404. Repeating an add with the same time, message and key returns the wake already there. For each wake the device registers its own opaque timer ID and deadline with the server, then stores its conversation, message and the caller's key (the Outpost MCP key when an MCP client set the wake, or `local:<device>` over `outpost-local`) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. Archiving (`session.archive`) or deleting (`session.delete`) an ordinary session clears its pending wakes in the same transaction and withdraws their cloud timers best-effort afterwards; a wake never silently reopens an archived session or recreates a missing workspace. For ordinary sessions, scheduled turns preserve normal queue ordering and never answer or cancel a parked human question (including across queue drain or restart recovery): a human answer runs ahead of queued wakes, and dismissing the question unblocks them. The turn's text is
 

@@ -82,17 +82,28 @@ export async function pullFile(
   if (stat.isDir) throw new TransferError('A folder cannot be downloaded.')
   if (stat.size > MAX_TRANSFER) throw tooBig(stat.size)
   const res = await conn.call('files.pull', { path, allowOutsideHome: true }, 60000)
+  return receiveBytes(conn, res, onProgress)
+}
+
+/** A file or agent backup on an already-open channel. */
+export async function receiveBytes(
+  conn: HostConnection,
+  res: { channel: number; size: number; sha256: string },
+  onProgress?: (fraction: number) => void,
+): Promise<Uint8Array> {
   if (res.size > MAX_TRANSFER) throw tooBig(res.size)
+  // A short stream can already have ended when readStream installs its sink.
+  let stop = () => {}
+  let offClose = () => {}
   const bytes = await new Promise<Uint8Array>((resolve, reject) => {
     const out = new Uint8Array(res.size)
     let at = 0
     let failed = false
-    const offClose = conn.onClose((reason) => {
+    offClose = conn.onClose((reason) => {
       failed = true
-      stop()
       reject(new TransferError(`The connection closed before the file arrived (${reason}).`))
     })
-    const stop = conn.readStream(res.channel, {
+    stop = conn.readStream(res.channel, {
       onData: (chunk) => {
         if (failed) return
         if (at + chunk.length > out.length) {
@@ -110,14 +121,12 @@ export async function pullFile(
         reject(new TransferError(message))
       },
       onEnd: () => {
-        stop()
-        offClose()
         if (failed) return
         if (at !== out.length) reject(new TransferError('The file changed while it was being read. Try again.'))
         else resolve(out)
       },
     })
-  })
+  }).finally(() => { stop(); offClose() })
   if ((await sha256Hex(bytes)) !== res.sha256) throw new TransferError('The file changed while it was being read. Try again.')
   return bytes
 }

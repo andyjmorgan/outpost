@@ -5,6 +5,9 @@
 // host agents from before that.
 package agentprompt
 
+// Divider separates the compiled instructions from the exact user prompt.
+const Divider = "\n\n## Standing prompt\n\n"
+
 // Stable opens every named agent's AGENT.md, ahead of the person's own standing prompt.
 const Stable = `You are a named agent in Outpost. This conversation is your permanent chat.
 Use the Outpost tools available to you to inspect or steer sessions as far as the user's Outpost MCP setting in Preferences allows; a tool that is not allowed says so.

@@ -17,6 +17,7 @@ struct AgentsGallery: View {
         case opening = "Opening the editor"
         case create = "Create agent"
         case edit = "Edit agent"
+        case folder = "Working folder"
         case refused = "Save refused"
         case daily = "Schedule: every day"
         case interval = "Schedule: every 6 hours"
@@ -103,7 +104,7 @@ private struct AgentsGalleryCase: View {
                     if selected == .opening, let first = items.first { _ = await list.edit(first, session: Fixtures.session(first)) }
                     if selected == .deleteRefused, let first = items.first { list.confirming = first }
                 }
-        case .create, .edit, .refused, .daily, .interval, .compact, .wakes, .legacyWake, .legacyOnce, .badInterval, .scheduleOnly:
+        case .create, .edit, .folder, .refused, .daily, .interval, .compact, .wakes, .legacyWake, .legacyOnce, .badInterval, .scheduleOnly:
             VStack(spacing: 16) {
                 if let editor { ScheduleSummary(editor: editor) }
                 Button("Open editor") { editor = Fixtures.editor(selected, backend: list.backend) }
@@ -181,7 +182,8 @@ private struct ScheduleSummary: View {
 }
 
 private enum Fixtures {
-    static let machines = [AgentMachine(id: "studio", name: "Studio Mac"), AgentMachine(id: "build", name: "Build box")]
+    static let machines = [AgentMachine(id: "studio", name: "Studio Mac", agentHome: "/Users/alex"),
+                           AgentMachine(id: "build", name: "Build box", agentHome: "/home/build")]
 
     static let items: [AgentListItem] = [
         AgentListItem(hostId: "studio", sessionId: "navi", name: "Navi", job: "Release coordinator", machine: "Studio Mac",
@@ -253,6 +255,12 @@ private enum Fixtures {
         switch c {
         case .create:
             return AgentEditorModel(creating: machines, mode: "full-access", defaultModels: ["codex": "gpt-5.4"], backend: backend)
+        case .folder:
+            var item = navi
+            item.agentHome = machines[0].agentHome
+            var draft = profile(item)
+            draft.cwd = "/Users/alex/projects"
+            return AgentEditorModel(editing: item, profile: draft, revision: "r1", schedule: nil, backend: backend)
         case .edit, .refused:
             return AgentEditorModel(editing: navi, profile: profile(navi), revision: "r1", schedule: state(.edit), backend: backend)
         case .daily, .interval, .wakes, .legacyWake, .legacyOnce:
@@ -321,6 +329,20 @@ private enum Fixtures {
                 return harness == "codex"
                     ? [CatalogModel(id: "gpt-5.4", label: "GPT-5.4", efforts: ["low", "medium", "high"])]
                     : [CatalogModel(id: "sonnet", label: "Sonnet", efforts: ["low", "high"]), CatalogModel(id: "opus", label: "Opus")]
+            },
+            listFolder: { host, path, hidden in
+                let home = host == "studio" ? "/Users/alex" : "/home/build"
+                let names: [String] = switch path {
+                case home: ["projects", "docs", ".config"]
+                case home + "/projects": ["client", "server"]
+                default: []
+                }
+                return names.filter { hidden || !$0.hasPrefix(".") }.map {
+                    FileEntry(name: $0, path: PathText.join(path, $0), isDir: true, isSymlink: false, size: 0, mtime: "")
+                }
+            },
+            recentFolders: { host in
+                [host == "studio" ? "/Users/alex/projects/client" : "/home/build/projects/server"]
             }
         )
     }
