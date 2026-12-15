@@ -290,6 +290,59 @@ func TestAgentTargetChangeReachesEveryPod(t *testing.T) {
 	}
 }
 
+func TestAgentUpdateForMachine(t *testing.T) {
+	ctx := context.Background()
+	key := testSigningKey(t)
+	bucket := newFakeR2(t)
+	store := &MemoryStore{}
+	p := newPod(t, bucket, store, key, "")
+	s := &Server{Auth: tokenAuth{}, Devices: store, AgentReleases: p.a}
+	h := &harness{t, httptest.NewServer(s.Handler())}
+	t.Cleanup(h.srv.Close)
+	const path = "/api/v1/devices/box/agent-update"
+	for _, v := range []string{"v0.1.9", "v0.1.10", "v0.1.11"} {
+		bucket.publish(key, v)
+	}
+	for _, tc := range []struct {
+		name, current, platform, target, pin, latest string
+		available                                    bool
+	}{
+		{"no release", "v0.1.9", "linux", "", "", "", false},
+		{"newer", "v0.1.9", "linux", "v0.1.10", "", "v0.1.10", true},
+		{"current", "v0.1.10", "linux", "v0.1.10", "", "v0.1.10", false},
+		{"newer pin", "v0.1.10", "linux", "v0.1.10", "v0.1.11", "v0.1.11", true},
+		{"older pin", "v0.1.10", "linux", "v0.1.11", "v0.1.9", "v0.1.9", false},
+		{"missing pin falls back", "v0.1.10", "linux", "v0.1.11", "v0.1.12", "v0.1.11", true},
+		{"no binary", "v0.1.9", "windows", "v0.1.10", "", "", false},
+		{"development build", "dev", "linux", "v0.1.10", "", "v0.1.10", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := store.Enrol(ctx, Device{ID: "box", Owner: "alice", OS: tc.platform, Arch: "amd64", AgentVersion: tc.current}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetAgentTarget(ctx, tc.target); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetAgentPin(ctx, "box", tc.pin); err != nil {
+				t.Fatal(err)
+			}
+			code, body := h.do("GET", path, "web:alice", "")
+			var got struct {
+				Current, Latest string
+				Available       bool
+			}
+			if code != 200 || json.Unmarshal([]byte(body), &got) != nil || got.Current != tc.current || got.Latest != tc.latest || got.Available != tc.available {
+				t.Fatalf("agent update: %d %s", code, body)
+			}
+		})
+	}
+	for token, want := range map[string]int{"": 401, "host:alice": 401, "web:bob": 404} {
+		if code, _ := h.do("GET", path, token, ""); code != want {
+			t.Errorf("agent update as %q: %d, want %d", token, code, want)
+		}
+	}
+}
+
 func TestAgentPinIsPerDevice(t *testing.T) {
 	key := testSigningKey(t)
 	bucket := newFakeR2(t)

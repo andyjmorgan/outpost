@@ -1756,6 +1756,11 @@ channel number. It is not part of this contract.
 - The relay cannot read a channel. The Noise handshake and every record after it are between
   the client and the machine.
 - `GET /api/v1/hosts` lists machines and says which are online.
+- `GET /api/v1/devices/{id}/agent-update` lets the signed-in owner check the server's offer
+  without calling `host.update`. It returns `{current, latest, available}`. `current` is the
+  version from the machine's last hello. `latest` follows the same pin, target and fallback as
+  agent downloads and is empty if the server has no binary for this platform. `available` is
+  true only for a newer release. Ignore the offer if `host.info` reports a different version.
 - A channel carries the open frame, the handshake and the encrypted records, each as
   `[kind][payload]` after the channel number. The machine sees the same frames whichever path
   the client came by.
