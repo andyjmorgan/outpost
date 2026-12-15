@@ -107,10 +107,17 @@ One note per component is in [components/](components/). Each names its source f
 - Fonts are the five TTF files committed for the iOS app; the web app loads the same faces from `@fontsource`.
 - Third-party marks (`web/public/harness`, `web/public/brand/google-g.png`, the iOS provider and Simple Icons sets), app icon PNG sets, and screenshots under `docs/` and `site/`.
 
+## Toasts
+
+Source: `web/src/main.tsx`. The dismiss control is placed in `web/src/index.css`.
+
+A toast can be dismissed. An X sits in the row, after Open when the toast has one, with the accessible name Dismiss. It is the small icon-button shape, `radius-lg`, never a circle. Loading toasts have no dismiss control; they leave when the work finishes. Swiping the toast away still works. Dismissing it does not remove the note from Inbox.
+
 ## Ahead of the design system
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- A toast has a Dismiss control, an X in the row after Open, so it can be put away without waiting or opening it: [Toasts](#toasts) (2026-12-15).
 - With Inbox on in Labs, Inbox sits at the top of the sidebar (replacing the footer Notes bell) and holds durable agent notifications, review notes and fired reminders (with read messages kept for 7 days and unread count on the badge) while approvals stay in Needs you and unread idle worker sessions keep their `info` spot on Activity and the sidebar: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-15).
 - In New session on web and iOS, the agent usage hint shows the tightest window's reset time (`· resets in …`) alongside its remaining percentage when available: [Dialog](components/Dialog.md#new-session) (2026-12-15).
 - A sent info note shows the bell and “Notified you” in `info`, with the message and rule still neutral. See [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-15).

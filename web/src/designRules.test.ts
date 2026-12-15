@@ -299,6 +299,17 @@ describe('design rules', () => {
     expect(uses(new RegExp(`text-${tone}/\\d+`, 'g'))).toEqual([])
   })
 
+  it('lets a toast be dismissed from the row, not a round badge', () => {
+    const main = sources['./main.tsx']
+    expect(main).toContain('closeButton')
+    expect(main).toContain("closeButtonAriaLabel: 'Dismiss'")
+    expect(main).toContain('close: <X className="size-3.5" />')
+    expect(main).toContain('!rounded-lg !border-transparent !bg-transparent')
+    expect(main).not.toContain('rounded-full')
+    expect(css).toContain(":has([data-button]:not([data-cancel])) [data-close-button]")
+    expect(css).toContain('margin-left: 0 !important')
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])
