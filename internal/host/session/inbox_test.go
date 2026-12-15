@@ -91,8 +91,44 @@ func TestInboxNotesLifecycleCapsAndPrune(t *testing.T) {
 		t.Fatalf("newest note = %q", list[0].Body)
 	}
 
-	// Age TTL pruning drops notes older than Retention.Notes.
-	if err := store.Prune(ctx, Retention{Events: time.Hour, PerSession: 10, Receipts: time.Hour, Outbox: time.Hour, Notes: InboxNoteTTL}, base.Add(InboxNoteTTL+time.Hour)); err != nil {
+	// Read notes stay for InboxReadTTL (7 days), then prune; unread notes stay until InboxNoteTTL (30 days).
+	readAt := base.Add(2 * time.Hour)
+	readNote, err := svc.RecordInboxNote(ctx, InboxNote{
+		SessionID: "ses_read",
+		Kind:      string(wire.NoticeKindInfo),
+		Body:      "already read",
+		CreatedAt: base,
+		ReadAt:    &readAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// At 6 days after readAt, both read and unread notes remain.
+	removed, err := store.PruneInboxNotes(ctx, InboxNoteTTL, InboxReadTTL, readAt.Add(InboxReadTTL-24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 0 {
+		t.Fatalf("pruned too early: %v", removed)
+	}
+	// Past 7 days after readAt, only the read note is pruned; unread notes stay.
+	removed, err = store.PruneInboxNotes(ctx, InboxNoteTTL, InboxReadTTL, readAt.Add(InboxReadTTL+time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 1 || removed[0] != readNote.ID {
+		t.Fatalf("removed = %v, want [%s]", removed, readNote.ID)
+	}
+	list, err = store.ListInboxNotes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != InboxMaxNotesPerSess {
+		t.Fatalf("unread notes after 7d read prune = %d, want %d", len(list), InboxMaxNotesPerSess)
+	}
+
+	// Age TTL pruning drops unread notes older than Retention.Notes (30 days).
+	if err := store.Prune(ctx, Retention{Events: time.Hour, PerSession: 10, Receipts: time.Hour, Outbox: time.Hour, Notes: InboxNoteTTL, ReadNotes: InboxReadTTL}, base.Add(InboxNoteTTL+time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	list, err = store.ListInboxNotes(ctx)

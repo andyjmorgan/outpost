@@ -152,7 +152,7 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
 }) {
   const { rows, notes } = useActivity()
   const inboxOn = useFeature('inbox')
-  const inboxTotal = inboxOn ? inboxCounts(rows, notes).total : 0
+  const inboxUnread = inboxOn ? inboxCounts(notes).unread : 0
   const selected = useMatch('/agents/:hostId/:sessionId')
   const selectedKey = selected ? rowKey({ hostId: selected.params.hostId!, session: { id: selected.params.sessionId! } }) : undefined
   const { favorites, active, idle } = sidebarAgentGroups(rows)
@@ -178,7 +178,7 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
           <NavLink
             to="/inbox"
             onClick={onOpen}
-            aria-label={inboxTotal > 0 ? `Inbox (${inboxTotal})` : 'Inbox'}
+            aria-label={inboxUnread > 0 ? `Inbox (${inboxUnread} unread)` : 'Inbox'}
             data-sidebar-inbox
             className={({ isActive }) => cn(
               'flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors max-md:min-h-11',
@@ -187,9 +187,9 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
           >
             <Inbox aria-hidden="true" className="size-4 shrink-0" />
             <span className="truncate">Inbox</span>
-            {inboxTotal > 0 && (
+            {inboxUnread > 0 && (
               <span data-inbox-count className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border-strong bg-card px-1.5 font-mono text-[11px] font-semibold text-info">
-                {inboxTotal > 99 ? '99+' : inboxTotal}
+                {inboxUnread > 99 ? '99+' : inboxUnread}
               </span>
             )}
           </NavLink>

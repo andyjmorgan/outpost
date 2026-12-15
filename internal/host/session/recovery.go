@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 // Recover puts the record straight after the agent was restarted: the harness processes are
@@ -67,16 +69,31 @@ func (s *Service) Recover(ctx context.Context) error {
 // retention is what the store keeps. A subscriber is caught up by replay only while it has
 // missed at most replayMaxEvents of its session's events (more and it gets a snapshot), so
 // older ones are never read again; a retry comes within minutes, not days.
-var retention = Retention{Events: 7 * 24 * time.Hour, PerSession: replayMaxEvents + 1, Receipts: 3 * 24 * time.Hour, Outbox: 24 * time.Hour, Notes: InboxNoteTTL}
+var retention = Retention{Events: 7 * 24 * time.Hour, PerSession: replayMaxEvents + 1, Receipts: 3 * 24 * time.Hour, Outbox: 24 * time.Hour, Notes: InboxNoteTTL, ReadNotes: InboxReadTTL}
 
 const pruneEvery = time.Hour
 
 // maintain prunes the store now and then every pruneEvery, until the service is closed.
 func (s *Service) maintain() {
 	for !s.closing.Load() {
+		now := time.Now()
 		s.lane.Lock() // between commits, so a subscriber never sees the log move under it
-		err := s.store.Prune(context.Background(), retention, time.Now())
+		prunedNotes, noteErr := s.store.PruneInboxNotes(context.Background(), retention.Notes, retention.ReadNotes, now)
+		r := retention
+		r.Notes = 0
+		r.ReadNotes = 0
+		err := s.store.Prune(context.Background(), r, now)
 		s.lane.Unlock()
+		if len(prunedNotes) > 0 {
+			events := make([]InboxEvent, 0, len(prunedNotes))
+			for _, id := range prunedNotes {
+				events = append(events, InboxEvent{Type: wire.InboxEventTypeNoteRemoved, ID: id})
+			}
+			s.inbox.publish(events...)
+		}
+		if noteErr != nil && !s.closing.Load() {
+			s.Logf("sessions: pruning inbox notes: %v", noteErr)
+		}
 		if err != nil && !s.closing.Load() {
 			s.Logf("sessions: pruning the store: %v", err)
 		}

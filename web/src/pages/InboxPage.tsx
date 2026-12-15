@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CheckCheck, ChevronLeft, CircleCheck, Inbox, Mail, MailOpen } from 'lucide-react'
+import { Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CheckCheck, ChevronLeft, Inbox, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Segment, Segmented } from '../ui/components/segmented'
@@ -12,33 +12,29 @@ import { MachineImages, Prose } from '../session/controls'
 import { sessionState, short } from '../session/SessionRow'
 import { useActivity } from '../session/activity'
 import { buildInboxItems, filterInboxItems, inboxCounts, previewMarkdown, type InboxFilter, type InboxItem } from '../session/inbox'
-import { markAllNotesRead, markAllSessionsRead, markSessionRead, updateInboxNote } from '../outpost/inbox'
+import { markAllNotesRead, updateInboxNote } from '../outpost/inbox'
 import { chatPath, command, refusal } from '../outpost/sessions'
 import { useFeature } from '../features'
 import { absoluteTime, cn, DESKTOP, relativeTime, useMedia } from '../lib'
 import { useHost } from './useHost'
-import { SessionPage } from './SessionPage'
 
 /**
- * Unified async review queue: durable agent notes (from notify_operator & fired reminders) and
- * idle worker sessions with unseen output. Urgent approvals stay in the global NeedsYou banner.
+ * Durable Inbox for agent notifications, review notes, and fired session reminders.
+ * Read messages stay visible for 7 days unless dismissed. Urgent approvals stay in the
+ * global NeedsYou banner; unread worker sessions show their blue unread spot in Activity.
  */
 export function InboxPage() {
   const inboxOn = useFeature('inbox')
   const { rows, notes, hosts, loaded } = useActivity()
   const desktop = useMedia(DESKTOP)
-  const navigate = useNavigate()
   const mobileMenu = useContext(MobileMenuContext)
 
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined)
-  // Keep a selected worker session visible in the queue during this visit after it auto-marks read,
-  // so the list never jumps out from under the person while they are reading it.
-  const [retainedSessionKey, setRetainedSessionKey] = useState<string | undefined>(undefined)
 
-  const allItems = useMemo(() => buildInboxItems(rows, notes, retainedSessionKey), [rows, notes, retainedSessionKey])
+  const allItems = useMemo(() => buildInboxItems(rows, notes), [rows, notes])
   const visible = useMemo(() => filterInboxItems(allItems, filter), [allItems, filter])
-  const counts = useMemo(() => inboxCounts(rows, notes), [rows, notes])
+  const counts = useMemo(() => inboxCounts(notes), [notes])
   const inboxHostIds = useMemo(() => hosts.filter((h) => h.inbox).map((h) => h.hostId), [hosts])
 
   const selected = useMemo(() => {
@@ -49,44 +45,29 @@ export function InboxPage() {
     return desktop ? visible[0] : undefined
   }, [selectedKey, visible, allItems, desktop])
 
-  // Clear retained session once the person moves to a different item.
   const selectItem = (item: InboxItem) => {
     setSelectedKey(item.key)
-    setRetainedSessionKey(item.kind === 'session' ? item.key : undefined)
-    if (item.kind === 'note' && item.unread) {
+    if (item.unread) {
       void updateInboxNote(item.hostId, item.note.id, 'read').catch(() => {})
     }
-    if (!desktop && item.kind === 'session') {
-      navigate(chatPath(item.hostId, item.row.session, item.row.session.pendingRequest?.id))
-    }
   }
-
-  // On desktop, when the first item auto-selects on arrival, remember it if it's a session so
-  // auto-read does not yank it away before the user finishes reading.
-  useEffect(() => {
-    if (!desktop || selectedKey || !visible[0]) return
-    if (visible[0].kind === 'session') setRetainedSessionKey(visible[0].key)
-  }, [desktop, selectedKey, visible])
 
   const advanceAfter = (removedKey: string) => {
     const idx = visible.findIndex((i) => i.key === removedKey)
     const next = visible[idx + 1] ?? visible[idx - 1]
     setSelectedKey(next?.key)
-    setRetainedSessionKey(next?.kind === 'session' ? next.key : undefined)
   }
 
   const readAll = async () => {
     if (!inboxHostIds.length) return
-    setRetainedSessionKey(undefined)
-    await Promise.all([markAllSessionsRead(inboxHostIds), markAllNotesRead(inboxHostIds)])
+    await markAllNotesRead(inboxHostIds)
   }
 
   if (!inboxOn) return <Navigate to="/activity" replace />
 
-  const hasUnread = counts.unreadSessions > 0 || counts.unreadNotes > 0
-  const showMobileNote = !desktop && selected?.kind === 'note'
+  const showMobileNote = !desktop && !!selected
 
-  if (showMobileNote && selected?.kind === 'note') {
+  if (showMobileNote && selected) {
     return (
       <NoteDetail
         item={selected}
@@ -116,7 +97,7 @@ export function InboxPage() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={!hasUnread || !inboxHostIds.length}
+              disabled={counts.unread === 0 || !inboxHostIds.length}
               aria-label="Mark all read"
               onClick={() => void readAll()}
               className="text-xs text-muted-foreground hover:text-foreground"
@@ -129,11 +110,8 @@ export function InboxPage() {
             <Segment selected={filter === 'all'} onClick={() => setFilter('all')}>
               All{counts.total > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.total}</span>}
             </Segment>
-            <Segment selected={filter === 'notes'} onClick={() => setFilter('notes')}>
-              Notes{counts.notes > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.notes}</span>}
-            </Segment>
             <Segment selected={filter === 'unread'} onClick={() => setFilter('unread')}>
-              Unread{counts.unreadSessions > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.unreadSessions}</span>}
+              Unread{counts.unread > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.unread}</span>}
             </Segment>
           </Segmented>
         </header>
@@ -144,8 +122,12 @@ export function InboxPage() {
           ) : visible.length === 0 ? (
             <ListEmpty
               icon={Inbox}
-              title={filter === 'all' ? 'All caught up' : filter === 'notes' ? 'No notes' : 'No unread sessions'}
-              hint={filter === 'all' ? 'Finished worker sessions and agent notes show up here until you review them.' : 'Switch back to All to see everything waiting in Inbox.'}
+              title={filter === 'all' ? 'All caught up' : 'No unread messages'}
+              hint={
+                filter === 'all'
+                  ? 'Agent notifications, review notes, and reminders show up here. Read messages stay for 7 days.'
+                  : 'Read messages stay in All for 7 days unless you dismiss them.'
+              }
             />
           ) : (
             <div className="divide-y divide-border/70">
@@ -155,39 +137,16 @@ export function InboxPage() {
                   item={item}
                   selected={desktop && selected?.key === item.key}
                   onSelect={() => selectItem(item)}
-                  onQuickDismiss={
-                    item.kind === 'note'
-                      ? () => {
-                          void updateInboxNote(item.hostId, item.note.id, 'dismiss')
-                            .then(() => {
-                              if (selected?.key === item.key) advanceAfter(item.key)
-                            })
-                            .catch((e) => toast.error(refusal(e)))
-                        }
-                      : undefined
-                  }
-                  onQuickRead={
-                    item.kind === 'session' && item.unread
-                      ? () => {
-                          void markSessionRead(item.hostId, item.row.session.id, item.row.session.unreadSeq)
-                            .then(() => {
-                              if (selected?.key === item.key) advanceAfter(item.key)
-                            })
-                            .catch((e) => toast.error(refusal(e)))
-                        }
-                      : undefined
-                  }
-                  onQuickComplete={
-                    item.kind === 'session'
-                      ? () => {
-                          void command(item.hostId, 'session.archive', item.row.session.id, { archived: true })
-                            .then(() => {
-                              if (selected?.key === item.key) advanceAfter(item.key)
-                            })
-                            .catch((e) => toast.error(refusal(e)))
-                        }
-                      : undefined
-                  }
+                  onToggleRead={() => {
+                    void updateInboxNote(item.hostId, item.note.id, item.unread ? 'read' : 'unread').catch((e) => toast.error(refusal(e)))
+                  }}
+                  onQuickDismiss={() => {
+                    void updateInboxNote(item.hostId, item.note.id, 'dismiss')
+                      .then(() => {
+                        if (selected?.key === item.key) advanceAfter(item.key)
+                      })
+                      .catch((e) => toast.error(refusal(e)))
+                  }}
                 />
               ))}
             </div>
@@ -195,7 +154,7 @@ export function InboxPage() {
         </div>
       </section>
 
-      {/* Right live detail pane (desktop only). */}
+      {/* Right detail pane (desktop only). */}
       {desktop && (
         <section aria-label="Inbox detail" data-inbox-detail className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
           {!selected ? (
@@ -203,22 +162,14 @@ export function InboxPage() {
               <ListEmpty
                 icon={Inbox}
                 title="All caught up"
-                hint="Finished worker sessions and agent notes show up here until you review them."
+                hint="Agent notifications, review notes, and reminders show up here. Read messages stay for 7 days."
               />
             </div>
-          ) : selected.kind === 'note' ? (
+          ) : (
             <NoteDetail
               key={selected.key}
               item={selected}
               onDismissed={() => advanceAfter(selected.key)}
-            />
-          ) : (
-            <SessionPage
-              key={selected.hostId + '\n' + selected.row.session.id}
-              hostId={selected.hostId}
-              sessionId={selected.row.session.id}
-              embedded
-              onCompleted={() => advanceAfter(selected.key)}
             />
           )}
         </section>
@@ -231,91 +182,24 @@ function QueueRow({
   item,
   selected,
   onSelect,
+  onToggleRead,
   onQuickDismiss,
-  onQuickRead,
-  onQuickComplete,
 }: {
   item: InboxItem
   selected: boolean
   onSelect: () => void
-  onQuickDismiss?: () => void
-  onQuickRead?: () => void
-  onQuickComplete?: () => void
+  onToggleRead: () => void
+  onQuickDismiss: () => void
 }) {
   const ago = short(relativeTime(item.at))
-  if (item.kind === 'note') {
-    const isReminder = item.note.reason === 'reminder'
-    const title = item.note.title || item.session?.title || (isReminder ? 'Reminder' : 'Agent note')
-    const preview = previewMarkdown(item.note.body)
-    const st = item.session ? sessionState(item.session.session, item.session.stale) : undefined
-    return (
-      <div
-        data-inbox-item="note"
-        className={cn(
-          'group relative flex items-start gap-2.5 px-3.5 py-2.5 transition-colors',
-          selected ? 'bg-accent-subtle' : 'hover:bg-elevated/70',
-        )}
-      >
-        <button
-          type="button"
-          onClick={onSelect}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:outline-offset-2"
-        >
-          <span className="mt-0.5 shrink-0">
-            {item.session ? (
-              <SessionIcon session={item.session.session} size="inline" working={st?.live} className="size-6 bg-transparent" />
-            ) : (
-              <span className="grid size-6 place-items-center text-muted-foreground">
-                {isReminder ? <BellRing className="size-4" /> : <Bell className="size-4" />}
-              </span>
-            )}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5">
-              {item.unread && <span aria-label="Unread" data-unread-spot className="size-1.5 shrink-0 rounded-full bg-info" />}
-              <span className={cn('min-w-0 flex-1 truncate text-[13px] leading-5', item.unread ? 'font-semibold text-foreground' : 'font-medium text-foreground')}>
-                {title}
-              </span>
-              <span className="shrink-0 font-mono text-[11px] text-faint-foreground" title={absoluteTime(item.at)}>{ago}</span>
-            </span>
-            {preview && (
-              <span className="mt-0.5 line-clamp-2 block text-xs leading-4 text-muted-foreground">{preview}</span>
-            )}
-            <span className="mt-1 flex items-center gap-1.5 text-[11px] text-faint-foreground">
-              <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                {isReminder ? <BellRing className="size-3" /> : <Bell className="size-3" />}
-                {isReminder ? 'Reminder' : 'Note'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">{st?.live ? 'Still working' : item.machine}</span>
-            </span>
-          </span>
-        </button>
-        {onQuickDismiss && (
-          <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-border-strong bg-card p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-            <button
-              type="button"
-              aria-label={`Dismiss ${title}`}
-              title="Dismiss"
-              onClick={(e) => { e.stopPropagation(); onQuickDismiss() }}
-              className="grid size-6 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-elevated hover:text-foreground"
-            >
-              <Archive className="size-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  const r = item.row
-  const s = r.session
-  const repo = s.repositories?.[0]?.github?.split('/').at(-1)
-  const latestPR = s.pullRequests?.at(-1)
-  const preview = s.lastMessagePreview || ''
+  const isReminder = item.note.reason === 'reminder'
+  const title = item.note.title || item.session?.title || (isReminder ? 'Reminder' : 'Agent note')
+  const preview = previewMarkdown(item.note.body)
+  const st = item.session ? sessionState(item.session.session, item.session.stale) : undefined
   return (
     <div
-      data-inbox-item="session"
+      data-inbox-item="note"
+      data-read={!item.unread ? 'true' : undefined}
       className={cn(
         'group relative flex items-start gap-2.5 px-3.5 py-2.5 transition-colors',
         selected ? 'bg-accent-subtle' : 'hover:bg-elevated/70',
@@ -327,13 +211,19 @@ function QueueRow({
         className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:outline-offset-2"
       >
         <span className="mt-0.5 shrink-0">
-          <SessionIcon session={s} size="inline" dim={!item.unread} className="size-6 bg-transparent" />
+          {item.session ? (
+            <SessionIcon session={item.session.session} size="inline" working={st?.live} dim={!item.unread && !st?.live} className="size-6 bg-transparent" />
+          ) : (
+            <span className="grid size-6 place-items-center text-muted-foreground">
+              {isReminder ? <BellRing className="size-4" /> : <Bell className="size-4" />}
+            </span>
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             {item.unread && <span aria-label="Unread" data-unread-spot className="size-1.5 shrink-0 rounded-full bg-info" />}
             <span className={cn('min-w-0 flex-1 truncate text-[13px] leading-5', item.unread ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground')}>
-              {r.title}
+              {title}
             </span>
             <span className="shrink-0 font-mono text-[11px] text-faint-foreground" title={absoluteTime(item.at)}>{ago}</span>
           </span>
@@ -342,41 +232,38 @@ function QueueRow({
           )}
           <span className="mt-1 flex items-center gap-1.5 text-[11px] text-faint-foreground">
             {item.unread ? (
-              <StatusPill tone="info" className="text-[11px]">Unread</StatusPill>
+              <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                {isReminder ? <BellRing className="size-3" /> : <Bell className="size-3" />}
+                {isReminder ? 'Reminder' : 'Note'}
+              </span>
             ) : (
               <StatusPill tone="muted" className="text-[11px] font-medium">Read</StatusPill>
             )}
             <span aria-hidden="true">·</span>
-            <span className="truncate">{latestPR ? `${repo ?? r.machine} #${latestPR.number}` : repo || r.machine}</span>
+            <span className="truncate">{st?.live ? 'Still working' : item.machine}</span>
           </span>
         </span>
       </button>
-      {(onQuickRead || onQuickComplete) && (
-        <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-border-strong bg-card p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-          {onQuickRead && (
-            <button
-              type="button"
-              aria-label={`Mark ${r.title} read`}
-              title="Mark as read"
-              onClick={(e) => { e.stopPropagation(); onQuickRead() }}
-              className="grid size-6 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-elevated hover:text-foreground"
-            >
-              <MailOpen className="size-3.5" />
-            </button>
-          )}
-          {onQuickComplete && (
-            <button
-              type="button"
-              aria-label={`Complete ${r.title}`}
-              title="Mark complete"
-              onClick={(e) => { e.stopPropagation(); onQuickComplete() }}
-              className="grid size-6 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-elevated hover:text-accent"
-            >
-              <CircleCheck className="size-3.5" />
-            </button>
-          )}
-        </div>
-      )}
+      <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md border border-border-strong bg-card p-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+        <button
+          type="button"
+          aria-label={item.unread ? `Mark ${title} read` : `Mark ${title} unread`}
+          title={item.unread ? 'Mark as read' : 'Mark as unread'}
+          onClick={(e) => { e.stopPropagation(); onToggleRead() }}
+          className="grid size-6 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-elevated hover:text-foreground"
+        >
+          {item.unread ? <MailOpen className="size-3.5" /> : <Mail className="size-3.5" />}
+        </button>
+        <button
+          type="button"
+          aria-label={`Dismiss ${title}`}
+          title="Dismiss"
+          onClick={(e) => { e.stopPropagation(); onQuickDismiss() }}
+          className="grid size-6 cursor-pointer place-items-center rounded text-muted-foreground hover:bg-elevated hover:text-foreground"
+        >
+          <Archive className="size-3.5" />
+        </button>
+      </div>
     </div>
   )
 }
@@ -391,7 +278,7 @@ function NoteDetail({
   onBack,
   onDismissed,
 }: {
-  item: Extract<InboxItem, { kind: 'note' }>
+  item: InboxItem
   onBack?: () => void
   onDismissed: () => void
 }) {
