@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { ChevronDown, Inbox, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
+import { ChevronDown, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, trackKeyboardViewport, useMedia } from '../lib'
@@ -174,21 +174,19 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
       {inboxOn && (
-        <div className="shrink-0 border-b border-border px-4 py-2">
+        <div className="shrink-0 border-b border-border px-4 py-1.5">
           <NavLink
             to="/inbox"
+            end
             onClick={onOpen}
             aria-label={inboxUnread > 0 ? `Inbox (${inboxUnread} unread)` : 'Inbox'}
             data-sidebar-inbox
-            className={({ isActive }) => cn(
-              'flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors max-md:min-h-11',
-              isActive ? 'bg-elevated text-foreground' : 'text-muted-foreground hover:bg-elevated/50 hover:text-foreground',
-            )}
+            className="sidebar-heading flex min-h-7 items-center justify-between gap-2 rounded-md px-2 transition-colors hover:bg-elevated hover:text-foreground aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11"
           >
-            <Inbox aria-hidden="true" className="size-4 shrink-0" />
             <span className="truncate">Inbox</span>
             {inboxUnread > 0 && (
-              <span data-inbox-count className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-border-strong bg-card px-1.5 font-mono text-[11px] font-semibold text-info">
+              <span data-inbox-count className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-semibold tracking-normal text-info">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
                 {inboxUnread > 99 ? '99+' : inboxUnread}
               </span>
             )}
