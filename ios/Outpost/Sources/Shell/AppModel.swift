@@ -17,15 +17,10 @@ final class AppModel {
     let marks = SessionMarks()
     let groups: GroupsStore
     let notes = AgentNotes()
-    /// The account's activity_groups switch.
-    private(set) var groupsOn = false {
-        didSet {
-            if groupsOn, !oldValue { Task { await groups.reload() } }
-            if !groupsOn { groups.forget() }
-        }
-    }
-    /// The account's new_session_ui switch: the prompt-first New session layout.
-    private(set) var newSessionOn = false
+    /// Groups on Activity are on for every account.
+    let groupsOn = true
+    /// The prompt-first New session layout is on for every account.
+    let newSessionOn = true
     private(set) var agentMigrationOn = false
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
@@ -141,11 +136,9 @@ final class AppModel {
         await transport.refreshHarnessFeatures()
         if let features = try? await transport.relay.features() {
             grok = features["grok"] == true
-            groupsOn = features["activity_groups"] == true
-            newSessionOn = features["new_session_ui"] == true
             agentMigrationOn = features["agent_migration"] == true
         }
-        if groupsOn { await groups.reload() }
+        await groups.reload()
     }
 
     func pause() {

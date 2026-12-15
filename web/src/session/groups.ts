@@ -172,7 +172,7 @@ export async function joinSourceGroup(hostId: string, from: string, to: string):
   if (group) await setGroupMember(hostId, to, group)
 }
 
-/** The groups, read from the server while `on` (the Labs switch) and something shows them. */
+/** The groups, read from the server while `on` and something shows them. */
 export function useGroups(on: boolean): Groups {
   return useSyncExternalStore(
     (l) => {

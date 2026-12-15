@@ -201,7 +201,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"A named agent's permanent chat cannot be completed."}, s.sessionComplete)
 	tool(s, srv, place, &mcp.Tool{Name: "groups_list", Title: "List groups", Annotations: readOnly(),
 		Description: "The account's groups on Activity, named sets of sessions that can span machines, each with the sessions in it (machine and session ID). " +
-			"A session is in one group at most. Needs Allow MCP and the account's Groups on Activity switch, but not an online machine."}, s.groupsList)
+			"A session is in one group at most. Needs Allow MCP, but not an online machine."}, s.groupsList)
 	tool(s, srv, place, &mcp.Tool{Name: "group_create", Title: "Create a group", Annotations: acts(false),
 		Description: "Create a group on Activity with a name of 1 to 64 characters on one line, as the user asked. Each call makes a new group, even with a name already in use. " +
 			"Answers with its id; put sessions in it with session_group. Needs steer access."}, s.groupCreate)
@@ -1175,7 +1175,7 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 
 // startGroup is the group a new session goes in (docs/contract.md, section 10b): the one named,
 // none for "none", or else the calling session's when outpost-local knows it. A group named
-// must exist; the caller's is looked up quietly, so with groups off a start goes on as before.
+// must exist; the caller's is looked up quietly, so a server that keeps no groups lets a start go on.
 func (s *Tools) startGroup(ctx context.Context, u Caller, named string) (string, error) {
 	if named == "none" {
 		return "", nil

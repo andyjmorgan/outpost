@@ -16,7 +16,7 @@ import (
 )
 
 // The groups API (docs/contract.md, section 10b). The account's own app reaches it, and Outpost
-// MCP at the level the account allows, only while the Labs switch is on. Nothing here logs a name, puts one in a URL or a metric, or
+// MCP at the level the account allows. Nothing here logs a name, puts one in a URL or a metric, or
 // answers anyone but the group's owner.
 
 var (
@@ -40,7 +40,7 @@ func groupName(raw string) (string, bool) {
 	return name, true
 }
 
-// errGroupsOff is every groups call while the account's switch is off (or the store keeps none).
+// errGroupsOff is every groups call when this process keeps no groups.
 var errGroupsOff = errors.New("groups are off for this account")
 
 // groupInvalid is a request the groups API refuses as it stands (422), or a group, machine or
@@ -91,11 +91,12 @@ func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded
 	return store.SetGroupFolded(ctx, owner, id, folded)
 }
 
-// groups is the account's group store, or errGroupsOff. The HTTP API and a machine's socket
-// (groups.*) both go through it and the calls below, so the two keep the same rules.
+// groups is the account's group store, or errGroupsOff when this process keeps none. The HTTP
+// API and a machine's socket (groups.*) both go through it and the calls below, so the two keep
+// the same rules.
 func (s *Server) groups(ctx context.Context, owner string) (GroupStore, error) {
 	store, ok := s.Devices.(GroupStore)
-	if !ok || !s.featureFor(ctx, owner, FeatureActivityGroups) {
+	if !ok {
 		return nil, errGroupsOff
 	}
 	return store, nil
@@ -192,8 +193,8 @@ func (s *Server) groupRefusal(err error) (int, string, *Group) {
 // groupCaller is the owner of a request to the groups API, or false once it has been answered.
 // The account's own app may read and write. A token another client was issued (the MCP service
 // forwards the person's) is taken only while the account allows Outpost MCP, and may write only
-// while it also allows steering, as on the machines. Anything else is 401; while the switch
-// is off, 404.
+// while it also allows steering, as on the machines. Anything else is 401. A process that keeps
+// no groups answers 404.
 func (s *Server) groupCaller(w http.ResponseWriter, r *http.Request, write bool) (string, bool) {
 	owner, app, ok := s.relayCaller(w, r)
 	if !ok {

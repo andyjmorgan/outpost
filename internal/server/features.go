@@ -68,12 +68,6 @@ const FeaturePi = "pi"
 // FeatureAgentMigration offers working folders, agent backups and moves, and coding session handoff.
 const FeatureAgentMigration = "agent_migration"
 
-// FeatureActivityGroups lets a person make named groups of sessions on Activity (groups.go).
-const FeatureActivityGroups = "activity_groups"
-
-// FeatureNewSessionUI offers the prompt-first new session layout in every app.
-const FeatureNewSessionUI = "new_session_ui"
-
 // FeatureInbox offers Inbox for agent notifications, review notes and reminders (plus unread spots
 // on idle worker sessions in Activity), replacing the sidebar Notes bell while enabled.
 const FeatureInbox = "inbox"
@@ -89,6 +83,7 @@ func inDirectory(name string) bool {
 var notAFlag = map[string]bool{
 	"file_actions": true, "session_import": true, "warm_compaction": true,
 	"mcp_usage": true, "agent_push_identity": true,
+	"activity_groups": true, "new_session_ui": true,
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -114,10 +109,6 @@ var featureDefs = map[string]FeatureDef{
 	FeatureAgentMigration: {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
 	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
-	FeatureActivityGroups: {PerUser: true, Label: "Groups on Activity",
-		Description: "Put sessions from any machine into named groups on Activity. Group names are kept by Outpost, encrypted at rest."},
-	FeatureNewSessionUI: {PerUser: true, Label: "New session layout",
-		Description: "Give the first prompt more room and remember your workspace on this device."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 }

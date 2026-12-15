@@ -105,7 +105,7 @@ Use **Attachment** in the composer to add an image. If your build offers the mic
 
 ### Reuse a workspace on iOS
 
-With **Preferences → Labs → New session layout** on, a supporting build shows New session as a native iOS form. The name, machine and group come first, then **Folder** or **GitHub** and where to work. The coding tool, with its remaining usage, the model and **Permissions** sit together above the prompt. Select the check mark to start.
+A supporting build shows New session as a native iOS form. The name, machine and group come first, then **Folder** or **GitHub** and where to work. The coding tool, with its remaining usage, the model and **Permissions** sit together above the prompt. Select the check mark to start.
 
 After a successful start, the app remembers your machine on this device, separately for each account. For each machine, it fills in the folder or repository, source branch, worktree choice and group next time. It does not remember the prompt, permissions or new branch name. It suggests a fresh name when you create a branch. If your last machine is offline or a saved branch is gone, choose again before starting.
 
@@ -123,9 +123,8 @@ If the agent picker offers Grok, you can start sessions and named agents with it
 
 Keep an investigation and its test session together across machines. Each session still runs on its own host. These controls need a native build with Activity groups and a supporting server.
 
-1. Turn on **Preferences → Labs → Groups on Activity**.
-2. On Activity, open **Group**, the stacked-squares button, and choose **Groups**.
-3. Press and hold an ordinary session. Under **Move to group**, choose a group or **New group…**. Choose **No group** to leave it ungrouped.
+1. On Activity, open **Group**, the stacked-squares button, and choose **Groups**.
+2. Press and hold an ordinary session. Under **Move to group**, choose a group or **New group…**. Choose **No group** to leave it ungrouped.
 
 Press and hold a row, then drag it onto a group to move it. Drop it on the ungrouped sessions to remove it. Press and hold a group heading, then drag it onto another heading to change the order. The native app uses these gestures rather than the web console’s **Arrange** button.
 
@@ -135,7 +134,7 @@ Press and hold a group heading for **Rename…**, **Complete all…** or **Delet
 
 On a supporting iPad build, **Rows** and **Cards** beside **Group** change how sessions appear. Cards need an app window at least 768 points wide; narrower windows show rows. The choice follows your account. Press and hold a card for the same actions as a row. iPhone shows rows.
 
-A fork joins the original session’s group while Groups is enabled. If it starts but does not join, use **Move to group** on its row. See [forks and shared working folders](/docs/session-canvas/#fork-from-a-reply) before starting parallel work.
+A fork joins the original session’s group. If it starts but does not join, use **Move to group** on its row. See [forks and shared working folders](/docs/session-canvas/#fork-from-a-reply) before starting parallel work.
 
 ## Import a CLI conversation
 

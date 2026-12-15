@@ -16,7 +16,7 @@ Under **Activity**, open a session or choose **New**. Under **Machines**, select
 
 ## Start from a remembered workspace
 
-To return to the same project, try **Preferences → Labs → New session layout**. It needs an updated web console or desktop v0.1.561 or later. This optional layout gives you a wider dialog on a computer and a full-screen form on a phone. Supporting iPhone and iPad builds offer it too; see [New session on iOS](/docs/ios/#start-from-a-remembered-workspace-on-ios).
+**New** on Activity opens a wide dialog on a computer and a full-screen form on a phone. It needs an updated web console or desktop app. Supporting iPhone and iPad builds offer the same form; see [New session on iOS](/docs/ios/#start-from-a-remembered-workspace-on-ios).
 
 1. Choose **New** on Activity. On the first visit, **Workspace** is expanded.
 2. Select a machine, then a **Folder** or a **GitHub** repository when available. Choose the source branch and whether to [use a separate worktree](/docs/github/).
@@ -28,7 +28,7 @@ Next time, the prompt is blank and the location and branches appear in a summary
 
 Outpost generates a fresh branch name for a new worktree. If a saved choice is unavailable, the controls reopen so you can correct it. Workspace memory does not save your prompt, permissions or generated branch and worktree path.
 
-With **Groups on Activity** enabled too, choose a group before creating the session. If the session starts but cannot join its group, use **Move to group** on Activity to fix its membership.
+Choose a group before creating the session. If the session starts but cannot join its group, use **Move to group** on Activity to fix its membership.
 
 ## Organize the sidebar
 
@@ -50,7 +50,7 @@ The filter button’s badge shows the number of active selections. Choose **Rese
 
 Keep a bug investigation and its test session together in a group named “Checkout fix”, even when they run on different machines. Each session keeps running on its original host. Groups contain ordinary sessions; named agents stay in **Agents**.
 
-In an updated web console or desktop v0.1.550 or later, turn on **Preferences → Labs → Groups on Activity**. It starts off. On Activity, open the grouping button, initially labelled **Status**, and choose **Groups**.
+On Activity, open the grouping button, initially labelled **Status**, and choose **Groups**. This needs an updated web console or desktop app.
 
 1. Open a session’s three-dot menu and choose **Move to group → New group…**.
 2. Enter a name and choose **Create**. Outpost creates the group and adds that session.
@@ -90,7 +90,7 @@ If some sessions cannot be completed, Outpost reports how many failed. Retry whe
 
 ## Choose rows or cards
 
-With **Groups on Activity** enabled, use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**. Updated web and desktop clients save the choice with your account, as described above. Phone layouts always use rows.
+Use the **Rows** and **Cards** controls beside the grouping button on a tablet or computer. Both work with **Status** or **Groups**. Updated web and desktop clients save the choice with your account, as described above. Phone layouts always use rows.
 
 Cards show the coding agent’s mark, session state, machine, repository and latest pull request. Open a card to enter its conversation. Its three-dot menu keeps the same actions as a row, with the flag beside it and any reminder time near the title.
 

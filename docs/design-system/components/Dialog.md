@@ -23,7 +23,7 @@ Use it for a short task that needs an answer before work continues: confirming, 
 
 ## New session
 
-The New session layout in Labs can use up to 800px on desktop. Below 768px it fills the visible window above the keyboard. Keep the title and optional name in the header, permissions and actions in the footer, and scrolling inside the body.
+The New session dialog uses up to 800px on desktop. Below 768px it fills the visible window above the keyboard. Keep the title and optional name in the header, permissions and actions in the footer, and scrolling inside the body.
 
 Keep the machine, group and Folder/GitHub choice visible when available. Start with the workspace open for a first session. For a remembered workspace, show the location and branches in a summary that opens for editing. Give the space back to the prompt when it receives focus. Keep invalid choices open until resolved.
 

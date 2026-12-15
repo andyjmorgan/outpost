@@ -47,7 +47,7 @@ Suppose an agent has diagnosed a failing test and you want to explore two fixes.
 
 The new session inherits the conversation through that turn, the agent, its settings and its working directory. Both sessions can edit the same files. For separate checkouts, [start sessions in separate Git worktrees](/docs/github/).
 
-In an updated web console or desktop v0.1.559 or later, a fork also joins the original session’s [Activity group](/docs/web-console/#group-related-work) while **Groups on Activity** is enabled. If adding it fails, the fork still exists; move it into the group from Activity.
+In an updated web console or desktop app, a fork also joins the original session’s [Activity group](/docs/web-console/#group-related-work). If adding it fails, the fork still exists; move it into the group from Activity.
 
 Native iOS builds with [Activity groups](/docs/ios/#group-related-sessions-on-ios) also put forks in their source’s group. If the new session is ungrouped, use its **Move to group** action.
 

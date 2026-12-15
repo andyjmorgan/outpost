@@ -51,6 +51,10 @@ These features no longer have Labs switches. Older installed apps may still hide
 
 Each feature still needs a supporting host, app and access level. Check the requirements for [Files](/docs/files/), [importing a CLI session](/docs/import-sessions/) or [compacting after a scheduled run](/docs/agents/#compact-after-a-scheduled-run). Availability on iPhone still depends on the installed native build.
 
+## If New session or Groups looks like the old layout
+
+The new session layout and groups on Activity no longer have Labs switches. They are on for every account. Older installed apps may still show the previous layout, or hide grouping, until you reload the web console, update the [desktop app](/docs/desktop/#update-the-app), or install an [iOS update from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). Updating the host alone does not update your apps.
+
 ## If a Claude session keeps showing Starting
 
 On older hosts, sending a slash command such as `/btw` during a running turn could leave later messages queued behind a turn that never starts. Host v0.1.475 fixes this. Update the host, stop any stuck turn, then choose [Reload harness](/docs/web-console/#reload-after-configuration-changes) once it is idle. Check pending work before resending an instruction.

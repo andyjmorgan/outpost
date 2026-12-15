@@ -122,7 +122,7 @@ func TestGroupsThroughMCP(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// A stale rename, a server that no longer lets MCP steer, and the switch off.
+	// A stale rename, a server that no longer lets MCP steer, and a server that keeps no groups.
 	stale = true
 	if out, ok := call("group_rename", mcptools.GroupRenameInput{ID: "grp_1", Name: "Again"}); ok || !strings.Contains(out, "changed") || strings.Contains(out, canary) {
 		t.Fatalf("stale: %s", out)
@@ -133,7 +133,7 @@ func TestGroupsThroughMCP(t *testing.T) {
 	}
 	off = true
 	for name, args := range map[string]any{"groups_list": map[string]any{}, "group_create": mcptools.GroupCreateInput{Name: "x"}} {
-		if out, ok := call(name, args); ok || !strings.Contains(out, "Groups on Activity") {
+		if out, ok := call(name, args); ok || !strings.Contains(out, "This server does not keep groups.") {
 			t.Fatalf("%s, off: %s", name, out)
 		}
 	}

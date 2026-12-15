@@ -197,6 +197,12 @@ const historyChecks = async () => {
   }
 }
 
+// Once a session has been started, New session opens on the prompt and folds the workspace.
+async function showWorkspace(page) {
+  const expand = page.getByRole('dialog', { name: 'New session' }).getByRole('button', { name: 'Expand', exact: true })
+  if (await expand.isVisible()) await expand.click()
+}
+
 let failed = 0
 for (const engine of engines) {
   const ok = (name, pass, detail = '') => {
@@ -247,6 +253,7 @@ for (const engine of engines) {
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await chooseAgent(page, 'Claude Code')
+      await showWorkspace(page)
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name: 'repo', exact: true }).click()
@@ -341,6 +348,7 @@ for (const engine of engines) {
       await page.goto(base + '/activity')
       await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
       await chooseAgent(page, 'Claude Code')
+      await showWorkspace(page)
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByLabel('Folder path').fill(home)
       await page.getByRole('treeitem', { name: 'work', exact: true }).click()
@@ -526,6 +534,7 @@ for (const engine of engines) {
     await page.setViewportSize({ width: 1280, height: 800 })
     // The folder is chosen in its own panel, by browsing the machine.
     const pick = async (name) => {
+      await showWorkspace(page)
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
       await page.getByLabel('Folder path').fill(home)
@@ -535,6 +544,7 @@ for (const engine of engines) {
     }
     // Creating a folder in the picker must not submit the New session form behind it.
     const gone = 'gone-' + engine
+    await showWorkspace(page)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByLabel('Folder path').fill(home)
     const newFolder = page.getByRole('button', { name: 'New folder', exact: true })
@@ -844,6 +854,7 @@ for (const engine of engines) {
     // than failing on the dead one for as long as it stays open.
     await fp.goto(base + '/activity')
     await fp.getByRole('button', { name: 'New session' }).click()
+    await showWorkspace(fp)
     const folderButton = fp.getByRole('button', { name: 'Folder', exact: true })
     await fp.waitForFunction(() => document.querySelector('button[aria-label="Folder"]')?.disabled === false)
     await folderButton.click()
@@ -1190,6 +1201,7 @@ for (const engine of engines) {
     await shot('5b-sessions')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await agentIs(page, 'Claude Code').waitFor()
+    await showWorkspace(page)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     await page.getByLabel('Folder path').fill(home)
@@ -1371,6 +1383,7 @@ for (const engine of engines) {
     ok('Most headroom selects the Work subscription', await page.getByLabel('Subscription', { exact: true }).inputValue() === 'Work')
     ok('Codex shows its overall quota and reset time', /^76% remaining · resets in /.test((await agentQuota.textContent()) ?? ''))
     ok('the next session picks the agent with the lower usage and shows its remaining quota', true)
+    await showWorkspace(page)
     await page.getByRole('button', { name: 'Folder', exact: true }).click()
     await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
     // The machine keeps the recent folders: the sessions started above are in the list, the
@@ -1960,7 +1973,9 @@ for (const engine of engines) {
     await page.getByRole('button', { name: /^Complete/ }).waitFor()
     await page.waitForFunction((n) => document.querySelectorAll('[data-group="idle"] [aria-label^="More for "]').length < n, idleBefore)
     ok('a session is marked complete from the list', (await page.locator(`${rowMenus('idle')}:visible`).count()) === idleBefore - 1)
-    await page.getByRole('button', { name: /^Complete/ }).click()
+    // An earlier reopen left Complete unfolded, and that fold is kept. Open it only when it is shut.
+    const completeHeading = page.getByRole('button', { name: /^Complete/ })
+    if (await completeHeading.getAttribute('aria-expanded') !== 'true') await completeHeading.click()
     await page.locator(`${rowMenus('complete')}:visible`).first().click()
     await page.getByRole('menuitem', { name: 'Reopen' }).click()
     await page.waitForFunction(() => !document.querySelector('[data-group="complete"]'))
@@ -2667,6 +2682,7 @@ for (const engine of engines) {
       await agentMenu(page).waitFor()
       await page.waitForTimeout(500)
       await shot('8-new-session-phone')
+      await showWorkspace(page)
       await page.getByRole('button', { name: 'Folder', exact: true }).click()
       await page.getByRole('heading', { name: 'Choose a folder' }).waitFor()
       await page.getByLabel('Folder path').fill(home)

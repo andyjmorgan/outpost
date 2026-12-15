@@ -119,7 +119,7 @@ describe('design rules', () => {
     expect(view).toContain('className="max-md:hidden"')
     const page = sources['./pages/SessionsPage.tsx']
     expect(page.indexOf('<ActivityView')).toBeLessThan(page.indexOf('<ActivityGroupBy'))
-    expect(page).toContain('const cards = groupsOn && wide && chosenView === "cards"')
+    expect(page).toContain('const cards = wide && chosenView === "cards"')
     const card = sources['./session/SessionCard.tsx']
     expect(card).toContain('h-28 min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card')
     expect(card).toContain('hover:bg-elevated')

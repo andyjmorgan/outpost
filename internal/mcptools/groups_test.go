@@ -198,8 +198,8 @@ func TestGroupCreateMintsAKeyPerCall(t *testing.T) {
 	}
 }
 
-// With the account's switch off, every tool says how to turn it on, and links to Labs.
-func TestGroupToolsSayWhenTheSwitchIsOff(t *testing.T) {
+// When the server keeps no groups, every tool says so.
+func TestGroupToolsSayWhenTheServerKeepsNone(t *testing.T) {
 	ctx, req := context.Background(), &mcp.CallToolRequest{}
 	b := newGroupsStub()
 	b.off = true
@@ -221,8 +221,8 @@ func TestGroupToolsSayWhenTheSwitchIsOff(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if linked := s.withLink(err).Error(); !strings.Contains(linked, `turn on "Groups on Activity" under Preferences → Labs`) || !strings.HasSuffix(linked, "/preferences#labs") {
-			t.Errorf("%s: %s", name, linked)
+		if msg := err.Error(); msg != "This server does not keep groups." {
+			t.Errorf("%s: %s", name, msg)
 		}
 	}
 }
@@ -327,7 +327,7 @@ func TestSessionStartJoinsAGroup(t *testing.T) {
 	if _, err := start(hosted, b, ""); err != nil || joined(b) != "" || slices.Contains(b.calls, "list") {
 		t.Fatalf("hosted: %v %v", err, b.calls)
 	}
-	// Groups off: a start from a session goes on without one; naming a group says they are off.
+	// A server that keeps no groups: a start from a session goes on without one; naming a group says so.
 	b.off = true
 	if _, err := start(s, b, ""); err != nil || !slices.Contains(b.calls, "start") {
 		t.Fatalf("off, from a session: %v %v", err, b.calls)
