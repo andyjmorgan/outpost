@@ -46,8 +46,8 @@ In **Preferences**, find **New sessions start with** and set **Agent** to **Most
 
 The web console, desktop app and supporting native iOS builds also include Grok when the machine offers it, using its reported plan allowance.
 
-Outpost ranks subscriptions by expiring capacity so unused allowance is spent before it resets. For each account-wide window, it measures remaining capacity above a 10% reserve against the fraction of the window left until reset. A subscription resetting soon with room to spare (for example, Grok at 60% used resetting in 6 hours) outranks a lower-used plan with days left in its week. A window at 90% used or higher gets no reset boost, and a tight short window (such as a 5-hour session limit running ahead of pace) throttles a subscription even when its weekly window resets soon. Claude’s model-specific limits and extra-spend budget are excluded from this ranking.
+**Most headroom** favors allowance you can use before it resets. It compares the time left with allowance above a 10% reserve. A plan with room to spare and a reset soon can outrank a less-used plan whose reset is days away. A tight short-term limit still reduces that plan’s ranking. Claude’s model-specific limits and extra-spend budget are excluded.
 
-An agent with a reported allowance takes priority over an unknown reading. When every candidate is below the 10% reserve, raw remaining percentage breaks the tie; remaining ties use the picker’s existing order. An existing conversation stays with the agent that started it.
+New session shows the tightest window’s remaining percentage and reset time when available. A known allowance takes priority over an unknown reading. If every plan has 10% or less remaining, Outpost chooses the one with the most left; remaining ties follow the picker’s order. An existing conversation stays with the agent that started it.
 
 When delegating through MCP, the caller selects the coding agent explicitly. It can [check capacity with `usage_read`](/docs/mcp/#check-capacity-before-delegating) before making that choice. The app’s Usage panel does not depend on that tool.

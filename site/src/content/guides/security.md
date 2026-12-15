@@ -64,6 +64,8 @@ Desktop notification text is passed from the app to your operating system’s no
 
 Native iOS push notifications are separate from the encrypted session channel. If an agent includes a message in `notify_operator`, the relay receives that text, and Apple does too when the note is sent to a phone. Omit private details or use the generic alert. See [iPhone notifications](/docs/ios/#use-native-app-notifications).
 
+A supporting host can also store a separate title and Markdown body for an [Inbox review note](/docs/inbox/). Those fields stay on the host and travel to your app through its encrypted connection; they are not sent in the push notification. The short alert message remains subject to the relay and Apple rules above.
+
 A phone alert from an agent also carries the sender’s name and any icon URL to the relay and to Apple. The phone fetches the icon from its host, which can see the phone’s IP address. Session titles are never included. See [notification sender details](/docs/notifications/#show-who-sent-an-iphone-notification).
 
 ## Delete your account
