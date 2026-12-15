@@ -41,6 +41,12 @@ Outpost reads the file from the connected machine and displays it beside the rep
 
 When a supported image-generation tool returns an image, it replaces the waiting step with the result. Select it to enlarge it and inspect any revised prompt. A failed generation stays visible as a step with its error.
 
+## Copy or save an image
+
+In an updated desktop app, right-click an image in a reply and choose **Copy image** or **Save image…**. Copy puts a PNG on the clipboard. Save opens the app’s save dialog and keeps the original format, including SVG drawings. If copying fails, save the image instead.
+
+This menu covers images and SVG drawings shown as images. Mermaid diagrams keep their existing controls. A web browser uses its own image menu; the native iOS app has separate controls.
+
 ## Fork from a reply
 
 Suppose an agent has diagnosed a failing test and you want to explore two fixes. Select **Fork from here** beside an eligible reply, give the new session a name and confirm **Fork**. Send the second assignment there. The **Forked from** link takes you back to the original conversation.

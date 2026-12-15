@@ -38,6 +38,8 @@ Your favourite agents are stored on each agent's home machine. They sync to your
 
 Your host stores conversations, code, files, terminal sessions and attachments on your own machines.
 
+Supporting hosts also save agent notes, fired reminders and their read state. [Inbox](/docs/inbox/) shares them with connected clients through the encrypted channel. A note’s separate title and Markdown body stay on the host; only the short alert message follows the notification path described below. Read notes expire after seven days from being marked read, and all notes after 30 days from creation. Limits of 20 notes per session and 200 per host can remove older notes sooner. Dismissing a note or deleting its session also removes it.
+
 When you use the app or dashboard, each device opens an end-to-end encrypted channel to your machine. The cloud relay forwards that traffic without the keys to read it.
 
 If you enable the hosted Outpost MCP service for an external agent, that service acts as an authorized client. It decrypts the session information it returns to that agent. Your MCP access settings control what it can read or do. See [MCP access and permissions](/docs/mcp/).
@@ -65,7 +67,7 @@ We use your data only to run Outpost for you.
 | Sending session and agent notifications | Notification details, messages, routing reports and optional sender details | Contract, and your consent to notifications on your device |
 | Returning session information to an external agent you connect | Session information allowed by your MCP settings | Contract, when you enable hosted MCP access |
 | Remembering your settings across devices | Settings | Contract |
-| Organizing related sessions across machines | Optional session groups | Contract, when you enable the feature |
+| Organizing related sessions across machines | Session groups you create | Contract |
 | Listing your repositories and branches when you start a session | GitHub connection | Contract, and only once you connect GitHub |
 | Starting scheduled agents and session follow-ups | Agent schedules and wakes | Contract |
 | Fixing messages the app cannot display | Optional diagnostics | Your consent, which you can withdraw in Preferences |

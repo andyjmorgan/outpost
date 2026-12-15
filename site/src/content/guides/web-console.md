@@ -36,7 +36,7 @@ The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity 
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
 
-The bottom icon row opens **Usage**, **Notes**, **Triggers**, **Machines** and **Preferences**. Hover over an icon or focus it with the keyboard to read its label. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer. Use [Notes](/docs/notifications/#find-recent-notes) to return to an agent’s message after its alert disappears.
+The bottom icon row opens **Usage**, **Notes**, **Triggers**, **Machines** and **Preferences**. With [Inbox](/docs/inbox/) enabled, its heading appears above Agents and replaces the Notes bell. Hover over an icon or focus it with the keyboard to read its label. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer. Use [Notes](/docs/notifications/#find-recent-notes) to return to an agent’s message after its alert disappears.
 
 ## Find sessions across projects
 
@@ -166,7 +166,9 @@ Use the guide for the task you want to try:
 
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
-- [Groups on Activity](#group-related-work) to organize related sessions across machines, with rows or cards and optional [MCP tools](/docs/mcp/#keep-related-sessions-in-a-group)
-- [New session layout](#start-from-a-remembered-workspace) to return to a saved workspace with a fresh prompt
+- [Inbox](/docs/inbox/) to review agent notes and reminders across devices
+- [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
+
+[Activity groups](#group-related-work) and the [new session layout](#start-from-a-remembered-workspace) are standard features in updated clients; their Labs switches have been removed.
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.
