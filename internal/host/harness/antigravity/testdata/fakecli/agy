@@ -83,6 +83,28 @@ for line in sys.stdin:
         elif word == "report-options":
             text(f"model={config['model']} thought_level={config['thought_level']}")
             finish(id)
+        elif word in ("ask-questions", "ask-multiple", "other-form", "partial-form"):
+            # Antigravity 1.5.31 asks one form field for each pick and one for free text.
+            tool = "other" if word == "other-form" else "ask_question"
+            update("tool_call", toolCallId="ask", name=tool, status="in_progress", kind="other")
+            fields = {}
+            for i, (title, labels) in enumerate([("Which colour?", ["Red", "Blue"]),
+                                                 ("Which season?", ["Spring", "Winter"]),
+                                                 ("Which fruit?", ["Pear", "Apple"])], 1):
+                choices = [{"const":str(n), "title":label} for n, label in enumerate(labels, 1)]
+                fields[f"q{i}"] = {"type":"string", "title":title, "oneOf":choices}
+                if word == "ask-multiple" and i == 2:
+                    fields[f"q{i}"] = {"type":"array", "title":title, "items":{"anyOf":choices}}
+                fields[f"q{i}_other"] = {"type":"string", "title":"Other", "description":"Optional free-form answer to: "+title}
+            if word == "partial-form":
+                del fields["q2_other"]
+            send(id="ask-id", method="elicitation/create", params={"sessionId":sid, "toolCallId":"ask",
+                 "mode":"form", "message":"The agent has 3 questions.", "requestedSchema":{"type":"object", "properties":fields}})
+            reply = json.loads(next(sys.stdin))
+            assert reply["id"] == "ask-id"
+            update("tool_call_update", toolCallId="ask", status="completed")
+            text(json.dumps(reply["result"], sort_keys=True))
+            finish(id)
         elif word == "odd":
             update("mystery_update", detail=1)
             finish(id)

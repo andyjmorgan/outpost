@@ -24,6 +24,56 @@ func fixture(t *testing.T, extra ...string) *Adapter {
 	return &Adapter{Env: harnesstest.Env(t, "testdata/fakecli", extra...)}
 }
 
+func TestAskQuestion(t *testing.T) {
+	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	ask := func(prompt string) *session.RequestOpen {
+		t.Helper()
+		if err := rt.StartTurn(session.TurnInput{Text: prompt}); err != nil {
+			t.Fatal(err)
+		}
+		return harnesstest.Until(t, rt, func(e session.AdapterEvent) bool { return e.Request != nil }).Request
+	}
+	answer := func(r *session.RequestOpen, a session.Answer, want string) {
+		t.Helper()
+		if err := rt.Answer(r.Key, a); err != nil {
+			t.Fatal(err)
+		}
+		if got := harnesstest.Said(harnesstest.Rest(t, rt, false)); got != want {
+			t.Fatalf("Gemini received %s, want %s", got, want)
+		}
+	}
+	r := ask("ask-questions")
+	if r.Kind != "question" || r.Answer != session.AnswerLive || len(r.Questions) != 3 {
+		t.Fatalf("expected a wizard, got %+v", r)
+	}
+	for i, title := range []string{"Which colour?", "Which season?", "Which fruit?"} {
+		q := r.Questions[i]
+		if q.Text != title || !q.FreeText || q.Optional || q.Multi || len(q.Options) != 2 {
+			t.Fatalf("question %d: %+v", i, q)
+		}
+	}
+	answer(r, session.Answer{Decision: "accept", Answers: map[string][]string{"q1": {"1"}, "q2": {"Winter"}, "q3": {"Pear"}}},
+		`{"action": "accept", "content": {"q1_other": "1", "q2": "2", "q3": "1"}}`)
+
+	r = ask("ask-multiple")
+	if r.Kind != "question" || len(r.Questions) != 3 || !r.Questions[1].Multi {
+		t.Fatalf("expected a multi-select question, got %+v", r)
+	}
+	answer(r, session.Answer{Decision: "accept", Answers: map[string][]string{"q1": {"Blue"}, "q2": {"Winter", "Spring", "Autumn"}, "q3": {"Cherry"}}},
+		`{"action": "accept", "content": {"q1": "2", "q2": ["2", "1"], "q2_other": "Autumn", "q3_other": "Cherry"}}`)
+	answer(ask("ask-questions"), session.Answer{Decision: "decline"}, `{"action": "decline"}`)
+
+	// Even an identical form from a different tool stays a form. Never hide
+	// fields if a future version of ask_question changes the pairing.
+	for prompt, count := range map[string]int{"other-form": 6, "partial-form": 5} {
+		r = ask(prompt)
+		if r.Kind != "elicitation" || len(r.Questions) != count {
+			t.Fatalf("%s: %+v", prompt, r)
+		}
+		answer(r, session.Answer{Decision: "cancel"}, `{"action": "cancel"}`)
+	}
+}
+
 func TestResumeForkAndExit(t *testing.T) {
 	a := fixture(t)
 	sid := "original"
