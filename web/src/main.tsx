@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { CircleAlert, CircleCheck } from 'lucide-react'
+import { CircleAlert, CircleCheck, X } from 'lucide-react'
 import { Toaster } from 'sonner'
 import './index.css'
 import { App } from './App'
@@ -36,11 +36,21 @@ initAuth().then(
             <Toaster
               // At the top: the newest message is at the bottom of a conversation, and a toast
               // must not sit on it or on the composer. Below the needs-you strip while it shows.
+              // Dismiss puts it away without opening it. The control is drawn in the row, not as
+              // Sonner's round badge in the corner (index.css).
               position="top-center"
+              closeButton
               offset={{ top: 'var(--toast-top, 52px)' }}
               mobileOffset={{ top: 'var(--toast-top, 52px)' }}
-              icons={{ success: <CircleCheck className="size-4 text-success" />, error: <CircleAlert className="size-4 text-danger" /> }}
-              toastOptions={{ classNames: { toast: '!rounded-lg !border-border !bg-card !py-2.5 !text-[13px] !text-foreground !shadow-2xl', description: '!text-muted-foreground' } }}
+              icons={{ success: <CircleCheck className="size-4 text-success" />, error: <CircleAlert className="size-4 text-danger" />, close: <X className="size-3.5" /> }}
+              toastOptions={{
+                closeButtonAriaLabel: 'Dismiss',
+                classNames: {
+                  toast: '!rounded-lg !border-border !bg-card !py-2.5 !text-[13px] !text-foreground !shadow-2xl',
+                  description: '!text-muted-foreground',
+                  closeButton: '!static !inset-auto !order-1 !ml-auto !size-6 !shrink-0 !transform-none !rounded-lg !border-transparent !bg-transparent !p-0 !text-muted-foreground !shadow-none hover:!border-transparent hover:!bg-elevated hover:!text-foreground',
+                },
+              }}
             />
           </BrowserRouter>
         ) : (

@@ -989,7 +989,7 @@ for (const engine of engines) {
     await afar.keyboard.press('Enter')
     const waitToast = page.locator('[data-sonner-toast]', { hasText: 'Needs you' })
     await waitToast.waitFor({ timeout: 15000 })
-    ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1)
+    ok('a session that starts waiting elsewhere is announced', (await waitToast.getByRole('button', { name: 'Open' }).count()) === 1 && (await waitToast.getByRole('button', { name: 'Dismiss' }).count()) === 1)
     for (const deadline = Date.now() + 5000; Date.now() < deadline && !seenSaid.length; ) await page.waitForTimeout(50)
     ok('and the server is told the person was shown it, so the phone stays quiet',
       seenSaid.length === 1 && seenSaid[0].status === 204 && waitingUrl.endsWith('/' + seenSaid[0].session) && !!seenSaid[0].host && /^req_[0-9a-f]{32}$/.test(seenSaid[0].request ?? ''),
@@ -1034,6 +1034,9 @@ for (const engine of engines) {
         await page.waitForTimeout(600)
         await shot('5i-operator-notice')
       }
+      await notice.getByRole('button', { name: 'Dismiss' }).click()
+      await notice.waitFor({ state: 'detached' })
+      ok(`a note the agent sends (${kind}) can be dismissed without opening it`, (await notice.count()) === 0)
     }
     await afar.context().close()
 

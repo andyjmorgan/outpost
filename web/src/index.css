@@ -357,3 +357,10 @@
     animation: none;
   }
 }
+
+/* A toast's Dismiss control sits in the row. Beside Open it stays put, and Open keeps the
+   spare space; on its own it takes that space. Sonner draws the control as a circle in the
+   corner, and these beat that. */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true']:has([data-button]:not([data-cancel])) [data-close-button] {
+  margin-left: 0 !important;
+}
