@@ -29,7 +29,7 @@ For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use
 
 ## Change how an agent runs
 
-In the web console or desktop app, open the agent’s conversation and choose **Session settings** beside the message box. On a supporting native iOS build, tap **+** beside the message box. Choose the **Model**, **Reasoning** level when offered, and **Permissions** for that agent.
+In the web console or desktop app, open the agent’s conversation and choose **Session settings** beside the message box. On a supporting native iOS build, tap **+** beside the message box. Choose its **Model**, **Reasoning** level when offered, and **Permissions**.
 
 These settings are saved for the agent, including future scheduled runs. For example, switching a scheduled reviewer to **Ask** can leave its next unattended run waiting for approval. The choices depend on the coding CLI and host; changing them needs steering access. Use **Edit agent** to change its standing prompt or schedule.
 
