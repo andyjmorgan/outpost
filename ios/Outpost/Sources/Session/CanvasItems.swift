@@ -208,6 +208,12 @@ struct OperatorNoteView: View {
 
     private var steer: Bool { note.kind == "steer" && !note.failed && !note.running }
 
+    private var headerColor: Color {
+        if note.failed { return c.danger }
+        if note.running { return c.foreground }
+        return steer ? c.warning : c.info
+    }
+
     private var copyText: String {
         [note.message, note.reason].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
     }
@@ -218,10 +224,9 @@ struct OperatorNoteView: View {
                 if steer {
                     Circle().fill(c.warning).frame(width: OPSize.dot, height: OPSize.dot).accessibilityHidden(true)
                 } else {
-                    OPIcon.symbol("bell").view(size: 14).foregroundStyle(note.failed ? c.danger : c.faintForeground)
+                    OPIcon.symbol("bell").view(size: 14).foregroundStyle(note.running ? c.faintForeground : headerColor)
                 }
-                Text(note.label).opFont(.footnoteMedium)
-                    .foregroundStyle(note.failed ? c.danger : steer ? c.warning : c.foreground)
+                Text(note.label).opFont(.footnoteMedium).foregroundStyle(headerColor)
             }
             if !note.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(verbatim: note.message).opFont(.prose).foregroundStyle(c.foreground)

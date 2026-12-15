@@ -111,6 +111,7 @@ One note per component is in [components/](components/). Each names its source f
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- A sent info note shows the bell and “Notified you” in `info`, with the message and rule still neutral. See [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-15).
 - On iOS, Activity cards from 768pt up have no ⋯ button: their actions are the long-press menu: [ListCard](components/ListCard.md#cards-on-activity) (2026-12-13).
 - On iOS, editing surfaces (New session, the agent editor, Preferences) are native forms of system controls, and the workspace collapses to a drill-in row rather than an Expand toggle: [Dialog](components/Dialog.md#new-session) (2026-12-14).
 - On iOS, a native form's page is `elevated` in Boring light, so its white groups stand clear without hairlines; it stays `background` in Boring dark: [SettingsList](components/SettingsList.md#on-ios) (2026-12-14).

@@ -653,14 +653,15 @@ function SenderIcon({ message, title, sender }: { message: AgentMessage; title: 
 /** A notify_operator call as the note it sent: the message, on its own rule, never the JSON. */
 function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
   const steer = note.kind === 'steer' && !note.failed && !note.running
+  const headerColor = note.failed ? 'text-danger' : note.running ? 'text-foreground' : steer ? 'text-warning' : 'text-info'
   const message = note.message.trim() ? note.message : ''
   return (
     <div data-shape="operator_note" data-status={item.status} data-kind={note.kind} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
-      <div className={cn('flex items-center gap-2 text-xs font-medium', note.failed ? 'text-danger' : steer ? 'text-warning' : 'text-foreground')}>
+      <div className={cn('flex items-center gap-2 text-xs font-medium', headerColor)}>
         {steer ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
         ) : (
-          <Bell aria-hidden className={cn('size-3.5 shrink-0', note.failed ? 'text-danger' : 'text-faint-foreground')} />
+          <Bell aria-hidden className={cn('size-3.5 shrink-0', note.running && 'text-faint-foreground')} />
         )}
         <span>{note.label}</span>
       </div>

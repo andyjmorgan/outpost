@@ -23,10 +23,11 @@ A `notify_operator` tool call is drawn as the note, not as the call. It stands o
 outside the folded run of steps. The stored item stays a tool call. The toast, the desktop
 notification and the phone are unchanged.
 
-The header is 12px medium. An info note has a bell in `faint-foreground` and says "Notified you".
-A steer note has a 6px warning dot and says "Needs you" in `warning`. While the call is still
-running the header says "Notifying you". When it fails, is blocked, is stopped or is refused,
-the header says "Not sent" in `danger`, and the tool's own error follows in 12px `danger`.
+The header is 12px medium. An info note shows the bell and "Notified you" in `info`. The
+message and rule stay neutral. A steer note has a 6px warning dot and says "Needs you" in
+`warning`. While the call is running, the bell is `faint-foreground` and "Notifying you" is
+`foreground`. When it fails, is blocked, is stopped or is refused, the bell and "Not sent"
+are `danger`, and the tool's own error follows in 12px `danger`.
 
 The message is 13px with 20px line height, plain text, line breaks kept, links clickable on the
 web. "Notification queued." is not shown. A call with no message shows the header only. Kind
