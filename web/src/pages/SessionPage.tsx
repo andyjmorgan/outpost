@@ -810,9 +810,7 @@ function SessionPage() {
               <Button variant="ghost" size="iconSm" className="order-1" aria-label="Attach an image" title="Attach an image" disabled={!canSteer || !session || preparing} onClick={() => picker.current?.click()}>
                 <Plus />
               </Button>
-              {!session?.agent && (
-                <SessionSettings hostId={hostId} session={session} permissionModes={session ? machine?.[session.harness]?.permissionModes : undefined} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
-              )}
+              <SessionSettings hostId={hostId} session={session} permissionModes={session ? machine?.[session.harness]?.permissionModes : undefined} desktop={desktop} disabled={!canSteer || preparing} onConfigure={(args) => run('session.configure', args)} />
               {open && <span className="order-3 flex-1" />}
               {stopShown && (
                 <Button variant="ghost" size="iconSm" className="order-4" aria-label="Stop" title="Stop" onClick={() => run('turn.interrupt', {})}>
