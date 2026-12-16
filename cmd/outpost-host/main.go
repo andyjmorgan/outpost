@@ -38,6 +38,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/process"
 	"github.com/andyjmorgan/outpost/internal/host/procgroup"
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/storeversion"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 	"github.com/andyjmorgan/outpost/internal/host/usersock"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
@@ -108,6 +109,8 @@ func main() {
 	case "open-url":
 		// What BROWSER and the xdg-open shim run in a child of the agent (internal).
 		os.Exit(openurl.RunHelper(args, os.Getenv, os.Stderr))
+	case "store-version":
+		fmt.Println(storeversion.Supported)
 	case "version", "--version", "-v":
 		fmt.Printf("outpost-host %s (%s/%s, protocol %d)\n", version, runtime.GOOS, runtime.GOARCH, wire.Protocol)
 	case "help", "-h", "--help":

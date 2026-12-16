@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/andyjmorgan/outpost/internal/host/storeversion"
 	"os"
 	"path/filepath"
 	"sync"
@@ -45,6 +46,19 @@ func Rollback(ctx context.Context, stateDir, binary, from, reason string, probe 
 	prev := PrevPath(binary)
 	if _, err := os.Stat(prev); err != nil {
 		return "", fmt.Errorf("%w to go back to at %s", ErrNoPrevious, prev)
+	}
+	v, err := storeversion.Read(filepath.Join(stateDir, "sessions.db"))
+	if err != nil {
+		return "", err
+	}
+	if v > 1 {
+		supported, err := storeversion.Probe(ctx, prev)
+		if err != nil {
+			return "", fmt.Errorf("cannot verify previous host store compatibility: %w", err)
+		}
+		if err := storeversion.Check(v, supported); err != nil {
+			return "", err
+		}
 	}
 	back, err := probe(ctx, prev)
 	if err != nil {
