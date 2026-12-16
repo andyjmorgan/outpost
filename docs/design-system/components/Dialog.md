@@ -30,3 +30,9 @@ Keep the machine, group and Folder/GitHub choice visible when available. Start w
 Use the shared settings rows, segmented control, switches, input focus and primary action in both themes. Keep the agent, model, subscription, usage and attachment control with the prompt. The agent's usage hint pairs the tightest window's remaining percentage with its reset time (`· resets in …`) when available, before any Fable allowance.
 
 On iOS (`ios/Outpost/Sources/NewSession/NewSessionSheet.swift`) the layout is a native form, as are the agent editor and Preferences: system pickers, text fields, toggles and drill-in rows in sections, with a row's explanation as its subtitle. Close and Create are the navigation bar's glass buttons. Name, machine and group come first; then a segmented Folder or GitHub choice over the folder or repository as a drill-in row, which is the iOS form of the collapsed workspace; then agent with its usage under it, model and permissions together; then the prompt. Forms use Plex at the control size, on `elevated` in Boring light and `background` in Boring dark (see [SettingsList](SettingsList.md#on-ios)).
+
+## Edit agent
+
+Edit agent uses up to 1,040px on desktop, with Profile and Triggers tabs. Profile has a narrow settings column beside the standing instructions; it stacks below about 880px of dialog width. Appearance starts collapsed. Editing does not change the Add agent dialog or the Agents directory.
+
+Triggers is one list of recurring schedules. One row expands inline, with its own Save/Cancel and collapsed history. Profile saves independently. Keep drafts across tabs and guard dismissal inside this dialog. Pending wakes belong on the global Triggers page. Below 768px the editor fills the visible window above the keyboard, with scrolling inside and actions reachable. Native iOS uses a schedule list and separate Form screens with navigation Save/Cancel.

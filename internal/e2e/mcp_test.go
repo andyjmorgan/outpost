@@ -358,7 +358,7 @@ func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
 	}
 	first := time.Now().UTC().Add(time.Second)
 	interval := &mcptools.Schedule{Kind: "interval", At: first.Format(time.RFC3339Nano), Hours: 5, Task: "Check progress."}
-	confirmed := manage("set", interval, nil)
+	confirmed := manage("set", interval, wire.Ptr(""))
 	if confirmed.Schedule == nil || *confirmed.Schedule != *interval || confirmed.NextAt == nil || !confirmed.NextAt.Equal(first) {
 		t.Fatalf("interval not confirmed: %+v", confirmed)
 	}

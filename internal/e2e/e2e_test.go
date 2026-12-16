@@ -86,6 +86,7 @@ func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.S
 	}
 	a.Sessions2.ChangeWake = c.ChangeWake
 	a.Sessions2.CanWake = peer.CanWake(store, nil)
+	a.Sessions2.StartScheduleTimers()
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
 	t.Cleanup(func() {

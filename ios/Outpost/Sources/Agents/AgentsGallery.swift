@@ -19,6 +19,7 @@ struct AgentsGallery: View {
         case edit = "Edit agent"
         case folder = "Working folder"
         case refused = "Save refused"
+        case named = "Named schedules"
         case daily = "Schedule: every day"
         case interval = "Schedule: every 6 hours"
         case compact = "Schedule: compact after run"
@@ -114,6 +115,8 @@ private struct AgentsGalleryCase: View {
             .sheet(item: $editor) { model in
                 AgentEditorSheet(model: model, onDeleted: {}, onCreated: { _, _ in })
             }
+        case .named:
+            Form { NamedSchedulesSection(backend: .gallery, host: "gallery", session: "briefing", enabled: true, compact: true) }.outpostForm(c)
         case .zones:
             TimeZoneList(zone: $zone, local: TimeZone.current.identifier)
         case .chat:

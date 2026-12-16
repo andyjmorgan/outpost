@@ -2,6 +2,43 @@
 
 import Foundation
 
+public struct PendingAgentTimers: Codable, Hashable, Sendable {
+    public var schedule: AgentScheduleSpec?
+    public var schedules: [NamedSchedule]?
+    public var wakes: [AgentWake]?
+    public var reminder: SessionReminder?
+
+    enum CodingKeys: String, CodingKey {
+        case schedule
+        case schedules
+        case wakes
+        case reminder
+    }
+
+    public init(schedule: AgentScheduleSpec? = nil, schedules: [NamedSchedule]? = nil, wakes: [AgentWake]? = nil, reminder: SessionReminder? = nil) {
+        self.schedule = schedule
+        self.schedules = schedules
+        self.wakes = wakes
+        self.reminder = reminder
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schedule = try c.decodeIfPresent(AgentScheduleSpec.self, forKey: .schedule)
+        self.schedules = try c.decodeLossyArray(NamedSchedule.self, forKey: .schedules)
+        self.wakes = try c.decodeLossyArray(AgentWake.self, forKey: .wakes)
+        self.reminder = try c.decodeIfPresent(SessionReminder.self, forKey: .reminder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+        try c.encodeIfPresent(schedules, forKey: .schedules)
+        try c.encodeIfPresent(wakes, forKey: .wakes)
+        try c.encodeIfPresent(reminder, forKey: .reminder)
+    }
+}
+
 /// The coding agent a session runs.
 public enum Harness: Codable, Hashable, Sendable {
     case claude
@@ -5195,6 +5232,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var owner: String
     /// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
     public var revision: Int
+    /// Allow new named schedule configuration. Absent is off; existing schedules continue.
+    public var multipleAgentSchedules: Bool?
     /// Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off.
     public var agentMigration: Bool?
     /// Offer OpenCode for new work in local MCP for this account. Absent is off.
@@ -5217,6 +5256,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case owner
         case revision
+        case multipleAgentSchedules
         case agentMigration
         case openCode
         case pi
@@ -5228,9 +5268,10 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
+        self.multipleAgentSchedules = multipleAgentSchedules
         self.agentMigration = agentMigration
         self.openCode = openCode
         self.pi = pi
@@ -5246,6 +5287,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.owner = try c.decode(String.self, forKey: .owner)
         self.revision = try c.decode(Int.self, forKey: .revision)
+        self.multipleAgentSchedules = try c.decodeIfPresent(Bool.self, forKey: .multipleAgentSchedules)
         self.agentMigration = try c.decodeIfPresent(Bool.self, forKey: .agentMigration)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
@@ -5261,6 +5303,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(owner, forKey: .owner)
         try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(multipleAgentSchedules, forKey: .multipleAgentSchedules)
         try c.encodeIfPresent(agentMigration, forKey: .agentMigration)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
@@ -9341,6 +9384,533 @@ public struct AgentWake: Codable, Hashable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encode(at, forKey: .at)
         try c.encodeIfPresent(message, forKey: .message)
+    }
+}
+
+public struct NamedScheduleSpec: Codable, Hashable, Sendable {
+    /// daily | interval | weekly
+    public var kind: String
+    /// interval: first run, in RFC 3339.
+    public var at: String?
+    /// Elapsed hours between interval runs.
+    public var hours: Int?
+    /// daily: HH:MM local.
+    public var time: String?
+    /// daily: an IANA zone.
+    public var zone: String?
+    /// Optional assignment text.
+    public var task: String?
+    /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
+    public var paused: Bool?
+    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it.
+    public var compactAfter: Bool?
+    public var name: String
+    /// wait | skip; unknown policies are rejected
+    public var whenDue: String
+    /// weekly: Sunday=0
+    public var day: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case at
+        case hours
+        case time
+        case zone
+        case task
+        case paused
+        case compactAfter
+        case name
+        case whenDue
+        case day
+    }
+
+    public init(kind: String, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil, compactAfter: Bool? = nil, name: String, whenDue: String, day: Int? = nil) {
+        self.kind = kind
+        self.at = at
+        self.hours = hours
+        self.time = time
+        self.zone = zone
+        self.task = task
+        self.paused = paused
+        self.compactAfter = compactAfter
+        self.name = name
+        self.whenDue = whenDue
+        self.day = day
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decode(String.self, forKey: .kind)
+        self.at = try c.decodeIfPresent(String.self, forKey: .at)
+        self.hours = try c.decodeIfPresent(Int.self, forKey: .hours)
+        self.time = try c.decodeIfPresent(String.self, forKey: .time)
+        self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
+        self.task = try c.decodeIfPresent(String.self, forKey: .task)
+        self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
+        self.compactAfter = try c.decodeIfPresent(Bool.self, forKey: .compactAfter)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.whenDue = try c.decode(String.self, forKey: .whenDue)
+        self.day = try c.decodeIfPresent(Int.self, forKey: .day)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(hours, forKey: .hours)
+        try c.encodeIfPresent(time, forKey: .time)
+        try c.encodeIfPresent(zone, forKey: .zone)
+        try c.encodeIfPresent(task, forKey: .task)
+        try c.encodeIfPresent(paused, forKey: .paused)
+        try c.encodeIfPresent(compactAfter, forKey: .compactAfter)
+        try c.encode(name, forKey: .name)
+        try c.encode(whenDue, forKey: .whenDue)
+        try c.encodeIfPresent(day, forKey: .day)
+    }
+}
+
+public struct NamedSchedulePatch: Codable, Hashable, Sendable {
+    /// daily | interval | weekly
+    public var kind: String?
+    /// interval: first run, in RFC 3339.
+    public var at: String?
+    /// Elapsed hours between interval runs.
+    public var hours: Int?
+    /// daily: HH:MM local.
+    public var time: String?
+    /// daily: an IANA zone.
+    public var zone: String?
+    /// Optional assignment text.
+    public var task: String?
+    /// Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running.
+    public var paused: Bool?
+    /// After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it.
+    public var compactAfter: Bool?
+    public var name: String?
+    /// wait | skip; unknown policies are rejected
+    public var whenDue: String?
+    /// weekly: Sunday=0
+    public var day: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case at
+        case hours
+        case time
+        case zone
+        case task
+        case paused
+        case compactAfter
+        case name
+        case whenDue
+        case day
+    }
+
+    public init(kind: String? = nil, at: String? = nil, hours: Int? = nil, time: String? = nil, zone: String? = nil, task: String? = nil, paused: Bool? = nil, compactAfter: Bool? = nil, name: String? = nil, whenDue: String? = nil, day: Int? = nil) {
+        self.kind = kind
+        self.at = at
+        self.hours = hours
+        self.time = time
+        self.zone = zone
+        self.task = task
+        self.paused = paused
+        self.compactAfter = compactAfter
+        self.name = name
+        self.whenDue = whenDue
+        self.day = day
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        self.at = try c.decodeIfPresent(String.self, forKey: .at)
+        self.hours = try c.decodeIfPresent(Int.self, forKey: .hours)
+        self.time = try c.decodeIfPresent(String.self, forKey: .time)
+        self.zone = try c.decodeIfPresent(String.self, forKey: .zone)
+        self.task = try c.decodeIfPresent(String.self, forKey: .task)
+        self.paused = try c.decodeIfPresent(Bool.self, forKey: .paused)
+        self.compactAfter = try c.decodeIfPresent(Bool.self, forKey: .compactAfter)
+        self.name = try c.decodeIfPresent(String.self, forKey: .name)
+        self.whenDue = try c.decodeIfPresent(String.self, forKey: .whenDue)
+        self.day = try c.decodeIfPresent(Int.self, forKey: .day)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(hours, forKey: .hours)
+        try c.encodeIfPresent(time, forKey: .time)
+        try c.encodeIfPresent(zone, forKey: .zone)
+        try c.encodeIfPresent(task, forKey: .task)
+        try c.encodeIfPresent(paused, forKey: .paused)
+        try c.encodeIfPresent(compactAfter, forKey: .compactAfter)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(whenDue, forKey: .whenDue)
+        try c.encodeIfPresent(day, forKey: .day)
+    }
+}
+
+public struct ScheduleRunSummary: Codable, Hashable, Sendable {
+    public var id: String
+    public var status: String
+    public var dueAt: String
+    public var reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case status
+        case dueAt
+        case reason
+    }
+
+    public init(id: String, status: String, dueAt: String, reason: String? = nil) {
+        self.id = id
+        self.status = status
+        self.dueAt = dueAt
+        self.reason = reason
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.status = try c.decode(String.self, forKey: .status)
+        self.dueAt = try c.decode(String.self, forKey: .dueAt)
+        self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(status, forKey: .status)
+        try c.encode(dueAt, forKey: .dueAt)
+        try c.encodeIfPresent(reason, forKey: .reason)
+    }
+}
+
+public struct NamedSchedule: Codable, Hashable, Sendable {
+    public var id: String
+    public var spec: NamedScheduleSpec
+    public var revision: String
+    public var nextAt: String?
+    public var latestRun: ScheduleRunSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case spec
+        case revision
+        case nextAt
+        case latestRun
+    }
+
+    public init(id: String, spec: NamedScheduleSpec, revision: String, nextAt: String? = nil, latestRun: ScheduleRunSummary? = nil) {
+        self.id = id
+        self.spec = spec
+        self.revision = revision
+        self.nextAt = nextAt
+        self.latestRun = latestRun
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.spec = try c.decode(NamedScheduleSpec.self, forKey: .spec)
+        self.revision = try c.decode(String.self, forKey: .revision)
+        self.nextAt = try c.decodeIfPresent(String.self, forKey: .nextAt)
+        self.latestRun = try c.decodeIfPresent(ScheduleRunSummary.self, forKey: .latestRun)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(spec, forKey: .spec)
+        try c.encode(revision, forKey: .revision)
+        try c.encodeIfPresent(nextAt, forKey: .nextAt)
+        try c.encodeIfPresent(latestRun, forKey: .latestRun)
+    }
+}
+
+public struct NamedSchedulesResult: Codable, Hashable, Sendable {
+    public var schedules: [NamedSchedule]
+
+    enum CodingKeys: String, CodingKey {
+        case schedules
+    }
+
+    public init(schedules: [NamedSchedule]) {
+        self.schedules = schedules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schedules = try c.decodeLossyArray(NamedSchedule.self, forKey: .schedules) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schedules, forKey: .schedules)
+    }
+}
+
+public struct ScheduleMutationParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var id: String?
+    public var revision: String?
+    public var requestId: String
+    public var spec: NamedScheduleSpec?
+    public var patch: NamedSchedulePatch?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case id
+        case revision
+        case requestId
+        case spec
+        case patch
+    }
+
+    public init(sessionId: String, id: String? = nil, revision: String? = nil, requestId: String, spec: NamedScheduleSpec? = nil, patch: NamedSchedulePatch? = nil) {
+        self.sessionId = sessionId
+        self.id = id
+        self.revision = revision
+        self.requestId = requestId
+        self.spec = spec
+        self.patch = patch
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+        self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
+        self.requestId = try c.decode(String.self, forKey: .requestId)
+        self.spec = try c.decodeIfPresent(NamedScheduleSpec.self, forKey: .spec)
+        self.patch = try c.decodeIfPresent(NamedSchedulePatch.self, forKey: .patch)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(revision, forKey: .revision)
+        try c.encode(requestId, forKey: .requestId)
+        try c.encodeIfPresent(spec, forKey: .spec)
+        try c.encodeIfPresent(patch, forKey: .patch)
+    }
+}
+
+public struct ScheduleDeleteResult: Codable, Hashable, Sendable {
+    public var id: String
+    public var removed: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case removed
+    }
+
+    public init(id: String, removed: Bool) {
+        self.id = id
+        self.removed = removed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.removed = try c.decode(Bool.self, forKey: .removed)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(removed, forKey: .removed)
+    }
+}
+
+public struct ScheduleRun: Codable, Hashable, Sendable {
+    public var id: String
+    public var scheduleId: String
+    public var name: String
+    public var spec: NamedScheduleSpec
+    public var definitionRevision: String
+    public var dueAt: String
+    public var registeredAt: String
+    public var admittedAt: String
+    public var startedAt: String?
+    public var endedAt: String?
+    public var missed: Int
+    public var status: String
+    public var reason: String?
+    public var turnId: String?
+    public var revision: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case scheduleId
+        case name
+        case spec
+        case definitionRevision
+        case dueAt
+        case registeredAt
+        case admittedAt
+        case startedAt
+        case endedAt
+        case missed
+        case status
+        case reason
+        case turnId
+        case revision
+    }
+
+    public init(id: String, scheduleId: String, name: String, spec: NamedScheduleSpec, definitionRevision: String, dueAt: String, registeredAt: String, admittedAt: String, startedAt: String? = nil, endedAt: String? = nil, missed: Int, status: String, reason: String? = nil, turnId: String? = nil, revision: String) {
+        self.id = id
+        self.scheduleId = scheduleId
+        self.name = name
+        self.spec = spec
+        self.definitionRevision = definitionRevision
+        self.dueAt = dueAt
+        self.registeredAt = registeredAt
+        self.admittedAt = admittedAt
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.missed = missed
+        self.status = status
+        self.reason = reason
+        self.turnId = turnId
+        self.revision = revision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.scheduleId = try c.decode(String.self, forKey: .scheduleId)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.spec = try c.decode(NamedScheduleSpec.self, forKey: .spec)
+        self.definitionRevision = try c.decode(String.self, forKey: .definitionRevision)
+        self.dueAt = try c.decode(String.self, forKey: .dueAt)
+        self.registeredAt = try c.decode(String.self, forKey: .registeredAt)
+        self.admittedAt = try c.decode(String.self, forKey: .admittedAt)
+        self.startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
+        self.endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
+        self.missed = try c.decode(Int.self, forKey: .missed)
+        self.status = try c.decode(String.self, forKey: .status)
+        self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        self.turnId = try c.decodeIfPresent(String.self, forKey: .turnId)
+        self.revision = try c.decode(String.self, forKey: .revision)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(scheduleId, forKey: .scheduleId)
+        try c.encode(name, forKey: .name)
+        try c.encode(spec, forKey: .spec)
+        try c.encode(definitionRevision, forKey: .definitionRevision)
+        try c.encode(dueAt, forKey: .dueAt)
+        try c.encode(registeredAt, forKey: .registeredAt)
+        try c.encode(admittedAt, forKey: .admittedAt)
+        try c.encodeIfPresent(startedAt, forKey: .startedAt)
+        try c.encodeIfPresent(endedAt, forKey: .endedAt)
+        try c.encode(missed, forKey: .missed)
+        try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(reason, forKey: .reason)
+        try c.encodeIfPresent(turnId, forKey: .turnId)
+        try c.encode(revision, forKey: .revision)
+    }
+}
+
+public struct ScheduleRunsParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var scheduleId: String?
+    public var id: String?
+    public var before: Int?
+    public var limit: Int?
+    public var revision: String?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case scheduleId
+        case id
+        case before
+        case limit
+        case revision
+    }
+
+    public init(sessionId: String, scheduleId: String? = nil, id: String? = nil, before: Int? = nil, limit: Int? = nil, revision: String? = nil) {
+        self.sessionId = sessionId
+        self.scheduleId = scheduleId
+        self.id = id
+        self.before = before
+        self.limit = limit
+        self.revision = revision
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.scheduleId = try c.decodeIfPresent(String.self, forKey: .scheduleId)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+        self.before = try c.decodeIfPresent(Int.self, forKey: .before)
+        self.limit = try c.decodeIfPresent(Int.self, forKey: .limit)
+        self.revision = try c.decodeIfPresent(String.self, forKey: .revision)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(scheduleId, forKey: .scheduleId)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(before, forKey: .before)
+        try c.encodeIfPresent(limit, forKey: .limit)
+        try c.encodeIfPresent(revision, forKey: .revision)
+    }
+}
+
+public struct ScheduleRunsResult: Codable, Hashable, Sendable {
+    public var runs: [ScheduleRun]
+    public var before: Int
+
+    enum CodingKeys: String, CodingKey {
+        case runs
+        case before
+    }
+
+    public init(runs: [ScheduleRun], before: Int) {
+        self.runs = runs
+        self.before = before
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.runs = try c.decodeLossyArray(ScheduleRun.self, forKey: .runs) ?? []
+        self.before = try c.decode(Int.self, forKey: .before)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(runs, forKey: .runs)
+        try c.encode(before, forKey: .before)
+    }
+}
+
+public struct WakesResult: Codable, Hashable, Sendable {
+    public var wakes: [AgentWake]
+
+    enum CodingKeys: String, CodingKey {
+        case wakes
+    }
+
+    public init(wakes: [AgentWake]) {
+        self.wakes = wakes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.wakes = try c.decodeLossyArray(AgentWake.self, forKey: .wakes) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(wakes, forKey: .wakes)
     }
 }
 

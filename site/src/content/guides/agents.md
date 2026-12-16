@@ -55,7 +55,7 @@ If the connection drops or the source changes during a move, check both machines
 
 ## Choose an icon for apps and notifications
 
-Open **Edit agent** and set **Icon URL** to a direct image URL. For an icon that works in the apps and iPhone notifications, use an HTTPS PNG, 256 × 256 pixels and under 512 KiB. The native iOS app only loads icons smaller than 512 KiB.
+Open **Edit agent**, expand **Appearance**, and set **Icon URL** to a direct image URL. For an icon that works in the apps and iPhone notifications, use an HTTPS PNG, 256 × 256 pixels and under 512 KiB. The native iOS app only loads icons smaller than 512 KiB.
 
 PNG and JPEG images can appear in notifications. SVG icons display in the web, desktop and iOS apps, but an SVG notification icon falls back to a plain alert. Export an SVG as a PNG and use that PNG’s URL if you want the same icon everywhere.
 
@@ -65,11 +65,28 @@ Phone alerts show the sender. This needs host v0.1.515 or later, a supporting iO
 
 ## Schedule an assignment
 
-Choose **Edit agent** from its conversation menu, or edit it from **Agents**, then open **Schedule**. Set **Repeat** to **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times. Use a [wake](#ask-a-session-to-check-again-later) for a one-off assignment.
+Choose **Edit agent** from its conversation menu, or edit it from **Agents**, then open **Triggers** (**Schedule** on older clients). Set **Repeat** to **Every day** or **Every X hours**. For a daily review, choose the time and time zone. For an hourly interval, check the upcoming run times. Use a [wake](#ask-a-session-to-check-again-later) for a one-off assignment.
 
 Enter an assignment for the scheduled run, or leave it empty to use the standing prompt. Save the schedule and keep the home machine running. Read the result in the agent’s conversation.
 
 Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask** agent can wait for approval and leave unattended work unfinished. Give each assignment a clear completion condition and check any unresolved requests in its conversation.
+
+## Give one agent several schedules
+
+On supporting hosts and clients, enable **Preferences → Labs → Named schedules**. In **Edit agent → Triggers**, choose **Add**, give the schedule a name, and choose **Every day**, **Every week** or **Every X hours**. Each schedule has its own assignment, timing, enabled switch and **Save / Cancel**. The Profile tab saves separately. The desktop editor places profile settings beside standing instructions; phones use a scrolling form.
+
+Choose what happens when the agent is busy:
+
+- **Wait** keeps one pending occurrence for that schedule until current work, background tasks and unanswered requests finish. Further occurrences record **Skipped · Already queued**.
+- **Skip if busy** records a skipped run and waits for the next occurrence.
+
+Schedules share the agent's permanent conversation and saved permissions. They do not run independently or take over stalled work. Separate checks and recovery are not available in this release.
+
+Open **Run history** under a schedule, or **Recent runs** for all its schedules. History records due times, queueing, skips and turn outcomes; queued runs can be cancelled. **Completed** means the turn finished, not that an external delivery was verified. One late catch-up covers the latest missed occurrence after downtime. If a host restart interrupts a named run that may have started, history records **Outcome unknown** and queued work waits for you to review the results and continue the conversation.
+
+An existing schedule keeps its timing and remains compatible until its first named-schedule change. That change starts named-schedule history and permanently requires an updated client for further schedule edits. Older conversation history stays readable. Install the compatibility host release before adopting named schedules; the host refuses migration when its rollback binary cannot protect the new store.
+
+Turning off the Labs option leaves existing schedules running and available to inspect, pause or remove. One-off wakes stay on the global **Triggers** page and are independent of recurring schedules.
 
 ## Compact after a scheduled run
 
@@ -83,7 +100,7 @@ Compaction asks Claude to retain the latest assignment and report, open commitme
 
 ## See what will run
 
-Open **Triggers** in the web console, desktop app or a supporting native iOS build. **Schedules** lists named agents’ recurring assignments and next run times. **Pending wakes** lists their one-off follow-ups and messages. Open a schedule to edit it, or use a wake’s menu to **Cancel wake**. This page shows upcoming work, not a history of past runs.
+Open **Triggers** in the web console, desktop app or a supporting native iOS build. **Schedules** lists named agents’ recurring assignments and next run times. **Pending wakes** lists their one-off follow-ups and messages. Open a schedule to edit it, or use a wake’s menu to **Cancel wake**. Supporting clients also show the latest run result and open per-schedule history.
 
 | Choose | What happens |
 | --- | --- |
@@ -111,7 +128,7 @@ In **Triggers**, switch the schedule off to pause it while keeping its assignmen
 
 Pausing requires host v0.1.428 or later. An older host shows a disabled switch with an update note. Host updates follow the operator’s release target, so a newer desktop app alone does not enable this control.
 
-To remove the schedule, choose **Turn off** from its menu and confirm, or set **Repeat** to **Off** in the editor. Pausing or removing a recurring schedule leaves separate one-off wakes in place; cancel those from **Pending wakes** if needed. You can still message the agent.
+For a named schedule, expand it in the editor and choose **Remove schedule**. In the older single-schedule editor, choose **Turn off** from its menu or set **Repeat** to **Off**. Pausing or removing a recurring schedule leaves separate one-off wakes in place; cancel those from **Pending wakes** if needed. You can still message the agent.
 
 ## Keep favorite agents close
 
@@ -134,3 +151,6 @@ For an existing agent, use `agent_profile` with `action: "get"` to read its stor
 A folder change requires an idle agent with no pending requests, queued messages or background work. It keeps the Outpost conversation, schedule and wakes, but starts a fresh CLI conversation in the selected folder. Model changes take effect on the next safe harness resume. A stale revision is refused: read again and reapply the edit. Renaming also requires the revision and preserves the conversation and timers. Job, icon, harness, permission mode and plan keep their existing restrictions. Edit the stored profile instead of its generated `AGENT.md` copy. The folder is omitted from profile reads when Agent migration is off or the host is too old to expose it.
 
 `agent_delete` first returns a preview without deleting anything. Deletion requires the exact agent name and that preview’s revision. It permanently removes the profile, conversation, schedule and wakes.
+
+
+With Named schedules enabled and supporting host/service versions, use `agent_schedules` to list, create, update, pause, resume or remove individual schedules. Mutations need a unique `request_id`; reuse it unchanged after a lost response. Updates also need the stable `schedule_id` and its current `revision`. `agent_schedule_runs` reads history or cancels queued runs. Both local and hosted MCP require steering access. `agent_wake` lists one-off wakes independently. The older `agent_schedule` cannot overwrite a migrated schedule list.

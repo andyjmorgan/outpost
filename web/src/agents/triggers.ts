@@ -1,4 +1,5 @@
 import { differenceInMinutes, format } from 'date-fns'
+import { scheduleSummary, type NamedSchedule } from './namedSchedules'
 import { nearDay } from '../lib'
 import { pendingWakes, upcomingRuns, type AgentSchedule, type ScheduleState } from './schedule'
 
@@ -14,6 +15,7 @@ export interface ScheduleTrigger<R = unknown> {
   key: string
   row: R
   state: ScheduleState
+  named?: NamedSchedule
   schedule: AgentSchedule
   /** How it repeats: "Daily 09:00 Europe/Dublin", "Every 6 hours". */
   repeats: string
@@ -58,6 +60,10 @@ export function triggerLists<R>(sources: TriggerSource<R>[], now = Date.now()) {
   const schedules: (ScheduleTrigger<R> & { agent: string })[] = []
   const wakes: (WakeTrigger<R> & { agent: string })[] = []
   for (const { row, key, agent, state } of sources) {
+    for (const named of state.namedSchedules ?? []) {
+      const spec = named.spec
+      schedules.push({ key: `${key}/schedule/${named.id}`, row, agent, state, named, schedule: spec as AgentSchedule, repeats: scheduleSummary(spec), paused: !!spec.paused, next: named.nextAt ? new Date(named.nextAt) : undefined })
+    }
     const s = state.schedule
     if (s?.kind === 'daily' || s?.kind === 'interval') {
       const paused = !!s.paused

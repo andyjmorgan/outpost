@@ -38,20 +38,29 @@ var methodScope = map[string]string{
 	wire.MethodHostMetricsHistory: ScopeView,
 	// tools.update installs a new version of a CLI: it changes the machine's software, which
 	// is the owner's call alone.
-	wire.MethodToolsUpdate:          ScopeAdmin,
-	wire.MethodHostUpdate:           ScopeAdmin,
-	wire.MethodAgentsGetSchedule:    ScopeSteer,
-	wire.MethodAgentsSetSchedule:    ScopeSteer,
-	wire.MethodAgentsSetWake:        ScopeSteer,
-	wire.MethodAgentsCreate:         ScopeSteer,
-	wire.MethodAgentsSaveProfile:    ScopeSteer, // without admin, a named agent's standing prompt and name only (agent/definition.go)
-	wire.MethodAgentsDelete:         ScopeSteer, // without admin, only at the revision read (agent/definition.go)
-	wire.MethodAgentsSaveDefinition: ScopeAdmin,
-	wire.MethodAgentsBackup:         ScopeAdmin,
-	wire.MethodAgentsRestore:        ScopeAdmin,
-	wire.MethodAgentsFinishMove:     ScopeAdmin,
-	wire.MethodAgentsApplyTimers:    ScopeAdmin,
-	wire.MethodAgentsSetFavorite:    ScopeAdmin,
+	wire.MethodToolsUpdate:             ScopeAdmin,
+	wire.MethodHostUpdate:              ScopeAdmin,
+	wire.MethodAgentsListSchedules:     ScopeSteer,
+	wire.MethodAgentsCreateSchedule:    ScopeSteer,
+	wire.MethodAgentsUpdateSchedule:    ScopeSteer,
+	wire.MethodAgentsDeleteSchedule:    ScopeSteer,
+	wire.MethodAgentsListScheduleRuns:  ScopeSteer,
+	wire.MethodAgentsGetScheduleRun:    ScopeSteer,
+	wire.MethodAgentsCancelScheduleRun: ScopeSteer,
+	wire.MethodAgentsListWakes:         ScopeSteer,
+	wire.MethodAgentsGetSchedule:       ScopeSteer,
+	wire.MethodAgentsSetSchedule:       ScopeSteer,
+	wire.MethodAgentsSetWake:           ScopeSteer,
+	wire.MethodAgentsCreate:            ScopeSteer,
+	wire.MethodAgentsSaveProfile:       ScopeSteer, // without admin, a named agent's standing prompt and name only (agent/definition.go)
+	wire.MethodAgentsDelete:            ScopeSteer, // without admin, only at the revision read (agent/definition.go)
+	wire.MethodAgentsSaveDefinition:    ScopeAdmin,
+	wire.MethodAgentsBackup:            ScopeAdmin,
+	wire.MethodAgentsRestore:           ScopeAdmin,
+	wire.MethodAgentsFinishMove:        ScopeAdmin,
+	wire.MethodAgentsPendingTimers:     ScopeAdmin,
+	wire.MethodAgentsApplyTimers:       ScopeAdmin,
+	wire.MethodAgentsSetFavorite:       ScopeAdmin,
 	// Deleting completed sessions is the owner's setting, applied by their browser.
 	wire.MethodTidyGet:              ScopeView,
 	wire.MethodTidySet:              ScopeAdmin,

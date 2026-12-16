@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const Supported = 1
+const Supported = 2
 
 // Read never creates a database. Version zero is the original store.
 func Read(path string) (int, error) {

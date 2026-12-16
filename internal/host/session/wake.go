@@ -230,6 +230,28 @@ func (s *Store) strings(ctx context.Context, query string, args ...any) ([]strin
 func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
+	var named int
+	if err := s.store.db.QueryRowContext(ctx, "SELECT count(*) FROM named_schedules WHERE token=?", token).Scan(&named); err != nil {
+		return err
+	}
+	if named > 0 {
+		// Reordered relay notifications still admit recurring work by due time and stable ID.
+		tokens, err := s.store.strings(ctx, "SELECT token FROM named_schedules WHERE due_at<>'' AND due_at<=? ORDER BY due_at,id", ts(time.Now()))
+		if err != nil {
+			return err
+		}
+		var admissionErrors []error
+		for _, due := range tokens {
+			if _, err := s.deliverNamedSchedule(ctx, due); err != nil {
+				// A disconnected grant or invalid definition cannot starve unrelated schedules.
+				admissionErrors = append(admissionErrors, err)
+			}
+		}
+		if len(tokens) == 0 {
+			return errors.New("schedule is not due")
+		}
+		return errors.Join(admissionErrors...)
+	}
 	if ok, err := s.deliverReminder(ctx, token); ok {
 		return err
 	}
@@ -431,7 +453,8 @@ func paramTime(method string, s *string) (*time.Time, error) {
 // timerRows is every cloud timer the store keeps: one row for each pending wake, schedule and
 // session reminder. A paused schedule has a token and an empty due_at.
 const timerRows = `SELECT session_id, token, due_at FROM agent_pending_wakes
-	UNION ALL SELECT session_id, token, due_at FROM agent_schedules
+	UNION ALL SELECT session_id, token, due_at FROM named_schedules
+ UNION ALL SELECT session_id, token, due_at FROM agent_schedules
 	UNION ALL SELECT session_id, token, due_at FROM session_reminders`
 
 // timerTokens is the token of every timer a session holds, for withdrawing them when the session

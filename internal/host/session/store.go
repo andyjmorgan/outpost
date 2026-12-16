@@ -75,7 +75,7 @@ func Open(path string) (*Store, error) {
 	}
 	// One connection: every write is one transaction at a time, and reads see what was committed.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + namedScheduleSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -132,15 +132,18 @@ type Finished struct {
 // taken back or moved). Copies holds turns, items and requests written without an event each:
 // history copied into a session nobody is following yet, which a client reads as a snapshot.
 type Write struct {
-	agentTransfer *agentTransfer
-	schedule      *scheduleChange
-	reminder      *reminderChange
-	ConsumeWake   string
-	ClearWakes    string
-	Draft         *worktreeDraft
-	ClearDraft    string
-	Receipt       *Receipt
-	AgentDocument *AgentDocument
+	agentTransfer  *agentTransfer
+	schedule       *scheduleChange
+	namedSchedule  *namedScheduleWrite
+	namedSchedules []*namedScheduleWrite
+	importedRuns   []ScheduleRun
+	reminder       *reminderChange
+	ConsumeWake    string
+	ClearWakes     string
+	Draft          *worktreeDraft
+	ClearDraft     string
+	Receipt        *Receipt
+	AgentDocument  *AgentDocument
 	// Creates names sessions this write makes. Each must not exist yet, checked in the same
 	// transaction, so two commands that make the same id never mix two conversations under it:
 	// the second gets ErrSessionExists.
@@ -211,6 +214,22 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 			return nil, err
 		}
 	}
+	for i := range w.importedRuns {
+		change := namedScheduleWrite{run: &w.importedRuns[i]}
+		if err := change.apply(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	for _, change := range w.namedSchedules {
+		if err := change.apply(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+	if w.namedSchedule != nil {
+		if err := w.namedSchedule.apply(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
 	if w.schedule != nil {
 		if err := w.schedule.apply(ctx, tx); err != nil {
 			return nil, err
@@ -272,6 +291,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		seq, _ := res.LastInsertId()
 		events = append(events, Event{Seq: seq, At: now, CommandID: commandID, Type: typ, SessionID: sessionID, Entity: payload})
 	}
+	for sess := range last {
+		if err := keepRunSession(ctx, tx, sess); err != nil {
+			return nil, err
+		}
+	}
 	for _, e := range w.Effects {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES (?,?,?,?,?,?,?)`,
 			e.ID, e.SessionID, e.Kind, e.ProcessBound, EffectPending, string(e.Payload), ts(now)); err != nil {
@@ -322,6 +346,9 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 		typ, sessionID = EventTurnUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
 		_, err = tx.ExecContext(ctx, `INSERT INTO turns (id, session_id, ordinal, status, payload) VALUES (?,?,?,?,?)`+onConflict("ordinal=excluded.ordinal, status=excluded.status, payload=excluded.payload"), v.ID, v.SessionID, v.Ordinal, v.Status, payload)
+		if err == nil {
+			err = keepRunTurn(ctx, tx, v)
+		}
 	case *Item:
 		typ, sessionID = EventItemUpdated, v.SessionID
 		payload, _ = json.Marshal(v)
@@ -334,6 +361,9 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 		payload, _ = json.Marshal(v)
 		_, err = tx.ExecContext(ctx, `INSERT INTO requests (id, session_id, native_id, status, payload) VALUES (?,?,?,?,?)`+onConflict("status=excluded.status, payload=excluded.payload"), v.ID, v.SessionID, v.NativeID, v.Status, payload)
 	case Removed:
+		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO schedule_timer_outbox SELECT token,'' FROM named_schedules WHERE session_id=?", v.SessionID); err != nil {
+			return
+		}
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
 		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output", "inbox_notes"} {
@@ -342,13 +372,16 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 			}
 		}
 		// A named agent's profile document, pending wakes and schedule go with its permanent chat.
-		for _, table := range []string{"agent_timer_imports", "agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
+		for _, table := range []string{"named_schedule_agents", "named_schedules", "schedule_runs", "schedule_commands", "schedule_audit", "agent_timer_imports", "agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, v.SessionID)
 	case TurnRemoved:
+		if err = removeRunTurn(ctx, tx, v.TurnID); err != nil {
+			return
+		}
 		typ, sessionID = EventTurnRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.TurnID, "sessionId": v.SessionID})
 		if _, err = tx.ExecContext(ctx, `DELETE FROM items WHERE session_id = ? AND turn_id = ?`, v.SessionID, v.TurnID); err != nil {

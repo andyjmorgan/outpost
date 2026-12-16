@@ -193,6 +193,30 @@ func (s *Service) scheduleFor(ctx context.Context, id string, edit *scheduleEdit
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	var state ScheduleState
+	migrated, err := s.store.usesNamedSchedules(ctx, id)
+	if err != nil {
+		return state, err
+	}
+	if migrated {
+		if edit != nil {
+			return state, errf("conflict", "update this client to manage named schedules")
+		}
+		list, err := s.store.namedSchedules(ctx, id)
+		if err != nil {
+			return state, err
+		}
+		if len(list) > 1 || (len(list) == 1 && (list[0].Spec.Kind == "weekly" || list[0].Spec.WhenDue != "wait")) {
+			return state, errf("conflict", "update this client to read named schedules")
+		}
+		if len(list) == 1 {
+			a := list[0]
+			state.Schedule = &a.Spec.AgentSchedule
+			state.NextAt = a.NextAt
+			state.Revision = a.Revision
+		}
+		state.Wakes, err = s.store.wakes(ctx, id)
+		return state, err
+	}
 	l := s.session(id)
 	l.mu.Lock()
 	if edit == nil {
@@ -349,6 +373,7 @@ func (s *Service) deliverSchedule(ctx context.Context, token string) error {
 }
 
 func (s *Service) registerSchedules(r *rpc.Router) {
+	s.registerNamedSchedules(r)
 	r.Handle(wire.MethodAgentsGetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
 		if !c.Caller.Has(ScopeSteer) {
 			return nil, wire.Errorf(403, `agents.getSchedule needs the "steer" scope`)
@@ -362,6 +387,25 @@ func (s *Service) registerSchedules(r *rpc.Router) {
 	r.Handle(wire.MethodAgentsSetSchedule, rpc.Typed(func(c *rpc.Call, p *wire.AgentsSetScheduleParams) (any, error) {
 		if !c.Caller.Has(ScopeSteer) {
 			return nil, wire.Errorf(403, `agents.setSchedule needs the "steer" scope`)
+		}
+		sess, err := s.store.Session(c.Ctx, p.SessionID)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		if sess == nil || sess.Agent == nil {
+			return nil, wire.Errorf(404, "choose a named agent")
+		}
+		if p.Revision == nil {
+			return nil, wire.Errorf(wire.CodeConflict, "read the schedule and pass its revision before editing")
+		}
+		if p.Schedule != nil && p.Schedule.Paused == nil {
+			old, err := s.store.loadSchedule(c.Ctx, scheduleBySession, p.SessionID)
+			if err != nil {
+				return nil, WireError(err)
+			}
+			if old != nil && old.Schedule.Paused {
+				return nil, wire.Errorf(wire.CodeConflict, "update this client to preserve the paused schedule")
+			}
 		}
 		edit := scheduleEdit{Schedule: scheduleFromWire(p.Schedule), Cancel: wire.Val(p.Cancel, false), Revision: p.Revision}
 		if (edit.Schedule == nil) != edit.Cancel {

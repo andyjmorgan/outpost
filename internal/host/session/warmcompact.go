@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"strconv"
 	"time"
@@ -42,7 +44,7 @@ func (s *Service) markCompactAfter(sessionID, messageID string) {
 	if s.compactAfter == nil {
 		s.compactAfter = map[string]string{}
 	}
-	s.compactAfter[sessionID] = messageID
+	s.compactAfter[messageID] = sessionID
 }
 
 // compactTurnEnded is called, as an effect after the commit, when a turn of sessionID ends;
@@ -51,25 +53,34 @@ func (s *Service) markCompactAfter(sessionID, messageID string) {
 // started says the end of the turn started a queued one, so the conversation has moved on.
 func (s *Service) compactTurnEnded(ctx context.Context, sessionID, turnID, status string, ordinal int, started bool) {
 	s.compactMu.Lock()
-	messageID, ok := s.compactAfter[sessionID]
-	if ok {
-		delete(s.compactAfter, sessionID)
+	var messages []string
+	for message, id := range s.compactAfter {
+		if id == sessionID {
+			messages = append(messages, message)
+		}
 	}
 	s.compactMu.Unlock()
-	if !ok {
-		return
-	}
-	if item, err := s.store.Item(ctx, messageID); err != nil || item == nil || item.TurnID != turnID {
-		if err == nil && item != nil && item.TurnID != turnID {
-			s.markCompactAfter(sessionID, messageID) // a turn ahead of the run ended; keep waiting
+	found := false
+	for _, messageID := range messages {
+		item, err := s.store.Item(ctx, messageID)
+		if err != nil || item == nil || item.TurnID != turnID {
+			continue
 		}
+		s.compactMu.Lock()
+		delete(s.compactAfter, messageID)
+		s.compactMu.Unlock()
+		found = true
+	}
+	if !found {
 		return
 	}
+	var scheduleID string
+	_ = s.store.db.QueryRowContext(ctx, "SELECT schedule_id FROM schedule_runs WHERE turn_id=?", turnID).Scan(&scheduleID)
 	if status != TurnCompleted || started {
 		return
 	}
 	time.AfterFunc(compactSettle, func() {
-		if err := s.compactIfWarm(context.Background(), sessionID, ordinal); err != nil {
+		if err := s.compactIfWarm(context.Background(), sessionID, ordinal, scheduleID); err != nil {
 			s.Logf("session %s: warm compaction: %v", sessionID, err)
 		}
 	})
@@ -102,7 +113,7 @@ func (d compactDecision) skip() string {
 
 // compactIfWarm checks again, after the settle time, that the run's conversation should be
 // compacted, and queues the harness's compact command if so.
-func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal int) error {
+func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal int, scheduleIDs ...string) error {
 	if s.closing.Load() {
 		return nil
 	}
@@ -132,6 +143,19 @@ func (s *Service) compactIfWarm(ctx context.Context, sessionID string, ordinal i
 			return false, err
 		}
 		d.scheduleOn = row != nil && row.Schedule != nil && row.Schedule.CompactAfter
+		if len(scheduleIDs) > 0 && scheduleIDs[0] != "" {
+			a, err := scanNamedSchedule(s.store.db.QueryRowContext(ctx, "SELECT id,session_id,token,caller,definition,due_at,revision FROM named_schedules WHERE id=? AND session_id=?", scheduleIDs[0], sessionID))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return false, err
+			}
+			d.scheduleOn = a != nil && !a.Spec.Paused && a.Spec.CompactAfter
+		}
+		queued, err := s.store.TurnsWithStatus(ctx, sessionID, TurnQueued)
+		if err != nil {
+			return false, err
+		}
+		d.idle = d.idle && len(queued) == 0
+
 		return true, nil
 	}
 	if ok, err := read(); err != nil || !ok {

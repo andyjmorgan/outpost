@@ -30,6 +30,8 @@ struct AgentEditorSheet: View {
                 }
                 if model.tab == .profile, model.hasProfile {
                     AgentProfileFields(model: model, expanded: $expanded, browsing: $browsing, nameFocused: $nameFocused)
+                } else if let backend = model.namedBackend {
+                    NamedSchedulesSection(backend: backend, host: model.hostId, session: model.id, enabled: model.namedSchedulesEnabled, compact: model.offerCompact)
                 } else if let state = model.schedule {
                     ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
                                    removedWakes: model.removedWakes) {
@@ -107,7 +109,7 @@ struct AgentEditorSheet: View {
             }
         }
         ToolbarItem(placement: .confirmationAction) {
-            if model.saving {
+            if model.tab == .schedule && model.namedBackend != nil { EmptyView() } else if model.saving {
                 ProgressView().controlSize(.small).accessibilityLabel("Saving…")
             } else {
                 Button { save() } label: { OPIcon.check.view(size: 15).foregroundStyle(model.valid ? c.accent : c.faintForeground) }

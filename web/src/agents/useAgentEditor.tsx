@@ -1,7 +1,8 @@
+import { namedScheduleClient, type NamedSchedule, type NamedScheduleClient } from './namedSchedules'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { AgentProfileDialog, type AgentProfile } from './AgentProfileDialog'
-import { cancelWake, deleteAgent, readProfile, readSchedule, saveProfile, saveSchedule } from './profiles'
+import { deleteAgent, readProfile, readSchedule, saveProfile, saveSchedule, ProfileSaveError } from './profiles'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { refusal } from '../outpost/sessions'
 import type { Activity, ActivityRow } from '../session/activity'
@@ -11,8 +12,9 @@ type Host = Activity['hosts'][number]
 type Editor = {
   row: ActivityRow
   host: Host
-  tab?: 'Profile' | 'Schedule'
+  tab?: 'Profile' | 'Schedule' | 'Triggers'
   definition?: Awaited<ReturnType<typeof readProfile>>
+  namedSchedules?: { initial: NamedSchedule[]; client: NamedScheduleClient; selectedId?: string }
   schedule?: Awaited<ReturnType<typeof readSchedule>>
 }
 
@@ -32,14 +34,16 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
   const [opening, setOpening] = useState<string>()
   const [deleting, setDeleting] = useState<{ row: ActivityRow; busy?: boolean; error?: string }>()
 
-  const edit = async (row: ActivityRow, host: Host, tab?: Editor['tab']) => {
+  const edit = async (row: ActivityRow, host: Host, tab?: Editor['tab'], scheduleId?: string) => {
     setOpening(rowKey(row))
     try {
-      const [definition, schedule] = await Promise.all([
+      const client = host.multiSchedules ? namedScheduleClient(row.hostId, row.session.id) : undefined
+      const [definition, schedule, named] = await Promise.all([
         host.manageAgents ? readProfile(row.hostId, row.session) : undefined,
-        host.manageSchedules && !row.session.agent?.pendingTimers ? readSchedule(row.hostId, row.session.id) : undefined,
+        !client && host.manageSchedules && !row.session.agent?.pendingTimers ? readSchedule(row.hostId, row.session.id) : undefined,
+        client && !row.session.agent?.pendingTimers ? client.list() : undefined,
       ])
-      setEditor({ row, host, tab, definition, schedule })
+      setEditor({ row, host, tab, definition, schedule: named ? { schedule: null, revision: '' } : schedule, namedSchedules: named && client ? { initial: named, client, selectedId: scheduleId } : undefined })
     } catch (e) {
       toast.error(refusal(e))
     } finally {
@@ -61,33 +65,41 @@ export function useAgentEditor(onDeleted?: (row: ActivityRow) => void, onSaved?:
 
   const dialogs: ReactNode = (
     <>
-      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} initialTab={editor.tab}
-        machines={[machineChoice(editor.host)]} offerCompact={!!editor.host.compactSchedules}
-        onClose={() => setEditor(undefined)}
-        onDelete={editor.host.deleteAgents ? () => { setDeleting({ row: editor.row }); setEditor(undefined) } : undefined}
-        onSave={async (draft, schedule, removedWakes = []) => {
+      {editor && <AgentProfileDialog profile={editor.definition?.profile} schedule={editor.schedule} namedSchedules={editor.namedSchedules} initialTab={editor.tab}
+        machines={[machineChoice(editor.host)]} offerCompact={!!editor.host.compactSchedules} offerPause={!!editor.host.pauseSchedules}
+        onClose={() => { onSaved?.(editor.row); setEditor(undefined) }}
+        onDelete={editor.host.deleteAgents ? async () => {
+          await deleteAgent(editor.row.hostId, editor.row.session.id)
+          setEditor(undefined)
+          onDeleted?.(editor.row)
+        } : undefined}
+        onSave={async draft => {
           const { row, definition } = editor
-          let profileSaved = false
-          if (definition && (Object.keys(definition.profile) as (keyof AgentProfile)[]).some((key) => draft[key] !== definition.profile[key])) {
+          if (!definition) return
+          if ((Object.keys(draft) as (keyof AgentProfile)[]).some(key => draft[key] !== definition.profile[key])) {
             const effort = draft.effort !== definition.profile.effort ? draft.effort : undefined
-            const result = await saveProfile(row.session.id, { ...draft, effort }, definition.revision)
-            setEditor({ ...editor, definition: { profile: draft, revision: result.agent!.revision } })
-            profileSaved = true
-          }
-          if (editor.schedule && (schedule !== undefined || removedWakes.length)) {
-            // Editing a paused schedule keeps it paused; the switch on the Triggers page resumes it.
-            if (schedule && editor.schedule.schedule?.paused) schedule = { ...schedule, paused: true }
             try {
-              if (schedule !== undefined) await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
-              for (const id of removedWakes) await cancelWake(row.hostId, row.session.id, id)
-            } catch (e) {
-              if (profileSaved) throw new Error(`Profile saved. Schedule: ${refusal(e)}`)
-              throw e
+              const result = await saveProfile(row.session.id, { ...draft, effort }, definition.revision)
+              setEditor(current => current ? { ...current, definition: { profile: draft, revision: result.agent!.revision } } : current)
+            } catch (error) {
+              if (error instanceof ProfileSaveError) {
+                setEditor(current => current ? { ...current, definition: { profile: error.profile, revision: error.revision ?? definition.revision } } : current)
+                onSaved?.(row)
+              }
+              throw error
             }
           }
-          setEditor(undefined)
           onSaved?.(row)
+        }}
+        onSaveSchedule={async schedule => {
+          const { row } = editor
+          if (!editor.schedule) throw new Error('Schedules are unavailable on this machine.')
+          const saved = await saveSchedule(row.hostId, row.session.id, schedule, editor.schedule.revision)
+          setEditor(current => current ? { ...current, schedule: saved } : current)
+          onSaved?.(row)
+          return saved
         }} />}
+
       <ConfirmDialog open={!!deleting} title={`Delete ${deleting?.row.title ?? 'this agent'}?`}
         description="Its profile, standing prompt, schedule and permanent chat are removed from the machine for good. Files it changed stay as they are."
         busy={deleting?.busy} error={deleting?.error} onCancel={() => !deleting?.busy && setDeleting(undefined)} onConfirm={() => void confirmDelete()} />

@@ -40,11 +40,16 @@ func errf(code, format string, args ...any) *Error {
 // Service owns sessions: it decides commands, records them, drives the harness adapters and
 // turns what they report into events.
 type Service struct {
-	HomeMachine string
-	MCPURL      string
-	wakeMu      sync.Mutex
-	ChangeWake  func(context.Context, string, *time.Time) error
-	CanWake     func(string) bool
+	HomeMachine            string
+	MCPURL                 string
+	wakeMu                 sync.Mutex
+	ChangeWake             func(context.Context, string, *time.Time) error
+	CanWake                func(string) bool
+	ScheduleAuthority      func(string) (allowed, known bool)
+	ScheduleMigrationSafe  func() error
+	MultipleAgentSchedules func() bool
+	scheduleTimersOnce     sync.Once
+	scheduleTimerMu        sync.Mutex
 	// Notify sends the owner's devices a notification about a session (a reminder going off).
 	Notify func(context.Context, wire.HostNotifyOperatorParams) error
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
@@ -53,7 +58,7 @@ type Service struct {
 	// AgentMigration reads the account switch from this connection’s directory snapshot.
 	AgentMigration func() bool
 	compactMu      sync.Mutex
-	compactAfter   map[string]string // session → message of a scheduled run to compact after
+	compactAfter   map[string]string // message → session of a scheduled run to compact after
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
 	// public entry goes.
@@ -994,12 +999,20 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	if err != nil {
 		return nil, err
 	}
-	humanAnswer := !in.Scheduled && (answered || in.replyTo != "")
+	humanAnswer := !in.Scheduled && (answered || in.replyTo != "" || sess.Status == StatusFailed)
 	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
 	if err != nil {
 		return nil, err
 	}
-	if sess.Agent == nil && humanAnswer && len(queued) > 0 && queued[0].Trigger == "scheduled" {
+	namedHead := false
+	if len(queued) > 0 {
+		var n int
+		if err := s.store.db.QueryRowContext(ctx, "SELECT count(*) FROM schedule_runs WHERE turn_id=?", queued[0].ID).Scan(&n); err != nil {
+			return nil, err
+		}
+		namedHead = n > 0
+	}
+	if (sess.Agent == nil || namedHead) && humanAnswer && len(queued) > 0 && queued[0].Trigger == "scheduled" {
 		// An ordinary session's queued wake was held behind the parked question; the human's
 		// answer runs first, and queued turns follow it in order.
 		l.turnOrd++
@@ -1111,6 +1124,16 @@ func (s *Service) queuedMessage(ctx context.Context, sess *Session, id string) (
 // as the next turn, ahead of anything else still waiting.
 func (s *Service) planSendNow(ctx context.Context, l *live, sess *Session, w *Write, id string) ([]func(), error) {
 	item, turn, err := s.queuedMessage(ctx, sess, id)
+	if err == nil && turn != nil {
+		var n int
+		if err := s.store.db.QueryRowContext(ctx, "SELECT count(*) FROM schedule_runs WHERE turn_id=?", turn.ID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			return nil, errf("conflict", "scheduled runs keep their queue order; cancel the queued run to withdraw it")
+		}
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -2022,6 +2045,13 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 			after = append(after, func() { s.compactTurnEnded(context.Background(), sessionID, endedTurn, status, ordinal, started) })
 		}
 	}
+	if (ev.Kind == EventTasks || ev.Kind == EventTaskEnded) && len(sess.BackgroundTasks) == 0 {
+		if f, err := s.startQueuedOrdinaryWake(ctx, sess, &w); err != nil {
+			return err
+		} else if f != nil {
+			after = append(after, f)
+		}
+	}
 	if len(w.Changes) == 0 {
 		return nil
 	}
@@ -2133,12 +2163,21 @@ func (s *Service) closeItems(ctx context.Context, sess *Session, w *Write, statu
 // scheduled wake that was held behind a parked human question. Named sessions and ordinary
 // user-only queues keep their existing dismiss/close behaviour.
 func (s *Service) startQueuedOrdinaryWake(ctx context.Context, sess *Session, w *Write) (func(), error) {
-	if sess.Agent != nil || sess.ActiveTurnID != nil || sess.Status != StatusIdle {
+	if sess.ActiveTurnID != nil || sess.Status != StatusIdle {
 		return nil, nil
 	}
 	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
 	if err != nil || len(queued) == 0 || queued[0].Trigger != "scheduled" {
 		return nil, err
+	}
+	if sess.Agent != nil {
+		var n int
+		if err := s.store.db.QueryRowContext(ctx, "SELECT count(*) FROM schedule_runs WHERE turn_id=?", queued[0].ID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, nil
+		}
 	}
 	return s.startQueued(ctx, sess, w)
 }
@@ -2154,6 +2193,16 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 		in, err := s.turnInput(ctx, turn)
 		if err != nil {
 			return nil, err
+		}
+		named, allowed, err := s.namedQueuedAllowed(ctx, sess, turn, w)
+		if err != nil {
+			return nil, err
+		}
+		if named && !allowed {
+			if turn.Status == TurnInterrupted {
+				continue
+			}
+			return nil, nil
 		}
 		now := time.Now().UTC()
 		if empty(in) {
@@ -2171,8 +2220,10 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 				return nil, nil
 			}
 		}
-		if _, err := s.answerParked(ctx, sess, w, in); err != nil {
-			return nil, err
+		if !named {
+			if _, err := s.answerParked(ctx, sess, w, in); err != nil {
+				return nil, err
+			}
 		}
 		turn.Status, turn.StartedAt = TurnStarting, now
 		sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil

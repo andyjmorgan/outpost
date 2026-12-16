@@ -60,8 +60,7 @@ struct ScheduleFields: View {
                 }
             }
         }
-        let wakes = Schedules.pendingWakes(state).filter { !removedWakes.contains($0.id) }
-        if !wakes.isEmpty { WakeList(wakes: wakes, onRemove: onRemoveWake) }
+
     }
 
     // MARK: First run

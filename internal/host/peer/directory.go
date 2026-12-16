@@ -40,12 +40,13 @@ type Sibling struct {
 type directoryState struct {
 	// Owner and DeviceID key the cache: a file written for another account or device is
 	// ignored.
-	Owner          string `json:"owner"`
-	DeviceID       string `json:"deviceId"`
-	Revision       int64  `json:"revision"`
-	AgentMigration bool   `json:"agentMigration,omitempty"`
-	OpenCode       bool   `json:"openCode,omitempty"`
-	Pi             bool   `json:"pi,omitempty"`
+	Owner                  string `json:"owner"`
+	DeviceID               string `json:"deviceId"`
+	Revision               int64  `json:"revision"`
+	MultipleAgentSchedules bool   `json:"multipleAgentSchedules,omitempty"`
+	AgentMigration         bool   `json:"agentMigration,omitempty"`
+	OpenCode               bool   `json:"openCode,omitempty"`
+	Pi                     bool   `json:"pi,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -178,12 +179,13 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
-		AgentMigration: wire.Val(p.AgentMigration, false),
-		OpenCode:       p.OpenCode != nil && *p.OpenCode,
-		Pi:             p.Pi != nil && *p.Pi,
-		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
-		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
-		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
+		AgentMigration:         wire.Val(p.AgentMigration, false),
+		MultipleAgentSchedules: wire.Val(p.MultipleAgentSchedules, false),
+		OpenCode:               p.OpenCode != nil && *p.OpenCode,
+		Pi:                     p.Pi != nil && *p.Pi,
+		MCPUsage:               p.MCPUsage != nil && *p.MCPUsage,
+		WarmCompaction:         p.WarmCompaction != nil && *p.WarmCompaction,
+		SiblingAccess:          p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
 	seen := map[string]bool{}
 	for _, s := range p.Siblings {
 		pub, err := hex.DecodeString(s.NoisePub)
@@ -406,5 +408,37 @@ func CanWake(store *Store, dir *Directory) func(stored string) bool {
 		}
 		rec := store.Lookup(c.ID)
 		return rec != nil && rec.Has(ScopeSteer) && rec.Active(time.Now())
+	}
+}
+
+func (d *Directory) MultipleAgentSchedulesEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.MultipleAgentSchedules
+}
+
+// ScheduleAuthority holds work until a sibling's current connection grants are known.
+func ScheduleAuthority(store *Store, dir *Directory) func(string) (bool, bool) {
+	can := CanWake(store, dir)
+	return func(stored string) (bool, bool) {
+		c := rpc.ParseStored(stored)
+		if c.Kind != rpc.CallerSibling {
+			return can(stored), true
+		}
+		if dir == nil {
+			return false, false
+		}
+		dir.mu.Lock()
+		defer dir.mu.Unlock()
+		if !dir.ready || dir.st == nil {
+			return false, false
+		}
+		for _, sibling := range dir.st.Siblings {
+			if sibling.DeviceID == c.ID {
+				v, ok := dir.vouched(sibling)
+				return ok && levelRank(v.Level) >= 2, true
+			}
+		}
+		return false, true
 	}
 }

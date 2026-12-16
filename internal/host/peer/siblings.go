@@ -26,6 +26,7 @@ var SiblingView = set(
 var SiblingSteer = set(
 	wire.MethodCommand, wire.MethodSessionsImportable, wire.MethodSessionRead, wire.MethodSessionCommands, wire.MethodSessionWorktreeDraft,
 	wire.MethodClaudeSessionsHistory, wire.MethodClaudeSessionsAgentHistory,
+	wire.MethodAgentsListSchedules, wire.MethodAgentsCreateSchedule, wire.MethodAgentsUpdateSchedule, wire.MethodAgentsDeleteSchedule, wire.MethodAgentsListScheduleRuns, wire.MethodAgentsGetScheduleRun, wire.MethodAgentsCancelScheduleRun, wire.MethodAgentsListWakes,
 	wire.MethodAgentsGetSchedule, wire.MethodAgentsSetSchedule, wire.MethodAgentsSetWake, wire.MethodAgentsCreate,
 	wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition,
 )
@@ -48,7 +49,7 @@ var SiblingTerminal = set(
 // SiblingNever is never reachable from another machine: the account's and the machine's own
 // settings (admin), and the control plane's socket methods.
 var SiblingNever = set(
-	wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers,
+	wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers, wire.MethodAgentsPendingTimers,
 	wire.MethodHostUpdate,
 	wire.MethodToolsUpdate, wire.MethodAgentsDelete, wire.MethodAgentsSaveDefinition, wire.MethodAgentsSetFavorite, wire.MethodSessionDebug,
 	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet, wire.MethodAuthToken,

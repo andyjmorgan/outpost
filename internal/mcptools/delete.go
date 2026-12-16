@@ -21,17 +21,19 @@ type AgentDeleteInput struct {
 }
 
 type AgentDeleteResult struct {
-	MachineID string         `json:"machineId,omitempty"`
-	SessionID string         `json:"sessionId,omitempty"`
-	Name      string         `json:"name,omitempty"`
-	Job       string         `json:"job,omitempty"`
-	Harness   string         `json:"harness,omitempty"`
-	Revision  string         `json:"revision,omitempty" jsonschema:"pass with confirm to delete this agent as shown"`
-	Schedule  *ScheduleState `json:"schedule,omitempty" jsonschema:"the schedule and pending wakes deleting cancels"`
-	Deleted   bool           `json:"deleted" jsonschema:"true only once the agent is gone"`
-	Next      string         `json:"next,omitempty"`
-	Access    string         `json:"access,omitempty"`
-	Error     string         `json:"error,omitempty"`
+	MachineID string               `json:"machineId,omitempty"`
+	SessionID string               `json:"sessionId,omitempty"`
+	Name      string               `json:"name,omitempty"`
+	Job       string               `json:"job,omitempty"`
+	Harness   string               `json:"harness,omitempty"`
+	Revision  string               `json:"revision,omitempty" jsonschema:"pass with confirm to delete this agent as shown"`
+	Schedules []wire.NamedSchedule `json:"schedules,omitempty"`
+	Wakes     []wire.AgentWake     `json:"wakes,omitempty"`
+	Schedule  *ScheduleState       `json:"schedule,omitempty" jsonschema:"the schedule and pending wakes deleting cancels"`
+	Deleted   bool                 `json:"deleted" jsonschema:"true only once the agent is gone"`
+	Next      string               `json:"next,omitempty"`
+	Access    string               `json:"access,omitempty"`
+	Error     string               `json:"error,omitempty"`
 }
 
 func (s *Tools) agentDelete(ctx context.Context, req *mcp.CallToolRequest, in AgentDeleteInput) (*mcp.CallToolResult, AgentDeleteResult, error) {
@@ -80,10 +82,20 @@ func (s *Tools) agentDelete(ctx context.Context, req *mcp.CallToolRequest, in Ag
 	result = AgentDeleteResult{MachineID: h.ID, SessionID: in.Session, Name: wire.Val(p.Name, ""), Job: wire.Val(p.Job, ""),
 		Harness: string(wire.Val(p.Harness, "")), Revision: *p.Revision}
 	if in.Confirm == "" {
-		var state wire.AgentScheduleState
-		if err := c.Call(ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: in.Session}, &state); err == nil {
-			if st, err := scheduleStateOf(state); err == nil {
-				result.Schedule = &st
+		var schedules wire.NamedSchedulesResult
+		if err := c.Call(ctx, wire.MethodAgentsListSchedules, wire.SessionIDParams{SessionID: in.Session}, &schedules); err == nil {
+			result.Schedules = schedules.Schedules
+			var wakes wire.WakesResult
+			if err := c.Call(ctx, wire.MethodAgentsListWakes, wire.SessionIDParams{SessionID: in.Session}, &wakes); err != nil {
+				return fail(err)
+			}
+			result.Wakes = wakes.Wakes
+		} else {
+			var state wire.AgentScheduleState
+			if err := c.Call(ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: in.Session}, &state); err == nil {
+				if st, err := scheduleStateOf(state); err == nil {
+					result.Schedule = &st
+				}
 			}
 		}
 		result.Next = "Nothing was deleted. Only if the user asked to delete this agent, call agent_delete again with confirm set to its exact name and this revision."

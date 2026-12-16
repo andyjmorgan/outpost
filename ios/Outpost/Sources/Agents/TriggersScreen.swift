@@ -9,6 +9,27 @@ struct TriggersScreen: View {
     @State private var agents: AgentsModel
     @State private var states: [String: AgentScheduleState] = [:]
     @State private var read = false
+    @State private var named: [String: [NamedSchedule]] = [:]
+    @State private var failures: [String: String] = [:]
+    @State private var namedEditor: NamedTarget?
+    struct NamedTarget: Identifiable {
+        let row: ActivityRow
+        let schedule: NamedSchedule
+        var history = false
+        var id: String { row.id + "/" + schedule.id }
+    }
+    private enum RecurringRow: Identifiable {
+        case named(NamedTarget), legacy(Triggers.Schedule)
+        var id: String { switch self { case .named(let value): value.id; case .legacy(let value): value.id } }
+        var paused: Bool { switch self { case .named(let value): value.schedule.spec.paused == true; case .legacy(let value): value.paused } }
+        var next: Date { switch self { case .named(let value): value.schedule.nextAt.flatMap(Schedules.instant) ?? .distantFuture; case .legacy(let value): value.next ?? .distantFuture } }
+    }
+    private struct ScheduleRead: Sendable {
+        let id: String
+        var state: AgentScheduleState?
+        var named: [NamedSchedule]?
+        var error: String?
+    }
     @State private var busy: String?
     @State private var confirming: Confirm?
     @State private var elsewhere: [Elsewhere] = []
@@ -54,18 +75,29 @@ struct TriggersScreen: View {
 
     var body: some View {
         let lists = Triggers.lists(sources.compactMap { row in states[row.id].map { (row, $0) } })
+        let recurring = (sources.flatMap { row in (named[row.id] ?? []).map { RecurringRow.named(NamedTarget(row: row, schedule: $0)) } } + lists.schedules.map(RecurringRow.legacy)).sorted {
+            if $0.paused != $1.paused { return !$0.paused }
+            if $0.next != $1.next { return $0.next < $1.next }
+            return $0.id < $1.id
+        }
         TimelineView(.periodic(from: .now, by: 30)) { context in
             PageScroll {
                 if regular { OPPageHeader(title: "Triggers") { EmptyView() } }
-                if lists.schedules.isEmpty, lists.wakes.isEmpty, elsewhere.isEmpty {
+                ForEach(failures.keys.sorted(), id: \.self) { key in Text(failures[key] ?? "").foregroundStyle(c.danger) }
+                if recurring.isEmpty, lists.wakes.isEmpty, elsewhere.isEmpty {
                     OPListCard {
                         let loading = !app.activity.loaded || (!sources.isEmpty && !read)
                         OPListEmpty(icon: .symbol("timer"), title: loading ? "Loading triggers…" : "Nothing scheduled") { EmptyView() }
                     }
                 }
-                if !lists.schedules.isEmpty {
-                    TriggerGroup(title: "Schedules", count: lists.schedules.count) {
-                        ForEach(lists.schedules) { schedule(context.date, $0) }
+                if !recurring.isEmpty {
+                    TriggerGroup(title: "Schedules", count: recurring.count) {
+                        ForEach(recurring) { entry in
+                            switch entry {
+                            case .named(let value): namedRow(context.date, value.row, value.schedule)
+                            case .legacy(let value): schedule(context.date, value)
+                            }
+                        }
                     }
                 }
                 if !lists.wakes.isEmpty {
@@ -88,6 +120,13 @@ struct TriggersScreen: View {
             }
         }
         .task(id: readable) { await loadElsewhere() }
+        .sheet(item: $namedEditor) { target in
+            if let backend = agents.backend.named {
+                NavigationStack {
+                    if target.history { NamedScheduleHistory(backend: backend, host: target.row.hostId, session: target.row.session.id, scheduleID: target.schedule.id) } else { NamedScheduleForm(backend: backend, host: target.row.hostId, session: target.row.session.id, saved: target.schedule, enabled: app.multipleAgentSchedulesOn, compact: hosts[target.row.hostId]?.compactSchedules == true) { Task { await load() } } }
+                }
+            }
+        }
         .sheet(item: $agents.editor) { editor in
             AgentEditorSheet(model: editor, onDeleted: {}, onCreated: { _, _ in })
                 .onDisappear { Task { await load() } }
@@ -152,7 +191,7 @@ struct TriggersScreen: View {
 
     private func other(_ now: Date, _ e: Elsewhere) -> some View {
         let next = Schedules.instant(e.timers.nextAt)
-        let sub = "\(e.timers.count) trigger\(e.timers.count == 1 ? "" : "s"). "
+        let sub = "\(e.timers.count) timer\(e.timers.count == 1 ? "" : "s") registered. "
             + (e.online ? "Seeing them needs steer access or a newer Outpost." : "Details are on the machine.")
         return TriggerLine(mark: {
             Circle().fill(e.online ? c.faintForeground : c.warning).frame(width: 8, height: 8).frame(width: 32, height: 32)
@@ -164,18 +203,52 @@ struct TriggersScreen: View {
 
     private func load() async {
         let backend = agents.backend
-        let rows = sources
-        let read = await withTaskGroup(of: (String, AgentScheduleState)?.self) { group in
-            for row in rows {
-                group.addTask { (try? await backend.readSchedule(row.hostId, row.session.id)).map { (row.id, $0) } }
+        let currentSources = sources
+        let currentHosts = hosts
+        let ids = Set(currentSources.map(\.id))
+        states = states.filter { ids.contains($0.key) }
+        named = named.filter { ids.contains($0.key) }
+        failures = failures.filter { ids.contains($0.key) }
+        await withTaskGroup(of: ScheduleRead.self) { group in
+            for row in currentSources {
+                let multiple = currentHosts[row.hostId]?.multiSchedules == true
+                group.addTask {
+                    do {
+                        if multiple, let api = backend.named {
+                            async let schedules = api.list(row.hostId, row.session.id)
+                            async let wakes = api.wakes(row.hostId, row.session.id)
+                            return try await ScheduleRead(id: row.id, state: AgentScheduleState(schedule: nil, revision: "", wakes: wakes), named: schedules)
+                        }
+                        return try await ScheduleRead(id: row.id, state: backend.readSchedule(row.hostId, row.session.id))
+                    } catch { return ScheduleRead(id: row.id, error: "\(row.title): \(AgentsBackend.refusal(error))") }
+                }
             }
-            var states: [String: AgentScheduleState] = [:]
-            for await case let (id, state)? in group { states[id] = state }
-            return states
+            for await result in group {
+                guard !Task.isCancelled else { continue }
+                if let error = result.error { failures[result.id] = error }
+                else { states[result.id] = result.state; named[result.id] = result.named; failures.removeValue(forKey: result.id) }
+            }
         }
-        guard !Task.isCancelled else { return }
-        states = read
         self.read = true
+    }
+
+    private func namedRow(_ now: Date, _ row: ActivityRow, _ schedule: NamedSchedule) -> some View {
+        let paused = schedule.spec.paused == true
+        return TriggerRow(row: row, sub: Text("\(row.title) · \(namedScheduleSummary(schedule.spec))"), time: paused ? "paused" : schedule.nextAt.flatMap(Schedules.instant).map { Triggers.when($0, now: now) } ?? "—", title: schedule.spec.name,
+                          dim: paused, busy: busy == schedule.id, onOpen: { namedEditor = NamedTarget(row: row, schedule: schedule) }) {
+            Button {
+                act(schedule.id, row) {
+                    guard let backend = agents.backend.named else { return }
+                    _ = try await backend.update(row.hostId, ScheduleMutationParams(sessionId: row.session.id, id: schedule.id, revision: schedule.revision, requestId: UUID().uuidString, patch: NamedSchedulePatch(paused: !paused)))
+                }
+            } label: { OutlineSwitch(isOn: !paused).frame(width: 44, height: 44) }
+            .buttonStyle(.plain).disabled(busy != nil || (paused && !app.multipleAgentSchedulesOn))
+            .accessibilityLabel("\(schedule.spec.name) enabled")
+            .accessibilityValue(paused ? "Paused" : "Active")
+        } menu: {
+            Button("Edit", systemImage: "pencil") { namedEditor = NamedTarget(row: row, schedule: schedule) }
+            Button("History", systemImage: "clock") { namedEditor = NamedTarget(row: row, schedule: schedule, history: true) }
+        }
     }
 
     private func loadElsewhere() async {
@@ -199,7 +272,7 @@ struct TriggersScreen: View {
                 app.toasts.show(OPToast(id: "triggers-error", kind: .error, title: AgentsBackend.refusal(error)))
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
-            if let state = try? await agents.backend.readSchedule(row.hostId, row.session.id) { states[row.id] = state }
+            await load()
         }
     }
 
@@ -220,7 +293,7 @@ struct TriggersScreen: View {
     }
 
     private func edit(_ row: ActivityRow) {
-        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row), migration: app.agentMigrationOn)
+        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row), migration: app.agentMigrationOn, namedSchedules: app.multipleAgentSchedulesOn)
         Task {
             if let refusal = await agents.edit(item, session: row.session, tab: .schedule) {
                 app.toasts.show(OPToast(id: "triggers-error", kind: .error, title: refusal))
@@ -272,6 +345,7 @@ private struct TriggerRow<Control: View, Menu: View>: View {
     let row: ActivityRow
     let sub: Text
     let time: String
+    var title: String? = nil
     var dim = false
     var busy = false
     var onOpen: (() -> Void)?
@@ -312,7 +386,7 @@ private struct TriggerRow<Control: View, Menu: View>: View {
             OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                           agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
                           size: .row)
-        }, title: row.title, sub: sub, machine: row.machine, time: time)
+        }, title: title ?? row.title, sub: sub, machine: row.machine, time: time)
     }
 }
 

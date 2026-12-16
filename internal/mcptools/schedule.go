@@ -40,6 +40,7 @@ type Schedule struct {
 	// CompactAfter compacts the conversation after each run this schedule starts, while the
 	// prompt cache is warm.
 	CompactAfter bool `json:"compactAfter,omitempty"`
+	Paused       bool `json:"paused,omitempty"`
 }
 
 // ScheduleState is a named agent's schedule and its pending wakes.
@@ -133,14 +134,14 @@ func (sc *Schedule) wire() *wire.AgentScheduleSpec {
 	if sc == nil {
 		return nil
 	}
-	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Hours: wire.Opt(sc.Hours), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task), CompactAfter: wire.Opt(sc.CompactAfter)}
+	return &wire.AgentScheduleSpec{Kind: sc.Kind, At: wire.Opt(sc.At), Hours: wire.Opt(sc.Hours), Time: wire.Opt(sc.Time), Zone: wire.Opt(sc.Zone), Task: wire.Opt(sc.Task), Paused: wire.Ptr(sc.Paused), CompactAfter: wire.Opt(sc.CompactAfter)}
 }
 
 // scheduleStateOf reads a schedule's state as the host sent it.
 func scheduleStateOf(w wire.AgentScheduleState) (ScheduleState, error) {
 	out := ScheduleState{Revision: w.Revision}
 	if sc := w.Schedule; sc != nil {
-		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Hours: wire.Val(sc.Hours, 0), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, ""), CompactAfter: wire.Val(sc.CompactAfter, false)}
+		out.Schedule = &Schedule{Kind: sc.Kind, At: wire.Val(sc.At, ""), Hours: wire.Val(sc.Hours, 0), Time: wire.Val(sc.Time, ""), Zone: wire.Val(sc.Zone, ""), Task: wire.Val(sc.Task, ""), Paused: wire.Val(sc.Paused, false), CompactAfter: wire.Val(sc.CompactAfter, false)}
 	}
 	var err error
 	if out.NextAt, err = readTimePtr(w.NextAt); err != nil {

@@ -68,6 +68,8 @@ var places = map[string]Place{
 	"usage_read":           Both,
 	"folders_list":         Both,
 	"agent_schedule":       Both,
+	"agent_schedules":      Both,
+	"agent_schedule_runs":  Both,
 	"agent_wake":           Both,
 	"notify_operator":      Device,
 	"agent_profile":        Both,
@@ -143,6 +145,8 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "List repositories accessible through the user's GitHub connection in Outpost Preferences → Integrations. Returns up to 100 recently pushed repositories, or up to 50 name matches with query. Use fullName as session_start's github and defaultBranch as its from. Needs Allow MCP, but not steering or an online machine."}, s.githubReposList)
 	tool(s, srv, place, &mcp.Tool{Name: "github_branches_list", Title: "List GitHub branches", Annotations: readOnly(),
 		Description: "List a GitHub repository's source branches through the user's GitHub connection in Outpost Preferences → Integrations, default branch first (up to 1000 branches). Use one as session_start's from; branch names the new branch to create. Needs Allow MCP, but not steering or an online machine."}, s.githubBranchesList)
+	tool(s, srv, place, &mcp.Tool{Name: "agent_schedules", Title: "Manage named schedules", Annotations: acts(false), Description: "List or edit independent named recurring schedules. Supports daily, interval and weekly, Wait and Skip if busy. Check separately is unavailable. Edits require stable schedule_id, revision and retry-safe request_id. Pausing or removing cancels queued runs; active work continues. Wakes are separate. Needs steer access and a compatible host; new configuration needs Named schedules in Labs."}, s.namedSchedules)
+	tool(s, srv, place, &mcp.Tool{Name: "agent_schedule_runs", Title: "Read schedule history", Annotations: acts(false), Description: "List or inspect schedule occurrences and cancel a queued occurrence. Completed means the turn completed, not proof of external delivery. No replay or run-now action. Requires steer."}, s.scheduleRuns)
 	if place == Device {
 		tool(s, srv, place, &mcp.Tool{Name: "agent_schedule", Title: "Manage a named agent schedule", Annotations: acts(false),
 			Description: "Read, set or cancel a named agent's recurring assignment: every X hours from a first run, or daily at a local time in an IANA zone. Outpost runs it in the permanent chat and maintains recurrence even when the previous turn has finished. For a one-off run use agent_wake with a message. get also lists pending wakes; with action get, omit both machine and session to list this session's pending wakes. Recurring set and cancel require a named agent's machine and session. Needs steer access."}, s.deviceAgentSchedule)

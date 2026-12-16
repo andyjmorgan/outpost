@@ -133,7 +133,7 @@ func TestMCPGolden(t *testing.T) {
 	if helper.SessionID == "" {
 		t.Fatal("OpenCode agent_create returned no session")
 	}
-	g.tool(cs, "OpenCode", "agent_schedule", map[string]any{"machine": r.hostID, "session": helper.SessionID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
+	g.tool(cs, "OpenCode", "agent_schedule", map[string]any{"machine": r.hostID, "session": helper.SessionID, "action": "set", "revision": "", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
 	g.tool(cs, "OpenCode", "agent_wake", map[string]any{"machine": r.hostID, "session": helper.SessionID, "at": "2099-01-02T03:04:05Z", "message": "Review the update."})
 
 	// And so does Pi.
@@ -144,7 +144,7 @@ func TestMCPGolden(t *testing.T) {
 	if piHelper.SessionID == "" {
 		t.Fatal("Pi agent_create returned no session")
 	}
-	g.tool(cs, "Pi", "agent_schedule", map[string]any{"machine": r.hostID, "session": piHelper.SessionID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
+	g.tool(cs, "Pi", "agent_schedule", map[string]any{"machine": r.hostID, "session": piHelper.SessionID, "action": "set", "revision": "", "schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "UTC", "task": "Check."}})
 	g.tool(cs, "Pi", "agent_wake", map[string]any{"machine": r.hostID, "session": piHelper.SessionID, "at": "2099-01-02T03:04:05Z", "message": "Review the update."})
 
 	// A named agent, its schedule and its wake.
@@ -156,9 +156,12 @@ func TestMCPGolden(t *testing.T) {
 	g.tool(cs, "named agent", "session_read", named)
 	g.tool(cs, "named agent", "session_complete", named)
 	g.tool(cs, "get", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "get"})
-	g.tool(cs, "daily", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set",
+	dailySchedule := g.tool(cs, "daily", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "set", "revision": "",
 		"schedule": map[string]any{"kind": "daily", "time": "09:30", "zone": "Europe/Dublin", "task": "Check."}})
-	g.tool(cs, "cancel", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "cancel"})
+	var scheduled mcptools.AgentScheduleResult
+	scheduledRaw, _ := json.Marshal(dailySchedule.StructuredContent)
+	must(t, json.Unmarshal(scheduledRaw, &scheduled))
+	g.tool(cs, "cancel", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "cancel", "revision": scheduled.Revision})
 	g.tool(cs, "bad", "agent_schedule", map[string]any{"machine": r.hostID, "session": agent.SessionID, "action": "nope"})
 	g.tool(cs, "set", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "at": "2099-01-02T03:04:05+01:00"})
 	g.tool(cs, "cancel", "agent_wake", map[string]any{"machine": r.hostID, "session": agent.SessionID, "cancel": true})

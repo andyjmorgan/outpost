@@ -1691,7 +1691,13 @@ outbox(id PK, session_id, kind, process_bound, status, payload, created_at)
 worktree_drafts(session_id PK, payload)
 agent_documents(session_id PK, document)
 agent_pending_wakes(id PK, session_id, token UNIQUE, due_at, caller, message)
-agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision)
+agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision) // legacy, until first named-schedule mutation
+named_schedule_agents(session_id PK) // legacy writes permanently closed
+named_schedules(id PK, session_id, token UNIQUE, caller, definition, due_at, revision)
+schedule_runs(id PK, session_id, schedule_id, token UNIQUE, turn_id, status, caller, payload)
+schedule_audit(id PK, session_id, schedule_id, actor, changed_at, action, fields)
+schedule_commands(session_id, caller, request_id, digest, result) // idempotent mutation receipts
+schedule_timer_outbox(token PK, due_at) // empty time withdraws a timer
 host_settings(key PK, value)     // JSON: the tidy-up setting, its last run, one-off markers
 ```
 
@@ -1700,6 +1706,63 @@ attaches is a plain file it writes to the machine with `files.write`, and a mess
 path. On opening, the host moves rows from the older `agent_wakes` table (one wake per agent) and
 one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer tokens; a once
 schedule's task becomes the wake's message.
+
+Hosts advertise `agents.multiSchedules`, `agents.scheduleHistory` and `agents.weeklySchedule`.
+The `multiple_agent_schedules` account switch allows new configuration. Existing schedules
+continue when it is off; reads, pause and removal remain available. Schedule assignments and
+history require steer access on the web, iOS, hosted MCP and local MCP.
+
+`agents.listSchedules` returns every schedule with stable ID, spec, definition revision, next due
+and latest run summary. `agents.createSchedule`, `agents.updateSchedule` and `agents.deleteSchedule`
+use a caller-scoped `requestId`; update/delete also require the schedule ID and revision. Replaying
+an identical request returns its recorded response; reusing the ID for another payload conflicts.
+Updates are typed patches: absent fields preserve values; null and unknown fields are refused.
+Name/task/policy/compaction edits preserve the armed time. Cadence changes and resume select a
+future time. Pause/remove cancels unstarted occurrences, leaving active work and history intact.
+
+Daily and weekly use IANA wall-clock time, skipping nonexistent DST times and never repeating a
+local date. Weekly `day` is Sunday=0 through Saturday=6. Intervals retain their RFC3339 anchor and
+elapsed-hour phase. One late catch-up represents the latest missed occurrence, then advances to
+the next future one. History retains the original registered deadline and missed count.
+
+`whenDue: wait` queues behind active work, unanswered requests, background work and other queued
+turns. At most one occurrence per schedule waits in addition to an active one. Further occurrences
+record Skipped / Already queued. `skip` records a skipped occurrence when busy. Check separately
+is not supported. Timer admission, next token and turn/history creation commit atomically; opaque
+relay timer updates follow through a durable outbox. Replayed tokens cannot queue duplicate input.
+This does not guarantee idempotence of arbitrary external deliveries made by a harness.
+
+`agents.listScheduleRuns` and `agents.getScheduleRun` return immutable definition snapshots,
+intended/admission/start/end times, outcomes and turn IDs. Lists take a before cursor and limit
+1–100. `agents.cancelScheduleRun` requires a run ID and revision and only cancels queued work.
+After a host restart, a named occurrence that may have reached its harness becomes Outcome unknown.
+It is not automatically continued; queued named work waits for a human message or answer to review
+that state. A prompt proven never dispatched stays queued until current grants are available.
+Completed describes a turn, not verified delivery. History retains up to 1,000 terminal entries per
+schedule (100 reserved failures) and a 90-day normal retention; unresolved runs are not pruned.
+`agents.listWakes` reads independent one-off wakes; existing `agents.setWake` remains unchanged.
+
+Migration is deferred until the first named-schedule mutation for an agent. The existing row
+becomes a stable ID named Schedule, preserving its due time, token, caller, assignment, pause and
+compaction. Legacy reads refuse multiple, weekly or Skip schedules; legacy writes require a
+revision and are permanently refused once that agent uses named schedules. A paused legacy row
+cannot be overwritten by a payload omitting paused. The first migration marks store version 2.
+Before migration the host verifies that its fallback binary understands store guards. An older
+unguarded fallback blocks migration; guard-aware incompatible rollbacks are refused. Install the
+compatibility release first, or a later compatible release to replace an old fallback.
+
+Agent archive version 2 carries every named schedule and retained run metadata. Readers refuse
+unknown versions. Imports keep all timers on hold, with no imported caller or opaque token; explicit
+`agents.pendingTimers` lets an admin preview all held schedules, wakes and the reminder.
+Restore generates fresh tokens at future times, under the restoring caller's authorization.
+Version 1 archives remain readable. Definition changes retain a local actor/time/changed-fields
+audit, separate from the authorizing principal; credentials are not exported in an archive.
+
+The host rechecks grants at admission and queued dispatch. An unavailable sibling directory
+holds work for a current snapshot. Revocation cancels unstarted work and requests an active
+scheduled turn to stop within the 15-second reconciliation cycle. A stop request cannot undo
+an external operation already in flight; guarded external effects remain Phase 2 work.
+
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.
 

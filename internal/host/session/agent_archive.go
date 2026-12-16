@@ -29,12 +29,14 @@ type AgentArchive struct {
 	Turns           []*Turn       `json:"turns"`
 	Items           []*Item       `json:"items"`
 	Requests        []*Request    `json:"requests"`
+	ScheduleRuns    []ScheduleRun `json:"scheduleRuns,omitempty"`
 }
 
 type agentTimers struct {
-	Schedule *AgentSchedule `json:"schedule,omitempty"`
-	Wakes    []Wake         `json:"wakes,omitempty"`
-	Reminder *Reminder      `json:"reminder,omitempty"`
+	Schedule  *AgentSchedule   `json:"schedule,omitempty"`
+	Schedules []*NamedSchedule `json:"schedules,omitempty"`
+	Wakes     []Wake           `json:"wakes,omitempty"`
+	Reminder  *Reminder        `json:"reminder,omitempty"`
 }
 
 const MaxAgentJSON = 128 << 20
@@ -118,6 +120,19 @@ func (s *Service) backupLocked(ctx context.Context, sess *Session, doc string) (
 	if schedule != nil {
 		ar.Timers.Schedule = schedule.Schedule
 	}
+	if named, err := s.store.usesNamedSchedules(ctx, id); err != nil {
+		return nil, "", err
+	} else if named {
+		ar.Version = 2
+		ar.ScheduleRuns, err = s.store.archiveScheduleRuns(ctx, id)
+		if err != nil {
+			return nil, "", err
+		}
+		ar.Timers.Schedules, err = s.store.namedSchedules(ctx, id)
+		if err != nil {
+			return nil, "", err
+		}
+	}
 	ar.Timers.Reminder = sess.Reminder
 	if ar.Timers.Wakes, err = s.store.wakes(ctx, id); err != nil {
 		return nil, "", err
@@ -159,6 +174,11 @@ type agentImport struct {
 // RestoreAgent only creates. The caller has validated the profile, supplied the local
 // working folder and rebuilt the document with this machine's compiled instructions.
 func (s *Service) RestoreAgent(ctx context.Context, ar *AgentArchive, home, document, revision string) (*Session, error) {
+	if ar.Version == 2 && s.ScheduleMigrationSafe != nil {
+		if err := s.ScheduleMigrationSafe(); err != nil {
+			return nil, err
+		}
+	}
 	if err := ar.validate(); err != nil {
 		return nil, err
 	}
@@ -169,7 +189,7 @@ func (s *Service) RestoreAgent(ctx context.Context, ar *AgentArchive, home, docu
 
 func (ar *AgentArchive) validate() error {
 	invalid := errf("invalid", "invalid agent history in this backup")
-	if ar.Version != 1 || ar.CreatedAt.IsZero() || ar.Profile.Mode == "" || len(body(ar.Profile)) > 64<<10 ||
+	if (ar.Version != 1 && ar.Version != 2) || ar.CreatedAt.IsZero() || ar.Profile.Mode == "" || len(body(ar.Profile)) > 64<<10 ||
 		len(ar.Prompt) > windowBytes || len(wire.Val(ar.Effort, "")) > 1024 {
 		return invalid
 	}
@@ -214,6 +234,14 @@ func (ar *AgentArchive) validate() error {
 	if len(requestCards) > 0 {
 		return invalid
 	}
+	if ar.Version == 1 && (len(ar.ScheduleRuns) > 0 || len(ar.Timers.Schedules) > 0) {
+		return invalid
+	}
+	for _, run := range ar.ScheduleRuns {
+		if run.ID == "" || run.ScheduleID == "" || run.EndedAt == nil || run.Status == "queued" || run.Status == "running" || (run.TurnID != "" && !turns[run.TurnID]) {
+			return invalid
+		}
+	}
 	return ar.Timers.validate()
 }
 
@@ -233,14 +261,46 @@ func (ar *agentImport) restore(sess *Session, w *Write) {
 	for _, r := range ar.Requests {
 		w.Copies = append(w.Copies, r)
 	}
+	if ar.Version == 2 {
+		w.namedSchedules = append(w.namedSchedules, &namedScheduleWrite{session: sess.ID, migrate: &NamedSchedule{}})
+	}
+	w.importedRuns = ar.ScheduleRuns
+	for i := range w.importedRuns {
+		w.importedRuns[i].session = sess.ID
+		w.importedRuns[i].token = wire.NewUUID()
+	}
 	timers := &ar.Timers
-	if timers.Schedule != nil || len(timers.Wakes) > 0 || timers.Reminder != nil {
+	if timers.Schedule != nil || len(timers.Schedules) > 0 || len(timers.Wakes) > 0 || timers.Reminder != nil {
 		a.PendingTimers = true
 		w.agentTransfer = &agentTransfer{id: sess.ID, hold: timers}
 	}
 }
 
 func (t *agentTimers) validate() error {
+	if len(t.Schedules) > 32 || (len(t.Schedules) > 0 && t.Schedule != nil) {
+		return errf("invalid", "invalid schedule list")
+	}
+	names := map[string]bool{}
+	ids := map[string]bool{}
+	for _, a := range t.Schedules {
+		if a == nil || a.ID == "" || ids[a.ID] {
+			return errf("invalid", "invalid schedule id")
+		}
+		ids[a.ID] = true
+		if err := validateNamed(&a.Spec); err != nil {
+			return err
+		}
+		name := strings.ToLower(a.Spec.Name)
+		if names[name] {
+			return errf("invalid", "duplicate schedule name")
+		}
+		names[name] = true
+		now := time.Now()
+		if _, err := nextNamed(&a.Spec, now, intervalAnchor(&a.Spec.AgentSchedule, now)); err != nil {
+			return err
+		}
+	}
+
 	if len(t.Wakes) > maxWakes {
 		return errf("invalid", "too many wakes in this backup")
 	}
@@ -272,6 +332,7 @@ func intervalAnchor(a *AgentSchedule, now time.Time) *time.Time {
 // can leave two chats, but never two machines carrying out the same assignment.
 type agentTransfer struct {
 	id          string
+	caller      string
 	resetNative bool
 	hold        *agentTimers
 	release     bool
@@ -300,7 +361,7 @@ func (c *agentTransfer) apply(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		for _, wake := range c.wakes {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,'',?)`, wire.NewUUID(), c.id, wake.ID, ts(wake.At), wake.Message); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,?,?)`, wire.NewUUID(), c.id, wake.ID, ts(wake.At), c.caller, wake.Message); err != nil {
 				return err
 			}
 		}
@@ -310,7 +371,7 @@ func (c *agentTransfer) apply(ctx context.Context, tx *sql.Tx) error {
 
 // ApplyAgentTimers is an explicit new authorization by the destination's owner.
 // Old credentials, caller identities and timer tokens never travel with the ZIP.
-func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, discard bool) (err error) {
+func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, discard bool, authorizer ...string) (err error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	// wakeMu serializes timer edits and removal. Do not hold the chat lock
@@ -338,7 +399,11 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 			return err
 		}
 	}
-	c := &agentTransfer{id: id, release: true}
+	caller := ""
+	if len(authorizer) > 0 {
+		caller = authorizer[0]
+	}
+	c := &agentTransfer{id: id, release: true, caller: caller}
 	w := Write{agentTransfer: c}
 	var registered []string
 	defer func() {
@@ -362,7 +427,7 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 		if err != nil {
 			return err
 		}
-		next := &scheduleRow{session: id, token: wire.NewUUID(), ScheduleState: ScheduleState{Schedule: a, Revision: wire.NewUUID()}}
+		next := &scheduleRow{session: id, caller: caller, token: wire.NewUUID(), ScheduleState: ScheduleState{Schedule: a, Revision: wire.NewUUID()}}
 		if !a.Paused {
 			next.NextAt = &at
 			if err = register(next.token, at); err != nil {
@@ -370,6 +435,28 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 			}
 		}
 		w.schedule = &scheduleChange{id: id, next: next}
+	}
+	if len(t.Schedules) > 0 {
+		if s.ScheduleMigrationSafe != nil {
+			if err := s.ScheduleMigrationSafe(); err != nil {
+				return err
+			}
+		}
+		for i, a := range t.Schedules {
+			at, err := nextNamed(&a.Spec, now, intervalAnchor(&a.Spec.AgentSchedule, now))
+			if err != nil {
+				return err
+			}
+			next := &NamedSchedule{ID: a.ID, Spec: a.Spec, Revision: wire.NewUUID(), session: id, token: wire.NewUUID(), caller: caller}
+			if !a.Spec.Paused {
+				next.NextAt = &at
+			}
+			change := &namedScheduleWrite{session: id, next: next}
+			if i == 0 {
+				change.migrate = &NamedSchedule{}
+			}
+			w.namedSchedules = append(w.namedSchedules, change)
+		}
 	}
 	for _, wake := range t.Wakes {
 		if !wake.At.After(now) {
@@ -405,5 +492,52 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 	sess.Agent.PendingTimers = false
 	w.Changes = []any{sess}
 	_, err = s.commit(ctx, w)
+	if err == nil {
+		go s.flushScheduleTimers(context.Background())
+	}
 	return err
+}
+
+func (s *Store) archiveScheduleRuns(ctx context.Context, id string) ([]ScheduleRun, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT payload FROM schedule_runs WHERE session_id=? ORDER BY rowid", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ScheduleRun
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r ScheduleRun
+		if err = json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// PendingAgentTimers is read only; tokens and authorizing principals never leave the host.
+func (s *Service) PendingAgentTimers(ctx context.Context, id string) (any, error) {
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return nil, WireError(err)
+	}
+	if sess == nil || sess.Agent == nil {
+		return nil, wire.Errorf(404, "choose a named agent")
+	}
+	if !sess.Agent.PendingTimers {
+		return agentTimers{}, nil
+	}
+	var raw []byte
+	if err := s.store.db.QueryRowContext(ctx, "SELECT payload FROM agent_timer_imports WHERE session_id=?", id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var timers agentTimers
+	if err := json.Unmarshal(raw, &timers); err != nil {
+		return nil, err
+	}
+	return timers, nil
 }

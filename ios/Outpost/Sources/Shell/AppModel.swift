@@ -22,6 +22,7 @@ final class AppModel {
     /// The prompt-first New session layout is on for every account.
     let newSessionOn = true
     private(set) var agentMigrationOn = false
+    private(set) var multipleAgentSchedulesOn = false
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {
@@ -137,6 +138,7 @@ final class AppModel {
         if let features = try? await transport.relay.features() {
             grok = features["grok"] == true
             agentMigrationOn = features["agent_migration"] == true
+            multipleAgentSchedulesOn = features["multiple_agent_schedules"] == true
         }
         await groups.reload()
     }

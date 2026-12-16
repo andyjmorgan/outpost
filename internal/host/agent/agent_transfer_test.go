@@ -18,6 +18,10 @@ func TestAgentZIP(t *testing.T) {
 	if err != nil || ar.ID != "navi" {
 		t.Fatalf("round trip: %v %v", ar, err)
 	}
+	v2, _ := zipAgent([]byte(`{"version":2,"id":"navi"}`))
+	if _, err := unzipAgent(v2); err != nil {
+		t.Fatalf("version 2: %v", err)
+	}
 	archive := func(entries ...string) []byte {
 		var buf bytes.Buffer
 		z := zip.NewWriter(&buf)
@@ -35,7 +39,7 @@ func TestAgentZIP(t *testing.T) {
 		}
 		return buf.Bytes()
 	}
-	future, _ := zipAgent([]byte(`{"version":2}`))
+	future, _ := zipAgent([]byte(`{"version":3}`))
 	badCRC := bytes.Clone(data)
 	badCRC[bytes.Index(badCRC, []byte("agent.json"))+len("agent.json")+2] ^= 1
 	for name, invalid := range map[string][]byte{"unknown version": future, "truncated": data[:10], "corrupt": badCRC, "traversal": archive("../agent.json"), "extra file": archive("agent.json", "other"), "empty": archive()} {
@@ -46,7 +50,7 @@ func TestAgentZIP(t *testing.T) {
 }
 
 func TestAgentTransfersAreOwnerOnly(t *testing.T) {
-	for _, method := range []string{wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers} {
+	for _, method := range []string{wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers, wire.MethodAgentsPendingTimers} {
 		if peer.ScopeFor(method) != peer.ScopeAdmin || peer.SiblingMethodLevel(method) != "" {
 			t.Errorf("%s exposed", method)
 		}

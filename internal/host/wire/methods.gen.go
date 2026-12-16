@@ -7,6 +7,8 @@ const Protocol = 1
 
 // Method names.
 const (
+	// MethodAgentsPendingTimers: Preview every held schedule, wake and reminder before restoring imported timers.
+	MethodAgentsPendingTimers = "agents.pendingTimers"
 	// MethodHostUpdate: Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.
 	MethodHostUpdate = "host.update"
 	// MethodHostHello: First message on the device socket: the device, this run of the agent and its version. The control plane gets a safe form in which hostname, user and home are empty and capabilities is null; a client reads the full form from host.info.
@@ -231,6 +233,22 @@ const (
 	MethodAgentsSetFavorite = "agents.setFavorite"
 	// MethodAgentsSetWake: Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsSetWake = "agents.setWake"
+	// MethodAgentsListSchedules: List every named recurring schedule. Requires steer. Wakes are read independently.
+	MethodAgentsListSchedules = "agents.listSchedules"
+	// MethodAgentsCreateSchedule: Create a named recurring schedule. requestId makes retries idempotent. Supports daily, interval, weekly and Wait/Skip.
+	MethodAgentsCreateSchedule = "agents.createSchedule"
+	// MethodAgentsUpdateSchedule: Patch one schedule by id and required definition revision. Absent patch fields preserve values. requestId makes retries idempotent.
+	MethodAgentsUpdateSchedule = "agents.updateSchedule"
+	// MethodAgentsDeleteSchedule: Remove one schedule by id and required revision. Future and queued runs are cancelled; running work and history remain.
+	MethodAgentsDeleteSchedule = "agents.deleteSchedule"
+	// MethodAgentsListScheduleRuns: Read paginated occurrence history; optional scheduleId, before cursor and limit (1–100).
+	MethodAgentsListScheduleRuns = "agents.listScheduleRuns"
+	// MethodAgentsGetScheduleRun: Read one occurrence by id, including immutable definition, timing, outcome and turn link.
+	MethodAgentsGetScheduleRun = "agents.getScheduleRun"
+	// MethodAgentsCancelScheduleRun: Cancel only a queued run by id and run revision. Never interrupts active work.
+	MethodAgentsCancelScheduleRun = "agents.cancelScheduleRun"
+	// MethodAgentsListWakes: Read independent pending wakes. An attributed local caller may read its own ordinary session.
+	MethodAgentsListWakes = "agents.listWakes"
 	// MethodAgentsGetSchedule: A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.
 	MethodAgentsGetSchedule = "agents.getSchedule"
 	// MethodAgentsSetSchedule: Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
@@ -261,6 +279,7 @@ type MethodInfo struct {
 
 // Methods lists every method of the document, in document order.
 var Methods = []MethodInfo{
+	{Name: MethodAgentsPendingTimers, Direction: "plane", Notification: false},
 	{Name: MethodHostUpdate, Direction: "plane", Notification: false},
 	{Name: MethodHostHello, Direction: "agent", Notification: true},
 	{Name: MethodHostPing, Direction: "both", Notification: false},
@@ -373,6 +392,14 @@ var Methods = []MethodInfo{
 	{Name: MethodAgentsApplyTimers, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetFavorite, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetWake, Direction: "plane", Notification: false},
+	{Name: MethodAgentsListSchedules, Direction: "plane", Notification: false},
+	{Name: MethodAgentsCreateSchedule, Direction: "plane", Notification: false},
+	{Name: MethodAgentsUpdateSchedule, Direction: "plane", Notification: false},
+	{Name: MethodAgentsDeleteSchedule, Direction: "plane", Notification: false},
+	{Name: MethodAgentsListScheduleRuns, Direction: "plane", Notification: false},
+	{Name: MethodAgentsGetScheduleRun, Direction: "plane", Notification: false},
+	{Name: MethodAgentsCancelScheduleRun, Direction: "plane", Notification: false},
+	{Name: MethodAgentsListWakes, Direction: "plane", Notification: false},
 	{Name: MethodAgentsGetSchedule, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSetSchedule, Direction: "plane", Notification: false},
 	{Name: MethodModelsList, Direction: "plane", Notification: false},

@@ -35,7 +35,7 @@ export interface Activity {
   notes: InboxNoteRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; multiSchedules?: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -191,6 +191,7 @@ function start(): () => void {
         deleteAgents: !!(info.scopes?.includes('admin') && info.host.capabilities?.includes('agents.delete')),
         manageSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.getSchedule')),
         // Only a machine that keeps a paused schedule: an older one would drop the flag and run it.
+        multiSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.multiSchedules')),
         pauseSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.pauseSchedule')),
         // Only a machine that keeps Compact after run: an older one would drop it.
         compactSchedules: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('agents.compactAfter')),

@@ -65,7 +65,7 @@ func unzipAgent(data []byte) (*session.AgentArchive, error) {
 		return nil, invalid
 	}
 	var ar session.AgentArchive
-	if err = json.Unmarshal(b, &ar); err != nil || ar.Version != 1 {
+	if err = json.Unmarshal(b, &ar); err != nil || (ar.Version != 1 && ar.Version != 2) {
 		return nil, invalid
 	}
 	return &ar, nil
@@ -215,8 +215,15 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 		return wire.EmptyResult{}, session.WireError(svc.FinishMove(c.Ctx, p.ID, p.Snapshot, unpublish, restore))
 	}))
 
+	handle(wire.MethodAgentsPendingTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
+		return svc.PendingAgentTimers(c.Ctx, p.ID)
+	}))
 	handle(wire.MethodAgentsApplyTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentApplyTimersParams) (any, error) {
-		return wire.EmptyResult{}, session.WireError(svc.ApplyAgentTimers(c.Ctx, p.ID, p.Revision, wire.Val(p.Discard, false)))
+		caller, ok := c.Caller.Stored()
+		if !ok {
+			return nil, wire.Errorf(403, "restoring timers needs an attributed caller")
+		}
+		return wire.EmptyResult{}, session.WireError(svc.ApplyAgentTimers(c.Ctx, p.ID, p.Revision, wire.Val(p.Discard, false), caller))
 	}))
 }
 

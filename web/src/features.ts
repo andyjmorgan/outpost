@@ -13,7 +13,7 @@ import { api, hasSession } from './auth'
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
 // inbox: unified Inbox for unread worker sessions and durable agent notes (Labs).
-export type FeatureName = 'agent_migration' | 'inbox' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
+export type FeatureName = 'multiple_agent_schedules' | 'agent_migration' | 'inbox' | 'github' | 'grok' | 'opencode' | 'pi' | 'machine_levels' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {
