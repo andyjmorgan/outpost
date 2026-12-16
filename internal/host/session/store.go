@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/storeversion"
 	_ "modernc.org/sqlite"
 )
 
@@ -52,6 +53,13 @@ CREATE INDEX IF NOT EXISTS inbox_notes_session ON inbox_notes (session_id, creat
 
 // Open opens (and creates) the database at path.
 func Open(path string) (*Store, error) {
+	version, err := storeversion.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := storeversion.Check(version, storeversion.Supported); err != nil {
+		return nil, err
+	}
 	// The store holds prompts, replies and what commands printed. It is the person's alone,
 	// whatever the directory it sits in allows: made 0600 before SQLite opens it (which would
 	// make it 0644), and its journal files take the same mode.
