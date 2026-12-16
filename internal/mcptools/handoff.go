@@ -104,9 +104,17 @@ func (s *Tools) sessionHandoff(ctx context.Context, req *mcp.CallToolRequest, in
 		if !slices.Contains(info.Scopes, "steer") {
 			return readOnlyOn(h)
 		}
+		// The new session keeps the source's permission mode, like for like.
+		mode := src.Mode
+		if mode == "" {
+			mode = wire.SessionModeAsk
+		}
 		tool := harnessTools(info.Host)[harness]
-		if tool == nil || tool.Version == "" || (harness != "codex" && harness != "claude" && !slices.Contains(tool.PermissionModes, wire.SessionModeAsk)) {
+		if tool == nil || tool.Version == "" || (harness != "codex" && harness != "claude" && len(tool.PermissionModes) == 0) {
 			return fmt.Errorf("install %s on %s first", harness, h.Name)
+		}
+		if harness != "codex" && harness != "claude" && !slices.Contains(tool.PermissionModes, mode) {
+			return fmt.Errorf("%s on %s cannot run in %s mode", harness, h.Name, mode)
 		}
 		if src.Profile != nil && !slices.Contains(hostProfiles(info.Host)[harness], *src.Profile) {
 			return fmt.Errorf("missing %s subscription profile %q on %s", harness, *src.Profile, h.Name)
@@ -128,7 +136,7 @@ func (s *Tools) sessionHandoff(ctx context.Context, req *mcp.CallToolRequest, in
 		// The draft contains no prompt. Verify the actual checkout even if the remote
 		// branch advanced while the destination was fetching it.
 		start := command("", "session.start", map[string]any{"sessionId": session, "harness": harness, "cwd": in.Folder,
-			"mode": "ask", "plan": src.Plan, "title": src.Title, "model": src.Model, "effort": src.Effort, "profile": src.Profile, "worktree": worktree})
+			"mode": mode, "plan": src.Plan, "title": src.Title, "model": src.Model, "effort": src.Effort, "profile": src.Profile, "worktree": worktree})
 		start.ID = "handoff-start-" + key
 		if err := c.Call(ctx, wire.MethodCommand, start, nil); err != nil {
 			return err
@@ -137,7 +145,7 @@ func (s *Tools) sessionHandoff(ctx context.Context, req *mcp.CallToolRequest, in
 		if err != nil {
 			return err
 		}
-		if ready.Harness != src.Harness || ready.Agent != nil || ready.Mode != wire.SessionModeAsk || ready.OwnedWorktree == nil || ready.OwnedWorktree.Branch != out.Branch {
+		if ready.Harness != src.Harness || ready.Agent != nil || ready.Mode != mode || ready.OwnedWorktree == nil || ready.OwnedWorktree.Branch != out.Branch {
 			return errors.New("the destination session changed during setup")
 		}
 		if err := checkSource(); err != nil {
