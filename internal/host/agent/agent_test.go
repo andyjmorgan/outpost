@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -571,5 +572,51 @@ func TestHelloFindsLateInstalledCLI(t *testing.T) {
 			t.Fatalf("codex after install = %+v", h.Codex)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// An agent CLI installed into a directory the user's shell put on PATH only after the agent
+// started (OpenCode's installer edits ~/.bashrc) shows up once the login environment is
+// captured again, without a restart.
+func TestHelloFindsCLIOnPathAddedAfterStart(t *testing.T) {
+	home := testdir.New(t)
+	bin, late := filepath.Join(home, "bin"), filepath.Join(home, ".opencode", "bin")
+	for _, d := range []string{bin, late} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	env := []string{"HOME=" + home, "PATH=" + bin}
+	refreshed := 0
+	a := agent.New(agent.Options{DeviceID: "dev-test", Version: "test", Home: home, DetectTools: true,
+		Env: func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), env...) },
+		RefreshEnv: func() {
+			mu.Lock()
+			defer mu.Unlock()
+			refreshed++
+			env = []string{"HOME=" + home, "PATH=" + bin + ":" + late}
+		}})
+	t.Cleanup(func() { a.Shutdown(2 * time.Second) })
+	if err := os.WriteFile(filepath.Join(late, "opencode"), []byte("#!/bin/sh\necho '1.19.6'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agent.SetProbeEvery(t, 0)
+	agent.SetRefreshEvery(t, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h := a.Hello()
+		if h.Opencode != nil && h.Opencode.Version == "1.19.6" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("opencode after PATH change = %+v", h.Opencode)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if refreshed == 0 {
+		t.Fatal("login environment never captured again")
 	}
 }

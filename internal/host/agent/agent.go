@@ -53,6 +53,10 @@ type Options struct {
 	Home string
 	// Env is the children's base environment (default: the login environment).
 	Env func() []string
+	// RefreshEnv captures Env's environment again (nil: it never changes). The look for a
+	// missing agent CLI calls it, at most every refreshEvery, so one installed into a directory
+	// the user's shell only now puts on PATH is found without a restart.
+	RefreshEnv func()
 	// DetectTools runs codex/claude/python3 --version for host.hello (off in tests).
 	DetectTools bool
 	// StateDir holds the agent's state: the Claude session registry
@@ -82,26 +86,30 @@ type Options struct {
 // probeEvery spaces out the looks for an agent CLI installed after startup.
 var probeEvery = 10 * time.Second
 
+// refreshEvery spaces out the login-shell runs those looks make to pick up a changed PATH.
+var refreshEvery = time.Minute
+
 // Agent is one agent run.
 type Agent struct {
-	opts       Options
-	git        *gitops.Service
-	instanceID string
-	startedAt  time.Time
-	facts      hostenv.Facts
-	Processes  *process.Manager
-	Sessions   *registry.Registry
-	codex      *codex.Service
-	Metrics    *metrics.Service
-	Router     *rpc.Router
-	toolsMu    sync.Mutex // tools changes when a CLI is updated from a client
-	tools      map[string]string
-	profiles   map[string][]string
-	probing    bool      // a background look for a missing CLI is running
-	probedAt   time.Time // when the last one started
-	tempDir    string
-	journal    *wireJournal
-	stop       context.CancelFunc
+	opts        Options
+	git         *gitops.Service
+	instanceID  string
+	startedAt   time.Time
+	facts       hostenv.Facts
+	Processes   *process.Manager
+	Sessions    *registry.Registry
+	codex       *codex.Service
+	Metrics     *metrics.Service
+	Router      *rpc.Router
+	toolsMu     sync.Mutex // tools changes when a CLI is updated from a client
+	tools       map[string]string
+	profiles    map[string][]string
+	probing     bool      // a background look for a missing CLI is running
+	probedAt    time.Time // when the last one started
+	refreshedAt time.Time // when one last captured the login environment again
+	tempDir     string
+	journal     *wireJournal
+	stop        context.CancelFunc
 	// OpenURL is the login-link service (nil when off).
 	OpenURL *openurl.Service
 	// Sessions2 owns coding sessions and serves the session contract (nil if its store could
@@ -119,7 +127,7 @@ func New(opts Options) *Agent {
 	}
 	if opts.Env == nil {
 		login := &hostenv.Login{}
-		opts.Env = login.Env
+		opts.Env, opts.RefreshEnv = login.Env, login.Refresh
 	}
 	a := &Agent{opts: opts, instanceID: wire.NewUUID(), startedAt: time.Now().UTC(), facts: facts,
 		Processes: process.NewManager(), Router: rpc.NewRouter(), tools: map[string]string{}}
@@ -402,8 +410,12 @@ func (a *Agent) probeMissing() {
 	a.toolsMu.Lock()
 	missing := slices.ContainsFunc(tools.CLIs, func(c tools.CLI) bool { return a.tools[c.Bin] == "" })
 	due := missing && !a.probing && time.Since(a.probedAt) >= probeEvery
+	refresh := false
 	if due {
 		a.probing, a.probedAt = true, time.Now()
+		if a.opts.RefreshEnv != nil && time.Since(a.refreshedAt) >= refreshEvery {
+			refresh, a.refreshedAt = true, time.Now()
+		}
 	}
 	a.toolsMu.Unlock()
 	if !due {
@@ -415,6 +427,9 @@ func (a *Agent) probeMissing() {
 			a.probing = false
 			a.toolsMu.Unlock()
 		}()
+		if refresh {
+			a.opts.RefreshEnv()
+		}
 		env := a.opts.Env()
 		for _, c := range tools.CLIs {
 			tool := c.Bin
