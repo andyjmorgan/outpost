@@ -11,7 +11,7 @@ across devices and applies to hosted MCP and local MCP on updated hosts. Turning
 existing chats accessible. If the switch is missing, your administrator may have set
 `OUTPOST_FEATURE_OPENCODE` on the server to choose for everyone.
 
-Install OpenCode 1.19.6 or a later 1.x release as the user who runs your Outpost host. With npm,
+Install OpenCode 1.19.6 or later (1.x or 2.x) as the user who runs your Outpost host. With npm,
 the official package is `opencode-ai`. Check the installation with `opencode --version` and
 list your available models with `opencode models`. Use `opencode auth login` on the machine
 for a provider that needs a sign-in. [OpenCode installation instructions](https://opencode.ai/docs/)

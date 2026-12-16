@@ -391,7 +391,9 @@ local MCP use that choice. Enrolled hosts receive it in `directory.snapshot.open
 Setting `OUTPOST_FEATURE_OPENCODE` on the server forces it for everyone and hides the Labs option.
 Existing chats remain accessible when the switch is off.
 
-The host drives OpenCode 1.x (1.19.6 onward) with `opencode acp`. Inventory uses `opencode
+The host drives OpenCode 1.19.6 onward, 1.x and 2.x, with `opencode acp`. 1.x gets its server
+flags; 2.x refuses them and runs sessions through its shared background service, and its
+`opencode models` lists IDs only (no names or efforts). Inventory uses `opencode
 --version`; software updates use `opencode upgrade`. For the live tests, put a build of
 `outpost-host` on PATH and run `OUTPOST_LIVE_OPENCODE=1 go test -count=1 -run TestLiveOpenCode
 ./internal/host/agent ./internal/host/harness/opencode`. The smoke tests use a free model, temporary projects and a guarded
