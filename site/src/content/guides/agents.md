@@ -73,20 +73,37 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 ## Give one agent several schedules
 
-On supporting hosts and clients, enable **Preferences → Labs → Named schedules**. In **Edit agent → Triggers**, choose **Add**, give the schedule a name, and choose **Every day**, **Every week** or **Every X hours**. Each schedule has its own assignment, timing, enabled switch and **Save / Cancel**. The Profile tab saves separately. The desktop editor places profile settings beside standing instructions; phones use a scrolling form.
+Give a release reviewer a daily check and a weekly summary, each with its own assignment and timing. Both use the same agent and permanent conversation.
+
+**Named schedules** starts off. It needs a supporting host, service and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
+
+In the updated web console or desktop app:
+
+1. Enable **Preferences → Labs → Named schedules**.
+2. Open **Edit agent → Triggers**, choose **Add** and give the schedule a distinct name.
+3. Choose **Every day**, **Every week** or **Every X hours**. Check the time zone; weekly schedules also need a weekday.
+4. Enter the assignment, choose **When due** and select **Save**. Leave the assignment empty to use the standing prompt.
+
+Each schedule saves separately from the **Profile** tab. **Cancel** discards that schedule's unsaved edits.
 
 Choose what happens when the agent is busy:
 
-- **Wait** keeps one pending occurrence for that schedule until current work, background tasks and unanswered requests finish. Further occurrences record **Skipped · Already queued**.
+- **Wait** keeps one run per schedule queued behind active work, background tasks, unanswered requests and other queued turns. Later occurrences record **Skipped · Already queued**.
 - **Skip if busy** records a skipped run and waits for the next occurrence.
 
-Schedules share the agent's permanent conversation and saved permissions. They do not run independently or take over stalled work. Separate checks and recovery are not available in this release.
+Schedules share the agent's saved permissions and run one turn at a time. A schedule cannot check or recover the same agent while it is stuck. Use a separate agent for a watcher that must inspect busy work.
 
-Open **Run history** under a schedule, or **Recent runs** for all its schedules. History records due times, queueing, skips and turn outcomes; queued runs can be cancelled. **Completed** means the turn finished, not that an external delivery was verified. One late catch-up covers the latest missed occurrence after downtime. If a host restart interrupts a named run that may have started, history records **Outcome unknown** and queued work waits for you to review the results and continue the conversation.
+Turning off the Labs option leaves existing schedules running and available to inspect, pause or remove. Enable it again to add, edit or resume a schedule. One-off wakes stay on the global **Triggers** page and are independent of recurring schedules.
 
-An existing schedule keeps its timing and remains compatible until its first named-schedule change. That change starts named-schedule history and permanently requires an updated client for further schedule edits. Older conversation history stays readable. Install the compatibility host release before adopting named schedules; the host refuses migration when its rollback binary cannot protect the new store.
+## Review scheduled runs
 
-Turning off the Labs option leaves existing schedules running and available to inspect, pause or remove. One-off wakes stay on the global **Triggers** page and are independent of recurring schedules.
+Open **Run history** under a named schedule, or **Recent runs** for all the agent's schedules. History records due times, queueing, skips and turn outcomes on the home machine. Reading it needs steering access. Expand **Details** to read the assignment and timing, or follow **Conversation** when a run has a turn.
+
+Use **Cancel queued run** to remove an occurrence that has not started. It leaves the recurring schedule in place and does not interrupt active work. **Completed** means the turn finished. Check that an email was sent or a publication went live before treating the work as complete.
+
+After downtime, one late catch-up represents the latest missed occurrence. If a restart interrupts a named run that may have started, history records **Outcome unknown**. Queued named work waits for you to inspect the results and send a message or answer in the conversation. Check any external effects before asking it to repeat an action.
+
+An existing schedule keeps its timing until its first named-schedule change. That change starts named-schedule history and permanently requires an updated client for schedule edits. Earlier work remains in the conversation.
 
 ## Compact after a scheduled run
 
@@ -128,7 +145,9 @@ In **Triggers**, switch the schedule off to pause it while keeping its assignmen
 
 Pausing requires host v0.1.428 or later. An older host shows a disabled switch with an update note. Host updates follow the operator’s release target, so a newer desktop app alone does not enable this control.
 
-For a named schedule, expand it in the editor and choose **Remove schedule**. In the older single-schedule editor, choose **Turn off** from its menu or set **Repeat** to **Off**. Pausing or removing a recurring schedule leaves separate one-off wakes in place; cancel those from **Pending wakes** if needed. You can still message the agent.
+For a named schedule, pausing also cancels its queued occurrences. To remove it, expand the schedule and choose **Remove schedule**, then confirm **Remove**. Removal cancels future and queued occurrences but keeps run history. Neither action interrupts work already running.
+
+In the older single-schedule editor, choose **Turn off** from its menu or set **Repeat** to **Off**. Pausing or removing a recurring schedule leaves separate one-off wakes in place; cancel those from **Pending wakes** if needed. You can still message the agent.
 
 ## Keep favorite agents close
 
@@ -152,5 +171,10 @@ A folder change requires an idle agent with no pending requests, queued messages
 
 `agent_delete` first returns a preview without deleting anything. Deletion requires the exact agent name and that preview’s revision. It permanently removes the profile, conversation, schedule and wakes.
 
+## Manage schedules through MCP
 
-With Named schedules enabled and supporting host/service versions, use `agent_schedules` to list, create, update, pause, resume or remove individual schedules. Mutations need a unique `request_id`; reuse it unchanged after a lost response. Updates also need the stable `schedule_id` and its current `revision`. `agent_schedule_runs` reads history or cancels queued runs. Both local and hosted MCP require steering access. `agent_wake` lists one-off wakes independently. The older `agent_schedule` cannot overwrite a migrated schedule list.
+With supporting host and service versions, `agent_schedules` lists, creates, updates, pauses, resumes or removes individual schedules. New configuration needs **Named schedules** in Labs. Both local and hosted MCP require steering access, including for reading schedules and run history.
+
+Call `agent_schedules` with `action: "list"` first. Every edit to an existing schedule needs its `schedule_id` and current `revision`. Creation and edits also need a unique `request_id`; retry the same request unchanged after a lost response. For `action: "update"`, put only the fields to change in `patch`. If the revision conflicts, read again before applying the change.
+
+Use `agent_schedule_runs` to list or inspect history. Its `cancel-queued` action needs the `run_id` and run `revision`; it cannot stop an active turn. There is no replay or run-now action. Use `agent_wake` with `action: "list"` for separate one-off wakes. The older `agent_schedule` cannot overwrite an agent's migrated schedule list.

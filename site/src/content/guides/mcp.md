@@ -69,6 +69,8 @@ The coordinator can start a fresh session with `session_start` or send work to a
 
 The coding CLIs use the account signed in on each selected host and consume its normal allowance. A separate service hosting the coordinating agent can have its own usage terms. The [Usage panel](/docs/usage/) shows the subscription windows your coding CLIs report.
 
+For recurring work, [give a named agent a schedule](/docs/agents/#manage-schedules-through-mcp). Supporting tools can manage several assignments and read their run history. Schedules share that agent's conversation and permissions; choose a separate agent for work that must run independently.
+
 ## Check capacity before delegating
 
 Let a coordinating agent check subscription limits before choosing where to send work. For example:
