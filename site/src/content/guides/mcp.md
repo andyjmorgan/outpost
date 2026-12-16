@@ -27,7 +27,7 @@ After updating older hosts, cross-machine calls may stop until you review the ma
 
 Changing a level closes that machine’s open channels. Its next call uses the new level, but sessions it already started keep running.
 
-Turn on **Preferences → Labs → Agent migration** to use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine). The local `session_handoff` tool verifies the checkout on the destination and sends the new session a handover prompt. Only the calling session can hand itself off. The hosted MCP service does not expose this tool.
+Turn on **Preferences → Labs → Agent migration** to use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine). The local `session_handoff` tool verifies the checkout on the destination and sends the new session a handover prompt. On source host v0.1.594 or later, the new session keeps the source's permission mode, including **Full access**. Only the calling session can hand itself off. The hosted MCP service does not expose this tool.
 
 ## Connect an external agent
 
