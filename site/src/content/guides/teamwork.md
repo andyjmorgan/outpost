@@ -67,7 +67,9 @@ Turn on **Preferences → Labs → Agent migration**. In an ordinary Git session
 
 Use an updated source host with local tools and [Steer access](/docs/mcp/#use-the-local-tools-inside-outpost). Both machines must be online. Sign in to the same coding CLI and subscription profile on the destination. For a GitHub branch, connect GitHub in Outpost. If the destination already has the commit, you can give the agent the full path of that clone instead.
 
-The built-in skill asks the agent to review and commit the task changes, run checks and publish the branch when authorized. Unrelated or sensitive changes that prevent a clean checkout should be resolved first. Outpost prepares a separate worktree on a new destination branch. It checks the source and destination against the same commit before sending the goal, constraints, progress, test results and next steps to a new session in **Ask** mode.
+The built-in skill asks the agent to review and commit the task changes, run checks and publish the branch when authorized. Unrelated or sensitive changes that prevent a clean checkout should be resolved first. Outpost prepares a separate worktree on a new destination branch. It checks both checkouts against the same commit before sending a new session the goal, constraints, progress, test results and next steps.
+
+With host v0.1.594 or later on the source machine, the destination keeps the coding tool, permission mode, plan setting, model and subscription profile. A **Full access** session continues in **Full access**, so check the source permissions before handing it off. If the destination cannot use that permission mode, the handoff stops. Older source hosts start the destination in **Ask**.
 
 The destination appears in **Activity** automatically. The source agent gets a chat link and finishes its turn. The original conversation stays on the source machine under completed sessions. You can reopen it. The new session starts with the handover prompt and the checked-out code. Local files outside Git, running processes, credentials and native CLI history stay behind.
 

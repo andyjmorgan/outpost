@@ -171,11 +171,14 @@ unavailable to sibling and MCP keys. Each host advertises the methods it support
 **Ordinary session handoff.** The host offers `/handoff <machine>` via `session.commands` when
 `agent_migration` is enabled and the CLI can use the local bridge. Only the attributed source session can call the device-only
 `session_handoff` tool during a handoff turn. It uses existing Git, session and command methods
-with the source machine's Steer access. It prepares an empty session in Ask mode, checks both
-working trees and commit hashes, and sends the handover with `turn.send` once the destination
-is ready. The source archives after the destination starts and the source turn completes
-successfully, provided there is no newer input or outstanding work. The original conversation
-remains on its machine. The new session has its own ID and a new branch.
+with the source machine's Steer access. It prepares an empty session with the source harness,
+permission mode (Ask only if absent), plan, model, effort and profile. For harnesses other than
+Claude Code and Codex, the destination must advertise that permission mode. The prepared
+session must report the same harness and permission mode before the handover can proceed.
+It checks both working trees and commit hashes, then sends the handover with `turn.send` once
+the destination is ready. The source archives after the destination starts and the source turn
+completes successfully, provided there is no newer input or outstanding work. The original
+conversation remains on its machine. The new session has its own ID and a new branch.
 
 The encrypted host method `agents.setWake { sessionId, at, message? }` requires steer access and a named session, except that an ordinary open non-draft coding session attributed over `outpost-local` may add, list (`agents.getSchedule`) or cancel wakes for itself alone (verified by the host's kernel-attributed caller identity, never request parameters; browsers, public MCP, siblings, unattributed callers and other local sessions are refused). Recurring edits (`agents.setSchedule`) stay named-agent only. It adds a wake and returns `{ at, id }`; a session may have up to 32 pending. `message` is plain text of at most 4096 bytes. Pass `cancel: true` in place of `at` with an `id` to remove that wake, or without one to remove them all; the result's `cancelled` says how many. An unknown `id` is refused with 404. Repeating an add with the same time, message and key returns the wake already there. For each wake the device registers its own opaque timer ID and deadline with the server, then stores its conversation, message and the caller's key (the Outpost MCP key when an MCP client set the wake, or `local:<device>` over `outpost-local`) locally. PostgreSQL retains timers while machines are offline. The server delivers due IDs on reconnect and heartbeat. The device checks the deadline and that a key that set the wake may still steer, then consumes its local timer and records a scheduled turn in one SQLite transaction. Archiving (`session.archive`) or deleting (`session.delete`) an ordinary session clears its pending wakes in the same transaction and withdraws their cloud timers best-effort afterwards; a wake never silently reopens an archived session or recreates a missing workspace. For ordinary sessions, scheduled turns preserve normal queue ordering and never answer or cancel a parked human question (including across queue drain or restart recovery): a human answer runs ahead of queued wakes, and dismissing the question unblocks them. The turn's text is
 
