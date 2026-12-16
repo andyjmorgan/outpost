@@ -202,7 +202,7 @@ func exerciseHandoff(t *testing.T, scenario string) {
 	}
 	a, local := makeHost("source")
 	b, remote := makeHost("remote")
-	a.must(a.cmd("", "session.start", map[string]any{"sessionId": "chat", "harness": "codex", "cwd": source, "prompt": "/handoff remote"}))
+	a.must(a.cmd("", "session.start", map[string]any{"sessionId": "chat", "harness": "codex", "cwd": source, "mode": ModeFullAccess, "prompt": "/handoff remote"}))
 	rt := a.untilCalls(1)
 	rt.events <- AdapterEvent{Kind: EventTurnStarted}
 	a.until("chat", "running", func(s *Session) bool { return s.Status == StatusRunning })
@@ -255,7 +255,7 @@ func exerciseHandoff(t *testing.T, scenario string) {
 		result <- res
 	}()
 	target := b.untilCalls(1)
-	if !wire.IsOpaqueSessionID(target.session.ID) || target.session.Mode != ModeAsk || target.session.Cwd == dest || git("-C", target.session.Cwd, "rev-parse", "HEAD") != head || !strings.Contains(target.Calls()[0], "Run the remaining tests.") {
+	if !wire.IsOpaqueSessionID(target.session.ID) || target.session.Mode != ModeFullAccess || target.session.Cwd == dest || git("-C", target.session.Cwd, "rev-parse", "HEAD") != head || !strings.Contains(target.Calls()[0], "Run the remaining tests.") {
 		t.Fatalf("destination %v %v", target.session, target.Calls())
 	}
 	target.events <- AdapterEvent{Kind: EventTurnStarted}
