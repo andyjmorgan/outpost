@@ -1101,3 +1101,17 @@ func (s *Service) resumeAllowedSchedule(ctx context.Context, id string) error {
 	}
 	return nil
 }
+
+// StartScheduleTimers starts reconciliation after the host has installed its relay and grant callbacks.
+// Configure callbacks before calling this method or accepting client mutations.
+func (s *Service) StartScheduleTimers() {
+	s.scheduleTimersOnce.Do(func() {
+		go func() {
+			for !s.closing.Load() {
+				s.flushScheduleTimers(context.Background())
+				_ = s.reconcileScheduleAuthority(context.Background())
+				time.Sleep(15 * time.Second)
+			}
+		}()
+	})
+}

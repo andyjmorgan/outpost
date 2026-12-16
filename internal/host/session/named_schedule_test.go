@@ -396,3 +396,41 @@ func TestNamedRevisionCheckedInsideTransaction(t *testing.T) {
 		t.Fatalf("audit count %d", audits)
 	}
 }
+
+func TestNamedWaitStartsWhenBackgroundWorkEnds(t *testing.T) {
+	r := namedAgent(t)
+	a := createNamed(t, r, "Review", "wait")
+	r.must(r.cmd("named", "turn.send", map[string]string{"text": "work"}))
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTasks, Tasks: []BackgroundTask{{ID: "bg", Kind: "command", Title: "Background", Status: TaskRunning}}}
+	r.until("named", "background", func(s *Session) bool { return len(s.BackgroundTasks) == 1 })
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until("named", "idle", func(s *Session) bool { return s.ActiveTurnID == nil })
+	if err := r.svc.DeliverWake(r.ctx, dueNamed(t, r, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.Calls()) != 1 {
+		t.Fatal("ran during background work")
+	}
+	rt.events <- AdapterEvent{Kind: EventTaskEnded, TaskEnd: &TaskEnd{ID: "bg", Status: TaskCompleted}}
+	r.untilCalls(2)
+	if !strings.Contains(rt.Calls()[1], "Scheduled assignment") {
+		t.Fatal("schedule stranded", rt.Calls())
+	}
+}
+
+func TestNamedUnavailableGrantDoesNotStarveOtherSchedules(t *testing.T) {
+	r := namedAgent(t)
+	blocked := createNamed(t, r, "Blocked", "wait")
+	ready := createNamed(t, r, "Ready", "wait")
+	dueNamed(t, r, blocked.ID)
+	token := dueNamed(t, r, ready.ID)
+	r.store.db.Exec("UPDATE named_schedules SET caller='offline' WHERE id=?", blocked.ID)
+	r.svc.ScheduleAuthority = func(string) (bool, bool) { return false, false }
+	_ = r.svc.DeliverWake(r.ctx, token)
+	rt := r.untilCalls(1)
+	if !strings.Contains(rt.Calls()[0], "Scheduled assignment from Outpost: Ready") {
+		t.Fatal(rt.Calls())
+	}
+}

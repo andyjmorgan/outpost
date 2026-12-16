@@ -657,6 +657,7 @@ func cmdRun(args []string) error {
 	})
 	if a.Sessions2 != nil {
 		a.Sessions2.ChangeWake = client.ChangeWake
+		a.Sessions2.StartScheduleTimers()
 		a.Sessions2.Notify = notifyOwner(a, peers, client)
 	}
 	local.serve(ctx, a, peers, owner, client)

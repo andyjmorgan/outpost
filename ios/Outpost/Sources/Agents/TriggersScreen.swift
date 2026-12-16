@@ -18,6 +18,18 @@ struct TriggersScreen: View {
         var history = false
         var id: String { row.id + "/" + schedule.id }
     }
+    private enum RecurringRow: Identifiable {
+        case named(NamedTarget), legacy(Triggers.Schedule)
+        var id: String { switch self { case .named(let value): value.id; case .legacy(let value): value.id } }
+        var paused: Bool { switch self { case .named(let value): value.schedule.spec.paused == true; case .legacy(let value): value.paused } }
+        var next: Date { switch self { case .named(let value): value.schedule.nextAt.flatMap(Schedules.instant) ?? .distantFuture; case .legacy(let value): value.next ?? .distantFuture } }
+    }
+    private struct ScheduleRead: Sendable {
+        let id: String
+        var state: AgentScheduleState?
+        var named: [NamedSchedule]?
+        var error: String?
+    }
     @State private var busy: String?
     @State private var confirming: Confirm?
     @State private var elsewhere: [Elsewhere] = []
@@ -63,26 +75,29 @@ struct TriggersScreen: View {
 
     var body: some View {
         let lists = Triggers.lists(sources.compactMap { row in states[row.id].map { (row, $0) } })
+        let recurring = (sources.flatMap { row in (named[row.id] ?? []).map { RecurringRow.named(NamedTarget(row: row, schedule: $0)) } } + lists.schedules.map(RecurringRow.legacy)).sorted {
+            if $0.paused != $1.paused { return !$0.paused }
+            if $0.next != $1.next { return $0.next < $1.next }
+            return $0.id < $1.id
+        }
         TimelineView(.periodic(from: .now, by: 30)) { context in
             PageScroll {
                 if regular { OPPageHeader(title: "Triggers") { EmptyView() } }
                 ForEach(failures.keys.sorted(), id: \.self) { key in Text(failures[key] ?? "").foregroundStyle(c.danger) }
-                if named.values.flatMap({ $0 }).isEmpty, lists.schedules.isEmpty, lists.wakes.isEmpty, elsewhere.isEmpty {
+                if recurring.isEmpty, lists.wakes.isEmpty, elsewhere.isEmpty {
                     OPListCard {
                         let loading = !app.activity.loaded || (!sources.isEmpty && !read)
                         OPListEmpty(icon: .symbol("timer"), title: loading ? "Loading triggers…" : "Nothing scheduled") { EmptyView() }
                     }
                 }
-                if !named.values.flatMap({ $0 }).isEmpty {
-                    TriggerGroup(title: "Schedules", count: named.values.reduce(0) { $0 + $1.count }) {
-                        ForEach(sources) { row in
-                            ForEach(named[row.id] ?? [], id: \.id) { schedule in namedRow(context.date, row, schedule) }
+                if !recurring.isEmpty {
+                    TriggerGroup(title: "Schedules", count: recurring.count) {
+                        ForEach(recurring) { entry in
+                            switch entry {
+                            case .named(let value): namedRow(context.date, value.row, value.schedule)
+                            case .legacy(let value): schedule(context.date, value)
+                            }
                         }
-                    }
-                }
-                if !lists.schedules.isEmpty {
-                    TriggerGroup(title: "Schedules", count: lists.schedules.count) {
-                        ForEach(lists.schedules) { schedule(context.date, $0) }
                     }
                 }
                 if !lists.wakes.isEmpty {
@@ -176,7 +191,7 @@ struct TriggersScreen: View {
 
     private func other(_ now: Date, _ e: Elsewhere) -> some View {
         let next = Schedules.instant(e.timers.nextAt)
-        let sub = "\(e.timers.count) trigger\(e.timers.count == 1 ? "" : "s"). "
+        let sub = "\(e.timers.count) timer\(e.timers.count == 1 ? "" : "s") registered. "
             + (e.online ? "Seeing them needs steer access or a newer Outpost." : "Details are on the machine.")
         return TriggerLine(mark: {
             Circle().fill(e.online ? c.faintForeground : c.warning).frame(width: 8, height: 8).frame(width: 32, height: 32)
@@ -188,15 +203,31 @@ struct TriggersScreen: View {
 
     private func load() async {
         let backend = agents.backend
-        for row in sources {
-            do {
-                if hosts[row.hostId]?.multiSchedules == true, let api = backend.named {
-                    named[row.id] = try await api.list(row.hostId, row.session.id)
-                    let wakes = try await api.wakes(row.hostId, row.session.id)
-                    states[row.id] = AgentScheduleState(schedule: nil, revision: "", wakes: wakes)
-                } else { states[row.id] = try await backend.readSchedule(row.hostId, row.session.id) }
-                failures.removeValue(forKey: row.id)
-            } catch { failures[row.id] = "\(row.title): \(AgentsBackend.refusal(error))" }
+        let currentSources = sources
+        let currentHosts = hosts
+        let ids = Set(currentSources.map(\.id))
+        states = states.filter { ids.contains($0.key) }
+        named = named.filter { ids.contains($0.key) }
+        failures = failures.filter { ids.contains($0.key) }
+        await withTaskGroup(of: ScheduleRead.self) { group in
+            for row in currentSources {
+                let multiple = currentHosts[row.hostId]?.multiSchedules == true
+                group.addTask {
+                    do {
+                        if multiple, let api = backend.named {
+                            async let schedules = api.list(row.hostId, row.session.id)
+                            async let wakes = api.wakes(row.hostId, row.session.id)
+                            return try await ScheduleRead(id: row.id, state: AgentScheduleState(schedule: nil, revision: "", wakes: wakes), named: schedules)
+                        }
+                        return try await ScheduleRead(id: row.id, state: backend.readSchedule(row.hostId, row.session.id))
+                    } catch { return ScheduleRead(id: row.id, error: "\(row.title): \(AgentsBackend.refusal(error))") }
+                }
+            }
+            for await result in group {
+                guard !Task.isCancelled else { continue }
+                if let error = result.error { failures[result.id] = error }
+                else { states[result.id] = result.state; named[result.id] = result.named; failures.removeValue(forKey: result.id) }
+            }
         }
         self.read = true
     }
@@ -213,6 +244,7 @@ struct TriggersScreen: View {
             } label: { OutlineSwitch(isOn: !paused).frame(width: 44, height: 44) }
             .buttonStyle(.plain).disabled(busy != nil || (paused && !app.multipleAgentSchedulesOn))
             .accessibilityLabel("\(schedule.spec.name) enabled")
+            .accessibilityValue(paused ? "Paused" : "Active")
         } menu: {
             Button("Edit", systemImage: "pencil") { namedEditor = NamedTarget(row: row, schedule: schedule) }
             Button("History", systemImage: "clock") { namedEditor = NamedTarget(row: row, schedule: schedule, history: true) }

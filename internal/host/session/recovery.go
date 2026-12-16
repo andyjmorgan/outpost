@@ -62,15 +62,6 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	// Only now, with the outbox read, is anything dropped from it.
 	s.maintaining.Do(func() { go s.maintain() })
-	s.scheduleTimersOnce.Do(func() {
-		go func() {
-			for !s.closing.Load() {
-				s.flushScheduleTimers(context.Background())
-				_ = s.reconcileScheduleAuthority(context.Background())
-				time.Sleep(15 * time.Second)
-			}
-		}()
-	})
 	s.tidyStarting.Do(s.startTidy)
 	return nil
 }

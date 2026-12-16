@@ -240,15 +240,17 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 		if err != nil {
 			return err
 		}
+		var admissionErrors []error
 		for _, due := range tokens {
 			if _, err := s.deliverNamedSchedule(ctx, due); err != nil {
-				return err
+				// A disconnected grant or invalid definition cannot starve unrelated schedules.
+				admissionErrors = append(admissionErrors, err)
 			}
 		}
 		if len(tokens) == 0 {
 			return errors.New("schedule is not due")
 		}
-		return nil
+		return errors.Join(admissionErrors...)
 	}
 	if ok, err := s.deliverReminder(ctx, token); ok {
 		return err
