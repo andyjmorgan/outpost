@@ -739,6 +739,9 @@ func keepRunTurn(ctx context.Context, tx *sql.Tx, t *Turn) error {
 		if t.Failure.Class == "cancelled" {
 			r.Status = "cancelled"
 		}
+		if t.Failure.Class == "outcome_unknown" {
+			r.Status = "outcome_unknown"
+		}
 	}
 	r.Revision = wire.NewUUID()
 	_, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET status=?,payload=? WHERE id=?", r.Status, string(body(r)), r.ID)
@@ -967,7 +970,7 @@ func (s *Service) scheduleAuthority(caller string) (allowed, known bool) {
 // reconcileScheduleAuthority cancels unstarted work and asks an active runtime to stop.
 // This is best effort for an already in-flight external action; Phase 1 has no effect gateway.
 func (s *Service) reconcileScheduleAuthority(ctx context.Context) error {
-	rows, err := s.store.db.QueryContext(ctx, "SELECT session_id,turn_id,caller FROM schedule_runs WHERE status IN ('queued','running','waiting') AND caller<>''")
+	rows, err := s.store.db.QueryContext(ctx, "SELECT session_id,turn_id,caller FROM schedule_runs WHERE status IN ('queued','running','waiting')")
 	if err != nil {
 		return err
 	}

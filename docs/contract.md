@@ -1735,6 +1735,9 @@ This does not guarantee idempotence of arbitrary external deliveries made by a h
 `agents.listScheduleRuns` and `agents.getScheduleRun` return immutable definition snapshots,
 intended/admission/start/end times, outcomes and turn IDs. Lists take a before cursor and limit
 1–100. `agents.cancelScheduleRun` requires a run ID and revision and only cancels queued work.
+After a host restart, a named occurrence that may have reached its harness becomes Outcome unknown.
+It is not automatically continued; queued named work waits for a human message or answer to review
+that state. A prompt proven never dispatched stays queued until current grants are available.
 Completed describes a turn, not verified delivery. History retains up to 1,000 terminal entries per
 schedule (100 reserved failures) and a 90-day normal retention; unresolved runs are not pruned.
 `agents.listWakes` reads independent one-off wakes; existing `agents.setWake` remains unchanged.

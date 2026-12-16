@@ -999,7 +999,7 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	if err != nil {
 		return nil, err
 	}
-	humanAnswer := !in.Scheduled && (answered || in.replyTo != "")
+	humanAnswer := !in.Scheduled && (answered || in.replyTo != "" || sess.Status == StatusFailed)
 	queued, err := s.store.TurnsWithStatus(ctx, sess.ID, TurnQueued)
 	if err != nil {
 		return nil, err

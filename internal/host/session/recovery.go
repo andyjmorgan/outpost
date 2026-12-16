@@ -299,6 +299,8 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 		w.Changes = append(w.Changes, r)
 	}
 
+	scheduleUnknown := sess.LastError != nil && sess.LastError.Class == "outcome_unknown"
+	namedRecovery := scheduleUnknown
 	var resume *Turn  // the turn that was cut short and is worth continuing
 	var resend func() // the active turn's prompt, which never left
 	if sess.ActiveTurnID != nil {
@@ -307,8 +309,24 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 			return err
 		}
 		if turn != nil {
+			var named int
+			if err := s.store.db.QueryRowContext(ctx, "SELECT count(*) FROM schedule_runs WHERE turn_id=?", turn.ID).Scan(&named); err != nil {
+				return err
+			}
 			notice := ""
+			deferred := false
 			switch {
+			case named > 0:
+				namedRecovery = true
+				if turn.Status == TurnStarting && start != nil && start.Status == EffectPending {
+					// It never reached the harness. Dispatch only after current grants are installed.
+					deferred = true
+					turn.Status, turn.EndedAt = TurnQueued, nil
+				} else {
+					scheduleUnknown = true
+					notice = "The host restarted during this scheduled run. Check its conversation and external results before retrying."
+					turn.Failure = &Failure{Class: "outcome_unknown", Message: notice}
+				}
 			case turn.Status == TurnStarting && start != nil && start.Status == EffectPending:
 				// The prompt never reached the harness, so nothing can have happened: it is
 				// handed over again, in the write that cancels the first attempt.
@@ -332,7 +350,9 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 				}
 			}
 			if resend == nil {
-				turn.Status, turn.EndedAt = TurnInterrupted, &now
+				if !deferred {
+					turn.Status, turn.EndedAt = TurnInterrupted, &now
+				}
 				w.Changes = append(w.Changes, turn)
 			}
 			if notice != "" {
@@ -359,10 +379,19 @@ func (s *Service) recoverSession(ctx context.Context, sess *Session, effects []E
 			sess.Status = StatusWaiting
 		}
 	}
+	if scheduleUnknown {
+		sess.LastError = &Failure{Class: "outcome_unknown", Message: "A scheduled run was interrupted by a host restart. Check its results before continuing."}
+		if keep == nil {
+			sess.Status = StatusFailed
+		}
+	}
 	w.Changes = append(w.Changes, touch(sess))
 	if _, err := s.commit(ctx, w); err != nil {
 		l.loaded = false
 		return err
+	}
+	if namedRecovery {
+		return nil
 	}
 	if resend != nil {
 		l.effects.push(resend)

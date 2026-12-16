@@ -434,3 +434,38 @@ func TestNamedUnavailableGrantDoesNotStarveOtherSchedules(t *testing.T) {
 		t.Fatal(rt.Calls())
 	}
 }
+
+func TestNamedCrashOutcomeUnknownHoldsQueueForHumanReview(t *testing.T) {
+	r := namedAgent(t)
+	a := createNamed(t, r, "Review", "wait")
+	if err := r.svc.DeliverWake(r.ctx, dueNamed(t, r, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	rt := r.untilCalls(1)
+	rt.events <- AdapterEvent{Kind: EventMeta, NativeSessionID: ptr("native")}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until("named", "running", func(s *Session) bool { return s.Status == StatusRunning })
+	if err := r.svc.DeliverWake(r.ctx, dueNamed(t, r, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		r.restart()
+		sess, _ := r.store.Session(r.ctx, "named")
+		if sess.Status != StatusFailed || sess.LastError == nil || sess.LastError.Class != "outcome_unknown" {
+			t.Fatalf("lost uncertainty: %+v", sess)
+		}
+		if r.fake.last() != nil {
+			t.Fatal("automatically continued interrupted scheduled work")
+		}
+	}
+	var count int
+	r.store.db.QueryRow("SELECT count(*) FROM schedule_runs WHERE status='outcome_unknown'").Scan(&count)
+	if count != 1 {
+		t.Fatal("history concealed unknown outcome")
+	}
+	r.must(r.cmd("named", "turn.send", map[string]string{"text": "I reviewed the results"}))
+	rt = r.untilCalls(1)
+	if rt.Calls()[0] != "start:I reviewed the results" {
+		t.Fatal("queued schedule bypassed review", rt.Calls())
+	}
+}
