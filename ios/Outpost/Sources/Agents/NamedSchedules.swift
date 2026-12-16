@@ -25,6 +25,7 @@ struct NamedSchedulesBackend: Sendable {
 
 func namedScheduleSummary(_ spec: NamedScheduleSpec) -> String {
     if spec.kind == "interval" { return "Every \(spec.hours ?? 0) hours" }
+    guard ["daily", "weekly"].contains(spec.kind) else { return "Unsupported schedule (\(spec.kind))" }
     let day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
     let prefix = spec.kind == "weekly" ? day[min(6, max(0, spec.day ?? 0))] : "Daily"
     return "\(prefix) \(spec.time ?? "") \(spec.zone ?? "")"
@@ -163,7 +164,8 @@ struct NamedScheduleForm: View {
         if value.kind == "interval" { value.at = Schedules.isoString(first); value.hours = value.hours ?? 6; value.time = ""; value.zone = ""; value.day = 0 }
         else { value.at = ""; value.hours = 0; if value.kind != "weekly" { value.day = 0 } }
         do {
-            let data = try JSONEncoder().encode(value)
+            let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+            let data = try encoder.encode(value)
             let request = key(String(decoding: data, as: UTF8.self))
             if let saved {
                 let patch = try JSONDecoder().decode(NamedSchedulePatch.self, from: data)

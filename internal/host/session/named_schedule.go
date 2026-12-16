@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,10 +22,11 @@ const namedScheduleSchema = `
 CREATE TABLE IF NOT EXISTS named_schedule_agents (session_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS named_schedules (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, token TEXT UNIQUE NOT NULL, caller TEXT NOT NULL, definition TEXT NOT NULL, due_at TEXT NOT NULL, revision TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS named_schedules_session ON named_schedules(session_id);
-CREATE TABLE IF NOT EXISTS schedule_runs (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, schedule_id TEXT NOT NULL, token TEXT UNIQUE NOT NULL, turn_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS schedule_runs (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, schedule_id TEXT NOT NULL, token TEXT UNIQUE NOT NULL, turn_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, caller TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS schedule_runs_schedule ON schedule_runs(session_id,schedule_id,id DESC);
 CREATE INDEX IF NOT EXISTS schedule_runs_turn ON schedule_runs(turn_id);
 CREATE TABLE IF NOT EXISTS schedule_commands (session_id TEXT NOT NULL, caller TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(session_id,caller,request_id));
+CREATE TABLE IF NOT EXISTS schedule_audit (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, schedule_id TEXT NOT NULL, actor TEXT NOT NULL, changed_at TEXT NOT NULL, action TEXT NOT NULL, fields TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS schedule_timer_outbox (token TEXT PRIMARY KEY, due_at TEXT NOT NULL);
 `
 
@@ -66,6 +68,7 @@ type ScheduleRun struct {
 	TurnID             string            `json:"turnId,omitempty"`
 	Revision           string            `json:"revision"`
 	session, token     string
+	caller             string
 }
 
 type scheduleMutation struct {
@@ -85,10 +88,14 @@ type namedScheduleWrite struct {
 	migrate           *NamedSchedule
 	command           *scheduleCommand
 	run               *ScheduleRun
+	updateRun         *ScheduleRun
 }
 type scheduleCommand struct {
 	caller, id, digest string
 	result             json.RawMessage
+	scheduleID, action string
+	fields             []string
+	at                 time.Time
 }
 
 func (c *namedScheduleWrite) apply(ctx context.Context, tx *sql.Tx) error {
@@ -139,13 +146,21 @@ func (c *namedScheduleWrite) apply(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	if r := c.run; r != nil {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schedule_runs(id,session_id,schedule_id,token,turn_id,status,payload) VALUES(?,?,?,?,?,?,?)", r.ID, r.session, r.ScheduleID, r.token, r.TurnID, r.Status, string(body(r))); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schedule_runs(id,session_id,schedule_id,token,turn_id,status,caller,payload) VALUES(?,?,?,?,?,?,?,?)", r.ID, r.session, r.ScheduleID, r.token, r.TurnID, r.Status, r.caller, string(body(r))); err != nil {
+			return err
+		}
+	}
+	if r := c.updateRun; r != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE schedule_runs SET status=?,payload=? WHERE id=?", r.Status, string(body(r)), r.ID); err != nil {
 			return err
 		}
 	}
 	if c.command != nil {
 		q := c.command
-		_, err := tx.ExecContext(ctx, "INSERT INTO schedule_commands VALUES(?,?,?,?,?)", c.session, q.caller, q.id, q.digest, string(q.result))
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schedule_commands VALUES(?,?,?,?,?)", c.session, q.caller, q.id, q.digest, string(q.result)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO schedule_audit VALUES(?,?,?,?,?,?,?)", wire.NewUUID(), c.session, q.scheduleID, q.caller, ts(q.at), q.action, string(body(q.fields)))
 		return err
 	}
 	return nil
@@ -423,7 +438,7 @@ func (s *Service) mutateSchedule(ctx context.Context, action string, p scheduleM
 			}
 		}
 		var previous *time.Time
-		if old != nil && old.Spec.Kind == a.Spec.Kind && old.Spec.At == a.Spec.At {
+		if old != nil && a.Spec.Kind == "interval" && old.Spec.Kind == a.Spec.Kind && old.Spec.At == a.Spec.At {
 			previous = &now
 		}
 		at, err := nextNamed(&a.Spec, now, previous)
@@ -444,7 +459,30 @@ func (s *Service) mutateSchedule(ctx context.Context, action string, p scheduleM
 			return nil, err
 		}
 	}
-	c.command = &scheduleCommand{caller: caller, id: p.RequestID, digest: digest, result: result}
+	fields := []string{}
+	scheduleID := p.ID
+	if action == "create" {
+		scheduleID = c.next.ID
+	}
+	if c.next != nil {
+		var before, after map[string]any
+		_ = json.Unmarshal(body(c.next.Spec), &after)
+		if old != nil {
+			_ = json.Unmarshal(body(old.Spec), &before)
+		}
+		for key, value := range after {
+			if before[key] != value {
+				fields = append(fields, key)
+			}
+		}
+		for key := range before {
+			if _, ok := after[key]; !ok {
+				fields = append(fields, key)
+			}
+		}
+		slices.Sort(fields)
+	}
+	c.command = &scheduleCommand{caller: caller, id: p.RequestID, digest: digest, result: result, scheduleID: scheduleID, action: action, fields: fields, at: now}
 	w.Changes = append(w.Changes, touch(sess))
 	if _, err := s.commit(ctx, w); err != nil {
 		return nil, err
@@ -584,7 +622,7 @@ func (s *Service) deliverNamedSchedule(ctx context.Context, token string) (bool,
 	if err != nil {
 		return true, err
 	}
-	r := &ScheduleRun{ID: wire.NewUUID(), ScheduleID: a.ID, Name: a.Spec.Name, Spec: a.Spec, DefinitionRevision: a.Revision, RegisteredAt: *a.NextAt, DueAt: due, AdmittedAt: now, Missed: missed, Status: "queued", Revision: wire.NewUUID(), session: a.session, token: token}
+	r := &ScheduleRun{ID: wire.NewUUID(), ScheduleID: a.ID, Name: a.Spec.Name, Spec: a.Spec, DefinitionRevision: a.Revision, RegisteredAt: *a.NextAt, DueAt: due, AdmittedAt: now, Missed: missed, Status: "queued", Revision: wire.NewUUID(), session: a.session, token: token, caller: a.caller}
 	a.token, a.NextAt = wire.NewUUID(), &at
 	c := &namedScheduleWrite{session: a.session, previous: token, next: a, run: r}
 	w := Write{namedSchedule: c}
@@ -609,7 +647,11 @@ func (s *Service) deliverNamedSchedule(ctx context.Context, token string) (bool,
 	} else if sess.Status == StatusFailed {
 		reason = "Previous execution needs review"
 	}
-	if a.caller != "" && (s.CanWake == nil || !s.CanWake(a.caller)) {
+	allowed, known := s.scheduleAuthority(a.caller)
+	if !known {
+		return true, errf("unavailable", "waiting for the current schedule permission directory")
+	}
+	if !allowed {
 		r.Status, r.Reason = "cancelled", "Permission revoked"
 		a.Spec.Paused = true
 		a.Revision = wire.NewUUID()
@@ -719,7 +761,14 @@ func (s *Service) namedQueuedAllowed(ctx context.Context, sess *Session, t *Turn
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return true, false, err
 	}
-	if a == nil || a.Spec.Paused || (a.caller != "" && (s.CanWake == nil || !s.CanWake(a.caller))) {
+	allowed, known := true, true
+	if a != nil {
+		allowed, known = s.scheduleAuthority(a.caller)
+	}
+	if !known {
+		return true, false, nil
+	}
+	if a == nil || a.Spec.Paused || !allowed {
 		now := time.Now().UTC()
 		t.Status, t.EndedAt = TurnInterrupted, &now
 		t.Failure = &Failure{Class: "cancelled", Message: "Schedule disabled or permission revoked"}
@@ -899,4 +948,156 @@ func (s *Store) pruneScheduleRuns(ctx context.Context, now time.Time) error {
    SELECT id FROM schedule_runs AS failures WHERE failures.schedule_id=schedule_runs.schedule_id AND failures.status IN ('failed','interrupted') ORDER BY rowid DESC LIMIT 100
  )`, ts(now.Add(-90*24*time.Hour)))
 	return err
+}
+
+// scheduleAuthority distinguishes a disconnected directory from a definite revocation.
+func (s *Service) scheduleAuthority(caller string) (allowed, known bool) {
+	if caller == "" {
+		return true, true
+	}
+	if s.ScheduleAuthority != nil {
+		return s.ScheduleAuthority(caller)
+	}
+	if s.CanWake == nil {
+		return false, false
+	}
+	return s.CanWake(caller), true
+}
+
+// reconcileScheduleAuthority cancels unstarted work and asks an active runtime to stop.
+// This is best effort for an already in-flight external action; Phase 1 has no effect gateway.
+func (s *Service) reconcileScheduleAuthority(ctx context.Context) error {
+	rows, err := s.store.db.QueryContext(ctx, "SELECT session_id,turn_id,caller FROM schedule_runs WHERE status IN ('queued','running','waiting') AND caller<>''")
+	if err != nil {
+		return err
+	}
+	type candidate struct{ session, turn, caller string }
+	var list []candidate
+	for rows.Next() {
+		var c candidate
+		if err := rows.Scan(&c.session, &c.turn, &c.caller); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, c)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, c := range list {
+		allowed, known := s.scheduleAuthority(c.caller)
+		if !known {
+			continue
+		}
+		if allowed {
+			if err := s.resumeAllowedSchedule(ctx, c.session); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.stopRevokedSchedule(ctx, c.session, c.turn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (s *Service) stopRevokedSchedule(ctx context.Context, sessionID, turnID string) error {
+	l := s.session(sessionID)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t, err := s.store.Turn(ctx, turnID)
+	if err != nil || t == nil {
+		return err
+	}
+	now := time.Now().UTC()
+	w := Write{}
+	if t.Status == TurnQueued {
+		t.Status, t.EndedAt = TurnInterrupted, &now
+		t.Failure = &Failure{Class: "cancelled", Message: "Permission revoked"}
+		w.Changes = append(w.Changes, t)
+	} else {
+		sess, err := s.store.Session(ctx, sessionID)
+		if err != nil {
+			return err
+		}
+		if sess == nil || sess.ActiveTurnID == nil || *sess.ActiveTurnID != turnID || l.rt == nil {
+			return nil
+		}
+		var raw []byte
+		if err := s.store.db.QueryRowContext(ctx, "SELECT payload FROM schedule_runs WHERE turn_id=?", turnID).Scan(&raw); err != nil {
+			return err
+		}
+		var r ScheduleRun
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		if r.Reason == "Permission revoked; stop requested" {
+			return nil
+		}
+		r.Reason, r.Revision = "Permission revoked; stop requested", wire.NewUUID()
+		w.namedSchedule = &namedScheduleWrite{updateRun: &r}
+		rt := l.rt
+		after := s.effect(&w, sessionID, "turn.interrupt", func() error { return rt.Interrupt() })
+		w.Changes = append(w.Changes, touch(sess))
+		if _, err := s.commit(ctx, w); err != nil {
+			return err
+		}
+		l.effects.push(after)
+		return nil
+	}
+	_, err = s.commit(ctx, w)
+	return err
+}
+
+func keepRunSession(ctx context.Context, tx *sql.Tx, sess *Session) error {
+	if sess.ActiveTurnID == nil {
+		return nil
+	}
+	var raw []byte
+	err := tx.QueryRowContext(ctx, "SELECT payload FROM schedule_runs WHERE turn_id=? AND status IN ('running','waiting')", *sess.ActiveTurnID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var r ScheduleRun
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	status := "running"
+	if sess.PendingRequest != nil {
+		status = "waiting"
+	}
+	if r.Status == status {
+		return nil
+	}
+	r.Status, r.Revision = status, wire.NewUUID()
+	_, err = tx.ExecContext(ctx, "UPDATE schedule_runs SET status=?,payload=? WHERE id=?", r.Status, string(body(r)), r.ID)
+	return err
+}
+
+func (s *Service) resumeAllowedSchedule(ctx context.Context, id string) error {
+	l := s.session(id)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sess, err := s.store.Session(ctx, id)
+	if err != nil || sess == nil {
+		return err
+	}
+	w := Write{}
+	f, err := s.startQueuedOrdinaryWake(ctx, sess, &w)
+	if err != nil {
+		return err
+	}
+	if len(w.Changes) == 0 {
+		return nil
+	}
+	if _, err := s.commit(ctx, w); err != nil {
+		return err
+	}
+	if f != nil {
+		l.effects.push(f)
+	}
+	return nil
 }

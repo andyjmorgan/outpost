@@ -291,6 +291,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		seq, _ := res.LastInsertId()
 		events = append(events, Event{Seq: seq, At: now, CommandID: commandID, Type: typ, SessionID: sessionID, Entity: payload})
 	}
+	for sess := range last {
+		if err := keepRunSession(ctx, tx, sess); err != nil {
+			return nil, err
+		}
+	}
 	for _, e := range w.Effects {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, session_id, kind, process_bound, status, payload, created_at) VALUES (?,?,?,?,?,?,?)`,
 			e.ID, e.SessionID, e.Kind, e.ProcessBound, EffectPending, string(e.Payload), ts(now)); err != nil {
@@ -367,7 +372,7 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 			}
 		}
 		// A named agent's profile document, pending wakes and schedule go with its permanent chat.
-		for _, table := range []string{"named_schedule_agents", "named_schedules", "schedule_runs", "schedule_commands", "agent_timer_imports", "agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
+		for _, table := range []string{"named_schedule_agents", "named_schedules", "schedule_runs", "schedule_commands", "schedule_audit", "agent_timer_imports", "agent_documents", "agent_pending_wakes", "agent_schedules", "session_reminders"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}

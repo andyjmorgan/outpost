@@ -15,6 +15,45 @@
   "x-reserved-methods": [],
   "methods": [
     {
+      "name": "agents.pendingTimers",
+      "summary": "Preview every held schedule, wake and reminder before restoring imported timers.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/AgentIdParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/PendingAgentTimers"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
       "name": "host.update",
       "summary": "Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.",
       "x-direction": "plane",
@@ -1521,6 +1560,29 @@
       "Unavailable": { "code": 503, "message": "unavailable (the host is shutting down, or has no wake scheduler)" }
     },
     "schemas": {
+      "PendingAgentTimers": {
+        "type": "object",
+        "properties": {
+          "schedule": {
+            "$ref": "#/components/schemas/AgentScheduleSpec"
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedSchedule"
+            }
+          },
+          "wakes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentWake"
+            }
+          },
+          "reminder": {
+            "$ref": "#/components/schemas/SessionReminder"
+          }
+        }
+      },
       "Harness": { "type": "string", "enum": ["claude", "codex", "antigravity", "grok", "opencode", "pi"], "description": "The coding agent a session runs." },
       "SessionMode": { "type": "string", "enum": ["ask", "accept-edits", "auto", "full-access"], "description": "A session's permission mode, subject to the harness's supported modes." },
       "SessionStatus": { "type": "string", "enum": ["idle", "starting", "running", "waiting", "failed"], "description": "The status of the latest turn. A session can also be waiting between turns for a question answered by message." },

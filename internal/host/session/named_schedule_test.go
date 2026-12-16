@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -212,7 +213,11 @@ func TestNamedArchiveHoldsEveryTimerUntilRestore(t *testing.T) {
 	if version != 2 {
 		t.Fatal("held timers lost their schema guard")
 	}
-	if err := b.svc.ApplyAgentTimers(b.ctx, "named", "restored", false); err != nil {
+	preview, err := b.svc.PendingAgentTimers(b.ctx, "named")
+	if err != nil || len(preview.(agentTimers).Schedules) != 2 {
+		t.Fatalf("incomplete preview: %v %v", preview, err)
+	}
+	if err := b.svc.ApplyAgentTimers(b.ctx, "named", "restored", false, "restorer"); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = b.store.namedSchedules(b.ctx, "named")
@@ -220,6 +225,9 @@ func TestNamedArchiveHoldsEveryTimerUntilRestore(t *testing.T) {
 		t.Fatal("lost schedules")
 	}
 	for _, row := range list {
+		if row.caller != "restorer" {
+			t.Fatal("restored schedule lost authorizing principal")
+		}
 		if row.ID == first.ID && row.NextAt == nil {
 			t.Fatal("enabled timer not restored")
 		}
@@ -277,5 +285,114 @@ func TestNamedRetryAfterFeatureDisabled(t *testing.T) {
 	req.RequestID = "new-change"
 	if _, err := r.svc.mutateSchedule(r.ctx, "update", req, ""); err == nil {
 		t.Fatal("allowed new configuration while disabled")
+	}
+}
+
+func TestNamedAuthorityUnavailableAndRevoked(t *testing.T) {
+	r := namedAgent(t)
+	a := createNamed(t, r, "Authority", "wait")
+	if _, err := r.store.db.Exec("UPDATE named_schedules SET caller='owner' WHERE id=?", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	allowed, known := false, false
+	r.svc.ScheduleAuthority = func(string) (bool, bool) { return allowed, known }
+	token := dueNamed(t, r, a.ID)
+	if err := r.svc.DeliverWake(r.ctx, token); err == nil {
+		t.Fatal("admitted with unknown authority")
+	}
+	var n int
+	r.store.db.QueryRow("SELECT count(*) FROM schedule_runs").Scan(&n)
+	if n != 0 {
+		t.Fatal("consumed occurrence while authority unknown")
+	}
+	allowed, known = true, true
+	if err := r.svc.DeliverWake(r.ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	rt := r.untilCalls(1)
+	if err := r.svc.DeliverWake(r.ctx, dueNamed(t, r, a.ID)); err != nil {
+		t.Fatal(err)
+	}
+	allowed = false
+	if err := r.svc.reconcileScheduleAuthority(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.untilCalls(2)
+	if got := rt.Calls(); got[len(got)-1] != "interrupt" {
+		t.Fatal("active schedule not stopped", got)
+	}
+	queued, _ := r.store.TurnsWithStatus(r.ctx, "named", TurnQueued)
+	if len(queued) != 0 {
+		t.Fatal("revoked queue not cancelled")
+	}
+	if err := r.svc.reconcileScheduleAuthority(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.Calls()) != 2 {
+		t.Fatal("duplicate interrupt")
+	}
+}
+
+func TestNamedWaitKeepsParkedQuestionAndHumanPriority(t *testing.T) {
+	for _, resolve := range []string{"answer", "dismiss"} {
+		t.Run(resolve, func(t *testing.T) {
+			r := namedAgent(t)
+			a := createNamed(t, r, "Review", "wait")
+			r.must(r.cmd("named", "turn.send", map[string]string{"text": "work"}))
+			rt := r.untilCalls(1)
+			rt.events <- AdapterEvent{Kind: EventTurnStarted}
+			rt.events <- AdapterEvent{Kind: EventRequestOpened, Request: &RequestOpen{Key: "q", Kind: "question", Title: "Clarify", Answer: AnswerMessage, Questions: []Question{{ID: "q1", Text: "Which version?"}}}}
+			r.until("named", "question", func(s *Session) bool { return s.PendingRequest != nil })
+			if err := r.svc.DeliverWake(r.ctx, dueNamed(t, r, a.ID)); err != nil {
+				t.Fatal(err)
+			}
+			rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+			r.until("named", "parked", func(s *Session) bool { return s.Status == StatusWaiting && s.ActiveTurnID == nil })
+			if len(rt.Calls()) != 1 {
+				t.Fatal("schedule answered a human question")
+			}
+			if resolve == "answer" {
+				r.must(r.cmd("named", "turn.send", map[string]string{"text": "use version two"}))
+				r.untilCalls(2)
+				if rt.Calls()[1] != "start:use version two" {
+					t.Fatalf("schedule ran before answer: %v", rt.Calls())
+				}
+				rt.events <- AdapterEvent{Kind: EventTurnStarted}
+				rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+				r.untilCalls(3)
+			} else {
+				r.must(r.cmd("named", "turn.interrupt", nil))
+				r.untilCalls(2)
+			}
+			calls := rt.Calls()
+			if !strings.Contains(calls[len(calls)-1], "Scheduled assignment from Outpost: Review") {
+				t.Fatal("schedule stranded", calls)
+			}
+		})
+	}
+}
+
+func TestNamedRevisionCheckedInsideTransaction(t *testing.T) {
+	r := namedAgent(t)
+	a := createNamed(t, r, "Before", "wait")
+	original, _ := r.store.namedSchedules(r.ctx, "named")
+	_, err := r.svc.mutateSchedule(r.ctx, "update", scheduleMutation{SessionID: "named", ID: a.ID, Revision: a.Revision, RequestID: "cosmetic", Patch: body(map[string]any{"name": "After"})}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := *original[0]
+	stale.Spec.Name = "Stale"
+	_, err = r.svc.commit(r.ctx, Write{namedSchedule: &namedScheduleWrite{session: "named", previous: stale.token, expectedRevision: a.Revision, next: &stale}})
+	if err == nil {
+		t.Fatal("stale transaction overwrote cosmetic edit with unchanged token")
+	}
+	list, _ := r.store.namedSchedules(r.ctx, "named")
+	if list[0].Spec.Name != "After" {
+		t.Fatal("failed transaction changed definition")
+	}
+	var audits int
+	r.store.db.QueryRow("SELECT count(*) FROM schedule_audit").Scan(&audits)
+	if audits != 2 {
+		t.Fatalf("audit count %d", audits)
 	}
 }

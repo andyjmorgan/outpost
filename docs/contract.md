@@ -1694,7 +1694,8 @@ agent_pending_wakes(id PK, session_id, token UNIQUE, due_at, caller, message)
 agent_schedules(session_id PK, token UNIQUE, caller, definition, due_at, revision) // legacy, until first named-schedule mutation
 named_schedule_agents(session_id PK) // legacy writes permanently closed
 named_schedules(id PK, session_id, token UNIQUE, caller, definition, due_at, revision)
-schedule_runs(id PK, session_id, schedule_id, token UNIQUE, turn_id, status, payload)
+schedule_runs(id PK, session_id, schedule_id, token UNIQUE, turn_id, status, caller, payload)
+schedule_audit(id PK, session_id, schedule_id, actor, changed_at, action, fields)
 schedule_commands(session_id, caller, request_id, digest, result) // idempotent mutation receipts
 schedule_timer_outbox(token PK, due_at) // empty time withdraws a timer
 host_settings(key PK, value)     // JSON: the tidy-up setting, its last run, one-off markers
@@ -1749,7 +1750,15 @@ compatibility release first, or a later compatible release to replace an old fal
 
 Agent archive version 2 carries every named schedule and retained run metadata. Readers refuse
 unknown versions. Imports keep all timers on hold, with no imported caller or opaque token; explicit
-Restore generates fresh tokens at future times. Version 1 archives remain readable.
+`agents.pendingTimers` lets an admin preview all held schedules, wakes and the reminder.
+Restore generates fresh tokens at future times, under the restoring caller's authorization.
+Version 1 archives remain readable. Definition changes retain a local actor/time/changed-fields
+audit, separate from the authorizing principal; credentials are not exported in an archive.
+
+The host rechecks grants at admission and queued dispatch. An unavailable sibling directory
+holds work for a current snapshot. Revocation cancels unstarted work and requests an active
+scheduled turn to stop within the 15-second reconciliation cycle. A stop request cannot undo
+an external operation already in flight; guarded external effects remain Phase 2 work.
 
 
 A command is one transaction: insert the receipt, append events, upsert entities, enqueue effects.

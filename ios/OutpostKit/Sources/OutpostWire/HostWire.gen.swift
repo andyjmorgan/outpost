@@ -2,6 +2,43 @@
 
 import Foundation
 
+public struct PendingAgentTimers: Codable, Hashable, Sendable {
+    public var schedule: AgentScheduleSpec?
+    public var schedules: [NamedSchedule]?
+    public var wakes: [AgentWake]?
+    public var reminder: SessionReminder?
+
+    enum CodingKeys: String, CodingKey {
+        case schedule
+        case schedules
+        case wakes
+        case reminder
+    }
+
+    public init(schedule: AgentScheduleSpec? = nil, schedules: [NamedSchedule]? = nil, wakes: [AgentWake]? = nil, reminder: SessionReminder? = nil) {
+        self.schedule = schedule
+        self.schedules = schedules
+        self.wakes = wakes
+        self.reminder = reminder
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schedule = try c.decodeIfPresent(AgentScheduleSpec.self, forKey: .schedule)
+        self.schedules = try c.decodeLossyArray(NamedSchedule.self, forKey: .schedules)
+        self.wakes = try c.decodeLossyArray(AgentWake.self, forKey: .wakes)
+        self.reminder = try c.decodeIfPresent(SessionReminder.self, forKey: .reminder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+        try c.encodeIfPresent(schedules, forKey: .schedules)
+        try c.encodeIfPresent(wakes, forKey: .wakes)
+        try c.encodeIfPresent(reminder, forKey: .reminder)
+    }
+}
+
 /// The coding agent a session runs.
 public enum Harness: Codable, Hashable, Sendable {
     case claude

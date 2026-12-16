@@ -1,7 +1,7 @@
 import type { NamedSchedule, NamedScheduleSpec, NamedSchedulePatch, ScheduleRunsResult } from '@wire/hostWire'
 import { connect } from '../outpost/hosts'
 export type { NamedSchedule, NamedScheduleSpec, ScheduleRunsResult }
-export const scheduleSummary = (s: NamedScheduleSpec) => s.kind === 'interval' ? `Every ${s.hours} hours` : `${s.kind === 'weekly' ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][s.day ?? 0] : 'Daily'} ${s.time} ${s.zone}`
+export const scheduleSummary = (s: NamedScheduleSpec) => s.kind === 'interval' ? `Every ${s.hours} hours` : !['daily', 'weekly'].includes(s.kind) ? `Unsupported schedule (${s.kind})` : `${s.kind === 'weekly' ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][s.day ?? 0] : 'Daily'} ${s.time} ${s.zone}`
 export const namedScheduleClient = (machine: string, sessionId: string) => ({
   list: async () => (await (await connect(machine)).call('agents.listSchedules', { sessionId })).schedules,
   create: async (spec: NamedScheduleSpec, requestId: string) => (await connect(machine)).call('agents.createSchedule', { sessionId, spec, requestId }),

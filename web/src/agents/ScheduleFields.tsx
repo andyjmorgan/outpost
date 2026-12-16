@@ -38,7 +38,7 @@ export function ScheduleFields({ draft, onChange, state, offerCompact, hideRepea
   state: ScheduleState
   /** Offer Compact after run: the machine keeps the setting. */
   offerCompact?: boolean
- hideRepeat?: boolean
+  hideRepeat?: boolean
 }) {
   const change = (patch: Partial<ScheduleDraft>) => onChange({ ...draft, ...patch })
   const daily = draft.kind === 'daily'
@@ -79,7 +79,7 @@ export function ScheduleFields({ draft, onChange, state, offerCompact, hideRepea
       <span>Assignment</span>
       <textarea rows={3} className={inputClassName + ' min-h-20 resize-y py-2 font-normal'} value={draft.task} onChange={e => change({ task: e.target.value })} placeholder="Use the agent’s standing prompt" />
     </label>}
-    {state.nextAt && state.schedule?.kind === 'daily' && daily && clockTime(draft.time) === state.schedule.time && draft.zone === state.schedule.zone &&
+    {!hideRepeat && state.nextAt && state.schedule?.kind === 'daily' && daily && clockTime(draft.time) === state.schedule.time && draft.zone === state.schedule.zone &&
       <p className="text-xs text-muted-foreground">Next run · {localTime(state.nextAt)}</p>}
   </>
 }

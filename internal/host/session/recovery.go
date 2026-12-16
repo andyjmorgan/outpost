@@ -66,6 +66,7 @@ func (s *Service) Recover(ctx context.Context) error {
 		go func() {
 			for !s.closing.Load() {
 				s.flushScheduleTimers(context.Background())
+				_ = s.reconcileScheduleAuthority(context.Background())
 				time.Sleep(15 * time.Second)
 			}
 		}()

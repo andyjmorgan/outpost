@@ -625,6 +625,7 @@ func cmdRun(args []string) error {
 		timers = a.Sessions2.PendingTimers
 		watchLifecycle = a.Sessions2.WatchLifecycle
 		a.Sessions2.CanWake = peer.CanWake(store, directory)
+		a.Sessions2.ScheduleAuthority = peer.ScheduleAuthority(store, directory)
 	}
 	client := conn.New(conn.Config{Wake: wake, Timers: timers, WatchLifecycle: watchLifecycle, Directory: directory,
 		// The control plane asks on every connection: proving the key lets it list this

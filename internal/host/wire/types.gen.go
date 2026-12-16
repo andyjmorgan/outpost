@@ -10,6 +10,94 @@ type GroupsListParams map[string]interface{}
 
 type EmptyResult map[string]interface{}
 
+type PendingAgentTimers struct {
+	Reminder  *SessionReminder   `json:"reminder,omitempty"`
+	Schedule  *AgentScheduleSpec `json:"schedule,omitempty"`
+	Schedules []NamedSchedule    `json:"schedules,omitempty"`
+	Wakes     []AgentWake        `json:"wakes,omitempty"`
+}
+
+// The owner's reminder about a session. When due, their devices are notified; the agent is
+// not woken.
+type SessionReminder struct {
+	At string `json:"at"`
+	// Set once it has gone off, until cleared (session.remind with no at).
+	FiredAt *string `json:"firedAt,omitempty"`
+}
+
+type AgentScheduleSpec struct {
+	// daily | interval
+	Kind string `json:"kind"`
+	// interval: first run, in RFC 3339.
+	At *string `json:"at,omitempty"`
+	// Elapsed hours between interval runs.
+	Hours *int64 `json:"hours,omitempty"`
+	// daily: HH:MM local.
+	Time *string `json:"time,omitempty"`
+	// daily: an IANA zone.
+	Zone *string `json:"zone,omitempty"`
+	// Optional assignment text.
+	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
+	// After a run this schedule started, compact the conversation while the prompt cache is
+	// still warm, when the harness can and the context is large. Only hosts advertising
+	// agents.compactAfter understand it; an older host drops it.
+	CompactAfter *bool `json:"compactAfter,omitempty"`
+}
+
+type NamedSchedule struct {
+	ID        string              `json:"id"`
+	LatestRun *ScheduleRunSummary `json:"latestRun,omitempty"`
+	NextAt    *string             `json:"nextAt,omitempty"`
+	Revision  string              `json:"revision"`
+	Spec      NamedScheduleSpec   `json:"spec"`
+}
+
+type ScheduleRunSummary struct {
+	DueAt  string  `json:"dueAt"`
+	ID     string  `json:"id"`
+	Reason *string `json:"reason,omitempty"`
+	Status string  `json:"status"`
+}
+
+type NamedScheduleSpec struct {
+	// daily | interval | weekly
+	Kind string `json:"kind"`
+	// interval: first run, in RFC 3339.
+	At *string `json:"at,omitempty"`
+	// Elapsed hours between interval runs.
+	Hours *int64 `json:"hours,omitempty"`
+	// daily: HH:MM local.
+	Time *string `json:"time,omitempty"`
+	// daily: an IANA zone.
+	Zone *string `json:"zone,omitempty"`
+	// Optional assignment text.
+	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
+	// After a run this schedule started, compact the conversation while the prompt cache is
+	// still warm, when the harness can and the context is large. Only hosts advertising
+	// agents.compactAfter understand it; an older host drops it.
+	CompactAfter *bool  `json:"compactAfter,omitempty"`
+	Name         string `json:"name"`
+	// wait | skip; unknown policies are rejected
+	WhenDue string `json:"whenDue"`
+	// weekly: Sunday=0
+	Day *int64 `json:"day,omitempty"`
+}
+
+type AgentWake struct {
+	ID string `json:"id"`
+	At string `json:"at"`
+	// Absent when the wake uses the fixed reminder.
+	Message *string `json:"message,omitempty"`
+}
+
 type HostUpdateParams struct {
 	// Restart even with running turns, background tasks or pending requests. Defaults to false.
 	Force *bool `json:"force,omitempty"`
@@ -1369,14 +1457,6 @@ type SessionPullRequest struct {
 	Title string `json:"title"`
 }
 
-// The owner's reminder about a session. When due, their devices are notified; the agent is
-// not woken.
-type SessionReminder struct {
-	At string `json:"at"`
-	// Set once it has gone off, until cleared (session.remind with no at).
-	FiredAt *string `json:"firedAt,omitempty"`
-}
-
 type SessionRepository struct {
 	// Path of the main checkout when the host has identified one.
 	Root *string `json:"root,omitempty"`
@@ -1924,49 +2004,6 @@ type NamedSchedulesResult struct {
 	Schedules []NamedSchedule `json:"schedules"`
 }
 
-type NamedSchedule struct {
-	ID        string              `json:"id"`
-	LatestRun *ScheduleRunSummary `json:"latestRun,omitempty"`
-	NextAt    *string             `json:"nextAt,omitempty"`
-	Revision  string              `json:"revision"`
-	Spec      NamedScheduleSpec   `json:"spec"`
-}
-
-type ScheduleRunSummary struct {
-	DueAt  string  `json:"dueAt"`
-	ID     string  `json:"id"`
-	Reason *string `json:"reason,omitempty"`
-	Status string  `json:"status"`
-}
-
-type NamedScheduleSpec struct {
-	// daily | interval | weekly
-	Kind string `json:"kind"`
-	// interval: first run, in RFC 3339.
-	At *string `json:"at,omitempty"`
-	// Elapsed hours between interval runs.
-	Hours *int64 `json:"hours,omitempty"`
-	// daily: HH:MM local.
-	Time *string `json:"time,omitempty"`
-	// daily: an IANA zone.
-	Zone *string `json:"zone,omitempty"`
-	// Optional assignment text.
-	Task *string `json:"task,omitempty"`
-	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
-	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
-	// drops it and saves the schedule running.
-	Paused *bool `json:"paused,omitempty"`
-	// After a run this schedule started, compact the conversation while the prompt cache is
-	// still warm, when the harness can and the context is large. Only hosts advertising
-	// agents.compactAfter understand it; an older host drops it.
-	CompactAfter *bool  `json:"compactAfter,omitempty"`
-	Name         string `json:"name"`
-	// wait | skip; unknown policies are rejected
-	WhenDue string `json:"whenDue"`
-	// weekly: Sunday=0
-	Day *int64 `json:"day,omitempty"`
-}
-
 type ScheduleMutationParams struct {
 	ID        *string             `json:"id,omitempty"`
 	Patch     *NamedSchedulePatch `json:"patch,omitempty"`
@@ -2045,13 +2082,6 @@ type WakesResult struct {
 	Wakes []AgentWake `json:"wakes"`
 }
 
-type AgentWake struct {
-	ID string `json:"id"`
-	At string `json:"at"`
-	// Absent when the wake uses the fixed reminder.
-	Message *string `json:"message,omitempty"`
-}
-
 type AgentsSetScheduleParams struct {
 	// Instead of schedule.
 	Cancel   *bool   `json:"cancel,omitempty"`
@@ -2059,29 +2089,6 @@ type AgentsSetScheduleParams struct {
 	// null or absent with cancel.
 	Schedule  *AgentScheduleSpec `json:"schedule"`
 	SessionID string             `json:"sessionId"`
-}
-
-type AgentScheduleSpec struct {
-	// daily | interval
-	Kind string `json:"kind"`
-	// interval: first run, in RFC 3339.
-	At *string `json:"at,omitempty"`
-	// Elapsed hours between interval runs.
-	Hours *int64 `json:"hours,omitempty"`
-	// daily: HH:MM local.
-	Time *string `json:"time,omitempty"`
-	// daily: an IANA zone.
-	Zone *string `json:"zone,omitempty"`
-	// Optional assignment text.
-	Task *string `json:"task,omitempty"`
-	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
-	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
-	// drops it and saves the schedule running.
-	Paused *bool `json:"paused,omitempty"`
-	// After a run this schedule started, compact the conversation while the prompt cache is
-	// still warm, when the harness can and the context is large. Only hosts advertising
-	// agents.compactAfter understand it; an older host drops it.
-	CompactAfter *bool `json:"compactAfter,omitempty"`
 }
 
 type AgentScheduleState struct {

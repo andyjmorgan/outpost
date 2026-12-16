@@ -416,3 +416,29 @@ func (d *Directory) MultipleAgentSchedulesEnabled() bool {
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.MultipleAgentSchedules
 }
+
+// ScheduleAuthority holds work until a sibling's current connection grants are known.
+func ScheduleAuthority(store *Store, dir *Directory) func(string) (bool, bool) {
+	can := CanWake(store, dir)
+	return func(stored string) (bool, bool) {
+		c := rpc.ParseStored(stored)
+		if c.Kind != rpc.CallerSibling {
+			return can(stored), true
+		}
+		if dir == nil {
+			return false, false
+		}
+		dir.mu.Lock()
+		defer dir.mu.Unlock()
+		if !dir.ready || dir.st == nil {
+			return false, false
+		}
+		for _, sibling := range dir.st.Siblings {
+			if sibling.DeviceID == c.ID {
+				v, ok := dir.vouched(sibling)
+				return ok && levelRank(v.Level) >= 2, true
+			}
+		}
+		return false, true
+	}
+}

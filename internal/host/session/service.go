@@ -45,6 +45,7 @@ type Service struct {
 	wakeMu                 sync.Mutex
 	ChangeWake             func(context.Context, string, *time.Time) error
 	CanWake                func(string) bool
+	ScheduleAuthority      func(string) (allowed, known bool)
 	ScheduleMigrationSafe  func() error
 	MultipleAgentSchedules func() bool
 	scheduleTimersOnce     sync.Once
@@ -2042,6 +2043,13 @@ func (s *Service) apply(ctx context.Context, sessionID string, rt Runtime, ev Ad
 		if !exited {
 			ordinal, started := l.turnOrd, f != nil
 			after = append(after, func() { s.compactTurnEnded(context.Background(), sessionID, endedTurn, status, ordinal, started) })
+		}
+	}
+	if (ev.Kind == EventTasks || ev.Kind == EventTaskEnded) && len(sess.BackgroundTasks) == 0 {
+		if f, err := s.startQueuedOrdinaryWake(ctx, sess, &w); err != nil {
+			return err
+		} else if f != nil {
+			after = append(after, f)
 		}
 	}
 	if len(w.Changes) == 0 {

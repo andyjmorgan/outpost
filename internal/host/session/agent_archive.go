@@ -296,7 +296,7 @@ func (t *agentTimers) validate() error {
 		}
 		names[name] = true
 		now := time.Now()
-		if _, err := nextNamed(&a.Spec, now, &now); err != nil {
+		if _, err := nextNamed(&a.Spec, now, intervalAnchor(&a.Spec.AgentSchedule, now)); err != nil {
 			return err
 		}
 	}
@@ -332,6 +332,7 @@ func intervalAnchor(a *AgentSchedule, now time.Time) *time.Time {
 // can leave two chats, but never two machines carrying out the same assignment.
 type agentTransfer struct {
 	id          string
+	caller      string
 	resetNative bool
 	hold        *agentTimers
 	release     bool
@@ -360,7 +361,7 @@ func (c *agentTransfer) apply(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		for _, wake := range c.wakes {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,'',?)`, wire.NewUUID(), c.id, wake.ID, ts(wake.At), wake.Message); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO agent_pending_wakes(id,session_id,token,due_at,caller,message) VALUES(?,?,?,?,?,?)`, wire.NewUUID(), c.id, wake.ID, ts(wake.At), c.caller, wake.Message); err != nil {
 				return err
 			}
 		}
@@ -370,7 +371,7 @@ func (c *agentTransfer) apply(ctx context.Context, tx *sql.Tx) error {
 
 // ApplyAgentTimers is an explicit new authorization by the destination's owner.
 // Old credentials, caller identities and timer tokens never travel with the ZIP.
-func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, discard bool) (err error) {
+func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, discard bool, authorizer ...string) (err error) {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	// wakeMu serializes timer edits and removal. Do not hold the chat lock
@@ -398,7 +399,11 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 			return err
 		}
 	}
-	c := &agentTransfer{id: id, release: true}
+	caller := ""
+	if len(authorizer) > 0 {
+		caller = authorizer[0]
+	}
+	c := &agentTransfer{id: id, release: true, caller: caller}
 	w := Write{agentTransfer: c}
 	var registered []string
 	defer func() {
@@ -422,7 +427,7 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 		if err != nil {
 			return err
 		}
-		next := &scheduleRow{session: id, token: wire.NewUUID(), ScheduleState: ScheduleState{Schedule: a, Revision: wire.NewUUID()}}
+		next := &scheduleRow{session: id, caller: caller, token: wire.NewUUID(), ScheduleState: ScheduleState{Schedule: a, Revision: wire.NewUUID()}}
 		if !a.Paused {
 			next.NextAt = &at
 			if err = register(next.token, at); err != nil {
@@ -438,11 +443,11 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 			}
 		}
 		for i, a := range t.Schedules {
-			at, err := nextNamed(&a.Spec, now, &now)
+			at, err := nextNamed(&a.Spec, now, intervalAnchor(&a.Spec.AgentSchedule, now))
 			if err != nil {
 				return err
 			}
-			next := &NamedSchedule{ID: a.ID, Spec: a.Spec, Revision: wire.NewUUID(), session: id, token: wire.NewUUID()}
+			next := &NamedSchedule{ID: a.ID, Spec: a.Spec, Revision: wire.NewUUID(), session: id, token: wire.NewUUID(), caller: caller}
 			if !a.Spec.Paused {
 				next.NextAt = &at
 			}
@@ -512,4 +517,27 @@ func (s *Store) archiveScheduleRuns(ctx context.Context, id string) ([]ScheduleR
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// PendingAgentTimers is read only; tokens and authorizing principals never leave the host.
+func (s *Service) PendingAgentTimers(ctx context.Context, id string) (any, error) {
+	sess, err := s.store.Session(ctx, id)
+	if err != nil {
+		return nil, WireError(err)
+	}
+	if sess == nil || sess.Agent == nil {
+		return nil, wire.Errorf(404, "choose a named agent")
+	}
+	if !sess.Agent.PendingTimers {
+		return agentTimers{}, nil
+	}
+	var raw []byte
+	if err := s.store.db.QueryRowContext(ctx, "SELECT payload FROM agent_timer_imports WHERE session_id=?", id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var timers agentTimers
+	if err := json.Unmarshal(raw, &timers); err != nil {
+		return nil, err
+	}
+	return timers, nil
 }

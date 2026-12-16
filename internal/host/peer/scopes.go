@@ -58,6 +58,7 @@ var methodScope = map[string]string{
 	wire.MethodAgentsBackup:            ScopeAdmin,
 	wire.MethodAgentsRestore:           ScopeAdmin,
 	wire.MethodAgentsFinishMove:        ScopeAdmin,
+	wire.MethodAgentsPendingTimers:     ScopeAdmin,
 	wire.MethodAgentsApplyTimers:       ScopeAdmin,
 	wire.MethodAgentsSetFavorite:       ScopeAdmin,
 	// Deleting completed sessions is the owner's setting, applied by their browser.

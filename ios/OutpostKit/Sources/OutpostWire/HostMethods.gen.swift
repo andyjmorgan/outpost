@@ -3,6 +3,8 @@
 import Foundation
 
 public enum HostMethods {
+    /// Preview every held schedule, wake and reminder before restoring imported timers.
+    public static let agentsPendingTimers = HostMethod<AgentIdParams, PendingAgentTimers>("agents.pendingTimers", scope: "admin")
     /// Check the machine's configured release source, verify and install a newer signed host, then restart after answering. Requires owner access. force permits interrupting sessions and pending requests; otherwise a busy machine refuses. Automatic updates being disabled does not disable this manual action. Development builds cannot update. The result names the installed version, not a confirmed reconnection.
     public static let hostUpdate = HostMethod<HostUpdateParams?, HostUpdateResult>("host.update", scope: "admin")
     /// Keep-alive on the device socket, every 15 s from the agent. The result is the pong. The agent answers one from the control plane too.
@@ -258,6 +260,7 @@ public enum ClientNotifications {
 extension HostMethods {
     /// Every entry by wire name, for decoding recorded traffic.
     public static let codecs: [String: MethodCodec] = [
+        "agents.pendingTimers": MethodCodec(HostMethods.agentsPendingTimers),
         "host.update": MethodCodec(HostMethods.hostUpdate),
         "host.ping": MethodCodec(HostMethods.hostPing),
         "process.spawn": MethodCodec(HostMethods.processSpawn),
