@@ -6,6 +6,7 @@ import XCTest
 final class NamedSchedulesTests: XCTestCase {
     @MainActor
     func testNativeScheduleScreensInBothThemes() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let backend = NamedSchedulesBackend.gallery
         let rows = try await backend.list("gallery", "briefing")
         for scheme in [ColorScheme.light, .dark] {
@@ -21,7 +22,8 @@ final class NamedSchedulesTests: XCTestCase {
                     }
                 }.environment(\.colorScheme, scheme)
                 let controller = UIHostingController(rootView: root)
-                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
                 window.overrideUserInterfaceStyle = scheme == .light ? .light : .dark
                 window.rootViewController = controller
                 window.makeKeyAndVisible()
@@ -29,10 +31,13 @@ final class NamedSchedulesTests: XCTestCase {
                 controller.view.setNeedsLayout()
                 controller.view.layoutIfNeeded()
                 // Allow the gallery's asynchronous list read and native Form layout to finish.
-                try await Task.sleep(for: .milliseconds(300))
+                try await Task.sleep(for: .milliseconds(500))
+                controller.view.layoutIfNeeded()
                 let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                    XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true), "Native controls must render before capturing")
                 }
+                let pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data) as Data
+                XCTAssertGreaterThan(Set(pixels).count, 16, "Reject blank screenshots")
                 XCTAssertEqual(image.size.width, 390)
                 XCTAssertEqual(image.size.height, 844)
                 let shot = XCTAttachment(image: image)
