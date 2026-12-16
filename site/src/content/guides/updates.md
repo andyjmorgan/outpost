@@ -39,6 +39,16 @@ The server operator chooses the host release offered to machines and can pin a m
 
 The desktop app checks for newer releases and asks before installing one. These updates are separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) for your operating system.
 
+## Prepare a host for named schedules
+
+[Named schedules](/docs/agents/#give-one-agent-several-schedules) need a supporting host, service and app. Host v0.1.596 adds the compatibility safeguard; it does not add named schedules itself. Install it before upgrading to a host with named schedules. This leaves a rollback copy that understands storage compatibility.
+
+The first named-schedule change updates the agent's schedule storage. An older client can no longer edit that agent's schedules, even after you remove them all. The host checks its saved rollback binary before allowing this change.
+
+If the host reports that the fallback binary has no store guard, check the installed version and release offered by your server operator. A later compatible host update replaces the older fallback. Updating the desktop app alone does not fix this host requirement.
+
+Once the storage has changed, manual and automatic rollback refuse an incompatible host. Keep the existing session data and install a compatible host release if an older binary refuses to open it.
+
 ## If machines appear online but will not open
 
 Reload an old browser tab, or update your desktop app or [iPhone and iPad app from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). The hosted service now requires the shared relay connection supported by desktop v0.1.385 and later and updated native iOS builds. Older clients may list machines correctly but fail whenever you open one.
@@ -89,7 +99,7 @@ outpost-host update --rollback  # put back the version the last update replaced
 
 `outpost-host update` warns when a turn or background task is running. It will not restart while a session waits on you unless you add `--force`. Finish background work before updating by hand; a restart stops those tasks.
 
-A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host puts the previous version back on its own and skips the failed version until a newer one is published. A network outage during probation can also cause this; the next release updates the host as usual.
+A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host tries to restore the previous version. The saved version must support the current session storage; an incompatible rollback is refused. After a successful rollback, the host skips the failed version until a newer one is published. A network outage during probation can also cause this. Check the status output if the host cannot recover.
 
 To turn automatic updates off, install with `OUTPOST_UPDATE=off outpost-host install`, or run the host in the foreground with `outpost-host run --no-update`.
 
