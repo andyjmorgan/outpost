@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, CornerDownLeft, Monitor, Plus, Square } from 'lucide-react'
 import { AgentProfileDialog, type AgentProfile } from '../agents/AgentProfileDialog'
-import type { AgentWake } from '@wire/hostWire'
+import type { AgentWake, NamedSchedule } from '@wire/hostWire'
+import type { NamedScheduleClient } from '../agents/namedSchedules'
 import type { AgentSchedule } from '../agents/schedule'
 import { HarnessLabel, SessionIcon } from '../components/HarnessIcon'
 import { StatusPill } from '../components/StatusPill'
@@ -69,7 +70,20 @@ export function NamedAgentsGallery() {
   const [agents, setAgents] = useState(fixtures)
   const [selected, setSelected] = useState('navi')
   const [dialog, setDialog] = useState<string | null>(null)
+  const named = useRef<NamedSchedule[]>([
+    { id: 'produce', revision: 'r1', spec: { name: 'Produce briefing', kind: 'daily', time: '03:57', zone: 'UTC', whenDue: 'wait', task: 'Prepare today’s briefing using the standing instructions.', compactAfter: true }, nextAt: '2026-12-17T03:57:00Z' },
+    { id: 'weekly', revision: 'r2', spec: { name: 'Weekly review', kind: 'weekly', day: 0, time: '09:00', zone: 'UTC', whenDue: 'skip', task: 'Review the past seven editions. Suggest changes; do not send deliveries.', paused: true } },
+  ])
+  const namedClient = useRef<NamedScheduleClient>({
+    list: async () => named.current,
+    create: async spec => { const row = { id: crypto.randomUUID(), revision: crypto.randomUUID(), spec }; named.current = [...named.current, row]; return row },
+    update: async (old, patch) => { const row = { ...old, spec: { ...old.spec, ...patch }, revision: crypto.randomUUID() }; named.current = named.current.map(r => r.id === row.id ? row : r); return row },
+    remove: async row => { named.current = named.current.filter(r => r.id !== row.id) },
+    history: async () => ({ before: 0, runs: [{ id: 'run-example', scheduleId: 'produce', name: 'Produce briefing', spec: named.current[0]?.spec ?? { kind: 'daily', name: 'Produce briefing', whenDue: 'wait' }, definitionRevision: 'r1', dueAt: '2026-12-16T03:57:00Z', registeredAt: '2026-12-16T03:57:00Z', admittedAt: '2026-12-16T03:57:01Z', startedAt: '2026-12-16T03:57:02Z', endedAt: '2026-12-16T04:42:00Z', missed: 0, status: 'completed', revision: 'run-r1' }] }),
+    cancelRun: async () => ({ runs: [], before: 0 }), conversation: '#',
+  })
   const editing = agents.find((a) => a.id === dialog)
+  const editingProfile = editing && { name: editing.name, job: editing.job, machine: editing.machine, harness: editing.harness, model: editing.model, mode: editing.mode, plan: editing.plan, iconUrl: editing.iconUrl, iconColor: editing.iconColor, prompt: editing.prompt, effort: editing.effort }
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const agent = agents.find((a) => a.id === selected)!
   const update = (patch: Partial<GalleryAgent>) => setAgents((current) => current.map((a) => a.id === selected ? { ...a, ...patch } : a))
@@ -139,17 +153,21 @@ export function NamedAgentsGallery() {
           </form>
         </section>
       </div>
-      {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editing}
+      {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editingProfile}
+        namedSchedules={editing?.id === 'report' ? { initial: named.current, client: namedClient.current, configure: true } : undefined}
         schedule={editing ? { schedule: editing.wake, revision: '', wakes: editing.wakes ?? [] } : undefined}
-        machines={machines.map((name) => ({ id: name, name }))} onClose={close} onSave={(profile, wake, removedWakes = []) => {
+        machines={machines.map((name) => ({ id: name, name }))} offerPause offerCompact onClose={close} onSave={profile => {
           if (editing) {
-            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile, wake: wake === undefined ? a.wake : wake, wakes: a.wakes?.filter((w) => !removedWakes.includes(w.id)) } : a))
+            setAgents((current) => current.map((a) => a.id === editing.id ? { ...a, ...profile } : a))
           } else {
             const id = crypto.randomUUID()
             setAgents((current) => [...current, { ...profile, id, wake: null, working: false, messages: [] }])
             setSelected(id)
+            close()
           }
-          close()
+        }} onSaveSchedule={async schedule => {
+          setAgents(current => current.map(a => a.id === editing?.id ? { ...a, wake: schedule } : a))
+          return { schedule, revision: crypto.randomUUID(), wakes: editing?.wakes ?? [] }
         }} />}
     </div>
   )

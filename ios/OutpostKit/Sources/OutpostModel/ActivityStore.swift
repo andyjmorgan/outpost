@@ -49,6 +49,7 @@ public struct ActivityHost: Equatable, Sendable {
     public var piModes: [SessionMode]? = nil
     public var favoriteAgents = false
     public var remind = false
+    public var multiSchedules = false
     public var pauseSchedules = false
     public var compactSchedules = false
     public var agentHome: String? = nil
@@ -174,6 +175,7 @@ public final class ActivityStore {
                 piModes: info.host?.pi.flatMap { $0.version.isEmpty ? nil : $0.permissionModes },
                 favoriteAgents: scopes.contains("admin") && capabilities.contains("agents.setFavorite"),
                 remind: scopes.contains("steer") && capabilities.contains("session.remind"),
+                multiSchedules: capabilities.contains("agents.multiSchedules"),
                 pauseSchedules: capabilities.contains("agents.pauseSchedule"),
                 compactSchedules: scopes.contains("steer") && capabilities.contains("agents.compactAfter"),
                 agentHome: capabilities.contains("agents.cwd") ? home : nil,

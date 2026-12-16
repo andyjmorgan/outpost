@@ -62,6 +62,14 @@ func (s *Service) Recover(ctx context.Context) error {
 	}
 	// Only now, with the outbox read, is anything dropped from it.
 	s.maintaining.Do(func() { go s.maintain() })
+	s.scheduleTimersOnce.Do(func() {
+		go func() {
+			for !s.closing.Load() {
+				s.flushScheduleTimers(context.Background())
+				time.Sleep(15 * time.Second)
+			}
+		}()
+	})
 	s.tidyStarting.Do(s.startTidy)
 	return nil
 }
@@ -83,6 +91,9 @@ func (s *Service) maintain() {
 		r.Notes = 0
 		r.ReadNotes = 0
 		err := s.store.Prune(context.Background(), r, now)
+		if err == nil {
+			err = s.store.pruneScheduleRuns(context.Background(), now)
+		}
 		s.lane.Unlock()
 		if len(prunedNotes) > 0 {
 			events := make([]InboxEvent, 0, len(prunedNotes))

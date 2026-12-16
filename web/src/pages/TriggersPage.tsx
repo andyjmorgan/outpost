@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Pencil, Power, Timer, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { cancelWake, readSchedule, saveSchedule } from '../agents/profiles'
+import { cancelWake, readSchedule, readNamedTriggerState, saveSchedule } from '../agents/profiles'
+import { namedScheduleClient } from '../agents/namedSchedules'
 import type { ScheduleState } from '../agents/schedule'
 import { triggerLists, when, type ScheduleTrigger, type WakeTrigger } from '../agents/triggers'
 import { useAgentEditor } from '../agents/useAgentEditor'
@@ -56,8 +57,11 @@ export function TriggersPage() {
   const [confirm, setConfirm] = useState<Confirm & { busy?: boolean; error?: string }>()
   const [elsewhere, setElsewhere] = useState<{ hostId: string; name: string; online: boolean; timers: TimerSummary }[]>([])
 
-  const readOne = useCallback(async ({ row }: Source) => {
-    const state = await readSchedule(row.hostId, row.session.id)
+  const readSource = ({ row, host }: Source) => (host.multiSchedules ? readNamedTriggerState : readSchedule)(row.hostId, row.session.id)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const readOne = useCallback(async (source: Source) => {
+    const { row } = source
+    const state = await readSource(source)
     setStates((current) => ({ ...current, [rowKey(row)]: state }))
   }, [])
 
@@ -66,9 +70,10 @@ export function TriggersPage() {
   useEffect(() => {
     let live = true
     const load = async () => {
-      const read = await Promise.allSettled(sources.map(async (s) => [rowKey(s.row), await readSchedule(s.row.hostId, s.row.session.id)] as const))
+      const read = await Promise.allSettled(sources.map(async (s) => [rowKey(s.row), await readSource(s)] as const))
       if (!live) return
-      setStates(Object.fromEntries(read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))))
+      setStates(old => ({ ...old, ...Object.fromEntries(read.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])) }))
+      setErrors(Object.fromEntries(read.flatMap((r, i) => r.status === 'rejected' ? [[rowKey(sources[i].row), refusal(r.reason)]] : [])))
       setRead(true)
     }
     void load()
@@ -110,14 +115,14 @@ export function TriggersPage() {
     }
   }
   const setPaused = (s: ScheduleTrigger<Source>, paused: boolean) =>
-    act(s.key, s.row, () => saveSchedule(s.row.row.hostId, s.row.row.session.id, { ...s.schedule, paused }, s.state.revision))
+    act(s.key, s.row, () => s.named ? namedScheduleClient(s.row.row.hostId, s.row.row.session.id).update(s.named, { paused }, crypto.randomUUID()) : saveSchedule(s.row.row.hostId, s.row.row.session.id, { ...s.schedule, paused }, s.state.revision))
 
   const confirmIt = async () => {
     if (!confirm) return
     setConfirm({ ...confirm, busy: true, error: undefined })
     const { row } = confirm.item
     try {
-      if (confirm.kind === 'off') await saveSchedule(row.row.hostId, row.row.session.id, null, confirm.item.state.revision)
+      if (confirm.kind === 'off') { if (confirm.item.named) await namedScheduleClient(row.row.hostId, row.row.session.id).remove(confirm.item.named, crypto.randomUUID()); else await saveSchedule(row.row.hostId, row.row.session.id, null, confirm.item.state.revision) }
       else await cancelWake(row.row.hostId, row.row.session.id, confirm.item.id)
       await readOne(row)
       setConfirm(undefined)
@@ -131,6 +136,7 @@ export function TriggersPage() {
   return (
     <>
       <PageHeader title="Triggers" />
+      {Object.entries(errors).map(([key, error]) => <p role="alert" key={key} className="p-4 text-[13px] text-danger">Couldn’t read triggers: {error}</p>)}
       {empty && (
         <ListCard>
           <ListEmpty icon={Timer} title={!loaded || (sources.length && !read) ? 'Loading triggers…' : 'Nothing scheduled'}
@@ -142,16 +148,16 @@ export function TriggersPage() {
           {schedules.map((s) => {
             const { row, host } = s.row
             return (
-              <Row key={s.key} mark={mark(row)} title={row.title} sub={s.repeats} machine={row.machine} dim={s.paused}
+              <Row key={s.key} mark={mark(row)} title={s.named?.spec.name ?? row.title} sub={s.named ? `${row.title} · ${s.repeats}${s.named.latestRun ? ` · Last: ${s.named.latestRun.status}` : ''}` : s.repeats} machine={row.machine} dim={s.paused}
                 time={s.paused ? 'paused' : s.next ? when(s.next) : '—'}
-                onOpen={() => void editor.edit(row, host, 'Schedule')}
+                onOpen={() => void editor.edit(row, host, 'Triggers', s.named?.id)}
                 control={<span title={host.pauseSchedules ? undefined : `Update Outpost on ${row.machine} to pause schedules.`}>
-                  <Switch label={`${row.title}'s schedule ${s.paused ? 'paused' : 'active'}`} on={!s.paused}
+                  <Switch label={`${s.named?.spec.name ?? row.title}'s schedule ${s.paused ? 'paused' : 'active'}`} on={!s.paused}
                     disabled={!host.pauseSchedules || busy === s.key} onChange={(on) => void setPaused(s, !on)} />
                 </span>}
-                menu={<RowMenu title={row.title} busy={busy === s.key || editor.opening === rowKey(row)}>
-                  <DropdownMenuItem onSelect={() => void editor.edit(row, host, 'Schedule')}><Pencil /> Edit</DropdownMenuItem>
-                  <DropdownMenuItem danger onSelect={() => setConfirm({ kind: 'off', item: s })}><Power /> Turn off</DropdownMenuItem>
+                menu={<RowMenu title={s.named?.spec.name ?? row.title} busy={busy === s.key || editor.opening === rowKey(row)}>
+                  <DropdownMenuItem onSelect={() => void editor.edit(row, host, 'Triggers', s.named?.id)}><Pencil /> Edit</DropdownMenuItem>
+                  <DropdownMenuItem danger onSelect={() => setConfirm({ kind: 'off', item: s })}><Power /> {s.named ? 'Remove' : 'Turn off'}</DropdownMenuItem>
                 </RowMenu>} />
             )
           })}
@@ -176,14 +182,14 @@ export function TriggersPage() {
           {elsewhere.map((e) => (
             <Row key={e.hostId} title={e.name}
               mark={<span aria-hidden="true" className="grid size-9 shrink-0 place-items-center"><span className={cn('size-2 rounded-full', e.online ? 'bg-faint-foreground' : 'bg-warning')} /></span>}
-              sub={`${e.timers.count} trigger${e.timers.count === 1 ? '' : 's'}. ${e.online ? 'Seeing them needs steer access or a newer Outpost.' : 'Details are on the machine.'}`}
+              sub={`${e.timers.count} timer${e.timers.count === 1 ? '' : 's'} registered. ${e.online ? 'Seeing them needs steer access or a newer Outpost.' : 'Details are on the machine.'}`}
               time={new Date(e.timers.nextAt) <= new Date() ? 'runs when back' : 'next ' + when(new Date(e.timers.nextAt))} />
           ))}
         </Group>
       )}
       {editor.dialogs}
       <ConfirmDialog open={!!confirm}
-        title={confirm?.kind === 'off' ? `Turn off ${confirm.item.row.row.title}'s schedule?` : `Cancel this wake for ${confirm?.item.row.row.title ?? 'this agent'}?`}
+        title={confirm?.kind === 'off' ? `Remove ${confirm.item.named?.spec.name ?? confirm.item.row.row.title + "'s schedule"}?` : `Cancel this wake for ${confirm?.item.row.row.title ?? 'this agent'}?`}
         description={confirm?.kind === 'off' ? 'The schedule is removed from the machine. Pause it instead to keep it for later.' : 'It is removed from the machine and will not run.'}
         confirmLabel={confirm?.kind === 'off' ? 'Turn off' : 'Cancel wake'} cancelLabel="Keep"
         busy={confirm?.busy} error={confirm?.error} onCancel={() => !confirm?.busy && setConfirm(undefined)} onConfirm={() => void confirmIt()} />

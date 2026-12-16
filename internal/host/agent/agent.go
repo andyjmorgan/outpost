@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -36,9 +37,11 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/profiles"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
+	"github.com/andyjmorgan/outpost/internal/host/storeversion"
 	"github.com/andyjmorgan/outpost/internal/host/terminal"
 	"github.com/andyjmorgan/outpost/internal/host/tmux"
 	"github.com/andyjmorgan/outpost/internal/host/tools"
+	"github.com/andyjmorgan/outpost/internal/host/update"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
@@ -61,8 +64,9 @@ type Options struct {
 	MCPURL  string
 	// LocalMCP is the command line a session's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
-	LocalMCP       func() []string
-	AgentMigration func() bool
+	LocalMCP               func() []string
+	AgentMigration         func() bool
+	MultipleAgentSchedules func() bool
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	PublicMCP func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
@@ -289,6 +293,24 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.Clones = a.git.GitHubClones
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
 	svc.AgentMigration = opts.AgentMigration
+	svc.MultipleAgentSchedules = opts.MultipleAgentSchedules
+	svc.ScheduleMigrationSafe = func() error {
+		binary, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		prev := update.PrevPath(binary)
+		if _, err := os.Stat(prev); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		supported, err := storeversion.Probe(context.Background(), prev)
+		if err != nil || supported < 1 {
+			return fmt.Errorf("install the compatibility host release before enabling named schedules; the fallback binary has no store guard")
+		}
+		return nil
+	}
 	if err := svc.Recover(context.Background()); err != nil {
 		log.Printf("sessions: recovering after a restart: %v", err)
 	}
@@ -362,7 +384,7 @@ func (a *Agent) Capabilities() []string {
 		methods = append(methods, GitHubCapability)
 	}
 	if a.Sessions2 != nil {
-		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability, session.CompactAfterCapability, "agents.cwd", "agents.profileSettings")
+		methods = append(methods, session.ReloadCapability, session.RemindCapability, session.PauseScheduleCapability, session.CompactAfterCapability, "agents.multiSchedules", "agents.scheduleHistory", "agents.weeklySchedule", "agents.cwd", "agents.profileSettings")
 	}
 	return append([]string{wire.MethodHostInfo, wire.MethodAuthToken, wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet,
 		wire.MethodStreamData, wire.MethodStreamEof, wire.MethodStreamError, wire.MethodStreamAck,

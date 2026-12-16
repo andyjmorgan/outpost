@@ -7,7 +7,7 @@ export type AgentSchedule = (
   | { kind: 'daily'; time: Spec['time']; zone: Spec['zone'] }
   | { kind: 'interval'; at: Spec['at']; hours: Spec['hours'] }
 ) & { task?: Spec['task']; paused?: boolean; compactAfter?: boolean }
-export type ScheduleState = Omit<AgentScheduleState, 'schedule' | 'wakes'> & { schedule: AgentSchedule | null; wakes?: AgentWake[] }
+export type ScheduleState = Omit<AgentScheduleState, 'schedule' | 'wakes'> & { schedule: AgentSchedule | null; wakes?: AgentWake[]; namedSchedules?: import('./namedSchedules').NamedSchedule[] }
 export type ScheduleDraft = ReturnType<typeof scheduleDraft>
 export const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const hourMs = 3_600_000

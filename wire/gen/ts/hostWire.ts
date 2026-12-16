@@ -1262,6 +1262,10 @@ export interface DirectorySnapshotParams {
      */
     mcpUsage?: boolean;
     /**
+     * Allow new named schedule configuration. Absent is off; existing schedules continue.
+     */
+    multipleAgentSchedules?: boolean;
+    /**
      * Offer OpenCode for new work in local MCP for this account. Absent is off.
      */
     openCode?: boolean;
@@ -2627,6 +2631,180 @@ export interface AgentsSetWakeResult {
     id?: string;
 }
 
+export interface NamedSchedulesResult {
+    schedules: NamedSchedule[];
+}
+
+export interface NamedSchedule {
+    id:         string;
+    latestRun?: ScheduleRunSummary;
+    nextAt?:    string;
+    revision:   string;
+    spec:       NamedScheduleSpec;
+}
+
+export interface ScheduleRunSummary {
+    dueAt:   string;
+    id:      string;
+    reason?: string;
+    status:  string;
+}
+
+export interface NamedScheduleSpec {
+    /**
+     * interval: first run, in RFC 3339.
+     */
+    at?: string;
+    /**
+     * After a run this schedule started, compact the conversation while the prompt cache is
+     * still warm, when the harness can and the context is large. Only hosts advertising
+     * agents.compactAfter understand it; an older host drops it.
+     */
+    compactAfter?: boolean;
+    /**
+     * weekly: Sunday=0
+     */
+    day?: number;
+    /**
+     * Elapsed hours between interval runs.
+     */
+    hours?: number;
+    /**
+     * daily | interval | weekly
+     */
+    kind: string;
+    name: string;
+    /**
+     * Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+     * run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+     * drops it and saves the schedule running.
+     */
+    paused?: boolean;
+    /**
+     * Optional assignment text.
+     */
+    task?: string;
+    /**
+     * daily: HH:MM local.
+     */
+    time?: string;
+    /**
+     * wait | skip; unknown policies are rejected
+     */
+    whenDue: string;
+    /**
+     * daily: an IANA zone.
+     */
+    zone?: string;
+}
+
+export interface ScheduleMutationParams {
+    id?:       string;
+    patch?:    NamedSchedulePatch;
+    requestId: string;
+    revision?: string;
+    sessionId: string;
+    spec?:     NamedScheduleSpec;
+}
+
+export interface NamedSchedulePatch {
+    /**
+     * interval: first run, in RFC 3339.
+     */
+    at?: string;
+    /**
+     * After a run this schedule started, compact the conversation while the prompt cache is
+     * still warm, when the harness can and the context is large. Only hosts advertising
+     * agents.compactAfter understand it; an older host drops it.
+     */
+    compactAfter?: boolean;
+    /**
+     * weekly: Sunday=0
+     */
+    day?: number;
+    /**
+     * Elapsed hours between interval runs.
+     */
+    hours?: number;
+    /**
+     * daily | interval | weekly
+     */
+    kind?: string;
+    name?: string;
+    /**
+     * Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+     * run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+     * drops it and saves the schedule running.
+     */
+    paused?: boolean;
+    /**
+     * Optional assignment text.
+     */
+    task?: string;
+    /**
+     * daily: HH:MM local.
+     */
+    time?: string;
+    /**
+     * wait | skip; unknown policies are rejected
+     */
+    whenDue?: string;
+    /**
+     * daily: an IANA zone.
+     */
+    zone?: string;
+}
+
+export interface ScheduleDeleteResult {
+    id:      string;
+    removed: boolean;
+}
+
+export interface ScheduleRunsParams {
+    before?:     number;
+    id?:         string;
+    limit?:      number;
+    revision?:   string;
+    scheduleId?: string;
+    sessionId:   string;
+}
+
+export interface ScheduleRunsResult {
+    before: number;
+    runs:   ScheduleRun[];
+}
+
+export interface ScheduleRun {
+    admittedAt:         string;
+    definitionRevision: string;
+    dueAt:              string;
+    endedAt?:           string;
+    id:                 string;
+    missed:             number;
+    name:               string;
+    reason?:            string;
+    registeredAt:       string;
+    revision:           string;
+    scheduleId:         string;
+    spec:               NamedScheduleSpec;
+    startedAt?:         string;
+    status:             string;
+    turnId?:            string;
+}
+
+export interface WakesResult {
+    wakes: AgentWake[];
+}
+
+export interface AgentWake {
+    at: string;
+    id: string;
+    /**
+     * Absent when the wake uses the fixed reminder.
+     */
+    message?: string;
+}
+
 export interface AgentsSetScheduleParams {
     /**
      * Instead of schedule.
@@ -2692,15 +2870,6 @@ export interface AgentScheduleState {
      * wakeAt.
      */
     wakes: AgentWake[];
-}
-
-export interface AgentWake {
-    at: string;
-    id: string;
-    /**
-     * Absent when the wake uses the fixed reminder.
-     */
-    message?: string;
 }
 
 export interface HarnessParams {
@@ -3038,6 +3207,14 @@ export interface HostMethods {
     "agents.applyTimers": { params: AgentApplyTimersParams; result: EmptyResult };
     "agents.setFavorite": { params: AgentsSetFavoriteParams; result: EmptyResult };
     "agents.setWake": { params: AgentsSetWakeParams; result: AgentsSetWakeResult };
+    "agents.listSchedules": { params: SessionIdParams; result: NamedSchedulesResult };
+    "agents.createSchedule": { params: ScheduleMutationParams; result: NamedSchedule };
+    "agents.updateSchedule": { params: ScheduleMutationParams; result: NamedSchedule };
+    "agents.deleteSchedule": { params: ScheduleMutationParams; result: ScheduleDeleteResult };
+    "agents.listScheduleRuns": { params: ScheduleRunsParams; result: ScheduleRunsResult };
+    "agents.getScheduleRun": { params: ScheduleRunsParams; result: ScheduleRunsResult };
+    "agents.cancelScheduleRun": { params: ScheduleRunsParams; result: ScheduleRunsResult };
+    "agents.listWakes": { params: SessionIdParams; result: WakesResult };
     "agents.getSchedule": { params: SessionIdParams; result: AgentScheduleState };
     "agents.setSchedule": { params: AgentsSetScheduleParams; result: AgentScheduleState };
     "models.list": { params: HarnessParams; result: ModelsListResult };

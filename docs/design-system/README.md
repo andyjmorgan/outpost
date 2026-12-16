@@ -115,6 +115,8 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 ## Ahead of the design system
 
+- Edit agent: wider Profile dialog and one inline schedule list in Triggers, with independent saves and wakes kept on global Triggers. See [Dialog](components/Dialog.md#edit-agent).
+
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
 - A toast has a Dismiss control, an X in the row after Open, so it can be put away without waiting or opening it: [Toasts](#toasts) (2026-12-15).

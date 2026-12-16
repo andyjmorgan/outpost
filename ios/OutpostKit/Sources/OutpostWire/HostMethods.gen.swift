@@ -165,6 +165,22 @@ public enum HostMethods {
     public static let agentsSetFavorite = HostMethod<AgentsSetFavoriteParams, EmptyResult>("agents.setFavorite", scope: "admin")
     /// Add a wake (at, with an optional message) to a named agent's session or, for an attributed outpost-local caller targeting itself, to an open non-draft ordinary session; or cancel one (cancel with id) or all of them (cancel alone). Each wake is one future turn: the machine registers an opaque timer with the control plane (host.wake.set) and, when it fires, queues an outpost-notification block, a blank line and the message (or a fixed reminder). Reachable by the Outpost MCP key for named agents.
     public static let agentsSetWake = HostMethod<AgentsSetWakeParams, AgentsSetWakeResult>("agents.setWake", scope: "steer")
+    /// List every named recurring schedule. Requires steer. Wakes are read independently.
+    public static let agentsListSchedules = HostMethod<SessionIdParams, NamedSchedulesResult>("agents.listSchedules", scope: "steer")
+    /// Create a named recurring schedule. requestId makes retries idempotent. Supports daily, interval, weekly and Wait/Skip.
+    public static let agentsCreateSchedule = HostMethod<ScheduleMutationParams, NamedSchedule>("agents.createSchedule", scope: "steer")
+    /// Patch one schedule by id and required definition revision. Absent patch fields preserve values. requestId makes retries idempotent.
+    public static let agentsUpdateSchedule = HostMethod<ScheduleMutationParams, NamedSchedule>("agents.updateSchedule", scope: "steer")
+    /// Remove one schedule by id and required revision. Future and queued runs are cancelled; running work and history remain.
+    public static let agentsDeleteSchedule = HostMethod<ScheduleMutationParams, ScheduleDeleteResult>("agents.deleteSchedule", scope: "steer")
+    /// Read paginated occurrence history; optional scheduleId, before cursor and limit (1–100).
+    public static let agentsListScheduleRuns = HostMethod<ScheduleRunsParams, ScheduleRunsResult>("agents.listScheduleRuns", scope: "steer")
+    /// Read one occurrence by id, including immutable definition, timing, outcome and turn link.
+    public static let agentsGetScheduleRun = HostMethod<ScheduleRunsParams, ScheduleRunsResult>("agents.getScheduleRun", scope: "steer")
+    /// Cancel only a queued run by id and run revision. Never interrupts active work.
+    public static let agentsCancelScheduleRun = HostMethod<ScheduleRunsParams, ScheduleRunsResult>("agents.cancelScheduleRun", scope: "steer")
+    /// Read independent pending wakes. An attributed local caller may read its own ordinary session.
+    public static let agentsListWakes = HostMethod<SessionIdParams, WakesResult>("agents.listWakes", scope: "steer")
     /// A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.
     public static let agentsGetSchedule = HostMethod<SessionIdParams, AgentScheduleState>("agents.getSchedule", scope: "steer")
     /// Set or cancel a named agent's recurring assignment (daily or interval; a one-off run is a wake). revision, when given, must match the current one (the empty revision is an empty schedule). Reachable by the Outpost MCP key.
@@ -323,6 +339,14 @@ extension HostMethods {
         "agents.applyTimers": MethodCodec(HostMethods.agentsApplyTimers),
         "agents.setFavorite": MethodCodec(HostMethods.agentsSetFavorite),
         "agents.setWake": MethodCodec(HostMethods.agentsSetWake),
+        "agents.listSchedules": MethodCodec(HostMethods.agentsListSchedules),
+        "agents.createSchedule": MethodCodec(HostMethods.agentsCreateSchedule),
+        "agents.updateSchedule": MethodCodec(HostMethods.agentsUpdateSchedule),
+        "agents.deleteSchedule": MethodCodec(HostMethods.agentsDeleteSchedule),
+        "agents.listScheduleRuns": MethodCodec(HostMethods.agentsListScheduleRuns),
+        "agents.getScheduleRun": MethodCodec(HostMethods.agentsGetScheduleRun),
+        "agents.cancelScheduleRun": MethodCodec(HostMethods.agentsCancelScheduleRun),
+        "agents.listWakes": MethodCodec(HostMethods.agentsListWakes),
         "agents.getSchedule": MethodCodec(HostMethods.agentsGetSchedule),
         "agents.setSchedule": MethodCodec(HostMethods.agentsSetSchedule),
         "models.list": MethodCodec(HostMethods.modelsList),

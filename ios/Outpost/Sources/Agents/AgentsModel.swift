@@ -31,6 +31,8 @@ struct AgentsBackend: Sendable {
     var recentFolders: @Sendable (_ hostId: String) async throws -> [String]
     var createFolder: (@Sendable (_ hostId: String, _ path: String) async throws -> String)?
 
+    var named: NamedSchedulesBackend? = nil
+
     static func live(_ manager: ConnectionManager) -> AgentsBackend {
         AgentsBackend(
             readDefinition: { hostId, id in
@@ -74,7 +76,8 @@ struct AgentsBackend: Sendable {
             },
             createFolder: { hostId, path in
                 try await manager.connect(hostId).createFolder(path)
-            }
+            },
+            named: .live(manager)
         )
     }
 
@@ -120,6 +123,8 @@ struct AgentListItem: Identifiable, Hashable {
     var grokModes: [SessionMode]? = nil
     var openCodeModes: [SessionMode]? = nil
     var compactSchedules = false
+    var multiSchedules = false
+    var namedSchedulesEnabled = false
     var piModes: [SessionMode]? = nil
     var agentHome: String? = nil
     var canCreateFolder = false
@@ -148,7 +153,7 @@ struct AgentListItem: Identifiable, Hashable {
         self.deletable = deletable
     }
 
-    init(row: ActivityRow, host: ActivityHost?, favorite: Bool, migration: Bool) {
+    init(row: ActivityRow, host: ActivityHost?, favorite: Bool, migration: Bool, namedSchedules: Bool = false) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
                   machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
@@ -163,6 +168,8 @@ struct AgentListItem: Identifiable, Hashable {
         grokModes = host?.grokModes
         openCodeModes = host?.openCodeModes
         compactSchedules = host?.compactSchedules ?? false
+        multiSchedules = host?.multiSchedules ?? false
+        namedSchedulesEnabled = namedSchedules
         piModes = host?.piModes
         agentHome = migration ? host?.agentHome : nil
         canCreateFolder = host?.canCreateFolder == true
@@ -190,7 +197,11 @@ final class AgentsModel {
         defer { opening = nil }
         let backend = backend
         let definition = Task { item.manageProfile ? try await backend.readDefinition(item.hostId, item.sessionId) : nil }
-        let schedule = Task { item.manageSchedule ? try await backend.readSchedule(item.hostId, item.sessionId) : nil }
+        let schedule = Task { () -> AgentScheduleState? in
+            if !item.manageSchedule { return nil }
+            if item.multiSchedules { return AgentScheduleState(schedule: nil, revision: "", wakes: []) }
+            return try await backend.readSchedule(item.hostId, item.sessionId)
+        }
         do {
             let profile = try await definition.value.map { AgentProfileForm(definition: $0, session: session, machine: item.hostId) }
             editor = AgentEditorModel(editing: item, profile: profile, revision: try await definition.value?.revision,
@@ -222,7 +233,7 @@ final class AgentsModel {
 /// The Create agent / Edit agent sheet's draft and its save, as AgentProfileDialog and AgentsPage keep them.
 @MainActor @Observable
 final class AgentEditorModel: Identifiable {
-    enum Tab: String, CaseIterable, Hashable { case profile = "Profile", schedule = "Schedule" }
+    enum Tab: String, CaseIterable, Hashable { case profile = "Profile", schedule = "Triggers" }
 
     enum Outcome: Equatable {
         case failed, closed
@@ -245,6 +256,8 @@ final class AgentEditorModel: Identifiable {
     let savedSchedule: AgentSchedule?
     /// Offer Compact after run: the machine keeps the setting.
     let offerCompact: Bool
+    let namedBackend: NamedSchedulesBackend?
+    let namedSchedulesEnabled: Bool
     let initialTiming: ScheduleDraft
     var timing: ScheduleDraft
     /// Ids of pending wakes to cancel on save.
@@ -271,6 +284,8 @@ final class AgentEditorModel: Identifiable {
         schedule = nil
         savedSchedule = nil
         offerCompact = false
+        namedBackend = nil
+        namedSchedulesEnabled = false
         initialTiming = ScheduleDraft(saved: nil)
         timing = initialTiming
         tab = .profile
@@ -295,6 +310,8 @@ final class AgentEditorModel: Identifiable {
         self.schedule = schedule
         savedSchedule = AgentSchedule(schedule?.schedule)
         self.offerCompact = offerCompact
+        namedBackend = item.multiSchedules ? backend.named : nil
+        namedSchedulesEnabled = item.namedSchedulesEnabled
         initialTiming = ScheduleDraft(saved: savedSchedule, compactAfter: schedule?.schedule?.compactAfter == true, now: now)
         timing = initialTiming
         tab = profile == nil ? .schedule : .profile

@@ -12,7 +12,19 @@ const uses = (pattern: RegExp) => Object.entries(sources).flatMap(([file, text])
   [...text.matchAll(pattern)].map(match => `${file}: ${match[0]}`))
 
 describe('design rules', () => {
-  it('reads the source', () => {
+  it('keeps Edit agent wide, saves schedules independently and leaves wakes on Triggers', () => {
+    const dialog = sources['./agents/AgentProfileDialog.tsx']
+    const schedule = sources['./agents/NamedScheduleEditor.tsx']
+    expect(dialog).toContain('max-w-[65rem]')
+    expect(dialog).toContain('confirmClose')
+    expect(dialog).toContain('namedSchedules')
+    expect(schedule).toContain('aria-expanded={open === row.id}')
+    expect(schedule).toContain('Save schedule')
+    expect(schedule).not.toContain('Pending wakes')
+    expect(sources['./pages/TriggersPage.tsx']).toContain('Pending wakes')
+  })
+
+  it('reads the source' , () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50)
   })
 
@@ -281,7 +293,7 @@ describe('design rules', () => {
     const files = [...new Set(uses(/(?<![\w-])(text|bg|border|decoration|ring|outline)-accent(?![\w])/g).map(use => use.split(':')[0]))]
       .filter(file => !file.includes('Gallery')).sort()
     expect(files).toEqual([
-      './agents/AgentProfileDialog.tsx', './agents/ScheduleFields.tsx', './components/HarnessIcon.tsx', './components/JsonTree.tsx',
+      './agents/AgentProfileDialog.tsx', './agents/AgentScheduleEditor.tsx', './agents/NamedScheduleEditor.tsx', './agents/ScheduleFields.tsx', './components/HarnessIcon.tsx', './components/JsonTree.tsx',
       './components/SettingsList.tsx', './components/SidebarUsage.tsx', './components/StatusPill.tsx', './fabric/DirectoryTree.tsx',
       './machine/AreaChart.tsx', './machine/Performance.tsx', './pages/ActivityFilters.tsx', './pages/GitHubSource.tsx',
       './pages/InboxPage.tsx', './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',

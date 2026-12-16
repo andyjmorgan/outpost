@@ -126,7 +126,7 @@ func TestMCPAgentCreateDefaultsToFullAccess(t *testing.T) {
 	// its scheduled runs.
 	full := check("Full", "", "full-access")
 	set := callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
-		Machine: f.hostID, Session: full.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
+		Machine: f.hostID, Session: full.SessionID, Action: "set", Revision: wire.Ptr(""), Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
 	if set.Schedule == nil || set.NextAt == nil {
 		t.Fatalf("schedule: %+v", set)
 	}
@@ -156,7 +156,7 @@ func TestMCPAgentRename(t *testing.T) {
 	f.apply(t, true)
 	a := f.create(t, "Before")
 	schedule := callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
-		Machine: f.hostID, Session: a.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
+		Machine: f.hostID, Session: a.SessionID, Action: "set", Revision: wire.Ptr(""), Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
 	wake := callTool[mcptools.AgentWakeResult](t, f.ctx, f.cs, "agent_wake", mcptools.AgentWakeInput{
 		Machine: f.hostID, Session: a.SessionID, At: time.Now().Add(time.Hour).Format(time.RFC3339), Message: "Later."})
 	profile := func(action, name, revision string) mcptools.AgentProfileInput {
@@ -225,7 +225,7 @@ func TestMCPAgentDeleteNeedsConfirmation(t *testing.T) {
 	plain := callTool[mcptools.SessionRead](t, f.ctx, f.cs, "session_start", mcptools.SessionStartInput{
 		Machine: f.hostID, Agent: "codex", Folder: filepath.Join(f.home, "work"), Prompt: "unrelated", Name: "Unrelated"})
 	callTool[mcptools.AgentScheduleResult](t, f.ctx, f.cs, "agent_schedule", mcptools.AgentScheduleInput{
-		Machine: f.hostID, Session: doomed.SessionID, Action: "set", Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
+		Machine: f.hostID, Session: doomed.SessionID, Action: "set", Revision: wire.Ptr(""), Schedule: &mcptools.Schedule{Kind: "daily", Time: "09:30", Zone: "UTC", Task: "Check."}})
 	callTool[mcptools.AgentWakeResult](t, f.ctx, f.cs, "agent_wake", mcptools.AgentWakeInput{
 		Machine: f.hostID, Session: doomed.SessionID, At: time.Now().Add(time.Hour).Format(time.RFC3339)})
 	del := func(session, confirm, revision string) mcptools.AgentDeleteInput {
@@ -240,7 +240,7 @@ func TestMCPAgentDeleteNeedsConfirmation(t *testing.T) {
 
 	// A look first: it shows the agent, its schedule and wake, and deletes nothing.
 	look := callTool[mcptools.AgentDeleteResult](t, f.ctx, f.cs, "agent_delete", del(doomed.SessionID, "", ""))
-	if look.Deleted || look.Name != "Twin" || look.Revision == "" || look.Schedule == nil || look.Schedule.Schedule == nil || len(look.Schedule.Wakes) != 1 ||
+	if look.Deleted || look.Name != "Twin" || look.Revision == "" || len(look.Schedules) != 1 || len(look.Wakes) != 1 ||
 		!strings.Contains(look.Next, "Nothing was deleted") {
 		t.Fatalf("look: %+v", look)
 	}

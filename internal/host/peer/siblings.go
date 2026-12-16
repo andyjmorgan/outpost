@@ -26,6 +26,7 @@ var SiblingView = set(
 var SiblingSteer = set(
 	wire.MethodCommand, wire.MethodSessionsImportable, wire.MethodSessionRead, wire.MethodSessionCommands, wire.MethodSessionWorktreeDraft,
 	wire.MethodClaudeSessionsHistory, wire.MethodClaudeSessionsAgentHistory,
+	wire.MethodAgentsListSchedules, wire.MethodAgentsCreateSchedule, wire.MethodAgentsUpdateSchedule, wire.MethodAgentsDeleteSchedule, wire.MethodAgentsListScheduleRuns, wire.MethodAgentsGetScheduleRun, wire.MethodAgentsCancelScheduleRun, wire.MethodAgentsListWakes,
 	wire.MethodAgentsGetSchedule, wire.MethodAgentsSetSchedule, wire.MethodAgentsSetWake, wire.MethodAgentsCreate,
 	wire.MethodAgentsSaveProfile, wire.MethodAgentsReadDefinition,
 )

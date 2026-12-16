@@ -766,7 +766,7 @@ func TestOrdinarySessionSelfWakesOverLocalSocket(t *testing.T) {
 	var wNamed mcptools.AgentWakeResult
 	callOK(cs, "agent_wake", map[string]any{"machine": "box1", "session": namedID, "at": at1, "message": "named wake"}, &wNamed)
 	var namedSched mcptools.AgentScheduleResult
-	callOK(cs, "agent_schedule", map[string]any{"machine": "box1", "session": namedID, "action": "set", "schedule": map[string]any{"kind": "daily", "time": "09:00", "zone": "UTC"}}, &namedSched)
+	callOK(cs, "agent_schedule", map[string]any{"machine": "box1", "session": namedID, "action": "set", "revision": "", "schedule": map[string]any{"kind": "daily", "time": "09:00", "zone": "UTC"}}, &namedSched)
 	if namedSched.Schedule == nil || len(namedSched.Wakes) != 1 {
 		t.Fatalf("named schedule: %+v", namedSched)
 	}

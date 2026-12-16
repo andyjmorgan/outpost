@@ -17,6 +17,12 @@ export async function readProfile(machine: string, session: Session) {
   return { profile, revision: data.revision }
 }
 
+export class ProfileSaveError extends Error {
+  constructor(readonly profile: AgentProfile, readonly revision: string | undefined, cause: unknown) {
+    super(`Profile saved. Runtime settings: ${refusal(cause)}`)
+  }
+}
+
 export async function saveProfile(id: string, { machine, effort, ...fields }: AgentProfile, revision?: string) {
   const conn = await connect(machine)
   const saved = (await conn.call('agents.saveProfile', { id, ...fields, revision }, 30000)) as Session
@@ -27,7 +33,11 @@ export async function saveProfile(id: string, { machine, effort, ...fields }: Ag
     Object.assign(configure, { mode: fields.mode, plan: fields.plan, model: fields.model })
   }
   if (effort !== undefined && effort !== (saved.effort ?? '')) configure.effort = effort
-  if (Object.keys(configure).length) await command(machine, 'session.configure', id, configure)
+  if (Object.keys(configure).length) {
+    try { await command(machine, 'session.configure', id, configure) } catch (error) {
+      throw new ProfileSaveError({ ...fields, machine, mode: saved.mode, plan: saved.plan, model: saved.model ?? '', effort: saved.effort ?? '' }, saved.agent?.revision, error)
+    }
+  }
   return saved
 }
 
@@ -64,4 +74,10 @@ export async function cancelWake(machine: string, sessionId: string, id: string)
 export async function deleteAgent(machine: string, id: string) {
   const conn = await connect(machine)
   await conn.call('agents.delete', { id }, 30000)
+}
+
+export async function readNamedTriggerState(machine: string, sessionId: string): Promise<ScheduleState> {
+  const connection = await connect(machine)
+  const [named, wakes] = await Promise.all([connection.call('agents.listSchedules', { sessionId }), connection.call('agents.listWakes', { sessionId })])
+  return { schedule: null, revision: '', namedSchedules: named.schedules, wakes: wakes.wakes }
 }

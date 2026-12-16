@@ -1092,6 +1092,342 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/Unavailable" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "agents.listSchedules",
+      "summary": "List every named recurring schedule. Requires steer. Wakes are read independently.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SessionIdParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NamedSchedulesResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.createSchedule",
+      "summary": "Create a named recurring schedule. requestId makes retries idempotent. Supports daily, interval, weekly and Wait/Skip.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleMutationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NamedSchedule"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.updateSchedule",
+      "summary": "Patch one schedule by id and required definition revision. Absent patch fields preserve values. requestId makes retries idempotent.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleMutationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/NamedSchedule"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.deleteSchedule",
+      "summary": "Remove one schedule by id and required revision. Future and queued runs are cancelled; running work and history remain.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleMutationParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScheduleDeleteResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.listScheduleRuns",
+      "summary": "Read paginated occurrence history; optional scheduleId, before cursor and limit (1\u2013100).",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleRunsParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScheduleRunsResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.getScheduleRun",
+      "summary": "Read one occurrence by id, including immutable definition, timing, outcome and turn link.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleRunsParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScheduleRunsResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.cancelScheduleRun",
+      "summary": "Cancel only a queued run by id and run revision. Never interrupts active work.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ScheduleRunsParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/ScheduleRunsResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
+      "name": "agents.listWakes",
+      "summary": "Read independent pending wakes. An attributed local caller may read its own ordinary session.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "params",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/SessionIdParams"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/WakesResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/BadParams"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/AgentError"
+        }
+      ]
+    },
+    {
       "name": "agents.getSchedule",
       "summary": "A named agent's recurring assignment and its pending wakes, or an attributed outpost-local caller's own open non-draft ordinary session pending wakes (with schedule null). Reachable by the Outpost MCP key for named agents.",
       "x-direction": "plane",
@@ -2516,6 +2852,7 @@
         "properties": {
           "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
+          "multipleAgentSchedules": { "type": "boolean", "description": "Allow new named schedule configuration. Absent is off; existing schedules continue." },
           "agentMigration": { "type": "boolean", "description": "Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
@@ -3526,6 +3863,353 @@
           "message": { "type": "string", "description": "Absent when the wake uses the fixed reminder." }
         },
         "required": ["id", "at"]
+      },
+      "NamedScheduleSpec": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "daily | interval | weekly"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "interval: first run, in RFC 3339."
+          },
+          "hours": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Elapsed hours between interval runs."
+          },
+          "time": {
+            "type": "string",
+            "description": "daily: HH:MM local."
+          },
+          "zone": {
+            "type": "string",
+            "description": "daily: an IANA zone."
+          },
+          "task": {
+            "type": "string",
+            "description": "Optional assignment text."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running."
+          },
+          "compactAfter": {
+            "type": "boolean",
+            "description": "After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "whenDue": {
+            "type": "string",
+            "description": "wait | skip; unknown policies are rejected"
+          },
+          "day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "weekly: Sunday=0"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "whenDue"
+        ],
+        "additionalProperties": false
+      },
+      "NamedSchedulePatch": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "daily | interval | weekly"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "interval: first run, in RFC 3339."
+          },
+          "hours": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Elapsed hours between interval runs."
+          },
+          "time": {
+            "type": "string",
+            "description": "daily: HH:MM local."
+          },
+          "zone": {
+            "type": "string",
+            "description": "daily: an IANA zone."
+          },
+          "task": {
+            "type": "string",
+            "description": "Optional assignment text."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Kept but not run: no next run and no timer at the control plane. Resuming takes the next run after now. Only hosts advertising agents.pauseSchedule understand it; an older host drops it and saves the schedule running."
+          },
+          "compactAfter": {
+            "type": "boolean",
+            "description": "After a run this schedule started, compact the conversation while the prompt cache is still warm, when the harness can and the context is large. Only hosts advertising agents.compactAfter understand it; an older host drops it."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "whenDue": {
+            "type": "string",
+            "description": "wait | skip; unknown policies are rejected"
+          },
+          "day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "weekly: Sunday=0"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "ScheduleRunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "dueAt"
+        ]
+      },
+      "NamedSchedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/NamedScheduleSpec"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "nextAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latestRun": {
+            "$ref": "#/components/schemas/ScheduleRunSummary"
+          }
+        },
+        "required": [
+          "id",
+          "spec",
+          "revision"
+        ]
+      },
+      "NamedSchedulesResult": {
+        "type": "object",
+        "properties": {
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedSchedule"
+            }
+          }
+        },
+        "required": [
+          "schedules"
+        ]
+      },
+      "ScheduleMutationParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/NamedScheduleSpec"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/NamedSchedulePatch"
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId"
+        ]
+      },
+      "ScheduleDeleteResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ]
+      },
+      "ScheduleRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/NamedScheduleSpec"
+          },
+          "definitionRevision": {
+            "type": "string"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "admittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scheduleId",
+          "name",
+          "spec",
+          "definitionRevision",
+          "dueAt",
+          "registeredAt",
+          "admittedAt",
+          "missed",
+          "status",
+          "revision"
+        ]
+      },
+      "ScheduleRunsParams": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "before": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "ScheduleRunsResult": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleRun"
+            }
+          },
+          "before": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "before"
+        ]
+      },
+      "WakesResult": {
+        "type": "object",
+        "properties": {
+          "wakes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentWake"
+            }
+          }
+        },
+        "required": [
+          "wakes"
+        ]
       },
       "AgentScheduleSpec": {
         "type": "object",

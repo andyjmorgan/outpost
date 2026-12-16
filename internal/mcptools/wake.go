@@ -17,6 +17,7 @@ const maxWakeMessage = 4 << 10
 
 // AgentWakeInput adds or cancels wakes for a permanent conversation.
 type AgentWakeInput struct {
+	Action  string `json:"action,omitempty" jsonschema:"list reads pending wakes; omit to add or cancel"`
 	Machine string `json:"machine" jsonschema:"home machine ID or name"`
 	Session string `json:"session" jsonschema:"permanent named-agent session ID"`
 	At      string `json:"at,omitempty" jsonschema:"when to resume, in RFC3339 with time zone; adds a wake"`
@@ -28,6 +29,7 @@ type AgentWakeInput struct {
 // deviceAgentWakeInput is agent_wake on outpost-local, where omitting both machine and session
 // targets the socket-attributed calling session on this machine.
 type deviceAgentWakeInput struct {
+	Action  string `json:"action,omitempty" jsonschema:"list reads pending wakes; omit to add or cancel"`
 	Machine string `json:"machine,omitempty" jsonschema:"home machine ID or name; omit both machine and session to target this session"`
 	Session string `json:"session,omitempty" jsonschema:"permanent named-agent session ID; omit both machine and session to target this session"`
 	At      string `json:"at,omitempty" jsonschema:"when to resume, in RFC3339 with time zone; adds a wake"`
@@ -37,11 +39,12 @@ type deviceAgentWakeInput struct {
 }
 
 type AgentWakeResult struct {
-	ID        string     `json:"id,omitempty"`
-	At        *time.Time `json:"at,omitempty"`
-	Cancelled *int64     `json:"cancelled,omitempty"`
-	Access    string     `json:"access,omitempty"`
-	Error     string     `json:"error,omitempty"`
+	Wakes     []wire.AgentWake `json:"wakes,omitempty"`
+	ID        string           `json:"id,omitempty"`
+	At        *time.Time       `json:"at,omitempty"`
+	Cancelled *int64           `json:"cancelled,omitempty"`
+	Access    string           `json:"access,omitempty"`
+	Error     string           `json:"error,omitempty"`
 }
 
 func (s *Tools) deviceAgentWake(ctx context.Context, req *mcp.CallToolRequest, in deviceAgentWakeInput) (*mcp.CallToolResult, AgentWakeResult, error) {
@@ -72,6 +75,29 @@ func (s *Tools) agentWake(ctx context.Context, req *mcp.CallToolRequest, in Agen
 	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, result, err
+	}
+	if in.Action == "list" {
+		if in.Machine == "" || in.Session == "" || in.At != "" || in.Cancel || in.ID != "" || in.Message != "" {
+			return nil, result, errors.New("list needs only machine and session")
+		}
+		ctx, cancel := context.WithTimeout(ctx, perHost)
+		defer cancel()
+		c, h, early, err := s.reach(ctx, u, in.Machine, true)
+		if c == nil {
+			result.Access, result.Error = early.Access, early.Error
+			return nil, result, err
+		}
+		defer c.Close()
+		var state wire.WakesResult
+		err = c.Call(ctx, wire.MethodAgentsListWakes, wire.SessionIDParams{SessionID: in.Session}, &state)
+		if needsSteer(err) {
+			return nil, result, readOnlyOn(h)
+		}
+		result.Wakes = state.Wakes
+		return nil, result, err
+	}
+	if in.Action != "" {
+		return nil, result, errors.New("choose action list, or omit action to add or cancel")
 	}
 	if in.Machine == "" || in.Session == "" || (in.At == "") != in.Cancel {
 		return nil, result, errors.New("pass the machine, permanent session and either at or cancel")
@@ -130,6 +156,14 @@ var errSingleWake = errors.New("this machine keeps one wake per agent")
 // them with the agent's schedule. An error about the session itself is left to agents.setWake.
 func multipleWakes(ctx context.Context, c Conn, session string) error {
 	var state map[string]json.RawMessage
+	if err := c.Call(ctx, wire.MethodAgentsListWakes, wire.SessionIDParams{SessionID: session}, &state); err == nil {
+		return nil
+	} else {
+		var rpcErr *wire.Error
+		if !errors.As(err, &rpcErr) || rpcErr.Code != wire.CodeMethodNotFound {
+			return err
+		}
+	}
 	if err := c.Call(ctx, wire.MethodAgentsGetSchedule, wire.SessionIDParams{SessionID: session}, &state); err != nil {
 		var rpcErr *wire.Error
 		if errors.As(err, &rpcErr) && rpcErr.Code == wire.CodeNotFound {

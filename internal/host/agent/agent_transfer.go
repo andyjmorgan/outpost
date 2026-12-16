@@ -65,7 +65,7 @@ func unzipAgent(data []byte) (*session.AgentArchive, error) {
 		return nil, invalid
 	}
 	var ar session.AgentArchive
-	if err = json.Unmarshal(b, &ar); err != nil || ar.Version != 1 {
+	if err = json.Unmarshal(b, &ar); err != nil || (ar.Version != 1 && ar.Version != 2) {
 		return nil, invalid
 	}
 	return &ar, nil

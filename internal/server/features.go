@@ -67,6 +67,7 @@ const FeaturePi = "pi"
 
 // FeatureAgentMigration offers working folders, agent backups and moves, and coding session handoff.
 const FeatureAgentMigration = "agent_migration"
+const FeatureMultipleAgentSchedules = "multiple_agent_schedules"
 
 // FeatureInbox offers Inbox for agent notifications, review notes and reminders (plus unread spots
 // on idle worker sessions in Activity), replacing the sidebar Notes bell while enabled.
@@ -75,7 +76,7 @@ const FeatureInbox = "inbox"
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration
+	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration || name == FeatureMultipleAgentSchedules
 }
 
 // notAFlag are names that used to be switches. The behaviour is on. The name is not announced,
@@ -106,9 +107,10 @@ type FeatureDef struct {
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
-	FeatureAgentMigration: {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
-	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
-	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureMultipleAgentSchedules: {PerUser: true, Label: "Named schedules", Description: "Give an agent several named schedules, with history and Wait or Skip when busy."},
+	FeatureAgentMigration:         {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
+	FeatureOpenCode:               {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
+	FeaturePi:                     {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 }

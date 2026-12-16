@@ -32,20 +32,28 @@ var errBrowserGrant = errors.New("that key is a browser's, not a service's")
 // opened. A grant reads a session through session.recent, or session.read when it may steer;
 // both tell only what they were written to tell, and neither a login link.
 var GrantMethods = map[string]bool{
-	wire.MethodAgentsCreate:         true, // create an idle permanent chat; full access needs the terminal scope
-	wire.MethodAgentsGetSchedule:    true,
-	wire.MethodAgentsSetSchedule:    true,
-	wire.MethodAgentsSetWake:        true, // schedule a future turn for a named chat
-	wire.MethodAgentsReadDefinition: true, // a named agent's profile and standing prompt
-	wire.MethodAgentsSaveProfile:    true, // prompt, name, folder and model, at the revision read
-	wire.MethodAgentsDelete:         true, // a named agent only, at the revision read
-	wire.MethodSessionsWatch:        true,
-	wire.MethodSessionRecent:        true,
-	wire.MethodSessionRead:          true, // steer only, by its scope
-	wire.MethodSubscriptionCancel:   true,
-	wire.MethodModelsList:           true,
-	wire.MethodUsageRead:            true,
-	wire.MethodCommand:              true, // steer only, by its scope
+	wire.MethodAgentsCreate:            true, // create an idle permanent chat; full access needs the terminal scope
+	wire.MethodAgentsListSchedules:     true,
+	wire.MethodAgentsCreateSchedule:    true,
+	wire.MethodAgentsUpdateSchedule:    true,
+	wire.MethodAgentsDeleteSchedule:    true,
+	wire.MethodAgentsListScheduleRuns:  true,
+	wire.MethodAgentsGetScheduleRun:    true,
+	wire.MethodAgentsCancelScheduleRun: true,
+	wire.MethodAgentsListWakes:         true,
+	wire.MethodAgentsGetSchedule:       true,
+	wire.MethodAgentsSetSchedule:       true,
+	wire.MethodAgentsSetWake:           true, // schedule a future turn for a named chat
+	wire.MethodAgentsReadDefinition:    true, // a named agent's profile and standing prompt
+	wire.MethodAgentsSaveProfile:       true, // prompt, name, folder and model, at the revision read
+	wire.MethodAgentsDelete:            true, // a named agent only, at the revision read
+	wire.MethodSessionsWatch:           true,
+	wire.MethodSessionRecent:           true,
+	wire.MethodSessionRead:             true, // steer only, by its scope
+	wire.MethodSubscriptionCancel:      true,
+	wire.MethodModelsList:              true,
+	wire.MethodUsageRead:               true,
+	wire.MethodCommand:                 true, // steer only, by its scope
 }
 
 // MCPName is what machines list the Outpost MCP key as.

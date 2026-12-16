@@ -953,6 +953,8 @@ type DirectorySnapshotParams struct {
 	Owner string `json:"owner"`
 	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
 	Revision int64 `json:"revision"`
+	// Allow new named schedule configuration. Absent is off; existing schedules continue.
+	MultipleAgentSchedules *bool `json:"multipleAgentSchedules,omitempty"`
 	// Enable named agent working folders, backups and moves, and local session handoff for this
 	// account. Absent is off.
 	AgentMigration *bool `json:"agentMigration,omitempty"`
@@ -1918,6 +1920,138 @@ type AgentsSetWakeResult struct {
 	ID *string `json:"id,omitempty"`
 }
 
+type NamedSchedulesResult struct {
+	Schedules []NamedSchedule `json:"schedules"`
+}
+
+type NamedSchedule struct {
+	ID        string              `json:"id"`
+	LatestRun *ScheduleRunSummary `json:"latestRun,omitempty"`
+	NextAt    *string             `json:"nextAt,omitempty"`
+	Revision  string              `json:"revision"`
+	Spec      NamedScheduleSpec   `json:"spec"`
+}
+
+type ScheduleRunSummary struct {
+	DueAt  string  `json:"dueAt"`
+	ID     string  `json:"id"`
+	Reason *string `json:"reason,omitempty"`
+	Status string  `json:"status"`
+}
+
+type NamedScheduleSpec struct {
+	// daily | interval | weekly
+	Kind string `json:"kind"`
+	// interval: first run, in RFC 3339.
+	At *string `json:"at,omitempty"`
+	// Elapsed hours between interval runs.
+	Hours *int64 `json:"hours,omitempty"`
+	// daily: HH:MM local.
+	Time *string `json:"time,omitempty"`
+	// daily: an IANA zone.
+	Zone *string `json:"zone,omitempty"`
+	// Optional assignment text.
+	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
+	// After a run this schedule started, compact the conversation while the prompt cache is
+	// still warm, when the harness can and the context is large. Only hosts advertising
+	// agents.compactAfter understand it; an older host drops it.
+	CompactAfter *bool  `json:"compactAfter,omitempty"`
+	Name         string `json:"name"`
+	// wait | skip; unknown policies are rejected
+	WhenDue string `json:"whenDue"`
+	// weekly: Sunday=0
+	Day *int64 `json:"day,omitempty"`
+}
+
+type ScheduleMutationParams struct {
+	ID        *string             `json:"id,omitempty"`
+	Patch     *NamedSchedulePatch `json:"patch,omitempty"`
+	RequestID string              `json:"requestId"`
+	Revision  *string             `json:"revision,omitempty"`
+	SessionID string              `json:"sessionId"`
+	Spec      *NamedScheduleSpec  `json:"spec,omitempty"`
+}
+
+type NamedSchedulePatch struct {
+	// daily | interval | weekly
+	Kind *string `json:"kind,omitempty"`
+	// interval: first run, in RFC 3339.
+	At *string `json:"at,omitempty"`
+	// Elapsed hours between interval runs.
+	Hours *int64 `json:"hours,omitempty"`
+	// daily: HH:MM local.
+	Time *string `json:"time,omitempty"`
+	// daily: an IANA zone.
+	Zone *string `json:"zone,omitempty"`
+	// Optional assignment text.
+	Task *string `json:"task,omitempty"`
+	// Kept but not run: no next run and no timer at the control plane. Resuming takes the next
+	// run after now. Only hosts advertising agents.pauseSchedule understand it; an older host
+	// drops it and saves the schedule running.
+	Paused *bool `json:"paused,omitempty"`
+	// After a run this schedule started, compact the conversation while the prompt cache is
+	// still warm, when the harness can and the context is large. Only hosts advertising
+	// agents.compactAfter understand it; an older host drops it.
+	CompactAfter *bool   `json:"compactAfter,omitempty"`
+	Name         *string `json:"name,omitempty"`
+	// wait | skip; unknown policies are rejected
+	WhenDue *string `json:"whenDue,omitempty"`
+	// weekly: Sunday=0
+	Day *int64 `json:"day,omitempty"`
+}
+
+type ScheduleDeleteResult struct {
+	ID      string `json:"id"`
+	Removed bool   `json:"removed"`
+}
+
+type ScheduleRunsParams struct {
+	Before     *int64  `json:"before,omitempty"`
+	ID         *string `json:"id,omitempty"`
+	Limit      *int64  `json:"limit,omitempty"`
+	Revision   *string `json:"revision,omitempty"`
+	ScheduleID *string `json:"scheduleId,omitempty"`
+	SessionID  string  `json:"sessionId"`
+}
+
+type ScheduleRunsResult struct {
+	Before int64         `json:"before"`
+	Runs   []ScheduleRun `json:"runs"`
+}
+
+type ScheduleRun struct {
+	AdmittedAt         string            `json:"admittedAt"`
+	DefinitionRevision string            `json:"definitionRevision"`
+	DueAt              string            `json:"dueAt"`
+	EndedAt            *string           `json:"endedAt,omitempty"`
+	ID                 string            `json:"id"`
+	Missed             int64             `json:"missed"`
+	Name               string            `json:"name"`
+	Reason             *string           `json:"reason,omitempty"`
+	RegisteredAt       string            `json:"registeredAt"`
+	Revision           string            `json:"revision"`
+	ScheduleID         string            `json:"scheduleId"`
+	Spec               NamedScheduleSpec `json:"spec"`
+	StartedAt          *string           `json:"startedAt,omitempty"`
+	Status             string            `json:"status"`
+	TurnID             *string           `json:"turnId,omitempty"`
+}
+
+type WakesResult struct {
+	Wakes []AgentWake `json:"wakes"`
+}
+
+type AgentWake struct {
+	ID string `json:"id"`
+	At string `json:"at"`
+	// Absent when the wake uses the fixed reminder.
+	Message *string `json:"message,omitempty"`
+}
+
 type AgentsSetScheduleParams struct {
 	// Instead of schedule.
 	Cancel   *bool   `json:"cancel,omitempty"`
@@ -1959,13 +2093,6 @@ type AgentScheduleState struct {
 	Wakes []AgentWake `json:"wakes"`
 	// Sent only by hosts from before several wakes: their one pending wake.
 	WakeAt *string `json:"wakeAt,omitempty"`
-}
-
-type AgentWake struct {
-	ID string `json:"id"`
-	At string `json:"at"`
-	// Absent when the wake uses the fixed reminder.
-	Message *string `json:"message,omitempty"`
 }
 
 type HarnessParams struct {

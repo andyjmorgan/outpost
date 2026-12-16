@@ -29,12 +29,14 @@ type AgentArchive struct {
 	Turns           []*Turn       `json:"turns"`
 	Items           []*Item       `json:"items"`
 	Requests        []*Request    `json:"requests"`
+	ScheduleRuns    []ScheduleRun `json:"scheduleRuns,omitempty"`
 }
 
 type agentTimers struct {
-	Schedule *AgentSchedule `json:"schedule,omitempty"`
-	Wakes    []Wake         `json:"wakes,omitempty"`
-	Reminder *Reminder      `json:"reminder,omitempty"`
+	Schedule  *AgentSchedule   `json:"schedule,omitempty"`
+	Schedules []*NamedSchedule `json:"schedules,omitempty"`
+	Wakes     []Wake           `json:"wakes,omitempty"`
+	Reminder  *Reminder        `json:"reminder,omitempty"`
 }
 
 const MaxAgentJSON = 128 << 20
@@ -118,6 +120,19 @@ func (s *Service) backupLocked(ctx context.Context, sess *Session, doc string) (
 	if schedule != nil {
 		ar.Timers.Schedule = schedule.Schedule
 	}
+	if named, err := s.store.usesNamedSchedules(ctx, id); err != nil {
+		return nil, "", err
+	} else if named {
+		ar.Version = 2
+		ar.ScheduleRuns, err = s.store.archiveScheduleRuns(ctx, id)
+		if err != nil {
+			return nil, "", err
+		}
+		ar.Timers.Schedules, err = s.store.namedSchedules(ctx, id)
+		if err != nil {
+			return nil, "", err
+		}
+	}
 	ar.Timers.Reminder = sess.Reminder
 	if ar.Timers.Wakes, err = s.store.wakes(ctx, id); err != nil {
 		return nil, "", err
@@ -159,6 +174,11 @@ type agentImport struct {
 // RestoreAgent only creates. The caller has validated the profile, supplied the local
 // working folder and rebuilt the document with this machine's compiled instructions.
 func (s *Service) RestoreAgent(ctx context.Context, ar *AgentArchive, home, document, revision string) (*Session, error) {
+	if ar.Version == 2 && s.ScheduleMigrationSafe != nil {
+		if err := s.ScheduleMigrationSafe(); err != nil {
+			return nil, err
+		}
+	}
 	if err := ar.validate(); err != nil {
 		return nil, err
 	}
@@ -169,7 +189,7 @@ func (s *Service) RestoreAgent(ctx context.Context, ar *AgentArchive, home, docu
 
 func (ar *AgentArchive) validate() error {
 	invalid := errf("invalid", "invalid agent history in this backup")
-	if ar.Version != 1 || ar.CreatedAt.IsZero() || ar.Profile.Mode == "" || len(body(ar.Profile)) > 64<<10 ||
+	if (ar.Version != 1 && ar.Version != 2) || ar.CreatedAt.IsZero() || ar.Profile.Mode == "" || len(body(ar.Profile)) > 64<<10 ||
 		len(ar.Prompt) > windowBytes || len(wire.Val(ar.Effort, "")) > 1024 {
 		return invalid
 	}
@@ -214,6 +234,14 @@ func (ar *AgentArchive) validate() error {
 	if len(requestCards) > 0 {
 		return invalid
 	}
+	if ar.Version == 1 && (len(ar.ScheduleRuns) > 0 || len(ar.Timers.Schedules) > 0) {
+		return invalid
+	}
+	for _, run := range ar.ScheduleRuns {
+		if run.ID == "" || run.ScheduleID == "" || run.EndedAt == nil || run.Status == "queued" || run.Status == "running" || (run.TurnID != "" && !turns[run.TurnID]) {
+			return invalid
+		}
+	}
 	return ar.Timers.validate()
 }
 
@@ -233,14 +261,46 @@ func (ar *agentImport) restore(sess *Session, w *Write) {
 	for _, r := range ar.Requests {
 		w.Copies = append(w.Copies, r)
 	}
+	if ar.Version == 2 {
+		w.namedSchedules = append(w.namedSchedules, &namedScheduleWrite{session: sess.ID, migrate: &NamedSchedule{}})
+	}
+	w.importedRuns = ar.ScheduleRuns
+	for i := range w.importedRuns {
+		w.importedRuns[i].session = sess.ID
+		w.importedRuns[i].token = wire.NewUUID()
+	}
 	timers := &ar.Timers
-	if timers.Schedule != nil || len(timers.Wakes) > 0 || timers.Reminder != nil {
+	if timers.Schedule != nil || len(timers.Schedules) > 0 || len(timers.Wakes) > 0 || timers.Reminder != nil {
 		a.PendingTimers = true
 		w.agentTransfer = &agentTransfer{id: sess.ID, hold: timers}
 	}
 }
 
 func (t *agentTimers) validate() error {
+	if len(t.Schedules) > 32 || (len(t.Schedules) > 0 && t.Schedule != nil) {
+		return errf("invalid", "invalid schedule list")
+	}
+	names := map[string]bool{}
+	ids := map[string]bool{}
+	for _, a := range t.Schedules {
+		if a == nil || a.ID == "" || ids[a.ID] {
+			return errf("invalid", "invalid schedule id")
+		}
+		ids[a.ID] = true
+		if err := validateNamed(&a.Spec); err != nil {
+			return err
+		}
+		name := strings.ToLower(a.Spec.Name)
+		if names[name] {
+			return errf("invalid", "duplicate schedule name")
+		}
+		names[name] = true
+		now := time.Now()
+		if _, err := nextNamed(&a.Spec, now, &now); err != nil {
+			return err
+		}
+	}
+
 	if len(t.Wakes) > maxWakes {
 		return errf("invalid", "too many wakes in this backup")
 	}
@@ -371,6 +431,28 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 		}
 		w.schedule = &scheduleChange{id: id, next: next}
 	}
+	if len(t.Schedules) > 0 {
+		if s.ScheduleMigrationSafe != nil {
+			if err := s.ScheduleMigrationSafe(); err != nil {
+				return err
+			}
+		}
+		for i, a := range t.Schedules {
+			at, err := nextNamed(&a.Spec, now, &now)
+			if err != nil {
+				return err
+			}
+			next := &NamedSchedule{ID: a.ID, Spec: a.Spec, Revision: wire.NewUUID(), session: id, token: wire.NewUUID()}
+			if !a.Spec.Paused {
+				next.NextAt = &at
+			}
+			change := &namedScheduleWrite{session: id, next: next}
+			if i == 0 {
+				change.migrate = &NamedSchedule{}
+			}
+			w.namedSchedules = append(w.namedSchedules, change)
+		}
+	}
 	for _, wake := range t.Wakes {
 		if !wake.At.After(now) {
 			continue
@@ -405,5 +487,29 @@ func (s *Service) ApplyAgentTimers(ctx context.Context, id, revision string, dis
 	sess.Agent.PendingTimers = false
 	w.Changes = []any{sess}
 	_, err = s.commit(ctx, w)
+	if err == nil {
+		go s.flushScheduleTimers(context.Background())
+	}
 	return err
+}
+
+func (s *Store) archiveScheduleRuns(ctx context.Context, id string) ([]ScheduleRun, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT payload FROM schedule_runs WHERE session_id=? ORDER BY rowid", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ScheduleRun
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var r ScheduleRun
+		if err = json.Unmarshal(raw, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
