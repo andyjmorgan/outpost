@@ -82,7 +82,9 @@ Versions only grow; a run that finishes after a newer release publishes nothing.
 
 A release carries `outpost-host-{linux,darwin}-{amd64,arm64}`,
 `outpost-host-windows-{amd64,arm64}.exe`, `outpost-linux-amd64` (the server), `SHA256SUMS` and
-`SHA256SUMS.sig`.
+`SHA256SUMS.sig`. The macOS host binaries are signed with the AndrewMorgan Ltd. Developer ID
+(`NYG9V7955H`, identifier `app.agentoutpost.host`, hardened runtime, secure timestamp) and
+notarized, using the `MACOS_CERT_*` and `ASC_KEY_*` secrets described under Desktop app.
 
 ### Images
 
