@@ -375,17 +375,179 @@ jobs:
           path: ${{ runner.temp }}/ios-screenshots
           retention-days: 7
 
+  # The macOS host agents are built, signed with the AndrewMorgan Ltd. Developer ID (fixed
+  # identifier app.agentoutpost.host, hardened runtime, secure timestamp) and notarized on a
+  # macOS runner so Little Snitch and macOS track their identity by code signature across
+  # auto-updates rather than binary checksum. Runs on PRs too to verify signing before merge.
+  release-macos:
+    name: Release (macOS agents)
+    needs: [changes, go]
+    if: >-
+      needs.changes.outputs.server == 'true' &&
+      needs.go.result == 'success'
+    # Build both architectures on Intel; arm64 hosted runners have limited capacity (as in desktop.yml).
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # No build cache: the other jobs' is shared, and they run npm and browser code that could
+      # write to it. What is signed and published here is built from source alone.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v${VERSION_BASE}.$(git rev-list --count HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+            echo "this commit is $version; the latest release is ${latest:-none}"
+            if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n1)" != "$version" -o "$latest" = "$version" ]; then
+              echo "nothing to release"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "upload=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "upload=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "verifying macOS host build and signing for $version (not a main release)"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        if: steps.version.outputs.run == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          flags="-s -w -X main.version=${VERSION}"
+          for arch in amd64 arm64; do
+            GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$flags" -o "dist/outpost-host-darwin-$arch" ./cmd/outpost-host
+          done
+      # Developer ID signing and notarization, using the same secrets as desktop.yml. Required on
+      # main releases; on fork PRs without secrets, signs ad hoc to still exercise the build.
+      - name: macOS signing identity
+        if: steps.version.outputs.run == 'true'
+        env:
+          UPLOAD: ${{ steps.version.outputs.upload }}
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then
+            if [ "$UPLOAD" = true ]; then
+              echo "MACOS_CERT_P12 is required to sign macOS release agents" >&2
+              exit 1
+            fi
+            echo "no signing certificate: signing ad hoc"
+            exit 0
+          fi
+          kc=$RUNNER_TEMP/signing.keychain-db
+          pw=$(openssl rand -hex 16)
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          id=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+          [ -n "$id" ] || { security find-identity -v -p codesigning "$kc"; exit 1; }
+          echo "MACOS_SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
+          if [ -n "$ASC_KEY_P8" ]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+            { echo "ASC_KEY_PATH=$RUNNER_TEMP/asc.p8"; echo "ASC_KEY_ID=$ASC_KEY_ID"; echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"; } >> "$GITHUB_ENV"
+          elif [ "$UPLOAD" = true ]; then
+            echo "ASC_KEY_P8 is required to notarize macOS release agents" >&2
+            exit 1
+          fi
+      - name: Sign and verify
+        if: steps.version.outputs.run == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          identifier=app.agentoutpost.host
+          for arch in amd64 arm64; do
+            bin="dist/outpost-host-darwin-$arch"
+            if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+              codesign --force --options runtime --timestamp \
+                --identifier "$identifier" \
+                --sign "$MACOS_SIGN_IDENTITY" \
+                "$bin"
+            else
+              codesign --force --identifier "$identifier" --sign - "$bin"
+            fi
+            codesign --verify --strict --verbose=4 "$bin"
+            info=$(codesign -dv --verbose=4 "$bin" 2>&1)
+            echo "$info"
+            printf '%s\n' "$info" | grep -qx "Identifier=$identifier"
+            grep -aq 'app\.agentoutpost\.host' "$bin"
+            if [ -n "${MACOS_SIGN_IDENTITY:-}" ]; then
+              printf '%s\n' "$info" | grep -q "^Authority=Developer ID Application:"
+              printf '%s\n' "$info" | grep -qE '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime'
+              printf '%s\n' "$info" | grep -q "^Timestamp="
+              grep -aq 'Developer ID Application:' "$bin"
+              req=$(codesign -d -r- "$bin" 2>&1)
+              echo "$req"
+              printf '%s\n' "$req" | grep -q "identifier \"$identifier\""
+              printf '%s\n' "$req" | grep -q "subject\.OU"
+            fi
+          done
+          test "$(dist/outpost-host-darwin-amd64 version | cut -d' ' -f2)" = "$VERSION"
+      - name: Notarize
+        if: steps.version.outputs.run == 'true' && env.MACOS_SIGN_IDENTITY != '' && env.ASC_KEY_PATH != ''
+        run: |
+          zip="$RUNNER_TEMP/outpost-host-darwin.zip"
+          ditto -c -k dist "$zip"
+          res=$(xcrun notarytool submit "$zip" \
+            --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" \
+            --wait --timeout 30m --output-format json)
+          echo "$res"
+          id=$(printf '%s' "$res" | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' | head -1)
+          if ! printf '%s' "$res" | grep -q '"status" *: *"Accepted"'; then
+            [ -n "$id" ] && xcrun notarytool log "$id" --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
+            exit 1
+          fi
+          if [ -n "$id" ]; then
+            log=$(xcrun notarytool log "$id" --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+            echo "$log"
+            for arch in amd64 arm64; do
+              printf '%s\n' "$log" | grep -q "outpost-host-darwin-$arch"
+            done
+          fi
+      - name: Upload signed macOS agents
+        if: steps.version.outputs.upload == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: outpost-host-darwin
+          path: |
+            dist/outpost-host-darwin-amd64
+            dist/outpost-host-darwin-arm64
+          if-no-files-found: error
+          retention-days: 1
+
   release:
     name: Release
     # Not go-windows or go-macos yet: neither has passed, so they do not hold releases back. Add
     # each here (needs and the condition) once it is green.
-    needs: [changes, go, web, browser]
+    needs: [changes, go, web, browser, release-macos]
     # Only when the server or the agents changed; their checks must have run and passed.
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.changes.outputs.server == 'true' &&
       needs.go.result == 'success' &&
-      needs.web.result == 'success' && needs.browser.result == 'success'
+      needs.web.result == 'success' && needs.browser.result == 'success' &&
+      needs.release-macos.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -426,12 +588,28 @@ jobs:
         run: |
           mkdir dist
           flags="-s -w -X main.version=${VERSION}"
-          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+          for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
             ext=; [ "${t%/*}" = windows ] && ext=.exe
             GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "$flags" -o "dist/outpost-host-${t%/*}-${t#*/}$ext" ./cmd/outpost-host
           done
           GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$flags" -o dist/outpost-linux-amd64 ./cmd/outpost
           test "$(dist/outpost-host-linux-amd64 version | cut -d' ' -f2)" = "$VERSION"
+      - name: Download signed macOS agents
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: outpost-host-darwin
+          path: dist
+      - name: Check signed macOS agents
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          chmod 0755 dist/outpost-host-darwin-amd64 dist/outpost-host-darwin-arm64
+          for arch in amd64 arm64; do
+            bin="dist/outpost-host-darwin-$arch"
+            test -s "$bin"
+            grep -aq 'app\.agentoutpost\.host' "$bin"
+            grep -aq 'Developer ID Application:' "$bin"
+          done
       - name: Checksums
         if: steps.version.outputs.publish == 'true'
         run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
