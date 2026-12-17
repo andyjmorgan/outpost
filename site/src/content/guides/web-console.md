@@ -36,7 +36,9 @@ The sidebar keeps **Agents** above **Activity**. At desktop width, its Activity 
 
 You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep all your favorites together at the top.
 
-The bottom icon row opens **Usage**, **Notes**, **Triggers**, **Machines** and **Preferences**. With [Inbox](/docs/inbox/) enabled, its heading appears above Agents and replaces the Notes bell. Hover over an icon or focus it with the keyboard to read its label. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer. Use [Notes](/docs/notifications/#find-recent-notes) to return to an agent’s message after its alert disappears.
+The bottom icon row opens **Usage**, **Triggers**, **Machines** and **Preferences**. With [Inbox](/docs/inbox/) enabled, its icon sits between Triggers and Machines. Otherwise, the row includes the [Notes bell](/docs/notifications/#find-recent-notes). Both let you return to an agent’s message after its alert disappears.
+
+Hover over an icon or focus it with the keyboard to read its label. The Inbox label includes the unread-note count. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer.
 
 ## Find sessions across projects
 

@@ -10,13 +10,15 @@ Use Inbox to return to an agent’s report after its alert disappears. A release
 
 ## Turn on Inbox
 
-In an updated web console or desktop app, turn on **Preferences → Labs → Inbox**. This needs a supporting server and hosts. **Inbox** appears above Agents in the sidebar and replaces the bottom **Notes** bell. On a phone browser, open the navigation drawer first.
+In an updated web console or desktop app, turn on **Preferences → Labs → Inbox**. This needs a supporting server and hosts. Open **Inbox** from the bottom icon row, between **Triggers** and **Machines**. It replaces the **Notes** bell. On a phone browser, open the navigation drawer first.
 
 Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access. The native iOS app keeps its separate [recent Notes list](/docs/notifications/#find-recent-notes).
 
 ## Read and reply
 
-Choose **All** to see saved notes or **Unread** to focus on those you have not marked read. The sidebar’s dot and count refer to unread notes. Inbox contains agent notifications, review notes and reminders that have fired. Questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
+Choose **All** to see saved notes or **Unread** to focus on those you have not marked read. A dot on the Inbox icon marks unread notes. Hover over the icon or focus it with the keyboard to see the count. Screen readers announce it with the icon’s name.
+
+Inbox contains agent notifications, review notes and reminders that have fired. Questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
 
 Select a note from the list to mark it read and open it. On a computer, the note appears beside the list. On a phone, use **Back to Inbox** to return. The heading identifies the session unless the agent supplied a title of its own.
 

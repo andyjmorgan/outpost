@@ -17,6 +17,8 @@ The selected machine runs the CLI’s own updater (`claude update`, `codex updat
 
 If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) or [Pi](/docs/pi/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
 
+For OpenCode, the available update comes from npm's `opencode-ai` package. It can lag behind other release channels. See [checking OpenCode 2.x updates](/docs/opencode/#update-opencode) if **Machines** offers no newer version.
+
 ## Update a host from the app
 
 Open **Machines** and select an online machine. The web console shows **Update to** beside **Outpost agent** when the server offers that machine a newer release. Choose it to update the background host service. Your [desktop app updates separately](/docs/desktop/#update-the-app).
@@ -30,6 +32,8 @@ This needs owner access, host v0.1.510 or later and a supporting web, desktop or
 ## How automatic host updates work
 
 A release build of the host checks for updates after startup and roughly every four hours. It verifies the release signature against a built-in key and checks the downloaded binary against the signed checksum before installing it.
+
+Published macOS host binaries from v0.1.602 also carry the AndrewMorgan Ltd. Developer ID signature and are notarized by Apple. This is separate from Outpost's release-signature and checksum checks. The host runs your coding tools; the [desktop app](/docs/desktop/) is a separate installation with its own updates.
 
 A pending approval or other request for your input holds the restart until you answer. An active turn or a background task, such as a background shell or subagent, can delay the restart for up to 12 hours. Development builds skip automatic updates.
 
