@@ -24,14 +24,23 @@ type Adapter struct {
 	Spawn     func(sessionID string) (env []string, started func(int), done func())
 }
 
+// SupportsACP reports whether this OpenCode version is one the adapter drives: 1.19.6 or later,
+// in any major series. Whether a later series still speaks the protocol is checked when a session
+// opens (ACP protocol version 1).
 func SupportsACP(version string) bool {
 	v := "v" + version
-	return semver.IsValid(v) && semver.Major(v) == "v1" && semver.Compare(v, "v1.19.6") >= 0
+	return semver.IsValid(v) && semver.Compare(v, "v1.19.6") >= 0
 }
 
 func (*Adapter) Harness() string { return session.HarnessOpenCode }
 func (*Adapter) Capabilities() session.Capabilities {
 	return session.Capabilities{Fork: session.ForkLatest, PlanAtStart: true, ModesAtStart: []string{session.ModeAsk, session.ModeAcceptEdits, session.ModeAuto, session.ModeFullAccess}}
+}
+
+// legacy reports whether the installed OpenCode is the 1.x series. 1.x runs its own server per
+// process and takes server flags on acp; 2.x shares a background server and refuses them.
+func legacy(env []string) bool {
+	return semver.Major("v"+hostenv.Version(env, "opencode")) == "v1"
 }
 
 func (a *Adapter) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
@@ -83,9 +92,12 @@ func permissions(mode string, plan bool) (map[string]string, error) {
 }
 
 func (f *flavour) Command(ctx context.Context, s session.Session) (*exec.Cmd, error) {
-	cmd, err := f.adapter.command(ctx, "acp", "--hostname", "127.0.0.1", "--port", "0", "--mdns=false")
+	cmd, err := f.adapter.command(ctx, "acp")
 	if err != nil {
 		return nil, err
+	}
+	if legacy(cmd.Env) {
+		cmd.Args = append(cmd.Args, "--hostname", "127.0.0.1", "--port", "0", "--mdns=false")
 	}
 	rules, err := permissions(s.Mode, s.Plan)
 	if err != nil {
@@ -139,7 +151,7 @@ func (f *flavour) Open(ctx context.Context, rt *acp.Runtime, s session.Session) 
 		return opened, err
 	}
 	if hello.ProtocolVersion != 1 || !strings.EqualFold(hello.AgentInfo.Name, "opencode") || !SupportsACP(hello.AgentInfo.Version) {
-		return opened, errors.New("OpenCode requires ACP v1 and OpenCode 1.19.6 or later in the 1.x series")
+		return opened, errors.New("OpenCode requires ACP v1 and OpenCode 1.19.6 or later")
 	}
 	servers, configured := acp.MCPServers(s)
 	params := acp.Object{"cwd": s.Cwd, "mcpServers": servers}

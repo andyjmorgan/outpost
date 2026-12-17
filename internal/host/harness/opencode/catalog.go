@@ -16,16 +16,43 @@ import (
 )
 
 func (a *Adapter) Models(ctx context.Context) ([]catalog.Model, error) {
-	cmd, err := a.command(ctx, "models", "--verbose")
+	cmd, err := a.command(ctx, "models")
 	if err != nil {
 		return nil, err
+	}
+	verbose := legacy(cmd.Env)
+	if verbose {
+		cmd.Args = append(cmd.Args, "--verbose")
 	}
 	cmd.Dir = os.TempDir()
 	data, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("reading OpenCode models: %w", err)
 	}
+	if !verbose {
+		return modelIDs(data)
+	}
 	return models(data)
+}
+
+// modelIDs reads 2.x's `models`, one provider/model ID a line. It has no names or variants.
+func modelIDs(data []byte) ([]catalog.Model, error) {
+	var out []catalog.Model
+	for line := range strings.Lines(string(data)) {
+		id := strings.TrimSpace(line)
+		if id == "" {
+			continue
+		}
+		provider, model, ok := strings.Cut(id, "/")
+		if !ok || provider == "" || model == "" || strings.ContainsAny(id, " \t{}") {
+			return nil, errors.New("OpenCode returned an invalid model catalog")
+		}
+		out = append(out, catalog.Model{ID: id, Label: id})
+	}
+	if len(out) == 0 {
+		return nil, errors.New("OpenCode returned no available models")
+	}
+	return out, nil
 }
 
 // models --verbose prints an ID line followed by one indented JSON object. Read only the

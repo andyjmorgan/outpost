@@ -118,3 +118,23 @@ func TestModelRecording(t *testing.T) {
 		t.Fatal("accepted malformed catalog")
 	}
 }
+
+func TestModelIDs(t *testing.T) {
+	list, err := modelIDs([]byte("opencode/big-pickle\nopenrouter/anthropic/claude-x\n\n"))
+	if err != nil || len(list) != 2 || list[0].ID != "opencode/big-pickle" || list[1].Label != "openrouter/anthropic/claude-x" {
+		t.Fatalf("catalog: %v %v", list, err)
+	}
+	for _, bad := range []string{"", "no-provider\n", "a/b {\n"} {
+		if _, err := modelIDs([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestSupportsACP(t *testing.T) {
+	for v, want := range map[string]bool{"1.19.6": true, "1.20.0": true, "2.5.1": true, "1.19.5": false, "0.9.0": false, "": false} {
+		if SupportsACP(v) != want {
+			t.Errorf("SupportsACP(%q) = %v", v, !want)
+		}
+	}
+}

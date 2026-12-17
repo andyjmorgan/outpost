@@ -910,7 +910,7 @@ Turning the switch off preserves access to existing conversations and named agen
 Host inventory reports the installed CLI independently of these switches.
 
 The OpenCode adapter (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
-1.x installation (1.19.6 or later) advertises four permission modes in
+installation (1.19.6 or later, 1.x or 2.x) advertises four permission modes in
 `host.info.host.opencode.permissionModes`. An older or incompatible CLI reports its version
 only. `tools.update` invokes `opencode upgrade`. OpenCode uses the machine's provider
 configuration and sign-ins. Its model IDs include the provider. Model variants appear as efforts.
