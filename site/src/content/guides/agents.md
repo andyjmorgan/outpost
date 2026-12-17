@@ -10,10 +10,14 @@ A named agent is a specialist you can keep working with. Give it a job such as p
 
 ## Create a named agent
 
+In an updated web console or desktop app:
+
 1. Open **Agents** and choose **Add**.
 2. Give the agent a name and a job. Select its home machine, coding CLI, model and permissions.
-3. Write a **Standing prompt**. Describe its responsibilities, the project it should use and what a good result looks like.
-4. Save the agent. Open its conversation from **Agents** to try an assignment.
+3. Write its **Standing instructions**. Describe its responsibilities, the project it should use and what a good result looks like. Use **Preview** to check the formatting.
+4. Choose **Create**. Open its conversation from **Agents** to try an assignment.
+
+Expand **Appearance** to [choose an icon](#choose-an-icon-for-apps-and-notifications). Add [schedules](#schedule-an-assignment) after creating the agent. Each schedule can have its own assignment; the standing instructions apply to every run.
 
 A new agent defaults to **Full access**, or the most permissive mode its machine offers. Full access runs tools without approval; questions can still need your answer. Choose another permission mode if needed. Your **Default permissions** apply to ordinary sessions, not named agents. Existing agents keep their saved permissions.
 

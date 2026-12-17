@@ -1,9 +1,9 @@
 ---
-title: Review diagrams and images in a session
+title: Inspect tool output, diagrams and images
 nav: The session canvas
 group: Work with agents
 order: 4.1
-description: Ask your agent to show its work in the web console. Read a diagram, inspect a local image or fork the conversation from a reply.
+description: Inspect tool results, read a diagram or local image, and fork a conversation to explore another approach.
 ---
 
 ## Pick up where you left off
@@ -22,6 +22,14 @@ on the device in the same way.
 ## Read a note from your agent
 
 When an agent sends you a notification, updated web and desktop apps show its message in the conversation, outside folded tool steps. **Notified you** marks an information note; **Needs you** marks one asking for attention. See [notification states and delivery rules](/docs/notifications/#read-a-note-in-the-conversation).
+
+## Inspect a tool result
+
+In an updated web console or desktop app, expand a tool step to read its input and result. JSON objects and lists appear as a read-only tree. For example, expand a session-list result to inspect one session without reading every entry.
+
+Use the arrows to open or fold branches. Load more entries in batches of up to 100. Choose **Raw** to read formatted JSON text, **Tree** to return, or **Copy JSON** to copy the full value. Raw and copied JSON are formatted for reading; they do not preserve the original spacing.
+
+If copying fails, switch to **Raw** and select the text. Plain text and JSON that cannot be parsed stay in ordinary code blocks. The viewer does not edit the result or run the tool again.
 
 ## Ask for a diagram
 
