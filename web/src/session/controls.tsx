@@ -54,6 +54,7 @@ import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { AgentIcon } from '../agents/AgentIcon'
 import { HarnessGlyph, PulseDots } from '../components/HarnessIcon'
+import { JsonBlock, parseJson } from '../components/JsonTree'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { parseAgentMessage, type AgentMessage } from './agentMessage'
 import { parseWakeMessage } from './wakeMessage'
@@ -281,6 +282,12 @@ function UserBubble({ children }: { children: string }) {
 
 function Code({ children, className }: { children: ReactNode; className?: string }) {
   return <pre className={cn('max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-2 font-mono text-[11.5px] leading-[1.5] text-code-foreground', className)}>{Children.map(children, (child) => typeof child === 'string' ? <LinkedText>{child}</LinkedText> : child)}</pre>
+}
+
+function ToolPayload({ value, error = false }: { value: unknown; error?: boolean }) {
+  const parsed = useMemo(() => parseJson(value), [value])
+  if (parsed !== null) return <JsonBlock value={parsed} error={error} />
+  return <Code className={cn(error && 'text-danger')}>{str(value)}</Code>
 }
 
 // Formatting a time for the locale is slow enough to matter across a long conversation, and a
@@ -821,10 +828,12 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}
       const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
+      const hasInput = Array.isArray(b.input) ? b.input.length > 0 : b.input && typeof b.input === 'object' ? Object.keys(b.input).length > 0 : Boolean(str(b.input))
+      const output = str(b.output)
       return (
         <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
-          {Object.keys(input).length > 0 && <Code>{str(input)}</Code>}
-          {str(b.output) ? <Code className={cn(b.isError && item.status !== 'blocked' && 'text-danger')}>{str(b.output)}</Code> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
+          {hasInput && <ToolPayload value={b.input} />}
+          {output ? <ToolPayload value={b.output} error={Boolean(b.isError && item.status !== 'blocked')} /> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>
       )
     }

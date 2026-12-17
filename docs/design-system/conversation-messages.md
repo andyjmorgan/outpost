@@ -51,3 +51,19 @@ Only content visible while the app is in use advances the saved seen boundary. R
 the reading position without moving that boundary backwards. Returning to the bottom, sending
 a message or pressing the existing down arrow resumes following the latest message. A new
 browser profile has no reading history; clearing its storage forgets it.
+
+## Tool JSON
+
+Source: `web/src/components/JsonTree.tsx` and `web/src/session/controls.tsx`.
+
+Tool call inputs and responses that are JSON objects or arrays (structured or stringified, up to
+2 MiB) render in a readonly folding tree on `code` in `code-foreground` (`11.5px` mono). Keys use
+`foreground`, strings `success`, numbers `info`, booleans `plum`, and `null` and punctuation
+`faint-foreground`. Scalar JSON values (`"42"`, `"true"`, `"null"`) and invalid or truncated text
+stay plain code blocks.
+
+Compact payloads (up to 40 nodes) open through four levels so small calls and responses read at a
+glance; larger payloads fold deeper objects and arrays to `{ N keys }` or `[ N items ]` and
+paginate long lists in steps of 100. Error JSON keeps syntax highlighting inside a 20% `danger`
+hairline. Quiet corner controls (shown on hover, focus and touch) toggle between `Raw` formatted
+text and `Tree`, and copy formatted JSON.

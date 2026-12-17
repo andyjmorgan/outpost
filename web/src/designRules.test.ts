@@ -214,6 +214,21 @@ describe('design rules', () => {
     expect(controls).toContain('<span className="shrink-0">Wake</span>')
   })
 
+  it('renders JSON tool inputs and outputs in a readonly highlighted tree with Raw/Tree and Copy controls', () => {
+    const tree = sources['./components/JsonTree.tsx']
+    const controls = sources['./session/controls.tsx']
+    expect(tree).toContain('export function JsonBlock(')
+    expect(tree).toContain('data-json-viewer=""')
+    expect(tree).toContain('text-success')
+    expect(tree).toContain('text-info')
+    expect(tree).toContain('text-plum')
+    expect(tree).toContain('border-danger/20')
+    expect(tree).toContain('aria-label={raw ? \'Show formatted JSON tree\' : \'Show raw JSON\'}')
+    expect(tree).toContain('aria-label={copied ? \'Copied JSON\' : \'Copy JSON\'}')
+    expect(controls).toContain('<ToolPayload value={b.input}')
+    expect(controls).toContain('<ToolPayload value={b.output}')
+  })
+
   it('uses info for the sent note header and only dims the bell while sending', () => {
     const controls = sources['./session/controls.tsx']
     const start = controls.indexOf('function OperatorNoteRow(')
