@@ -33,6 +33,8 @@ On iOS (`ios/Outpost/Sources/NewSession/NewSessionSheet.swift`) the layout is a 
 
 ## Edit agent
 
-Edit agent uses up to 1,040px on desktop, with Profile and Triggers tabs. Profile has a narrow settings column beside the standing instructions; it stacks below about 880px of dialog width. Appearance starts collapsed. Editing does not change the Add agent dialog or the Agents directory.
+Add an agent and Edit agent share a dialog up to 1,040px on desktop. Profile has a narrow settings column beside the standing instructions; it stacks below about 880px of dialog width. Appearance starts collapsed and instructions offer Edit/Preview immediately, without an Expand mode. The Agents directory is unchanged.
+
+Add keeps machine and harness editable, with a compact harness picker that fits the settings column, and ends with Create. It has no tabs; schedules are available after creation. Edit retains Profile and Triggers tabs and its existing field permissions.
 
 Triggers is one list of recurring schedules. One row expands inline, with its own Save/Cancel and collapsed history. Profile saves independently. Keep drafts across tabs and guard dismissal inside this dialog. Pending wakes belong on the global Triggers page. Below 768px the editor fills the visible window above the keyboard, with scrolling inside and actions reachable. Native iOS uses a schedule list and separate Form screens with navigation Save/Cancel.

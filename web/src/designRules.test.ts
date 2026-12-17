@@ -12,10 +12,13 @@ const uses = (pattern: RegExp) => Object.entries(sources).flatMap(([file, text])
   [...text.matchAll(pattern)].map(match => `${file}: ${match[0]}`))
 
 describe('design rules', () => {
-  it('keeps Edit agent wide, saves schedules independently and leaves wakes on Triggers', () => {
+  it('shares the wide Add/Edit agent layout, saves schedules independently and leaves wakes on Triggers', () => {
     const dialog = sources['./agents/AgentProfileDialog.tsx']
     const schedule = sources['./agents/NamedScheduleEditor.tsx']
     expect(dialog).toContain('max-w-[65rem]')
+    expect(dialog).toContain('<DialogContent className="@container')
+    expect(dialog).not.toContain('resizePrompt')
+    expect(dialog).not.toContain('max-w-md')
     expect(dialog).toContain('confirmClose')
     expect(dialog).toContain('namedSchedules')
     expect(schedule).toContain('aria-expanded={open === row.id}')
