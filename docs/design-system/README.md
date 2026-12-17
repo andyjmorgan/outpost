@@ -115,7 +115,7 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 ## Ahead of the design system
 
-- Edit agent: wider Profile dialog and one inline schedule list in Triggers, with independent saves and wakes kept on global Triggers. See [Dialog](components/Dialog.md#edit-agent).
+- Add and Edit agent share the wider Profile dialog, with Create for a new agent and schedules available after creation. Edit keeps one inline schedule list in Triggers, independent saves and wakes on global Triggers. See [Dialog](components/Dialog.md#edit-agent).
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
