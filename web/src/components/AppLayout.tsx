@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
-import { ChevronDown, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
+import { ChevronDown, Inbox, Menu, SlidersHorizontal, Server, SquareTerminal, Timer } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from './PageHeader'
 import { cn, DESKTOP, trackKeyboardViewport, useMedia } from '../lib'
@@ -149,9 +149,8 @@ function SessionLink({ row: r, tile = false, showUnread = false, onOpen }: { row
 export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
   desktop: boolean; onOpen: () => void; onNewSession: () => void
 }) {
-  const { rows, notes } = useActivity()
+  const { rows } = useActivity()
   const inboxOn = useFeature('inbox')
-  const inboxUnread = inboxOn ? inboxCounts(notes).unread : 0
   const selected = useMatch('/agents/:hostId/:sessionId')
   const selectedKey = selected ? rowKey({ hostId: selected.params.hostId!, session: { id: selected.params.sessionId! } }) : undefined
   const { favorites, active, idle } = sidebarAgentGroups(rows)
@@ -172,26 +171,6 @@ export function SidebarNavigation({ desktop, onOpen, onNewSession }: {
   }, [selectedKey, selectedAgent, selectedIsIdle, agentsFolded, toggleAgents])
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Main">
-      {inboxOn && (
-        <div className="shrink-0 border-b border-border px-4 py-1.5">
-          <NavLink
-            to="/inbox"
-            end
-            onClick={onOpen}
-            aria-label={inboxUnread > 0 ? `Inbox (${inboxUnread} unread)` : 'Inbox'}
-            data-sidebar-inbox
-            className="sidebar-heading flex min-h-7 items-center justify-between gap-2 rounded-md px-2 transition-colors hover:bg-elevated hover:text-foreground aria-[current=page]:bg-elevated aria-[current=page]:text-foreground max-md:min-h-11"
-          >
-            <span className="truncate">Inbox</span>
-            {inboxUnread > 0 && (
-              <span data-inbox-count className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-semibold tracking-normal text-info">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-info" />
-                {inboxUnread > 99 ? '99+' : inboxUnread}
-              </span>
-            )}
-          </NavLink>
-        </div>
-      )}
       <section aria-label="Agents" className="flex max-h-1/2 min-h-0 shrink-0 flex-col px-4 py-1">
         <div className="flex shrink-0 items-center">
           <SidebarDestination title="Agents" to="/agents" onOpen={onOpen} />
@@ -298,6 +277,25 @@ function MachinesLink({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
   )
 }
 
+/** Inbox footer link, with a 6px `info` spot on the icon while notes are unread. */
+function InboxLink({ onOpen }: { onOpen: () => void }) {
+  const { notes } = useActivity()
+  const unread = inboxCounts(notes).unread
+  return (
+    <FooterLink to="/inbox" end name="Inbox" onOpen={onOpen}
+      hint={unread > 0 ? `Inbox, ${unread} unread` : undefined}
+      label={unread > 0 ? `Inbox (${unread} unread)` : 'Inbox'}
+      icon={
+        <span data-sidebar-inbox className="relative shrink-0">
+          <Inbox aria-hidden="true" className="size-4" />
+          {unread > 0 && (
+            <span aria-hidden="true" data-unread-spot className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-info outline-2 outline-sidebar" />
+          )}
+        </span>
+      } />
+  )
+}
+
 export function SidebarFooter({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
   const inboxOn = useFeature('inbox')
   return (
@@ -305,6 +303,7 @@ export function SidebarFooter({ fill, onOpen }: { fill: boolean; onOpen: () => v
       <nav aria-label="Utilities" className="flex shrink-0 items-center justify-between border-t border-border px-3 py-1">
         <SidebarUsage />
         <FooterLink to="/triggers" name="Triggers" icon={<Timer aria-hidden="true" className="size-4" />} onOpen={onOpen} />
+        {inboxOn && <InboxLink onOpen={onOpen} />}
         <MachinesLink fill={fill} onOpen={onOpen} />
         <FooterLink to="/preferences" name="Preferences" icon={<SlidersHorizontal aria-hidden="true" className="size-4" />} onOpen={onOpen} />
         {!inboxOn && <SidebarNotes onOpen={onOpen} />}

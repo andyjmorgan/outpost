@@ -28,11 +28,11 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 
 ## Inbox (Labs)
 
-- With Inbox on in Labs, an "Inbox" peer `sidebar-heading` destination (uppercase, no icon) sits
-  at the top of the sidebar above Agents, separated by a `border` hairline, showing a quiet
-  6px `info` spot and mono unread count on the right when unread notifications are waiting.
-- Inbox replaces the footer Notes bell while enabled, leaving four icons in the footer: Usage,
-  Triggers, Machines and Preferences.
+- With Inbox on in Labs, Inbox is an icon in the footer row (Lucide `inbox`), between Triggers
+  and Machines, the same 44px control with a tooltip as its neighbours. It replaces the Notes
+  bell, so the footer is Usage, Triggers, Inbox, Machines and Preferences. Unread notes put a
+  6px `info` spot on the icon's corner, cut out of the `sidebar` ground; the count is in the
+  tooltip and accessible name. There is no Inbox heading at the top of the sidebar.
 - Inbox holds durable agent notifications, review notes and fired reminders (read messages stay
   for 7 days unless dismissed). Urgent approvals, questions and plans stay in the global Needs you
   banner, never in Inbox. Settled worker sessions are not listed in Inbox.

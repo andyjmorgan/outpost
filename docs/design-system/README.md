@@ -117,8 +117,9 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- With Inbox on in Labs, Inbox is an icon in the sidebar footer row between Triggers and Machines, with a 6px `info` spot while notes are unread, not a heading at the top of the sidebar: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-17).
 - A toast has a Dismiss control, an X in the row after Open, so it can be put away without waiting or opening it: [Toasts](#toasts) (2026-12-15).
-- With Inbox on in Labs, Inbox sits at the top of the sidebar (replacing the footer Notes bell) and holds durable agent notifications, review notes and fired reminders (with read messages kept for 7 days and unread count on the badge) while approvals stay in Needs you and unread idle worker sessions keep their `info` spot on Activity and the sidebar: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-15).
+- With Inbox on in Labs, Inbox replaces the footer Notes bell and holds durable agent notifications, review notes and fired reminders (with read messages kept for 7 days and unread count on the badge) while approvals stay in Needs you and unread idle worker sessions keep their `info` spot on Activity and the sidebar: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-15).
 - In New session on web and iOS, the agent usage hint shows the tightest window's reset time (`· resets in …`) alongside its remaining percentage when available: [Dialog](components/Dialog.md#new-session) (2026-12-15).
 - A sent info note shows the bell and “Notified you” in `info`, with the message and rule still neutral. See [Conversation messages](conversation-messages.md#a-note-from-the-agent) (2026-12-15).
 - On iOS, Activity cards from 768pt up have no ⋯ button: their actions are the long-press menu: [ListCard](components/ListCard.md#cards-on-activity) (2026-12-13).
