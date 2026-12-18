@@ -12,7 +12,9 @@ Use Inbox to return to an agent’s report after its alert disappears. A release
 
 In an updated web console or desktop app, turn on **Preferences → Labs → Inbox**. This needs a supporting server and hosts. Open **Inbox** from the bottom icon row, between **Triggers** and **Machines**. It replaces the **Notes** bell. On a phone browser, open the navigation drawer first.
 
-Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access. The native iOS app keeps its separate [recent Notes list](/docs/notifications/#find-recent-notes).
+In an updated iOS app, open the navigation drawer and choose the tray icon at the bottom, beside **Usage**. It replaces the **Notes** bell. Swipe a note right to mark it read or unread, or left to dismiss it.
+
+Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access.
 
 ## Read and reply
 

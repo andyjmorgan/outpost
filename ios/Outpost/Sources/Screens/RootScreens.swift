@@ -26,6 +26,7 @@ struct RootScreen: View {
         case .triggers: TriggersScreen(app: app, navigation: navigation)
         case .machines: MachinesScreen(app: app, navigation: navigation)
         case .preferences: PreferencesScreen(app: app, navigation: navigation)
+        case .inbox: InboxScreen(app: app, navigation: navigation)
         }
     }
 }
@@ -67,6 +68,8 @@ struct RouteScreen: View {
                 MachineScreen(app: app, navigation: navigation, hostId: hostId).id(hostId)
             case .terminal(let hostId):
                 MachineTerminalScreen(app: app, hostId: hostId).id(hostId)
+            case .inboxNote(let hostId, let noteId):
+                InboxNoteScreen(app: app, navigation: navigation, hostId: hostId, noteId: noteId)
             case .canvasGallery:
                 CanvasGallery(app: app)
             case .machinesGallery:

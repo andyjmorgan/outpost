@@ -262,7 +262,7 @@ struct NavigationContent: View {
                 .help("Usage")
                 .accessibilityLabel("Usage")
                 .accessibilityValue(usageValue)
-                notesMenu
+                if app.inboxOn { inboxButton } else { notesMenu }
                 settingsMenu
             }
             .padding(.horizontal, 4)
@@ -293,6 +293,22 @@ struct NavigationContent: View {
             .foregroundStyle(active ? c.foreground : c.mutedForeground)
             .frame(width: OPSize.hitTarget, height: OPSize.hitTarget)
             .contentShape(Capsule())
+    }
+
+    /// A 6 pt info spot on the tray while notes are unread.
+    private var inboxButton: some View {
+        let unread = Inbox.unreadCount(app.activity.notes)
+        let active = navigation.selection == .inbox && litSession == nil && !terminalShown
+        return Button { go(.inbox) } label: {
+            footIcon(.symbol("tray"), active: active) {
+                if unread > 0 {
+                    Circle().fill(c.info).frame(width: 6, height: 6).offset(x: 4, y: -3)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help("Inbox")
+        .accessibilityLabel(unread > 0 ? "Inbox, \(unread) unread" : "Inbox")
     }
 
     private var notesMenu: some View {
@@ -492,7 +508,8 @@ private struct SidebarSessionRow: View {
     @Environment(\.op) private var c
 
     var body: some View {
-        let state = SessionDisplayState(row.session, stale: row.stale)
+        let unread = app.unreadSpot(row)
+        let state = SessionDisplayState(row.session, stale: row.stale, unread: unread)
         let mark = NavigationContent.statusMark(row.session, tone: state.tone)
         Button {
             endPeek()
@@ -501,10 +518,12 @@ private struct SidebarSessionRow: View {
             HStack(spacing: 8) {
                 OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                               agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
-                              size: .sm, tinted: false, dim: row.session.status == "idle", working: state.live,
+                              size: .sm, tinted: false, dim: row.session.status == "idle" && !unread, working: state.live,
                               count: row.session.backgroundTasks.count)
-                Text(row.title).opFont(.footnote).lineLimit(1)
+                Text(row.title).opFont(unread ? .footnoteMedium : .footnote).lineLimit(1)
+                    .foregroundStyle(unread ? c.foreground : active ? c.foreground : c.mutedForeground)
                 Spacer(minLength: 0)
+                if unread { UnreadSpot() }
                 if let mark {
                     mark.icon.view(size: 14)
                         .foregroundStyle(mark.tone == .danger ? c.danger : c.warning)

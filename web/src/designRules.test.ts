@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 // The guide itself, to check it against the code it describes.
 const guide = import.meta.glob('../../docs/design-system/{README.md,tokens.json,components/*.md}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const iosInbox = (import.meta.glob('../../ios/Outpost/Sources/Inbox/InboxScreen.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Inbox/InboxScreen.swift']
+const iosSurfaces = (import.meta.glob('../../ios/Outpost/Sources/Design/Components/Surfaces.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Design/Components/Surfaces.swift']
 const iosColors = (import.meta.glob('../../ios/Outpost/Sources/Design/Colors.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Design/Colors.swift']
 const css = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./index.css']
 const sourceFiles = Object.keys(import.meta.glob('./**/*.{ts,tsx,css}'))
@@ -48,6 +50,12 @@ describe('design rules', () => {
   it('puts iOS forms on an elevated page in light and on background in dark', () => {
     expect(iosColors).toContain('.background(scheme == .light ? c.elevated : c.background)')
     expect(iosColors).toContain('.scrollContentBackground(.hidden)')
+  })
+
+  it('keeps iOS Inbox swipes neutral and its unread spot info', () => {
+    expect(iosInbox.match(/\.tint\(c\.foreground\)/g)).toHaveLength(2)
+    expect(iosInbox).not.toContain('c.accent)')
+    expect(iosSurfaces).toContain('Circle().fill(c.info).frame(width: OPSize.dot, height: OPSize.dot)')
   })
 
   it('marks the last seen boundary with a neutral hairline and a caption', () => {

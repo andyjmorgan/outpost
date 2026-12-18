@@ -8,12 +8,13 @@ struct ActivityCardView: View {
     let now: Date
     var flagged = false
     var pinned = false
+    var unread = false
     var selected = false
     let open: () -> Void
     @Environment(\.op) private var c
 
     private var session: Session { row.session }
-    private var state: SessionDisplayState { SessionDisplayState(session, stale: row.stale) }
+    private var state: SessionDisplayState { SessionDisplayState(session, stale: row.stale, unread: unread) }
     private var time: String { session.preparation?.reportedAt ?? session.updatedAt }
     private var attention: Bool { state.tone == .warning || state.tone == .danger }
 
@@ -43,7 +44,7 @@ struct ActivityCardView: View {
         HStack(spacing: 6) {
             OPSessionIcon(harness: Harness(session.harness.rawValue),
                           agent: session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
-                          size: .inline, dim: session.status == "idle", working: state.live,
+                          size: .inline, dim: session.status == "idle" && !unread, working: state.live,
                           count: session.archivedAt == nil ? session.backgroundTasks.count : 0)
                 .overlay(alignment: .topTrailing) {
                     if attention {
@@ -53,7 +54,8 @@ struct ActivityCardView: View {
                             .offset(x: 4, y: -4)
                     }
                 }
-            Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
+            if unread { UnreadSpot() }
+            Text(row.title).opFont(unread ? .bodyStrong : .bodyMedium).foregroundStyle(c.foreground).lineLimit(1)
             if pinned { OPIcon.symbol("pin").view(size: 10).rotationEffect(.degrees(45)).foregroundStyle(c.faintForeground) }
             reminder
             Spacer(minLength: 0)
@@ -130,12 +132,13 @@ struct ActivityCard: View {
     let now: Date
     var flagged = false
     var pinned = false
+    var unread = false
     var selected = false
     let open: () -> Void
     @State private var deleting = false
 
     var body: some View {
-        ActivityCardView(row: row, now: now, flagged: flagged, pinned: pinned, selected: selected, open: open)
+        ActivityCardView(row: row, now: now, flagged: flagged, pinned: pinned, unread: unread, selected: selected, open: open)
             .sessionRowMenu(SessionRowCommands(app: app, row: row), deleting: $deleting, open: open)
     }
 }

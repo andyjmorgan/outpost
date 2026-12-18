@@ -12,7 +12,7 @@ struct ActivityCardsGallery: View {
                 ForEach(Self.cases, id: \.label) { item in
                     VStack(alignment: .leading, spacing: 4) {
                         GalleryLabel(item.label)
-                        ActivityCardView(row: item.row, now: .now, flagged: item.flagged, pinned: item.pinned) {}
+                        ActivityCardView(row: item.row, now: .now, flagged: item.flagged, pinned: item.pinned, unread: item.unread) {}
                     }
                 }
             }
@@ -27,6 +27,7 @@ struct ActivityCardsGallery: View {
         let row: ActivityRow
         var flagged = false
         var pinned = false
+        var unread = false
     }
 
     private static func at(_ seconds: TimeInterval) -> String {
@@ -65,6 +66,7 @@ struct ActivityCardsGallery: View {
         ])),
         Case(label: "reminder due", row: row("Check the rollout", status: "idle", ["reminder": .object(["at": .string(at(3600))])])),
         Case(label: "reminder gone off", row: row("Check the rollout", status: "idle", ["reminder": .object(["at": .string(at(-60)), "firedAt": .string(at(-60))])])),
+        Case(label: "unread", row: row("Review the relay change", status: "idle", ["unread": .bool(true)]), unread: true),
         Case(label: "flagged and pinned", row: row("Release notes", status: "idle"), flagged: true, pinned: true),
         Case(label: "worktree setup", row: row("New worktree", status: "starting", ["preparation": .object([
             "phase": "checkout", "key": "k", "attempt": "1", "branch": "b", "from": "main", "startedAt": .string(at(-20)), "reportedAt": .string(at(-5)),

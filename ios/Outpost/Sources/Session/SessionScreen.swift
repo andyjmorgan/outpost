@@ -79,6 +79,9 @@ private struct SessionContent: View {
     @State private var shell: TerminalSession?
     @State private var showsTerminal = false
     @State private var canTerminal = false
+    /// Kept unread during this visit, so reading the end doesn't mark it read again.
+    @State private var keptUnread = false
+    @State private var markingRead: Int?
     private var quiet: Bool { app.preferences.quiet }
     @Environment(AppNavigation.self) private var navigation: AppNavigation?
     @Environment(Auth.self) private var auth: Auth?
@@ -124,6 +127,12 @@ private struct SessionContent: View {
             }
             if let agent, agent.canEdit {
                 Button("Edit agent", systemImage: "pencil") { editingAgent = true }
+            }
+            if let row, SessionRowCommands(app: app, row: row).canMarkUnread {
+                Button(row.session.unreadWorker ? "Keep unread" : "Mark as unread", systemImage: "envelope.badge") {
+                    keptUnread = true
+                    if !row.session.unreadWorker { app.markSession(row, unread: true) }
+                }
             }
             if canManage {
                 Section {
@@ -383,6 +392,37 @@ private struct SessionContent: View {
         default: break
         }
         focusedRequest = id
+    }
+
+    private struct SeenEnd: Equatable {
+        var seq: Int?
+        var unread: Bool
+        var following: Bool
+        var active: Bool
+        var restoring: Bool
+
+        init(row: ActivityRow?, following: Bool, active: Bool, restoring: Bool) {
+            seq = row?.session.unreadSeq
+            unread = row?.session.unreadWorker ?? false
+            self.following = following
+            self.active = active
+            self.restoring = restoring
+        }
+    }
+
+    /// Reading to the end of an unread worker session marks it read, up to the output it showed.
+    private func markRead(_ seen: SeenEnd) {
+        guard app.inboxOn, !keptUnread, seen.unread, seen.following, seen.active, !seen.restoring,
+              let row, app.inboxAllowed(row.hostId), markingRead != seen.seq ?? 0 else { return }
+        markingRead = seen.seq ?? 0
+        let activity = app.activity
+        Task {
+            do {
+                try await activity.markSession(hostId: row.hostId, sessionId: row.session.id, unread: false, upToSeq: row.session.unreadSeq)
+            } catch {
+                if markingRead == seen.seq ?? 0 { markingRead = nil }
+            }
+        }
     }
 
     private func startRename() {
@@ -877,6 +917,8 @@ private struct SessionContent: View {
                 if phase != .active { reading?.stop() } else { reading?.schedule() }
             }
             .onDisappear { reading?.stop() }
+            .onChange(of: SeenEnd(row: row, following: pinnedToBottom, active: scenePhase == .active,
+                                  restoring: reading?.restoring ?? true), initial: true) { _, seen in markRead(seen) }
             .onChange(of: sent) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toLatest) { _, _ in Self.toEnd(proxy) }
             .onChange(of: toTop) { _, _ in withAnimation { proxy.scrollTo("top", anchor: .top) } }
