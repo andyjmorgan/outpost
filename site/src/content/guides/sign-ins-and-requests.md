@@ -32,6 +32,8 @@ Grok supports forms in its main conversation, but not MCP URL requests. Outpost 
 
 Codex can ask a question while continuing other work. You can still answer that question after its current turn finishes.
 
+For a [decision filed in Inbox](/docs/inbox/#answer-a-named-agents-question), use its question card instead. This lets a named agent continue independent work while the decision waits; it is separate from the coding tool’s question or approval request.
+
 ## Answer Gemini’s questions
 
 When Gemini’s standard question tool asks several questions, a supporting host shows them one at a time. Choose an option or type your own answer. When several choices are allowed, you can select more than one and add text.

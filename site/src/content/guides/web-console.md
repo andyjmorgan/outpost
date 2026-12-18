@@ -38,7 +38,7 @@ You can [star named agents](/docs/agents/#keep-favorite-agents-close) to keep al
 
 The bottom icon row opens **Usage**, **Triggers**, **Machines** and **Preferences**. With [Inbox](/docs/inbox/) enabled, its icon sits between Triggers and Machines. Otherwise, the row includes the [Notes bell](/docs/notifications/#find-recent-notes). Both let you return to an agent’s message after its alert disappears.
 
-Hover over an icon or focus it with the keyboard to read its label. The Inbox label includes the unread-note count. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer.
+Hover over an icon or focus it with the keyboard to read its label. On supporting web and desktop versions, the Inbox badge counts open questions and unread notes. Its label gives the separate counts; snoozed questions are left out. The sidebar stays at its full width on a computer. On a phone, open the navigation drawer.
 
 ## Find sessions across projects
 
@@ -168,7 +168,7 @@ Use the guide for the task you want to try:
 
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
-- [Inbox](/docs/inbox/) to review agent notes and reminders across devices
+- [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
 - [Named schedules](/docs/agents/#give-one-agent-several-schedules) to give one agent several recurring assignments and review their run history
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions

@@ -104,6 +104,24 @@ Each row names the machine, coding tool and any profile, with the plan, reported
 
 The result omits the provider’s account key. Unlike the app’s [Usage panel](/docs/usage/), it keeps separate rows for machines using the same subscription, so do not add those allowances together. Reading usage does not start work or select a coding agent: the caller still chooses explicitly when delegating.
 
+## Read and answer Inbox questions
+
+A connected assistant can help you review [decisions from named agents](/docs/inbox/#answer-a-named-agents-question). This needs **Preferences → Labs → Inbox**, supporting hosts and an updated MCP service or local bridge.
+
+For example, ask: “Read my open Inbox questions and summarize the choices. Wait for me to choose before answering any.”
+
+| Tool | Use it to |
+| --- | --- |
+| `questions_list` | Find waiting questions across online machines, including snoozed ones. Use `state: "all"` to include retained closed questions. |
+| `question_read` | Read one question’s full body, options, revision and history. |
+| `question_answer` | Answer, drop or snooze a question where the caller has permission. |
+
+Reading needs view access. A hosted MCP client with **Allow steering** can answer for you; Outpost records its answer as coming from a delegate. Read the question first and pass its current `revision` when answering. If the card changed or closed, read its current state before trying again.
+
+Agents using `outpost-local` can answer, drop or snooze only a question you explicitly [handed to that agent](/docs/inbox/#let-another-agent-decide). Steering access alone does not let a local agent decide other questions. Only your own Outpost apps can hand a question over.
+
+Only a named agent’s permanent conversation can file or withdraw its own question, using `question_ask` or `question_withdraw` through `outpost-local`. Hosted MCP clients and ordinary sessions cannot file these cards. The hosted MCP service can read the question content it returns to your assistant; see [connection privacy](#choose-what-external-agents-can-do).
+
 ## Keep related sessions in a group
 
 An MCP client can organize ordinary sessions across machines. For example, ask it to put a bug investigation and its test session into a group named “Checkout fix”. Named agents keep their own directory and cannot be added.

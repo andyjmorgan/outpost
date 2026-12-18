@@ -1,12 +1,12 @@
 ---
-title: Review agent notes in Inbox
+title: Review reports and decisions in Inbox
 nav: Inbox
 group: Work with agents
 order: 4.35
 description: Read an agent’s report, answer a named agent’s question and keep track of notes and reminders across devices.
 ---
 
-Use Inbox to return to an agent’s report after its alert disappears. A release reviewer can leave its findings for you, a builder can send a screenshot for review, and a session reminder can bring you back to unfinished work.
+Use Inbox to read reports and make decisions after an alert disappears. A reviewer can leave findings, a builder can ask whether to publish, and a reminder can bring you back to unfinished work. Notes invite a reply; questions record a decision and return it to the agent that asked.
 
 ## Turn on Inbox
 
@@ -14,7 +14,7 @@ In an updated web console or desktop app, turn on **Preferences → Labs → Inb
 
 On a supporting iPhone or iPad build, the same Labs switch replaces **Notes** with the Inbox tray beside **Usage**. Find it at the bottom of the iPad sidebar or phone drawer. Native Inbox was introduced in TestFlight build 79; public App Store availability alone does not confirm that your installed build includes it.
 
-Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access.
+Keep the hosts online. Inbox reads their saved notes and questions through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access.
 
 ## Read and reply
 
@@ -38,53 +38,64 @@ An alert’s **Dismiss** button only closes the alert. Its saved Inbox note rema
 
 The native app opens each note on its own screen. Use Back to return to the list. Swipe right on a list row for **Read** or **Unread**, or left for **Dismiss**. **Read all** clears the list’s unread marks.
 
-In an open note, use **Open session** to reach its conversation, **Keep unread** to save it for later, or **Dismiss** to remove it. Enter a reply and tap the send arrow, labelled **Send reply** for accessibility. As on the web, this quotes the full note and needs an open linked session and steering access.
+In an open note, use **Open session** to reach its conversation, **Keep unread** to save it for later, or **Dismiss** to remove it. Enter a reply and tap the send arrow, labelled **Send reply** for accessibility. As on the web, this quotes the full note. Replying needs an open session and steering access.
 
 ## Answer a named agent’s question
 
-A named agent that needs a decision can file a question and carry on with other work. A nightly agent might ask whether to switch to a new build, then finish tonight’s run on the old one while it waits for you.
+A [named agent](/docs/agents/) can file a decision in Inbox, then continue other work or finish its turn. A reviewer might ask whether to try a new build while using the current one for tonight’s checks.
 
-In the web console and desktop app, open questions lead the list under **Questions**, and the **Questions** filter also keeps closed ones for seven days. Select a question to read what the agent wrote, with its images and diagrams.
+Question cards need **Inbox** enabled, an updated web console or desktop app, and hosts that support Inbox questions. Answering, snoozing and handing over each need the corresponding host support. Check the [host version](/docs/updates/#check-the-installed-version) as well as the app version if a control is missing. Updating the desktop app alone does not update the host.
 
-- Choose an option, or press its number. Choosing sends nothing.
-- Add a note if you want to qualify the choice. Where the agent allows it, you can type your own answer and choose no option.
-- Choose **Answer**, or press Enter, to send it. A card with several questions asks for each in turn, then shows your answers for review before **Answer**.
-- **Snooze** puts the question aside until a time you choose. It leaves **All** and the count on the Inbox icon, stays under **Questions**, and comes back with one alert. Choose **Bring back now** from the same menu to end the snooze early. The agent is not told about a snooze.
-- **Drop** closes the question without an answer and tells the agent to stop waiting.
-- **Open** takes you to the agent’s conversation.
+Under **All**, open questions appear before notes. Use **Questions** to include snoozed and closed questions. Select a card to read the agent’s explanation, images and diagrams.
 
-Answering, snoozing and dropping need steering access to the agent’s machine. With view access you can read the question and its options.
+1. Choose an option, or press its number from one to four. A recommendation is labelled but never selected for you. Choosing sends nothing.
+2. Add a note to qualify your choice. Where the agent allows it, you can type your own answer without choosing an option.
+3. Choose **Answer**, or press Enter, to send it. A card with several questions has a tab for each and a **Submit** tab to review the whole answer.
+
+**Open** takes you to the agent’s conversation; on a phone this is an arrow labelled **Open the agent’s chat** for accessibility. **Drop** closes the question unanswered and tells the agent it was dropped. Answering and dropping need steering access. With view access, you can read the card.
+
+An accepted answer or drop cannot be undone. Outpost records it and sends the asking agent the question, its reminder of the task and the outcome. An idle agent starts a turn; a working agent receives it after its current turn. This does not grant a pending tool approval. Those requests still need your answer in **Needs you**.
+
+In the conversation, **Asked you** marks a filed question. Your answer appears as a message from **You**. Expand **What … received** to inspect what Outpost sent. If the agent changed the question before you answered, read the revised card and answer again. A withdrawn or replaced question stays closed.
+
+The native iPhone and iPad app does not draw these question cards yet. An alert can leave a fallback note with the question and its options. Answer the card in the web console or desktop app; replying to the note sends ordinary chat text and does not record an Inbox decision.
+
+### Put a decision aside
+
+Choose **Snooze**, then **In an hour**, **Tomorrow** or **Custom**. The question leaves **All** and the Inbox count but remains under **Questions**. When the time arrives, it returns with one alert. **Bring back now** ends the snooze without another alert. You can still answer or drop a snoozed question. Snoozing needs steering access and does not notify the agent.
+
+The asking agent can also set a time to alert you once more if the question is still open. A wide question card shows **Asks again** with the time. A snooze holds that alert: if its time passes during the snooze, returning is the one alert. If the time is still ahead, that alert can follow later. Neither timer chooses an answer for you.
 
 ### Let another agent decide
 
-You can let one of your named agents decide a question for you, one question at a time.
+Choose a named agent you trust, then hand each question over explicitly. Saving the preference alone gives it no questions to decide.
 
-1. In **Preferences**, under **Inbox**, choose the **Agent that may decide for you**. **Nobody** is the default.
-2. An open question then has a button with that agent’s name. Choose it to hand the question over.
+1. In the web console or desktop app, open **Preferences → Inbox → Agent that may decide for you**. Choose an online named agent. **Nobody** is the default.
+2. Open the question and choose the hand-over button. It shows the chosen agent’s name on a wide screen; its accessible label is **Let [name] decide**.
 
-Outpost tells that agent in its conversation, as a message from you. The question stays in the list as **With** and the agent’s name, and its card shows who is deciding in place of the options. Choose **Take back** to decide it yourself after all.
+Outpost messages that agent in its conversation. The card stays open as **With** and the agent’s name, and its options are hidden. The agent may answer, drop or snooze that question. Use **Take back** to restore your controls while it is still open. The first accepted answer closes it.
 
-The agent’s answer is recorded under its own name, never as yours. The card says **Answered by** that agent, the asking agent is told the answer came from a delegate, and its conversation shows the answer under that agent’s name with **Answer, for you**.
+Only your own Outpost apps can hand a question over. A local agent cannot hand over a question or answer one you have not assigned to it. The asking agent cannot decide its own question. [External MCP clients with steering access](/docs/mcp/#read-and-answer-inbox-questions) can also answer for you.
 
-- Only the question you hand over can be answered by that agent. Every other question refuses it, and no agent can hand a question over or choose itself.
-- The agent that asked cannot be handed its own question.
-- If the asking agent changes the options, that is a new question and it comes back to you.
-- When the two agents live on different machines, the deciding agent’s machine needs **Steer** access to the asking agent’s machine, under **Preferences → Device security**.
-- The choice in Preferences keeps where the agent lives, not its name.
+Keep both hosts online. For different machines, the deciding agent’s home machine needs **Steer** under **Preferences → Device security**. If Outpost cannot notify that agent, it reports an error and tries to take the question back. Check the card’s current state before retrying.
 
-Outpost then starts a turn for the agent with the question, the agent’s own reminder of what it was doing, and your answer. In the agent’s conversation the question appears as **Asked you** and your answer as a message from **You**. Open **What … received** under it to see the text the agent was sent.
+The record and the asking agent’s conversation identify the deciding agent by name, with **Answer, for you** beside its reply. A reworded question keeps that agent; changed options create a new question for you to decide. A backup or move does not preserve the handover.
 
-If the agent changes the question while you are reading it, Outpost refuses the answer and asks you to read it again. An agent can also withdraw a question or replace it with a new one; the closed card says which.
+### Ask an agent to file a decision
 
-To ask for this, tell a named agent, for example:
+For example, tell a nightly reviewer:
 
-> If you are unsure whether to renew the certificate early, file a question in my Inbox with the options and your recommendation, then carry on with the rest of the run.
+> If a new build is ready, file an Inbox question asking whether to try it or keep the current build. Include the test results and your recommendation. Keep the current build until I answer, and continue the other checks.
 
-An agent can also name a time to ask again. If the question is still open then, you are alerted once more, and the card shows the date under its options. Outpost never answers for you, and a question does not repeat its alert otherwise.
+On supporting hosts, the named agent uses `question_ask` through its local Outpost tools. Ordinary sessions cannot file these cards. A card can hold one decision or two to four related questions answered together. Independent decisions belong on separate cards.
 
-On supporting hosts the agent uses `question_ask`. The title, body and options stay on the host. Only the optional short lock-screen line leaves it, as with a note. Questions follow the same limits as notes: a closed question stays for seven days, any question expires 30 days after it was asked, and deleting the agent removes its questions.
+The agent uses a stable key for each decision. Asking again under that key updates the waiting card; changed options replace it with a new card. The agent can withdraw a question that no longer needs an answer. It can file quietly or request an alert, and set a time to ask again.
 
-The native app does not draw question cards yet. There the alert leaves a note with the question and its options, and you answer from the web console or desktop app.
+The title, body and options stay on the host and reach your apps through encrypted connections. The optional short notification message can reach the relay and Apple. Keep private details out of that message. [Connected MCP assistants](/docs/mcp/#read-and-answer-inbox-questions) can read the question content you let them access.
+
+Closed questions remain for up to seven days. Any question expires 30 days after it was first asked. Each agent can keep at most 20 questions, and a host at most 200; reaching a limit removes closed questions first, then the oldest. Expiry is silent, so save decisions you need to keep.
+
+Deleting the agent removes its questions. A backup or move carries questions and their history, but leaves behind snoozes, times to ask again and handovers to deciding agents. A restored snoozed question returns open. See [agent backups and moves](/docs/agents/#back-up-or-move-an-agent).
 
 ## Ask for a review note
 
