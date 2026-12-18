@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -162,13 +163,17 @@ func TestQuestionWithdrawNeedsAnIDOrAKey(t *testing.T) {
 
 // questions_list asks every machine, newest asked first, and says which it could not ask.
 func TestQuestionsListAsksEveryMachine(t *testing.T) {
+	// The machines are asked at once: each on its own goroutine.
+	var mu sync.Mutex
 	var asked []string
 	rows := func(js string) func(string, any, any) error {
 		return func(method string, params, result any) error {
 			if method != wire.MethodQuestionsList {
 				return errUnsupported
 			}
+			mu.Lock()
 			asked = append(asked, wire.Val(params.(wire.QuestionsListParams).State, ""))
+			mu.Unlock()
 			return json.Unmarshal([]byte(js), result)
 		}
 	}
