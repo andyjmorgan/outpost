@@ -150,6 +150,14 @@ private func command(_ c: String) -> SessionItem { item("command", ["command": .
         #expect(StepText.compactionSizes(before: 0, after: 10) == nil)
     }
 
+    @Test func wordsAModelSwitch() {
+        #expect(StepText.modelSwitch(["from": "claude-opus-5-5", "fromName": "Opus 5.5", "to": "claude-opus-4-8", "toName": "Opus 4.8", "scope": "session"])
+                == "Switched from Opus 5.5 to Opus 4.8 after a flagged message")
+        #expect(StepText.modelSwitch(["from": "claude-opus-5-5", "fromName": "Opus 5.5", "to": "claude-opus-4-8", "toName": "Opus 4.8", "scope": "local"])
+                == "A background task switched from Opus 5.5 to Opus 4.8 after a flagged message")
+        #expect(StepText.modelSwitch(["to": "claude-opus-4-8"]) == "Switched to claude-opus-4-8 after a flagged message")
+    }
+
     @Test func namesATool() {
         #expect(StepText.toolLabel(name: "mcp__github__list_issues", server: "github") == "github · list_issues")
         #expect(StepText.toolLabel(name: "list_issues", server: "github") == "github · list_issues")

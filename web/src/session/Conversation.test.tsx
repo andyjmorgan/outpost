@@ -192,3 +192,18 @@ it('draws a goal as one step with the goal\'s own state, and its end as a divide
   expect(ended).toContain('3 continuations')
   expect(render([{ ...end, body: { end: 'cleared', objective: 'x', elapsedMs: 0, continuations: 0 } }])).toMatch(/Goal cleared<\/span><\/span>/)
 })
+
+it('draws a refusal fallback as a divider naming both models', () => {
+  const render = (items: Item[]) => renderToStaticMarkup(
+    <Conversation items={items} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+  )
+  const item = (body: Record<string, unknown>): Item => ({ id: 'sw', type: 'model_switch', turnId: 'turn', parentItemId: null, status: 'completed', body })
+  const session = render([item({ from: 'claude-opus-5-5', fromName: 'Opus 5.5', to: 'claude-opus-4-8', toName: 'Opus 4.8', scope: 'session', category: 'cyber' })])
+  expect(session).toContain('data-shape="model_switch"')
+  expect(session).toContain('Switched from Opus 5.5 to Opus 4.8 after a flagged message')
+  expect(session).not.toContain('data-shape="unknown"')
+  expect(render([item({ from: 'claude-opus-5-5', fromName: 'Opus 5.5', to: 'claude-opus-4-8', toName: 'Opus 4.8', scope: 'local' })]))
+    .toContain('A background task switched from Opus 5.5 to Opus 4.8 after a flagged message')
+  // Without names, the ids; without an original model, only where it went.
+  expect(render([item({ to: 'claude-opus-4-8', scope: 'session' })])).toContain('Switched to claude-opus-4-8 after a flagged message')
+})

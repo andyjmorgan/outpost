@@ -469,6 +469,26 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				body, _ := json.Marshal(map[string]string{"text": text, "level": level})
 				emit(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: "notice:" + id, Type: "notice", Status: session.ItemCompleted, Body: body}})
 			}
+		case l.Subtype == "model_refusal_fallback":
+			// The model refused the turn and the CLI retried it once on another model. A session
+			// scope (or none) means the main thread now runs on the fallback model; local means a
+			// sub-agent, /btw or background fork fell back and the session's model is unchanged.
+			var fb struct {
+				Original string `json:"original_model"`
+				Fallback string `json:"fallback_model"`
+				Scope    string `json:"scope"`
+				Category string `json:"api_refusal_category"`
+			}
+			if json.Unmarshal(raw, &fb) != nil || fb.Fallback == "" {
+				break
+			}
+			scope := cmp.Or(fb.Scope, "session")
+			if scope == "session" {
+				emit(session.AdapterEvent{Kind: session.EventMeta, Model: &fb.Fallback})
+			}
+			if !t.draining() {
+				emit(modelSwitch("model_switch:"+cmp.Or(l.UUID, newUUID()), fb.Original, fb.Fallback, scope, fb.Category))
+			}
 		case l.Subtype == "code_change_published":
 			var publication struct {
 				Provider   string `json:"provider"`
@@ -1589,6 +1609,46 @@ func reset(key, trigger string) session.AdapterEvent {
 	}
 	raw, _ := json.Marshal(body)
 	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "conversation_reset", Status: session.ItemCompleted, Body: raw}}
+}
+
+// modelSwitch is the row for a turn the CLI retried on another model after the first refused it;
+// scope is "session" when the session now runs on to, "local" when only a background task did.
+func modelSwitch(key, from, to, scope, category string) session.AdapterEvent {
+	body := map[string]any{"to": to, "toName": modelName(to), "scope": scope}
+	if from != "" {
+		body["from"], body["fromName"] = from, modelName(from)
+	}
+	if category != "" {
+		body["category"] = category
+	}
+	raw, _ := json.Marshal(body)
+	return session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, Type: "model_switch", Status: session.ItemCompleted, Body: raw}}
+}
+
+// modelName is a Claude model id as people say it: claude-opus-4-8 is "Opus 4.8". A dated
+// snapshot drops its date and a context suffix ("[1m]") its brackets; an id of another shape is
+// returned as it is.
+func modelName(id string) string {
+	base, _, _ := strings.Cut(id, "[")
+	parts := strings.Split(strings.TrimPrefix(base, "claude-"), "-")
+	if !strings.HasPrefix(base, "claude-") || len(parts) < 2 || parts[0] == "" {
+		return id
+	}
+	var version []string
+	for _, p := range parts[1:] {
+		if len(p) == 8 && strings.Trim(p, "0123456789") == "" {
+			continue // a snapshot date
+		}
+		if p == "" || strings.Trim(p, "0123456789") != "" {
+			return id
+		}
+		version = append(version, p)
+	}
+	name := strings.ToUpper(parts[0][:1]) + parts[0][1:]
+	if len(version) > 0 {
+		name += " " + strings.Join(version, ".")
+	}
+	return name
 }
 
 // reicon puts the server's icon on a tool step whose output has just come in: learnt from the

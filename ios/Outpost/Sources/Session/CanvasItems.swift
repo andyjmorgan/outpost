@@ -111,6 +111,8 @@ struct CanvasItemView: View {
             GoalEndView(item: item)
         case "conversation_reset":
             ResetView(item: item)
+        case "model_switch":
+            ModelSwitchView(item: item)
         case "link": LoginLinkCard(item: item, model: model)
         case "subagent":
             SubagentCard(item: item, children: model.view.state.items.filter { $0.parentItemId == item.id },
@@ -960,6 +962,28 @@ struct GoalEndView: View {
         .foregroundStyle(c.faintForeground)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([end.title] + rest).joined(separator: ", "))
+    }
+}
+
+/// The model refused a turn and the agent retried it on another: a divider like compaction's.
+struct ModelSwitchView: View {
+    let item: SessionItem
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let words = StepText.modelSwitch(item.body)
+        HStack(spacing: 12) {
+            Rectangle().fill(c.border).frame(minWidth: 24, maxHeight: 1)
+            OPIcon.shieldAlert.view(size: 14)
+            Text(words)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Rectangle().fill(c.border).frame(minWidth: 24, maxHeight: 1)
+        }
+        .opFont(.footnote)
+        .foregroundStyle(c.faintForeground)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
     }
 }
 

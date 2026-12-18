@@ -634,6 +634,8 @@ private struct StepGallery: View {
         ("compaction · running", false, CanvasGallery.item(360, "compaction", [:], status: "running")),
         ("compaction · with sizes", false, CanvasGallery.item(361, "compaction", ["before": 167000, "after": 27445])),
         ("compaction · failed", false, CanvasGallery.item(362, "compaction", [:], status: "failed")),
+        ("model_switch · session", false, CanvasGallery.item(363, "model_switch", ["from": "claude-opus-5-5", "fromName": "Opus 5.5", "to": "claude-opus-4-8", "toName": "Opus 4.8", "scope": "session", "category": "cyber"])),
+        ("model_switch · background task", false, CanvasGallery.item(364, "model_switch", ["from": "claude-opus-5-5", "fromName": "Opus 5.5", "to": "claude-opus-4-8", "toName": "Opus 4.8", "scope": "local"])),
         ("goal · running", true, CanvasGallery.item(390, "goal", [
             "objective": "Move session storage to SQLite, verified by go test ./internal/host/session/... passing", "status": "active",
             "phase": "executing", "continuations": 2, "elapsedMs": 512000, "tokensUsed": 184220, "tokenBudget": 400000,

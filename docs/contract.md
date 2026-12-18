@@ -287,6 +287,7 @@ type / body:
                          continuations, elapsedMs, tokensUsed, tokenBudget? }     // an objective the agent works toward across turns (Grok's /goal)
     | 'goal_end'       { end, objective, elapsedMs, continuations }             // where a goal stopped
     | 'conversation_reset' { trigger? }                                       // Claude's /clear started a new conversation; trigger: what cleared it ('clear')
+    | 'model_switch'   { from?, fromName?, to, toName, scope: 'session' | 'local', category? }   // the agent retried a refused turn on another model (Claude's model_refusal_fallback)
     | 'link'           { id, url, source, server?, redirectPort?, redirectHost?, redirectPath? }   // a sign-in link the session's CLI opened, or a tool server's (server)
     | 'unknown'        { where, sample, count }                                  // a native message no adapter maps
 ```
@@ -308,6 +309,13 @@ best it can and never fails on it.
   a divider like `compaction`; earlier items stay. The CLI writes the new conversation under a new
   native session id, reported by the `system/init` that follows, and the session's `nativeId`
   moves to it, so resume and fork continue the conversation after the reset.
+- `model_switch`: Claude's model refused a turn and Claude Code retried it once on another model
+  (`system/model_refusal_fallback`). It is a divider like `compaction`. `from` and `to` are model
+  ids, `fromName` and `toName` the names people use (`Opus 4.8`), `category` the API's refusal
+  category (`cyber`, `bio`), when it gave one. With `scope: 'session'` the main thread fell back
+  and the session's `model` becomes `to`, unless the session is a named agent's, which keeps its
+  owner's choice. With `scope: 'local'` a sub-agent, `/btw` or background fork fell back and the
+  session's model stays. The refused partial reply stays in the transcript.
 - `goal`: one item for a goal, where it was set, kept up to date in place through every turn the
   goal takes. `status`, `phase` and a `goal_end`'s `end` are the harness's own words, and a client
   shows a word it does not know as it is. Read the goal's state from `status`, not from the item's:

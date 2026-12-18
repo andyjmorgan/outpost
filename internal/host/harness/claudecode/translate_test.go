@@ -1150,3 +1150,61 @@ func TestARecordedBackgroundFailureKeepsItsExitCode(t *testing.T) {
 		t.Fatalf("the output file: %q %v", file, ok)
 	}
 }
+
+// A refusal the CLI retried on a fallback model is a divider naming both models. With a session
+// scope, or none, the session's model moves to the fallback; a local one (a sub-agent, /btw or
+// background fork) leaves it. Shape from the Claude Code 2.1.341 schema, not a recording.
+func TestARefusalFallbackSwitchesTheModel(t *testing.T) {
+	const line = `{"type":"system","subtype":"model_refusal_fallback","original_model":"claude-opus-5-5","fallback_model":"claude-opus-4-8","direction":"retry",%s"refused_user_message_uuid":"u1","retracted_message_uuids":["a1"],"api_refusal_category":"cyber","api_refusal_explanation":"flagged","uuid":"%s","session_id":"s"}`
+	for _, c := range []struct {
+		name, scope string
+		model       bool
+	}{
+		{"session", `"scope":"session",`, true},
+		{"missing", ``, true},
+		{"local", `"scope":"local",`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := NewTranslator()
+			tr.OnUnknown = func(where string, _ json.RawMessage) { t.Fatalf("unexpected report: %s", where) }
+			res := tr.Line([]byte(fmt.Sprintf(line, c.scope, "f-"+c.name)))
+			var model *string
+			var it *session.ItemUpdate
+			for _, e := range res.Events {
+				switch e.Kind {
+				case session.EventMeta:
+					model = e.Model
+				case session.EventItem:
+					it = e.Item
+				default:
+					t.Fatalf("event: %+v", e)
+				}
+			}
+			if c.model != (model != nil) || (model != nil && *model != "claude-opus-4-8") {
+				t.Fatalf("model: %v, want a change %v", model, c.model)
+			}
+			scope := map[bool]string{true: "session", false: "local"}[c.model]
+			want := `{"category":"cyber","from":"claude-opus-5-5","fromName":"Opus 5.5","scope":"` + scope + `","to":"claude-opus-4-8","toName":"Opus 4.8"}`
+			if it == nil || it.Key != "model_switch:f-"+c.name || it.Type != "model_switch" || it.Status != session.ItemCompleted || string(it.Body) != want {
+				t.Fatalf("item: %+v", it)
+			}
+		})
+	}
+}
+
+func TestModelName(t *testing.T) {
+	for id, want := range map[string]string{
+		"claude-opus-4-8":            "Opus 4.8",
+		"claude-opus-5-5[1m]":        "Opus 5.5",
+		"claude-sonnet-4-5-20250929": "Sonnet 4.5",
+		"claude-haiku-5-5":           "Haiku 5.5",
+		"claude-fable-5-2":           "Fable 5.2",
+		"opus":                       "opus",
+		"claude-opus-latest":         "claude-opus-latest",
+		"":                           "",
+	} {
+		if got := modelName(id); got != want {
+			t.Errorf("modelName(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

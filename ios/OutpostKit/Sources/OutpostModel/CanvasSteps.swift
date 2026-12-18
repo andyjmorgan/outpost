@@ -239,6 +239,19 @@ public enum StepText {
         return "· \(tokens(b)) → \(tokens(a)) tokens"
     }
 
+    /// The model_switch divider's words: the model refused a turn and the agent retried it on
+    /// another. Names when the host gave them, else ids; a local scope is a background task's.
+    public static func modelSwitch(_ body: JSONValue) -> String {
+        func text(_ key: String) -> String? {
+            if case .string(let s)? = body[key], !s.isEmpty { return s }
+            return nil
+        }
+        let from = text("fromName") ?? text("from")
+        let to = text("toName") ?? text("to") ?? "another model"
+        let who = text("scope") == "local" ? "A background task switched" : "Switched"
+        return "\(who)\(from.map { " from " + $0 } ?? "") to \(to) after a flagged message"
+    }
+
     /// MCP tools arrive as mcp__<server>__<tool> and read as "server · tool".
     public static func toolLabel(name: String, server: String?) -> String {
         guard let server, !server.isEmpty else { return name }

@@ -249,7 +249,7 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
   },
   {
     title: 'Notices, compaction and resets',
-    note: 'notice (plain, Grok having updated its memory, and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), and link: a sign-in opened on the machine, with and without a callback to it.',
+    note: 'notice (plain, Grok having updated its memory, and an error), compaction (working, then done with and without its sizes), conversation_reset (/clear, and with no trigger), model_switch (a refused turn retried on another model, for the session and for a background task), and link: a sign-in opened on the machine, with and without a callback to it.',
     items: [
       item('notice', 'completed', { text: 'The model was changed to Opus.', tone: 'muted' }),
       item('notice', 'completed', { text: 'Memory updated', tone: 'muted' }),
@@ -259,6 +259,8 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       item('compaction', 'completed', {}),
       item('conversation_reset', 'completed', { trigger: 'clear' }),
       item('conversation_reset', 'completed', {}),
+      item('model_switch', 'completed', { from: 'claude-opus-5-5', fromName: 'Opus 5.5', to: 'claude-opus-4-8', toName: 'Opus 4.8', scope: 'session', category: 'cyber' }),
+      item('model_switch', 'completed', { from: 'claude-opus-5-5', fromName: 'Opus 5.5', to: 'claude-opus-4-8', toName: 'Opus 4.8', scope: 'local' }),
       item('link', 'completed', { id: 'l1', url: 'https://github.com/login/oauth/authorize?client_id=abc&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback', source: 'BROWSER', redirectPort: 41999, redirectHost: 'localhost', redirectPath: '/callback' }),
       item('link', 'completed', { id: 'l2', url: 'https://claude.ai/oauth/device?code=ABCD-1234', source: 'xdg-open' }),
     ],
