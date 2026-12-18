@@ -18,6 +18,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/localmcp"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
+	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/server"
@@ -297,4 +298,61 @@ func mustHex(t *testing.T, s string) []byte {
 	b, err := hex.DecodeString(s)
 	must(t, err)
 	return b
+}
+
+// A question handed to an agent on another machine: that machine's agent says which of its
+// sessions is calling, and only the one the person named may answer, and only that question.
+func TestAQuestionIsAnsweredByTheAgentItWasHandedToOnAnotherMachine(t *testing.T) {
+	const asker = "agent_sib_asker"
+	const scout = "agent_" + "5c0075c0075c0075c0075c0075c0075c0075c0075c0075c0075c0075c0075c00"
+	const other = "agent_" + "0badbeef0badbeef0badbeef0badbeef0badbeef0badbeef0badbeef0badbeef"
+	p := startPair(t, true)
+	p.setLevel("box-a", "steer", p.b)
+	sessions := p.b.a.Sessions2
+	if _, err := sessions.SaveAgent(p.ctx, asker, p.b.home, session.AgentSettings{Name: "LLMOps", Job: "Evals", Harness: "claude"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(key string) wire.QuestionsAskResult {
+		t.Helper()
+		res, err := sessions.AskQuestion(p.ctx, rpc.LocalSessionCaller("box-b", asker, []string{peer.ScopeView, peer.ScopeSteer}), &wire.QuestionsAskParams{
+			Key: key, Title: "Move the evals?", Options: []wire.QuestionOption{{ID: "switch", Label: "Switch"}, {ID: "stay", Label: "Stay"}}})
+		must(t, err)
+		return res
+	}
+	handed, kept := ask("evals"), ask("retire")
+	// The person, from their own browser, hands one of the two to Scout on box-a.
+	to, _ := json.Marshal(map[string]any{"questionId": handed.ID, "to": map[string]string{"hostId": "box-a", "sessionId": scout, "name": "Scout"}})
+	_, err := sessions.ExecuteAs(p.ctx, session.Command{ID: "hand-1", SessionID: asker, Op: "question.delegate", Args: to}, session.Everything)
+	must(t, err)
+
+	answer := func(c *peer.SiblingConn, id string, q wire.QuestionsAskResult) error {
+		raw, _ := json.Marshal(map[string]any{"questionId": q.ID, "revision": q.Revision, "option": "stay"})
+		return c.Call(p.ctx, wire.MethodCommand, session.Command{ID: id, SessionID: asker, Op: "question.answer", Args: raw}, nil)
+	}
+	// What a machine says of its own session is all that counts: a session id written into
+	// the command by the caller is replaced.
+	forged := p.dial(p.a, p.b).For(other)
+	raw, _ := json.Marshal(map[string]any{"questionId": handed.ID, "revision": handed.Revision, "option": "stay"})
+	forbidden(t, "another session claiming to be Scout", forged.Call(p.ctx, wire.MethodCommand,
+		map[string]any{"id": "f-1", "sessionId": asker, "op": "question.answer", "args": json.RawMessage(raw), "callerSession": scout}, nil))
+	forbidden(t, "box-a for no session", answer(p.dial(p.a, p.b), "n-1", handed))
+	// No machine hands a question over, and Scout answers only the one it was handed.
+	asScout := p.dial(p.a, p.b).For(scout)
+	forbidden(t, "a machine handing a question over", asScout.Call(p.ctx, wire.MethodCommand, session.Command{ID: "d-1", SessionID: asker, Op: "question.delegate", Args: to}, nil))
+	forbidden(t, "Scout answering a question it was not handed", answer(asScout, "k-1", kept))
+
+	var read wire.Question
+	must(t, asScout.Call(p.ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: handed.ID}, &read))
+	if read.State != wire.QuestionStateOpen || read.Delegate == nil || read.Delegate.HostID != "box-a" || read.Delegate.SessionID != scout || read.Delegate.Name != "Scout" {
+		t.Fatalf("before the answer: %+v, delegate %+v", read, read.Delegate)
+	}
+	must(t, answer(asScout, "a-1", handed))
+	must(t, asScout.Call(p.ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: handed.ID}, &read))
+	if r := read.Resolution; read.State != wire.QuestionStateAnswered || r == nil || r.By != "delegate" || wire.Val(r.Via, "") != "Scout" || r.Option == nil || r.Option.ID != "stay" {
+		t.Fatalf("after the answer: %+v, resolution %+v", read, read.Resolution)
+	}
+	must(t, asScout.Call(p.ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: kept.ID}, &read))
+	if read.State != wire.QuestionStateOpen {
+		t.Fatalf("the other question: %+v", read)
+	}
 }

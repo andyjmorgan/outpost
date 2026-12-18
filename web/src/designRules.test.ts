@@ -364,6 +364,22 @@ describe('design rules', () => {
     expect(sources['./session/controls.tsx']).toContain("What {asker || 'the agent'} received")
   })
 
+  it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {
+    const page = sources['./pages/InboxPage.tsx']
+    // The button is absent until an agent is chosen, and carries that agent's name.
+    expect(page).toMatch(/canDecide\(delegate, q\) && \(\s*<Button variant="outline" size="sm" data-question-hand-over aria-label=\{`Let \$\{delegate\.name\} decide`\}/)
+    expect(page).toContain('<CornerUpRight />')
+    expect(page).toContain('<Button variant="outline" size="sm" aria-label="Take the question back"')
+    expect(page).toContain('<RotateCcw />')
+    // Handed over, the options, Snooze and Drop all leave the card.
+    expect(page.match(/item\.open && !handed && /g)).toHaveLength(4)
+    const handed = sources['./session/QuestionCard.tsx'].split('export function QuestionHandedOver')[1]
+    expect(handed).toContain("is deciding. Its answer will be marked as {name}'s, not yours.")
+    expect(handed).not.toMatch(/<Button|<button|onSend/)
+    // Only the Inbox card hands a question over.
+    expect(uses(/delegateQuestion\(/g).map(use => use.split(':')[0]).filter(file => !file.endsWith('outpost/inbox.ts'))).toEqual(['./pages/InboxPage.tsx', './pages/InboxPage.tsx', './pages/InboxPage.tsx'])
+  })
+
   it('draws counts on icons with CountBadge only', () => {
     const badges = uses(/text-\[9px\]/g).map(use => use.split(':')[0])
     expect(badges).toEqual(['./components/CountBadge.tsx'])

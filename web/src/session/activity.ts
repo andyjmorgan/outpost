@@ -43,7 +43,7 @@ export interface Activity {
   questions: InboxQuestionRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; multiSchedules?: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean; answerQuestions?: boolean; snoozeQuestions?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; multiSchedules?: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean; answerQuestions?: boolean; snoozeQuestions?: boolean; delegateQuestions?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -211,6 +211,7 @@ function start(): () => void {
         inbox: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('inbox.watch')),
         answerQuestions: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('questions.answer')),
         snoozeQuestions: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('questions.snooze')),
+        delegateQuestions: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('questions.delegate')),
       } }
       const off = watchSessions(
         conn,

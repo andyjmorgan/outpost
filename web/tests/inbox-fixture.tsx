@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { SidebarFooter } from '../src/components/AppLayout'
 import { InboxPage } from '../src/pages/InboxPage'
+import { QuestionDelegate } from '../src/pages/PreferencesPage'
 import { Conversation } from '../src/session/Conversation'
 import { SessionSenders } from '../src/session/senders'
 import type { Activity, ActivityRow } from '../src/session/activity'
@@ -15,6 +16,10 @@ import type { Account } from '../src/session/usage'
 import '../src/index.css'
 
 export { isBusyAgent, sidebarAgentGroups } from '../src/session/activity'
+export { chatPath, refusal } from '../src/outpost/sessions'
+
+// The fixture's page is plain http, where a browser offers no randomUUID: the app runs on https.
+if (!crypto.randomUUID) crypto.randomUUID = () => '00000000-0000-4000-8000-' + String(Date.now()).padStart(12, '0').slice(-12) as ReturnType<Crypto['randomUUID']>
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const agent = (title: string): ActivityRow => ({
@@ -63,19 +68,23 @@ const firstNotes = (): InboxNote[] => [
   note('qst_evals', 'Move nightly evals to the 4-bit build?', 42, { kind: 'steer', questionId: 'qst_evals', sessionId: 'LLMOps' }),
 ]
 
-const rows = [agent('LLMOps'), agent('SRE')]
+const rows = [agent('LLMOps'), agent('SRE'), agent('Navi')]
 let questions = first()
 let notes = firstNotes()
 let canAnswer = true
-const sent: { op: string; id: string; revision?: number; answer?: QuestionAnswer; until?: string | null }[] = []
+const sent: { op: string; id: string; revision?: number; answer?: QuestionAnswer; until?: string | null; to?: { hostId: string; sessionId: string; name: string } | null }[] = []
 let refuse: string | undefined
+// The agent chosen in Preferences to decide for the person, and what the page told it.
+let prefs: { questionDelegate?: { hostId: string; sessionId: string } | null } = {}
+const told: { hostId: string; op: string; sessionId: string; text: string; delivery: string }[] = []
+let refuseTelling = false
 
 const snapshot = (): Activity => ({
   loaded: true, rows,
   notes: notes.map((n) => ({ hostId: 'fixture', machine: 'build-box', note: n })),
   questions: questions.map((q) => ({ hostId: 'fixture', machine: 'build-box', question: q })),
   machines: { total: 1, online: 1, unreachable: 0 },
-  hosts: [{ hostId: 'fixture', machine: 'build-box', inbox: true, answerQuestions: canAnswer, snoozeQuestions: canAnswer } as Activity['hosts'][number]],
+  hosts: [{ hostId: 'fixture', machine: 'build-box', inbox: true, answerQuestions: canAnswer, snoozeQuestions: canAnswer, delegateQuestions: canAnswer } as Activity['hosts'][number]],
 })
 let activity = snapshot()
 const listeners = new Set<() => void>()
@@ -85,6 +94,9 @@ const publish = () => {
 }
 export function useActivity() {
   return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => activity)
+}
+export function usePreferences() {
+  return useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn) } }, () => prefs)
 }
 
 // What the page sends to the machine, kept for the checks; the machine's side is acted out here.
@@ -115,6 +127,20 @@ export const snoozeQuestion = async (_host: string, q: InboxQuestion, until: Dat
   notes = until ? notes.filter((n) => n.questionId !== q.id) : notes
   publish()
 }
+export const delegateQuestion = async (_host: string, q: InboxQuestion, to: { hostId: string; sessionId: string; name: string } | null) => {
+  sent.push({ op: 'question.delegate', id: q.id, to })
+  const at = new Date().toISOString()
+  questions = questions.map((x) => (x.id === q.id ? ({ ...x, delegate: to ? { ...to, at } : undefined, updatedAt: at } as InboxQuestion) : x))
+  publish()
+}
+// The page's own message to a session: here, the nudge to the agent a question was handed to.
+export const command = async (hostId: string, op: string, sessionId: string, args: { text: string; delivery: string }) => {
+  if (refuseTelling) {
+    refuseTelling = false
+    throw new Error('the machine is offline')
+  }
+  told.push({ hostId, op, sessionId, text: args.text, delivery: args.delivery })
+}
 export const dropQuestion = async (_host: string, q: InboxQuestion) => close(q, 'dropped')
 export const updateInboxNote = async (_host: string, id: string, action: string) => {
   notes = action === 'dismiss' ? notes.filter((n) => n.id !== id) : notes.map((n) => (n.id === id ? { ...n, readAt: action === 'read' ? new Date().toISOString() : undefined } : n))
@@ -129,6 +155,11 @@ const conn = {
   call: async (method: string, params: { id?: string }) => {
     if (method !== 'questions.read') throw new Error('not in the fixture: ' + method)
     const q = questions.find((x) => x.id === params.id)!
+    if (q.delegate) return { ...q, history: [
+      { seq: 1, type: 'filed', at: q.askedAt, actorKind: 'agent' },
+      { seq: 2, type: 'alerted', at: q.askedAt, actorKind: 'host' },
+      { seq: 3, type: 'handed_over', at: q.delegate.at, actorKind: 'user', actorName: 'Work laptop', detail: 'to ' + q.delegate.name },
+    ] }
     return { ...q, history: [
       { seq: 1, type: 'filed', at: q.askedAt, actorKind: 'agent' },
       { seq: 2, type: q.state, at: q.closedAt ?? q.askedAt, actorKind: 'user', actorName: 'Work laptop', detail: q.resolution?.option?.label },
@@ -152,13 +183,21 @@ declare global {
       readOnly: () => void
       refuseNext: (reason: string) => void
       many: (count: number) => void
+      choose: (agent: string | null) => void
+      chosen: () => typeof prefs.questionDelegate
+      told: () => typeof told
+      refuseTelling: () => void
     }
   }
 }
 window.inboxFixture = {
   sent: () => sent,
   forget: () => { sent.length = 0 },
-  reset: () => { questions = first(); notes = firstNotes(); canAnswer = true; sent.length = 0; publish() },
+  reset: () => { questions = first(); notes = firstNotes(); canAnswer = true; sent.length = 0; told.length = 0; prefs = {}; refuseTelling = false; publish() },
+  choose: (agent) => { prefs = { questionDelegate: agent ? { hostId: 'fixture', sessionId: agent } : null }; publish() },
+  chosen: () => prefs.questionDelegate,
+  told: () => told,
+  refuseTelling: () => { refuseTelling = true },
   readOnly: () => { canAnswer = false; publish() },
   refuseNext: (reason) => { refuse = reason },
   many: (count) => {
@@ -202,6 +241,16 @@ function Chat() {
   )
 }
 
+// The Preferences row that chooses the agent, saving into the fixture's own preferences.
+function Choosing() {
+  const { questionDelegate } = usePreferences()
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-6 p-8">
+      <QuestionDelegate choice={questionDelegate} save={(patch) => { prefs = { ...prefs, ...patch } as typeof prefs; publish() }} />
+    </div>
+  )
+}
+
 function Fixture() {
   return (
     <div className="flex h-dvh bg-background text-foreground">
@@ -212,6 +261,7 @@ function Fixture() {
         <Routes>
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/chat" element={<Chat />} />
+          <Route path="/preferences" element={<Choosing />} />
           <Route path="*" element={<p data-elsewhere>Elsewhere</p>} />
         </Routes>
       </main>

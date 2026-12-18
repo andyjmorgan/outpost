@@ -1499,7 +1499,8 @@ The tools are offered while the account's Inbox switch (`inbox`) is on. The serv
 value in `directory.snapshot.inbox` (absent is off), and in `GET /api/v1/mcp-access` for the
 MCP service. Off, `outpost-local` leaves the four tools out of its list and a call is refused.
 A host that keeps questions advertises the `questions` capability, one that takes answers
-`questions.answer`, and one that snoozes and asks again `questions.snooze`.
+`questions.answer`, one that snoozes and asks again `questions.snooze`, and one that lets
+the person hand a question to another agent `questions.delegate`.
 
 | Method | Scope | Who | What |
 | --- | --- | --- | --- |
@@ -1535,6 +1536,7 @@ Question {
   askedAt, updatedAt, closedAt?, supersededBy?,
   askAgainAt?,            // while it waits: when the person is alerted once more
   snoozedUntil?,          // with snoozed: when it comes back
+  delegate?: { hostId, sessionId, name, at },  // while it waits: the agent it was handed to
   agentName?,             // questions.list and questions.read
   body?,                  // not in questions.list
   resume?,                // questions.read, and only for the session that asked
@@ -1599,10 +1601,12 @@ person (the `questions.answer` capability):
 - **Who may.** The person's own clients, and a delegated key that may steer (the Outpost MCP
   key, through the `question_answer` tool). A named agent, through `outpost-local` here or
   from another machine, is refused (403) whatever it may otherwise steer: agents never answer
-  each other for the person.
+  each other for the person. The one exception is the agent the person handed that question
+  to (Handing over, below).
 - **Who did.** `resolution.by`, `via` and `clientId`, and the history step's actor, come from
   the key the command arrived under, never from its arguments: `user` for the person's own
-  key, `delegate` with `via` naming the service for a delegated key.
+  key, `delegate` with `via` naming the service for a delegated key, and `delegate` with
+  `via` the agent's name for the agent a question was handed to.
 - **One transaction.** The resolution, its history step and the turn that tells the agent are
   written together, so an answer is never recorded without being delivered, or delivered
   twice. `inbox.events` then carries `question.updated`.
@@ -1678,6 +1682,44 @@ a schedule. It alerts again in two cases only, once each (the `questions.snooze`
   twice, or for a question since closed does nothing. Closing a question withdraws its timer.
 - **Not carried.** A backup or a move carries neither time: the timers belong to the machine
   that set them. A restored question that was snoozed comes back open.
+
+**Handing over.** The person can let one of their other named agents decide a question (the
+`questions.delegate` capability):
+
+```ts
+'question.delegate' { questionId, to?: { hostId, sessionId, name } }
+```
+
+- With `to`, a waiting question gains `delegate`: that agent's machine, its permanent chat and
+  its name (up to 80 characters). Without `to` it is taken back. The question stays `open` or
+  `snoozed`; nothing else about it changes, its `revision` included, and the asking agent is
+  told nothing. `inbox.events` carries `question.updated`, and the history gains `handed_over`
+  (detail `to <name>`) or `taken_back`.
+- **Only the person's own clients may send it.** A delegated key, a named agent and another
+  machine are refused (403): this command is the one way an agent gains the right to answer
+  for the person, and it gives that right for this one question. An agent cannot be handed its
+  own question.
+- **What the agent may do.** `question.answer`, `question.drop` and `question.snooze` on that
+  question, and nothing more. Its `resolution` is `by: 'delegate'` with `via` the name the
+  person's client gave, so the asking agent, the card and the chat all say whose answer it is.
+  The person, and a delegated key that may steer, can still answer; the first answer wins.
+- **Which agent is calling** is never a tool argument. On the question's own machine it is the
+  session `outpost-local` attributed the calling process to. From another machine it is
+  `command.callerSession`, which that machine's agent sets from the same attribution on every
+  command it sends to another machine, replacing whatever was written there; a machine reads
+  the field only on a channel from one of the account's machines, and ignores it from every
+  key. The caller must be the `delegate`'s session on the `delegate`'s machine. Another
+  machine reaches these three commands with `steer` and is refused all of them for any other
+  question; `question.delegate` it never reaches.
+- **New options are another question.** A question that replaces a handed one under its key is
+  not handed over. A question reworded under the same options keeps its delegate.
+- **Telling the agent** is the client's job: after the command it sends that agent a message
+  in its chat (`turn.send`), which is only a nudge. `questions.read` shows the `delegate`, and
+  the `question_read` tool marks it `you: true` for the agent it names.
+- **The choice** of which agent may be handed questions is the account preference
+  `questionDelegate: { hostId, sessionId }`, with no name, since the server reads preferences.
+  It only decides which button the clients show: the machine acts on `question.delegate` alone.
+- **Not carried.** A backup or a move does not carry `delegate`.
 
 ## 10. Models and limits
 

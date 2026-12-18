@@ -122,6 +122,8 @@ type questionWrite struct {
 	steps    []questionStep
 	// timing, in place of question, snoozes a waiting question or brings it back.
 	timing *questionTiming
+	// handing, in place of question, hands a waiting question to an agent or takes it back.
+	handing *questionHanding
 }
 
 type questionStep struct {
@@ -160,6 +162,10 @@ func (qw questionWrite) apply(ctx context.Context, tx queryer, now time.Time) er
 	}
 	if qw.timing != nil {
 		if err := qw.timing.apply(ctx, tx, qw.id, now); err != nil {
+			return err
+		}
+	} else if qw.handing != nil {
+		if err := qw.handing.apply(ctx, tx, qw.id, now); err != nil {
 			return err
 		}
 	} else if qw.question == nil {
@@ -498,11 +504,6 @@ func resolveQuestion(q InboxQuestion, a questionArgs) (*QuestionResolution, stri
 // queues the turn that tells the agent, all in w: an answer is never recorded without being
 // delivered, or delivered twice.
 func (s *Service) planQuestion(ctx context.Context, l *live, sess *Session, w *Write, op string, args json.RawMessage, may Allowed) ([]func(), *InboxQuestion, error) {
-	// Named agents never answer each other: only the person's own apps, or an MCP client
-	// the person allowed to steer, close a question.
-	if may.Agent {
-		return nil, nil, errf("forbidden", "only the person, or an MCP client they allowed to steer, answers or drops a question")
-	}
 	var a questionArgs
 	_ = json.Unmarshal(args, &a)
 	q, err := s.store.Question(ctx, strings.TrimSpace(a.QuestionID))
@@ -511,6 +512,12 @@ func (s *Service) planQuestion(ctx context.Context, l *live, sess *Session, w *W
 	}
 	if q == nil || q.SessionID != sess.ID {
 		return nil, nil, errf("not_found", "no such question in this session")
+	}
+	// Named agents never answer each other: only the person's own apps, an MCP client the
+	// person allowed to steer, or the one agent the person handed this question to close it.
+	by, via, ok := questionDecider(*q, may)
+	if !ok {
+		return nil, nil, errNotTheDecider("answers or drops")
 	}
 	if sess.Agent == nil {
 		return nil, nil, errf("conflict", "the agent that asked is gone")
@@ -530,12 +537,11 @@ func (s *Service) planQuestion(ctx context.Context, l *live, sess *Session, w *W
 		}
 		state, step = QuestionAnswered, questionAnswered
 	}
-	// Who decided comes from the key the command arrived under: a delegated key cannot pass
-	// its answer off as the person's.
-	by := questionBy(may)
+	// Who decided comes from the key the command arrived under: neither a delegated key nor
+	// the agent a question was handed to can pass its answer off as the person's.
 	res.By, res.ClientID, res.At = "user", may.ClientID, now
-	if may.Delegate != "" {
-		res.By, res.Via = "delegate", may.Delegate
+	if via != "" {
+		res.By, res.Via = "delegate", via
 	}
 	q.State, q.Resolution, q.UpdatedAt, q.ClosedAt = state, res, now, &now
 	in := TurnInput{MessageID: newID("itm"), Text: answerBlock(*q), Scheduled: true, answer: true, origin: answerOrigin(*q), questionID: q.ID}

@@ -98,8 +98,17 @@ type Question struct {
 	ClosedAt     *time.Time           `json:"closedAt,omitempty"`
 	AskAgainAt   *time.Time           `json:"askAgainAt,omitempty" jsonschema:"while it waits: when the user is alerted once more"`
 	SnoozedUntil *time.Time           `json:"snoozedUntil,omitempty" jsonschema:"with snoozed: when it comes back"`
+	HandedTo     *QuestionHandedTo    `json:"handedTo,omitempty" jsonschema:"while it waits: the named agent the user handed this question to, which may answer, drop or snooze it for them"`
 	Resolution   *QuestionOutcome     `json:"resolution,omitempty" jsonschema:"with answered and dropped: what was decided, and by whom"`
 	History      []wire.QuestionEvent `json:"history,omitempty" jsonschema:"question_read only: each step, oldest first"`
+}
+
+// QuestionHandedTo is the named agent the user handed a question to.
+type QuestionHandedTo struct {
+	MachineID string `json:"machineId"`
+	Session   string `json:"session"`
+	Name      string `json:"name"`
+	You       bool   `json:"you,omitempty" jsonschema:"true when that agent is you: question_answer will take your answer"`
 }
 
 // ChosenOption is an option that was chosen.
@@ -171,7 +180,7 @@ func readOptions(in []wire.QuestionOption) []QuestionOption {
 }
 
 // questionRow is a machine's question as the tools answer it.
-func questionRow(h relayHost, q wire.Question) (Question, error) {
+func (s *Tools) questionRow(h relayHost, q wire.Question) (Question, error) {
 	out := Question{Machine: h.Name, MachineID: h.ID, ID: q.ID, Agent: wire.Val(q.AgentName, ""), Session: q.SessionID, Key: q.Key,
 		State: string(q.State), Revision: q.Revision, Title: q.Title, Body: wire.Val(q.Body, ""), Resume: wire.Val(q.Resume, ""),
 		Options: readOptions(q.Options), Recommended: wire.Val(q.Recommended, ""), FreeText: q.FreeText,
@@ -179,6 +188,13 @@ func questionRow(h relayHost, q wire.Question) (Question, error) {
 	for _, p := range q.Questions {
 		out.Questions = append(out.Questions, QuestionPart{ID: p.ID, Header: p.Header, Text: p.Text, Options: readOptions(p.Options),
 			Recommended: wire.Val(p.Recommended, ""), FreeText: p.FreeText})
+	}
+	if d := q.Delegate; d != nil {
+		out.HandedTo = &QuestionHandedTo{MachineID: d.HostID, Session: d.SessionID, Name: d.Name}
+		if s.LocalTarget != nil {
+			machine, session, ok := s.LocalTarget()
+			out.HandedTo.You = ok && machine == d.HostID && session == d.SessionID
+		}
 	}
 	var err error
 	if r := q.Resolution; r != nil {
@@ -368,7 +384,7 @@ func (s *Tools) questionsList(ctx context.Context, req *mcp.CallToolRequest, in 
 				break
 			}
 			var row Question
-			row, err = questionRow(h, q)
+			row, err = s.questionRow(h, q)
 			rows = append(rows, row)
 		}
 		if err != nil {
@@ -412,12 +428,13 @@ func (s *Tools) questionRead(ctx context.Context, req *mcp.CallToolRequest, in Q
 		}
 		return nil, Question{}, err
 	}
-	row, err := questionRow(h, res)
+	row, err := s.questionRow(h, res)
 	return nil, row, err
 }
 
-// questionAnswer answers or drops a question for the user, through a key that may steer. The
-// machine records it as a delegate's, never as the person's own.
+// questionAnswer answers or drops a question for the user, through a key that may steer or as
+// the named agent the question was handed to. The machine decides which callers may, and
+// records it as a delegate's, never as the person's own.
 func (s *Tools) questionAnswer(ctx context.Context, req *mcp.CallToolRequest, in QuestionAnswerInput) (*mcp.CallToolResult, Question, error) {
 	u, err := s.b.Caller(req)
 	if err != nil {
@@ -487,6 +504,6 @@ func (s *Tools) questionAnswer(ctx context.Context, req *mcp.CallToolRequest, in
 	if err := c.Call(ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: in.ID}, &q); err != nil {
 		return nil, Question{}, fmt.Errorf("done, but the question could not be read back: %w", err)
 	}
-	row, err := questionRow(h, q)
+	row, err := s.questionRow(h, q)
 	return nil, row, err
 }

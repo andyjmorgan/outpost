@@ -11,11 +11,12 @@ async function fixtureBundle() {
   const entry = join(root, 'tests/inbox-fixture.tsx')
   const page = join(root, 'src/pages/InboxPage.tsx')
   const layout = join(root, 'src/components/AppLayout.tsx')
+  const preferences = join(root, 'src/pages/PreferencesPage.tsx')
   const built = await build({
     configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',
     plugins: [{ name: 'inbox-fixture', enforce: 'pre', resolveId(source, importer) {
-      if ([page, layout].includes(importer) && source === '../session/activity') return entry
-      if (importer === page && (source === './useHost' || source === '../outpost/inbox')) return entry
+      if ([page, layout, preferences].includes(importer) && source === '../session/activity') return entry
+      if (importer === page && ['./useHost', '../outpost/inbox', '../outpost/sessions', '../preferences'].includes(source)) return entry
       if (importer === join(root, 'src/components/SidebarUsage.tsx') && source === '../session/usage') return entry
       // Server calls go straight to the page's routes, with no sign-in.
       if (importer === join(root, 'src/features.ts') && source === './auth') return join(root, 'tests/fixture-auth.ts')
@@ -46,11 +47,14 @@ export async function checkInbox(browser, ok, shots) {
   const shot = async name => {
     if (!shots) return
     mkdirSync(shots, { recursive: true })
+    // A toast from the step before says nothing about the picture.
+    const quiet = await page.addStyleTag({ content: '[data-sonner-toaster]{visibility:hidden}' })
     for (const dark of [false, true]) {
       await page.evaluate(d => document.documentElement.classList.toggle('dark', d), dark)
       await page.screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-${name}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' })
     }
     await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await quiet.evaluate(el => el.remove())
   }
   const sent = () => page.evaluate(() => window.inboxFixture.sent())
   const badge = page.locator('[data-inbox-count]')
@@ -170,6 +174,68 @@ export async function checkInbox(browser, ok, shots) {
     assert.equal(await card.getByRole('button', { name: 'Drop this question' }).count(), 0)
     ok('a browser that may not steer the machine reads the question and cannot answer it', true)
 
+    // Handing over: no button until an agent is chosen in Preferences, and never for the
+    // agent's own question.
+    await page.evaluate(() => window.inboxFixture.reset())
+    await rows.filter({ hasText: 'Move nightly evals' }).click()
+    await answer.waitFor()
+    assert.equal(await card.locator('[data-question-hand-over]').count(), 0)
+    await page.evaluate(() => window.inboxFixture.choose('SRE'))
+    await card.getByRole('button', { name: 'Let SRE decide' }).waitFor()
+    await rows.filter({ hasText: 'Two things about the backup move' }).click()
+    await card.getByText('The new backup target is ready.').waitFor()
+    assert.equal(await card.locator('[data-question-hand-over]').count(), 0)
+    ok('a question can be handed over only once an agent is chosen, and never to the agent that asked', true)
+
+    // Handed over, the question waits on that agent: it is told in its chat, the card says who
+    // is deciding, and nothing on it answers.
+    await page.evaluate(() => window.inboxFixture.choose('Navi'))
+    await rows.filter({ hasText: 'Move nightly evals' }).click()
+    await shot('hand-over')
+    await card.getByRole('button', { name: 'Let Navi decide' }).click()
+    await page.waitForFunction(() => window.inboxFixture.told().length === 1)
+    const navi = { hostId: 'fixture', sessionId: 'Navi', name: 'Navi' }
+    assert.deepEqual(await sent(), [{ op: 'question.delegate', id: 'qst_evals', to: navi }])
+    const [nudge] = await page.evaluate(() => window.inboxFixture.told())
+    assert.deepEqual({ hostId: nudge.hostId, op: nudge.op, sessionId: nudge.sessionId, delivery: nudge.delivery }, { hostId: 'fixture', op: 'turn.send', sessionId: 'Navi', delivery: 'queue' })
+    assert.match(nudge.text, /"Move nightly evals to the 4-bit build\?", asked by LLMOps on build-box[\s\S]*question_read \(machine fixture, id qst_evals\)[\s\S]*recorded as yours, not mine/)
+    // The next open question opens by itself; the handed one stays in the list, with the agent.
+    await card.getByText('The new backup target is ready.').waitFor()
+    const handedRow = rows.filter({ hasText: 'Move nightly evals' })
+    assert.match(await handedRow.innerText(), /With Navi/)
+    await handedRow.click()
+    const handed = card.locator('[data-question-handed-over]')
+    await handed.getByText('Handed to Navi').waitFor()
+    assert.match(await handed.innerText(), /Navi is deciding\. Its answer will be marked as Navi's, not yours\.[\s\S]*Asked[\s\S]*Handed to Navi · you, on Work laptop/)
+    assert.match(await card.locator('header').innerText(), /With Navi/)
+    assert.equal(await card.getByRole('radio').count(), 0)
+    assert.equal(await answer.count(), 0)
+    assert.equal(await card.getByRole('button', { name: 'Drop this question' }).count(), 0)
+    assert.equal(await card.locator('[data-question-hand-over]').count(), 0)
+    ok('a question handed to an agent tells that agent, says who is deciding and offers nothing to answer', true)
+    await shot('handed')
+
+    // Taking it back puts the options back.
+    await card.getByRole('button', { name: 'Take the question back' }).click()
+    await answer.waitFor()
+    assert.deepEqual((await sent()).at(-1), { op: 'question.delegate', id: 'qst_evals', to: null })
+    assert.equal(await handed.count(), 0)
+    assert.equal(await option('Switch tonight').count(), 1)
+    // An agent that cannot be told is not left holding the question.
+    await page.evaluate(() => { window.inboxFixture.forget(); window.inboxFixture.refuseTelling() })
+    await card.getByRole('button', { name: 'Let Navi decide' }).click()
+    await page.getByText('Navi could not be told: the machine is offline').waitFor()
+    assert.deepEqual((await sent()).map(s => s.to), [navi, null])
+    assert.equal((await page.evaluate(() => window.inboxFixture.told())).length, 1)
+    await answer.waitFor()
+    ok('a question is taken back with one press, and by itself when the agent could not be told', true)
+
+    // Without steer nothing is handed over or taken back.
+    await page.evaluate(() => { window.inboxFixture.reset(); window.inboxFixture.choose('Navi'); window.inboxFixture.readOnly() })
+    await rows.filter({ hasText: 'Move nightly evals' }).click()
+    await card.locator('[data-question-readonly]').waitFor()
+    assert.equal(await card.locator('[data-question-hand-over]').count(), 0)
+
     // A long count reads 99+ and grows away from the icon.
     await page.evaluate(() => window.inboxFixture.many(120))
     await page.waitForFunction(() => document.querySelector('[data-inbox-count]')?.textContent === '99+')
@@ -178,6 +244,19 @@ export async function checkInbox(browser, ok, shots) {
     assert.ok(count.x + count.width > icon.x + icon.width, 'and grows past its edge')
     ok('above 99 the count reads 99+ and grows away from the icon', true)
     if (shots) await page.locator('#app-navigation nav').screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-count.png`) })
+
+    // Preferences: the agent is chosen from the named agents, starting with nobody.
+    await page.goto('http://inbox-fixture.test/?at=/preferences')
+    const menu = page.getByRole('combobox', { name: 'Agent that may decide for you' })
+    await menu.waitFor()
+    assert.deepEqual(await menu.locator('option').allInnerTexts(), ['Nobody', 'LLMOps', 'Navi', 'SRE'])
+    assert.equal(await menu.inputValue(), '')
+    await menu.selectOption({ label: 'Navi' })
+    assert.deepEqual(await page.evaluate(() => window.inboxFixture.chosen()), { hostId: 'fixture', sessionId: 'Navi' })
+    await shot('choose-agent')
+    await menu.selectOption({ label: 'Nobody' })
+    assert.equal(await page.evaluate(() => window.inboxFixture.chosen()), null)
+    ok('Preferences chooses the one agent that may decide, or nobody', true)
 
     // The asker's chat: the question outside the folded steps, and the answer with what was sent.
     await page.goto('http://inbox-fixture.test/?at=/chat')

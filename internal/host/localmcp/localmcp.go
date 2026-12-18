@@ -66,7 +66,7 @@ type Server struct {
 	// Directory lists the account's other machines; Dialer opens a channel to one of them (nil:
 	// this machine alone).
 	Directory *peer.Directory
-	Dialer    func(ctx context.Context, deviceID string) (mcptools.Conn, error)
+	Dialer    func(ctx context.Context, deviceID, sessionID string) (mcptools.Conn, error)
 	// Owner is the account this machine is enrolled to (whoami).
 	Owner string
 	// GitHub lists the account's GitHub repositories or a repository's branches through the
@@ -362,7 +362,7 @@ func (b backend) Dial(ctx context.Context, _ mcptools.Caller, h mcptools.Host) (
 	if b.s.Dialer == nil {
 		return nil, mcptools.AccessError, peer.ErrSiblingOff
 	}
-	c, err := b.s.Dialer(ctx, h.ID)
+	c, err := b.s.Dialer(ctx, h.ID, b.sessionID)
 	if errors.Is(err, peer.ErrSiblingOffline) {
 		return nil, mcptools.AccessOffline, err
 	}

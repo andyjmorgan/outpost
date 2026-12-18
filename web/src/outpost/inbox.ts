@@ -163,6 +163,15 @@ export function snoozeQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'se
   return command(hostId, 'question.snooze', q.sessionId, { questionId: q.id, ...(until && { until: until.toISOString() }) })
 }
 
+/**
+ * Hands a waiting question to another of the person's named agents, or with null takes it
+ * back. Only the person's own browser may. The question stays open; that agent may now answer
+ * this one question, and its answer is recorded as its own.
+ */
+export function delegateQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'sessionId'>, to: { hostId: string; sessionId: string; name: string } | null): Promise<void> {
+  return command(hostId, 'question.delegate', q.sessionId, { questionId: q.id, ...(to && { to }) })
+}
+
 /** Closes a question unanswered. The agent is told to stop waiting for it. */
 export function dropQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'sessionId'>): Promise<void> {
   return command(hostId, 'question.drop', q.sessionId, { questionId: q.id })

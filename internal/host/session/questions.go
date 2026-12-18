@@ -114,6 +114,9 @@ type InboxQuestion struct {
 	// timer is the token of the one cloud timer the question holds: its snooze while
 	// snoozed, otherwise its time to ask again.
 	timer string
+	// Delegate is the named agent the person handed the question to. Not carried by a
+	// backup: handing over is for one question on one machine.
+	Delegate *QuestionDelegate `json:"-"`
 }
 
 // due is when the question's cloud timer goes off, or nil with none to wait for.
@@ -136,6 +139,7 @@ func (q InboxQuestion) wireCard() wire.Question {
 		ClosedAt: wire.TimePtr(q.ClosedAt), Resolution: q.Resolution.wire()}
 	if q.Open() {
 		out.AskAgainAt = wire.TimePtr(q.AskAgainAt)
+		out.Delegate = q.Delegate.wire()
 	}
 	if q.State == QuestionSnoozed {
 		out.SnoozedUntil = wire.TimePtr(q.SnoozedUntil)
@@ -294,17 +298,22 @@ CREATE INDEX IF NOT EXISTS inbox_questions_session ON inbox_questions (session_i
 CREATE TABLE IF NOT EXISTS inbox_question_events (question_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, type TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', PRIMARY KEY (question_id, seq));
 `
 
-const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, resolution, created_at, updated_at, closed_at, ask_again_at, snoozed_until, timer_token`
+const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, resolution, created_at, updated_at, closed_at, ask_again_at, snoozed_until, timer_token, delegate`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanQuestion(sc rowScanner) (InboxQuestion, error) {
 	var q InboxQuestion
-	var options, parts, resolution, created, updated string
+	var options, parts, resolution, created, updated, delegate string
 	var closed, askAgain, snoozed sql.NullString
 	if err := sc.Scan(&q.ID, &q.SessionID, &q.Key, &q.Revision, &q.State, &q.Title, &q.Body, &q.Resume, &options, &q.Recommended,
-		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &resolution, &created, &updated, &closed, &askAgain, &snoozed, &q.timer); err != nil {
+		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &resolution, &created, &updated, &closed, &askAgain, &snoozed, &q.timer, &delegate); err != nil {
 		return InboxQuestion{}, err
+	}
+	if delegate != "" {
+		if err := json.Unmarshal([]byte(delegate), &q.Delegate); err != nil {
+			return InboxQuestion{}, fmt.Errorf("question %s: its delegate: %w", q.ID, err)
+		}
 	}
 	if resolution != "" {
 		if err := json.Unmarshal([]byte(resolution), &q.Resolution); err != nil {
@@ -372,9 +381,9 @@ func insertQuestion(ctx context.Context, db queryer, q InboxQuestion) error {
 		raw, _ := json.Marshal(q.Resolution)
 		resolution = string(raw)
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.ID, q.SessionID, q.Key, q.Revision, q.State, q.Title, q.Body, q.Resume, string(options), q.Recommended, q.FreeText, parts,
-		q.Message, q.SupersededBy, resolution, ts(q.AskedAt), ts(q.UpdatedAt), stamp(q.ClosedAt), stamp(q.AskAgainAt), stamp(q.SnoozedUntil), q.timer)
+		q.Message, q.SupersededBy, resolution, ts(q.AskedAt), ts(q.UpdatedAt), stamp(q.ClosedAt), stamp(q.AskAgainAt), stamp(q.SnoozedUntil), q.timer, q.Delegate.stored())
 	return err
 }
 

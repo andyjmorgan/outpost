@@ -1696,31 +1696,44 @@ type Command struct {
 	// question.snooze { questionId, until? } puts an open question aside until then
 	// (questions.snooze capability): it leaves the waiting list and comes back, with one alert,
 	// when the time passes; without until a snoozed question comes back at once, with no alert.
-	// The agent is not told. until is in the future; 409 with data.reason closed for a closed
-	// question, 403 as for an answer, 503 on a machine with no wake scheduler. subagent.send {
-	// itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId }
-	// target a sub-agent card belonging to this session. Only hosts advertising
-	// session.subagent.route take route; older ones take direct sends to Codex children that
-	// accept direct input. route (default direct) is how the client offered to send; a send by
-	// another route than the agent's now is 409 with data.reason route_changed, and images on
-	// mail or parent are 422 with data.reason text_only. direct steers the Codex child's active
-	// turn or starts another in it; mail leaves text in a working native Codex child's mailbox
-	// (success means queued: it neither wakes the agent nor confirms it was read); parent sends
-	// an ordinary message to this session asking it to pass the text on (its user_message
-	// carries childItemId). A direct or mail send is recorded before it is handed over; one
-	// whose answer never came (or that a restart caught being handed over) is 503 with
-	// data.reason uncertain, and so is every retry of that id: it is never sent again or
-	// reported as sent. task.stop { taskId } stops a Claude task. A named agent's session
-	// refuses rename, archive and delete; one preparing a worktree accepts only
-	// worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+	// The agent is not told. question.delegate { questionId, to?: { hostId, sessionId, name } }
+	// hands a waiting question to another of the person's named agents, or with no to takes it
+	// back (questions.delegate capability). Only the person's own apps may send it: a delegated
+	// key, a named agent and another machine are refused. The question stays open and anyone
+	// who could answer it still can; the agent it was handed to may now send question.answer,
+	// question.drop and question.snooze for this one question, from its own machine or, with
+	// steer here, from another. What it decides is recorded as by delegate, via its name. New
+	// options under the key are another question, which is not handed over. until is in the
+	// future; 409 with data.reason closed for a closed question, 403 as for an answer, 503 on a
+	// machine with no wake scheduler. subagent.send { itemId, text, images?, route?: direct |
+	// mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this
+	// session. Only hosts advertising session.subagent.route take route; older ones take direct
+	// sends to Codex children that accept direct input. route (default direct) is how the
+	// client offered to send; a send by another route than the agent's now is 409 with
+	// data.reason route_changed, and images on mail or parent are 422 with data.reason
+	// text_only. direct steers the Codex child's active turn or starts another in it; mail
+	// leaves text in a working native Codex child's mailbox (success means queued: it neither
+	// wakes the agent nor confirms it was read); parent sends an ordinary message to this
+	// session asking it to pass the text on (its user_message carries childItemId). A direct or
+	// mail send is recorded before it is handed over; one whose answer never came (or that a
+	// restart caught being handed over) is 503 with data.reason uncertain, and so is every
+	// retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops
+	// a Claude task. A named agent's session refuses rename, archive and delete; one preparing
+	// a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete
+	// once setup has stopped.
 	Args json.RawMessage `json:"args,omitempty"`
+	// Only on a call one of the account's machines makes to another: the session on the calling
+	// machine the call is made for. The calling machine's agent sets it from the process that
+	// asked, never from a tool's arguments, and a machine ignores it from every other caller.
+	// It decides one thing: whether the caller is the agent a question was handed to.
+	CallerSession *string `json:"callerSession,omitempty"`
 	// The client's id for the command (a UUID): its idempotency key.
 	ID string `json:"id"`
 	// session.start, session.import, session.rename, session.configure, session.reload,
 	// session.archive, session.delete, session.fork, session.remind, worktree.cancel,
 	// worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove,
-	// request.answer, question.answer, question.drop, question.snooze, subagent.send,
-	// subagent.stop or task.stop. Anything else is 422.
+	// request.answer, question.answer, question.drop, question.snooze, question.delegate,
+	// subagent.send, subagent.stop or task.stop. Anything else is 422.
 	Op string `json:"op"`
 	// The session acted on; absent only for session.start and session.import, which name their
 	// session in args.
@@ -1811,22 +1824,37 @@ type Question struct {
 	AskAgainAt *string `json:"askAgainAt,omitempty"`
 	// With snoozed: when the question comes back, with one alert.
 	SnoozedUntil *string             `json:"snoozedUntil,omitempty"`
+	Delegate     *QuestionDelegate   `json:"delegate,omitempty"`
 	Resolution   *QuestionResolution `json:"resolution,omitempty"`
 	// Only in questions.read.
 	History []QuestionEvent `json:"history,omitempty"`
+}
+
+// The named agent a question was handed to. It may answer, drop or snooze that one question
+// for the person.
+type QuestionDelegate struct {
+	// The machine that agent lives on.
+	HostID string `json:"hostId"`
+	// Its permanent chat.
+	SessionID string `json:"sessionId"`
+	// Its name as the person's app gave it, up to 80 characters: what an answer's via says.
+	Name string `json:"name"`
+	// When it was handed over.
+	At string `json:"at"`
 }
 
 // One step of a question's history.
 type QuestionEvent struct {
 	Seq int64  `json:"seq"`
 	At  string `json:"at"`
-	// filed | updated | alerted | snoozed | resumed | withdrawn | superseded | answered |
-	// dropped | delivered. Later versions add more; a client shows one it does not know as it
-	// is named.
+	// filed | updated | alerted | snoozed | resumed | handed_over | taken_back | withdrawn |
+	// superseded | answered | dropped | delivered. Later versions add more; a client shows one
+	// it does not know as it is named.
 	Type string `json:"type"`
 	// agent (the asking session) | user | delegate | host.
 	ActorKind string `json:"actorKind"`
-	// The session for an agent, the key for a person or a delegate.
+	// The session for an agent, the key for a person or a delegate; for the agent a question
+	// was handed to, its session.
 	ActorID   *string `json:"actorId,omitempty"`
 	ActorName *string `json:"actorName,omitempty"`
 	Detail    *string `json:"detail,omitempty"`

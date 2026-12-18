@@ -55,6 +55,23 @@ In the web console and desktop app, open questions lead the list under **Questio
 
 Answering, snoozing and dropping need steering access to the agent’s machine. With view access you can read the question and its options.
 
+### Let another agent decide
+
+You can let one of your named agents decide a question for you, one question at a time.
+
+1. In **Preferences**, under **Inbox**, choose the **Agent that may decide for you**. **Nobody** is the default.
+2. An open question then has a button with that agent’s name. Choose it to hand the question over.
+
+Outpost tells that agent in its conversation, as a message from you. The question stays in the list as **With** and the agent’s name, and its card shows who is deciding in place of the options. Choose **Take back** to decide it yourself after all.
+
+The agent’s answer is recorded under its own name, never as yours. The card says **Answered by** that agent, the asking agent is told the answer came from a delegate, and its conversation shows the answer under that agent’s name with **Answer, for you**.
+
+- Only the question you hand over can be answered by that agent. Every other question refuses it, and no agent can hand a question over or choose itself.
+- The agent that asked cannot be handed its own question.
+- If the asking agent changes the options, that is a new question and it comes back to you.
+- When the two agents live on different machines, the deciding agent’s machine needs **Steer** access to the asking agent’s machine, under **Preferences → Device security**.
+- The choice in Preferences keeps where the agent lives, not its name.
+
 Outpost then starts a turn for the agent with the question, the agent’s own reminder of what it was doing, and your answer. In the agent’s conversation the question appears as **Asked you** and your answer as a message from **You**. Open **What … received** under it to see the text the agent was sent.
 
 If the agent changes the question while you are reading it, Outpost refuses the answer and asks you to read it again. An agent can also withdraw a question or replace it with a new one; the closed card says which.

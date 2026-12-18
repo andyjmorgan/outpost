@@ -102,10 +102,6 @@ func (s *Service) alertQuestion(ctx context.Context, q InboxQuestion) {
 // was decided. The cloud timer is registered before the write, as a reminder's is, and
 // withdrawn if the write does not happen.
 func (s *Service) snoozeQuestion(ctx context.Context, cmd Command, may Allowed) (seq int64, err error) {
-	// The same people as an answer: never a named agent, never another machine.
-	if may.Agent {
-		return 0, errf("forbidden", "only the person, or an MCP client they allowed to steer, snoozes a question")
-	}
 	var a struct {
 		QuestionID string     `json:"questionId"`
 		Until      *time.Time `json:"until"`
@@ -129,7 +125,11 @@ func (s *Service) snoozeQuestion(ctx context.Context, cmd Command, may Allowed) 
 	if !q.Open() {
 		return 0, &Error{Code: "conflict", Message: "this question has already been " + q.State, Reason: "closed"}
 	}
-	by := questionBy(may)
+	// The same people as an answer: a named agent only for the question handed to it.
+	by, _, ok := questionDecider(*q, may)
+	if !ok {
+		return 0, errNotTheDecider("snoozes")
+	}
 	next := questionTiming{state: QuestionSnoozed, askAgainAt: q.AskAgainAt}
 	step := questionStep{typ: questionSnoozed, by: by}
 	due := a.Until
