@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -162,13 +163,17 @@ func TestQuestionWithdrawNeedsAnIDOrAKey(t *testing.T) {
 
 // questions_list asks every machine, newest asked first, and says which it could not ask.
 func TestQuestionsListAsksEveryMachine(t *testing.T) {
+	// The machines are asked at once: each on its own goroutine.
+	var mu sync.Mutex
 	var asked []string
 	rows := func(js string) func(string, any, any) error {
 		return func(method string, params, result any) error {
 			if method != wire.MethodQuestionsList {
 				return errUnsupported
 			}
+			mu.Lock()
 			asked = append(asked, wire.Val(params.(wire.QuestionsListParams).State, ""))
+			mu.Unlock()
 			return json.Unmarshal([]byte(js), result)
 		}
 	}
@@ -297,9 +302,11 @@ func TestQuestionAnswerSendsACommandOnTheAskersSession(t *testing.T) {
 	args := map[string]any{"machine": "build-box", "id": "qst_1", "revision": 2, "option": "switch", "text": "Tonight."}
 
 	for name, bad := range map[string]map[string]any{
-		"no revision":       {"machine": "build-box", "id": "qst_1", "option": "switch"},
-		"an unknown action": {"machine": "build-box", "id": "qst_1", "revision": 2, "action": "snooze"},
-		"no id":             {"machine": "build-box", "id": " ", "revision": 2},
+		"no revision":        {"machine": "build-box", "id": "qst_1", "option": "switch"},
+		"an unknown action":  {"machine": "build-box", "id": "qst_1", "revision": 2, "action": "approve"},
+		"a time to answer":   {"machine": "build-box", "id": "qst_1", "revision": 2, "option": "switch", "until": "2026-12-20T09:00:00Z"},
+		"a time that is not": {"machine": "build-box", "id": "qst_1", "action": "snooze", "until": "tomorrow"},
+		"no id":              {"machine": "build-box", "id": " ", "revision": 2},
 	} {
 		if _, err := callTool(t, tools, Public, "question_answer", bad); err == nil || len(sent) != 0 {
 			t.Fatalf("%s: %v, sent %d", name, err, len(sent))
@@ -333,6 +340,22 @@ func TestQuestionAnswerSendsACommandOnTheAskersSession(t *testing.T) {
 	}
 	if !strings.Contains(string(sent[0].Args), `"answers":[{"id":"a","option":"y"},{"id":"b","text":"Later"}]`) {
 		t.Fatalf("answers sent: %s", sent[0].Args)
+	}
+
+	// A snooze sends the time; without one it brings a snoozed question back.
+	sent, state = nil, "open"
+	if _, err := callTool(t, tools, Public, "question_answer", map[string]any{"machine": "m1", "id": "qst_1", "action": "snooze", "until": "2026-12-20T09:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || sent[0].Op != "question.snooze" || string(sent[0].Args) != `{"questionId":"qst_1","until":"2026-12-20T09:00:00Z"}` {
+		t.Fatalf("snooze sent: %+v %s", sent, sent[0].Args)
+	}
+	sent, state = nil, "open"
+	if _, err := callTool(t, tools, Public, "question_answer", map[string]any{"machine": "m1", "id": "qst_1", "action": "snooze"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || sent[0].Op != "question.snooze" || string(sent[0].Args) != `{"questionId":"qst_1"}` {
+		t.Fatalf("lifting a snooze sent: %+v %s", sent, sent[0].Args)
 	}
 
 	// It needs steering, on the account and on the machine, and the Inbox switch.

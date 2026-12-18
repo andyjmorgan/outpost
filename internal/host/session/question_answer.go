@@ -120,6 +120,8 @@ type questionWrite struct {
 	question *InboxQuestion // nil when only steps are added
 	id       string
 	steps    []questionStep
+	// timing, in place of question, snoozes a waiting question or brings it back.
+	timing *questionTiming
 }
 
 type questionStep struct {
@@ -156,7 +158,11 @@ func (qw questionWrite) apply(ctx context.Context, tx queryer, now time.Time) er
 			return &Error{Code: "conflict", Message: "this question is already closed", Reason: "closed"}
 		}
 	}
-	if qw.question == nil {
+	if qw.timing != nil {
+		if err := qw.timing.apply(ctx, tx, qw.id, now); err != nil {
+			return err
+		}
+	} else if qw.question == nil {
 		// A step for a question that has since gone (its retention) is not kept.
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM inbox_questions WHERE id=?`, qw.id).Scan(&n); err != nil || n == 0 {
@@ -524,15 +530,12 @@ func (s *Service) planQuestion(ctx context.Context, l *live, sess *Session, w *W
 		}
 		state, step = QuestionAnswered, questionAnswered
 	}
-	by := questionActor{Kind: "user", ID: may.ClientID, Name: may.ClientName}
-	res.By, res.ClientID, res.At = "user", may.ClientID, now
 	// Who decided comes from the key the command arrived under: a delegated key cannot pass
 	// its answer off as the person's.
+	by := questionBy(may)
+	res.By, res.ClientID, res.At = "user", may.ClientID, now
 	if may.Delegate != "" {
-		res.By, res.Via, by.Kind = "delegate", may.Delegate, "delegate"
-		if by.Name == "" {
-			by.Name = may.Delegate
-		}
+		res.By, res.Via = "delegate", may.Delegate
 	}
 	q.State, q.Resolution, q.UpdatedAt, q.ClosedAt = state, res, now, &now
 	in := TurnInput{MessageID: newID("itm"), Text: answerBlock(*q), Scheduled: true, answer: true, origin: answerOrigin(*q), questionID: q.ID}

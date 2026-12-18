@@ -18,6 +18,10 @@ it('reads a filed question as its title, its options and the one recommended', (
   expect(asked).toMatchObject({ title: 'Move nightly evals to the 4-bit build?', detail: '3 options · recommended Switch tonight', label: 'Asked you', reason: '' })
   expect(askedQuestion(tool({ name: 'question_ask', input: { title: 'Two things', questions: [{ id: 'a' }, { id: 'b' }] } }))?.detail).toBe('2 questions')
   expect(askedQuestion(tool({ name: 'question_ask', input: { title: 'In your own words?' } }))?.detail).toBe('')
+  // The date, never "tomorrow": the row is read long after it was asked.
+  expect(askedQuestion(tool({ name: 'question_ask', input: { title: 'Now?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], askAgainAfter: '2026-12-20T09:00:00' } }))?.detail)
+    .toBe('2 options · asks again on 20 Dec')
+  expect(askedQuestion(tool({ name: 'question_ask', input: { title: 'Now?', askAgainAfter: 'soon' } }))?.detail).toBe('')
 })
 
 it('says a question is still being filed, or was not, and leaves other tools alone', () => {

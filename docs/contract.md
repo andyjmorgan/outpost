@@ -1226,7 +1226,7 @@ named agent's name and icon URL, or for any other session the harness's name
 ([Who sent it](#who-sent-it)). The
 server also sees which machine a client
 talks to, frame sizes and timing, the cleartext `host.hello` (the machine's id, OS, architecture and agent version, never its
-name or user), named agents' and session reminders' opaque wake and schedule timers, and the shape outlines an account
+name or user), named agents', session reminders' and waiting questions' opaque timers (an id and a time each), and the shape outlines an account
 chose to share (section 13).
 
 Groups on Activity are the one kind of session-adjacent data the server keeps (section 10b). It
@@ -1498,8 +1498,8 @@ the Inbox notes, and nothing waits on it: the call returns at once.
 The tools are offered while the account's Inbox switch (`inbox`) is on. The server sends its
 value in `directory.snapshot.inbox` (absent is off), and in `GET /api/v1/mcp-access` for the
 MCP service. Off, `outpost-local` leaves the four tools out of its list and a call is refused.
-A host that keeps questions advertises the `questions` capability, and one that takes answers
-`questions.answer`.
+A host that keeps questions advertises the `questions` capability, one that takes answers
+`questions.answer`, and one that snoozes and asks again `questions.snooze`.
 
 | Method | Scope | Who | What |
 | --- | --- | --- | --- |
@@ -1526,12 +1526,15 @@ questions.ask {
   message?: string        // 1 to 200 characters for the lock screen
   alert?: 'now' | 'none'  // default now
   supersedes?: string[]   // keys of this agent's other open questions to close, at most 8
+  askAgainAfter?: string  // a time ahead: alert once more if it is still open then
 } → { id, key, state, revision, created }
 
 Question {
   id, sessionId, key, revision, title, options, recommended?, freeText, questions?,
   state: 'open' | 'snoozed' | 'answered' | 'dropped' | 'withdrawn' | 'superseded',
   askedAt, updatedAt, closedAt?, supersededBy?,
+  askAgainAt?,            // while it waits: when the person is alerted once more
+  snoozedUntil?,          // with snoozed: when it comes back
   agentName?,             // questions.list and questions.read
   body?,                  // not in questions.list
   resume?,                // questions.read, and only for the session that asked
@@ -1554,10 +1557,9 @@ Question {
     `superseded` (`supersededBy` names the new one) and open another under the key. The new one
     keeps the first `askedAt`.
   - A closed question frees its key.
-- **This version writes** the states `open`, `answered`, `dropped`, `withdrawn` and
-  `superseded`, and the history steps `filed`, `updated`, `alerted`, `answered`, `dropped`,
-  `delivered`, `withdrawn` and `superseded`. `snoozed` comes later. A client shows a step it
-  does not know by its name.
+- **The history steps** are `filed`, `updated`, `alerted`, `snoozed`, `resumed`, `answered`,
+  `dropped`, `delivered`, `withdrawn` and `superseded`. A client shows a step it does not know
+  by its name.
 - **`resume` is the agent's own.** It is never in `inbox.watch`, `inbox.events` or
   `questions.list`, and `questions.read` returns it only to the session that asked.
 - **`inbox.watch`** also returns `questions`, every question kept, and `inbox.events` carries
@@ -1646,6 +1648,36 @@ person (the `questions.answer` capability):
   same is done to the agent's and the answerer's words inside a real block.
 - `questions.read` is how an agent checks an answer it is told about: it reads the record on
   the machine that keeps it.
+
+**Time.** A question is not an approval: nothing waits on it, so it never repeats its alert on
+a schedule. It alerts again in two cases only, once each (the `questions.snooze` capability):
+
+```ts
+'question.snooze' { questionId, until? }
+```
+
+- **Snooze.** With `until`, a time ahead, an open question becomes `snoozed` with
+  `snoozedUntil`. It leaves the list of what waits, keeps its place under every question, and
+  can still be answered or dropped. When the time passes it is `open` again and the person is
+  alerted, as when it was filed. Snoozing a snoozed question moves the time. Without `until`
+  a snoozed question is `open` again at once, with no alert; on one that is not snoozed that
+  is 409. The agent is told nothing in either case: nothing was decided. Who may is as for an
+  answer, and the step records who did. The note left for apps without cards goes when a
+  question is snoozed and returns with the alert.
+- **Ask again.** `askAgainAfter` on `questions.ask` is a time ahead at which a question still
+  open alerts once more. `askAgainAt` shows it while it is pending and is gone once the alert
+  was sent. Asking again under the key with another time moves it; leaving it out keeps the
+  earlier one, and a question that replaces another under its key inherits it. Outpost never
+  answers for the person.
+- **Together.** A snooze holds the time to ask again. If that time is still ahead when the
+  snooze ends, it gets its own alert later; if it passed during the snooze, coming back is
+  the one alert.
+- **The timers** are the opaque cloud timers wakes and reminders use, one
+  per question at a time, so they go off after downtime and say nothing about the question to
+  the relay. A machine with no scheduler refuses both with 503. A timer that goes off early,
+  twice, or for a question since closed does nothing. Closing a question withdraws its timer.
+- **Not carried.** A backup or a move carries neither time: the timers belong to the machine
+  that set them. A restored question that was snoozed comes back open.
 
 ## 10. Models and limits
 

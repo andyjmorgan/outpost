@@ -255,6 +255,9 @@ func (s *Service) DeliverWake(ctx context.Context, token string) error {
 	if ok, err := s.deliverReminder(ctx, token); ok {
 		return err
 	}
+	if ok, err := s.deliverQuestionTimer(ctx, token); ok {
+		return err
+	}
 	var id, stamp, caller, message string
 	err := s.store.db.QueryRowContext(ctx, "SELECT session_id,due_at,caller,message FROM agent_pending_wakes WHERE token=?", token).Scan(&id, &stamp, &caller, &message)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -450,12 +453,15 @@ func paramTime(method string, s *string) (*time.Time, error) {
 	return &t, nil
 }
 
-// timerRows is every cloud timer the store keeps: one row for each pending wake, schedule and
-// session reminder. A paused schedule has a token and an empty due_at.
+// timerRows is every cloud timer the store keeps: one row for each pending wake, schedule,
+// session reminder and waiting question with a time on it. A paused schedule has a token and
+// an empty due_at.
 const timerRows = `SELECT session_id, token, due_at FROM agent_pending_wakes
 	UNION ALL SELECT session_id, token, due_at FROM named_schedules
  UNION ALL SELECT session_id, token, due_at FROM agent_schedules
-	UNION ALL SELECT session_id, token, due_at FROM session_reminders`
+	UNION ALL SELECT session_id, token, due_at FROM session_reminders
+	UNION ALL SELECT session_id, timer_token, COALESCE(CASE WHEN state='snoozed' THEN snoozed_until ELSE ask_again_at END, '') FROM inbox_questions
+	  WHERE timer_token<>'' AND state IN ('open','snoozed')`
 
 // timerTokens is the token of every timer a session holds, for withdrawing them when the session
 // is deleted.

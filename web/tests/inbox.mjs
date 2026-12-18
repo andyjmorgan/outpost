@@ -58,6 +58,9 @@ export async function checkInbox(browser, ok, shots) {
   const card = page.locator('[data-inbox-question]')
   const option = name => card.getByRole('radio', { name: new RegExp(name) })
   const answer = card.getByRole('button', { name: 'Answer', exact: true })
+  const tab = name => page.getByRole('group', { name: 'Filter inbox' }).getByRole('button', { name })
+  const questionsTab = tab(/^Questions/)
+  const allTab = tab(/^All/)
   try {
     await page.goto('http://inbox-fixture.test/')
     await card.waitFor()
@@ -75,6 +78,35 @@ export async function checkInbox(browser, ok, shots) {
     assert.equal(await card.getAttribute('data-inbox-question'), 'qst_evals')
     ok('questions lead the queue, and the note left for older apps is not drawn beside its card', true)
     await shot('question')
+
+    // The agent asked to be reminded of it: the card says when.
+    assert.match(await card.locator('[data-question-asks-again]').innerText(), /^Asks again on \d+ \w+/)
+
+    // Snoozed, it leaves the waiting list and the count, stays under Questions, and comes back.
+    await card.getByRole('button', { name: 'Snooze this question' }).click()
+    await page.getByRole('menuitem', { name: /Tomorrow/ }).click()
+    await page.waitForFunction(() => window.inboxFixture.sent().length === 1)
+    assert.equal((await sent())[0].op, 'question.snooze')
+    assert.ok(new Date((await sent())[0].until) > new Date())
+    await page.waitForFunction(() => document.querySelector('[data-inbox-question]')?.getAttribute('data-inbox-question') === 'qst_backup')
+    assert.equal((await badge.innerText()).trim(), '2')
+    assert.equal(await page.locator('[data-inbox-item="question"]').count(), 1)
+    await questionsTab.click()
+    assert.equal(await rows.count(), 3)
+    await rows.filter({ hasText: 'Move nightly evals' }).click()
+    await card.locator('[data-question-snoozed-until]').waitFor()
+    assert.match(await card.locator('header').innerText(), /Snoozed\s+until Tomorrow/)
+    await shot('snoozed')
+    await card.getByRole('button', { name: 'Change the snooze' }).click()
+    if (shots) await page.screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-snooze-menu.png`), animations: 'disabled' })
+    await page.getByRole('menuitem', { name: /Bring back now/ }).click()
+    await page.waitForFunction(() => window.inboxFixture.sent().length === 2)
+    assert.deepEqual((await sent())[1], { op: 'question.snooze', id: 'qst_evals', until: null })
+    assert.equal((await badge.innerText()).trim(), '3')
+    ok('a snoozed question leaves the waiting list until its time, and can be brought back', true)
+    await allTab.click()
+    await rows.filter({ hasText: 'Move nightly evals' }).click()
+    await page.evaluate(() => window.inboxFixture.forget())
 
     // A pick sends nothing; Answer does.
     assert.ok(await answer.isDisabled())
@@ -107,7 +139,7 @@ export async function checkInbox(browser, ok, shots) {
     ok('several questions are answered together, after a review', true)
 
     // Closed questions stay under Questions, with who decided and the history.
-    await page.getByRole('radio', { name: /^Questions/ }).or(page.getByRole('button', { name: /^Questions/ })).first().click()
+    await questionsTab.click()
     assert.equal(await rows.count(), 3)
     await rows.filter({ hasText: 'Move nightly evals' }).click()
     const outcome = card.locator('[data-question-outcome]')
@@ -151,7 +183,7 @@ export async function checkInbox(browser, ok, shots) {
     await page.goto('http://inbox-fixture.test/?at=/chat')
     const asked = page.locator('[data-shape="asked_question"]')
     await asked.waitFor()
-    assert.match(await asked.innerText(), /Asked you\s+Move nightly evals to the 4-bit build\?\s+3 options · recommended Switch tonight/)
+    assert.match(await asked.innerText(), /Asked you\s+Move nightly evals to the 4-bit build\?\s+3 options · recommended Switch tonight · asks again on 20 Dec/)
     const bubbles = page.locator('[data-question-outcome]')
     assert.equal(await bubbles.count(), 2)
     const answered = bubbles.first()

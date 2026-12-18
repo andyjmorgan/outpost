@@ -850,8 +850,12 @@ func notifyOwnerNote(a *agent.Agent, peers *peer.Table, relay *conn.Client) func
 		}
 		id := wire.NewUUID()
 		if questionID != nil {
-			// The note stands for the question: kept under its id, and removed with it.
+			// The note stands for the question: kept under its id, and removed with it. An
+			// alert that comes again (a snooze ended, or its time to ask again) replaces it.
 			id = *questionID
+			if a.Sessions2 != nil {
+				_ = a.Sessions2.UpdateInboxNote(ctx, id, wire.InboxNoteActionDismiss)
+			}
 		}
 		now := time.Now().UTC()
 		persisted := false

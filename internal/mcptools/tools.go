@@ -131,13 +131,15 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"key is your stable name for the decision: asking again under the same key updates the open question (a changed title, body or recommendation), or replaces it when the options change, and never files a duplicate. " +
 			"Put what the user needs in title and body (Markdown, with local images and mermaid or svg diagrams), mark the option you recommend, and write resume as a note to your future self: what you were doing and what you will do for each option. " +
 			"Send questions only for 2 to 4 questions that must be answered together; separate decisions go in separate calls. " +
+			"askAgainAfter is a time at which the user is alerted once more if the question is still open; nothing is ever decided for them. " +
 			"Title, body and options stay on this machine. Only message, if you give one, reaches the relay and Apple."}, s.questionAsk)
 	tool(s, srv, place, &mcp.Tool{Name: "question_withdraw", Title: "Withdraw a question", Annotations: acts(false),
 		Description: "For a named agent: close a question you asked with question_ask and no longer need, by id or by key, for example once it was settled another way. Only your own questions."}, s.questionWithdraw)
 	tool(s, srv, place, &mcp.Tool{Name: "question_answer", Title: "Answer a question", Annotations: acts(true),
 		Description: "Answer, or drop, a question a named agent filed for the user, as the user tells you to and never on your own judgement. Read it first with question_read and pass its revision. " +
 			"Give the id of the option the user chose (or, for a card of several questions, one answer each), with text for their note; text alone answers in the user's own words where the question allows it. action drop closes it unanswered. " +
-			"The agent that asked is told the outcome in its chat and acts on it, so this cannot be taken back. It is recorded as answered through this MCP client for the user, not by the user directly. Needs steer access. A named agent cannot answer a question for the user: its machine refuses."}, s.questionAnswer)
+			"action snooze with until puts it aside until that time, when it comes back with one alert; snooze without until brings a snoozed question back now. A snooze tells the agent nothing. " +
+			"The agent that asked is told the outcome in its chat and acts on it, so an answer or a drop cannot be taken back. It is recorded as answered through this MCP client for the user, not by the user directly. Needs steer access. A named agent cannot answer a question for the user: its machine refuses."}, s.questionAnswer)
 	tool(s, srv, place, &mcp.Tool{Name: "questions_list", Title: "List questions", Annotations: readOnly(),
 		Description: "The questions named agents have filed for the user with question_ask, across machines, newest first: the agent, title, options, recommendation and state, without bodies. Open ones unless state is all. Reading changes nothing. Use it to tell the user what is waiting on them."}, s.questionsList)
 	tool(s, srv, place, &mcp.Tool{Name: "question_read", Title: "Read a question", Annotations: readOnly(),

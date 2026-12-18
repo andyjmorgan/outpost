@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CheckCheck, ChevronLeft, Inbox, Mail, MailOpen, X } from 'lucide-react'
+import { AlarmClock, Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CalendarClock, CheckCheck, ChevronLeft, Clock, Inbox, Mail, MailOpen, Sunrise, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
 import { Segment, Segmented } from '../ui/components/segmented'
 import { MobileMenuContext } from '../components/PageHeader'
 import { SessionIcon } from '../components/HarnessIcon'
@@ -14,7 +15,9 @@ import { sessionState, short } from '../session/SessionRow'
 import { useActivity } from '../session/activity'
 import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown, questionItemKey, questionSize, questionStatus, type InboxFilter, type InboxItem, type InboxNoteItem, type InboxQuestionItem } from '../session/inbox'
 import { QuestionOutcome, QuestionPanel } from '../session/QuestionCard'
-import { answerQuestion, dropQuestion, markAllNotesRead, updateInboxNote, type InboxQuestion } from '../outpost/inbox'
+import { answerQuestion, dropQuestion, markAllNotesRead, snoozeQuestion, updateInboxNote, type InboxQuestion } from '../outpost/inbox'
+import { ReminderDialog } from '../session/ReminderDialog'
+import { inAnHour, reminderLabel, tomorrowMorning } from '../session/reminders'
 import type { HostConnection } from '../outpost/connection'
 import { chatPath, command, refusal } from '../outpost/sessions'
 import { useFeature, useFeaturesSettled } from '../features'
@@ -43,6 +46,7 @@ export function InboxPage() {
   const counts = useMemo(() => inboxCounts(notes, questions), [notes, questions])
   const inboxHostIds = useMemo(() => hosts.filter((h) => h.inbox).map((h) => h.hostId), [hosts])
   const answerHostIds = useMemo(() => new Set(hosts.filter((h) => h.answerQuestions).map((h) => h.hostId)), [hosts])
+  const snoozeHostIds = useMemo(() => new Set(hosts.filter((h) => h.snoozeQuestions).map((h) => h.hostId)), [hosts])
 
   // An alert for a question opens its card: ?question=<machine>/<id>, taken once.
   const wanted = params.get('question')
@@ -81,7 +85,7 @@ export function InboxPage() {
   // Once a question is settled the next open one opens by itself; with none left, a phone goes
   // back to the list and a wide window stays on the card, now showing what was decided.
   const nextQuestion = (settledKey: string) => {
-    const open = allItems.filter((i) => i.kind === 'question' && i.open && i.key !== settledKey)
+    const open = allItems.filter((i) => i.kind === 'question' && i.open && !i.snoozed && i.key !== settledKey)
     const at = allItems.findIndex((i) => i.key === settledKey)
     const next = open.find((i) => allItems.indexOf(i) > at) ?? open[0]
     if (next) setSelectedKey(next.key)
@@ -100,7 +104,7 @@ export function InboxPage() {
 
   const detail = (item: InboxItem, onBack?: () => void) =>
     item.kind === 'question' ? (
-      <QuestionDetail key={item.key} item={item} canAnswer={answerHostIds.has(item.hostId)} onBack={onBack} onSettled={() => nextQuestion(item.key)} />
+      <QuestionDetail key={item.key} item={item} canAnswer={answerHostIds.has(item.hostId)} canSnooze={snoozeHostIds.has(item.hostId)} onBack={onBack} onSettled={() => nextQuestion(item.key)} />
     ) : (
       <NoteDetail key={item.key} item={item} onBack={onBack} onDismissed={() => (onBack ? setSelectedKey(undefined) : advanceAfter(item.key))} />
     )
@@ -584,7 +588,7 @@ function QuestionRow({ item, selected, onSelect }: { item: InboxQuestionItem; se
  * sent on a pick. A closed question shows what was decided and its history, read from the
  * machine. Without steer on the machine the card can only be read.
  */
-function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQuestionItem; canAnswer: boolean; onBack?: () => void; onSettled: () => void }) {
+function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { item: InboxQuestionItem; canAnswer: boolean; canSnooze: boolean; onBack?: () => void; onSettled: () => void }) {
   const navigate = useNavigate()
   const host = useHost(item.hostId)
   const conn = host.status === 'ready' ? host.conn : undefined
@@ -593,6 +597,7 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
   const loadImage = useMachineImages(conn, home, item.session?.session.cwd ?? '')
   const status = questionStatus(q)
   const [dropping, setDropping] = useState(false)
+  const [choosingTime, setChoosingTime] = useState(false)
 
   // The history is the machine's record of who did what: read when the question is closed.
   const [history, setHistory] = useState<InboxQuestion['history']>()
@@ -617,6 +622,18 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
       await answerQuestion(item.hostId, q, answer)
       toast.success(`Answer sent to ${askerName(item)}`)
       onSettled()
+    } catch (e) {
+      refused(e)
+    }
+  }
+  // Until a time, or with null back now. Put aside, the next open question opens by itself.
+  const snooze = async (until: Date | null) => {
+    try {
+      await snoozeQuestion(item.hostId, q, until)
+      if (until) {
+        toast.success(`Snoozed until ${reminderLabel(until, new Date())}`)
+        onSettled()
+      }
     } catch (e) {
       refused(e)
     }
@@ -650,10 +667,16 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
             <p className="mt-0.5 flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-xs font-medium text-foreground">{askerName(item)}</span>
               <StatusPill tone={status.tone} className="shrink-0 text-[11px]">{status.label}</StatusPill>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={absoluteTime(q.askedAt)}>
-                <span className="hidden md:inline">{item.machine} · </span>
-                asked {short(relativeTime(q.askedAt))} ago
-              </span>
+              {item.snoozed && q.snoozedUntil ? (
+                <span data-question-snoozed-until className="min-w-0 truncate font-mono text-[11px] text-muted-foreground" title={absoluteTime(q.snoozedUntil)}>
+                  until {reminderLabel(new Date(q.snoozedUntil), new Date())}
+                </span>
+              ) : (
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={absoluteTime(q.askedAt)}>
+                  <span className="hidden md:inline">{item.machine} · </span>
+                  asked {short(relativeTime(q.askedAt))} ago
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -664,6 +687,9 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
               <ArrowUpRight />
             </Button>
           )}
+          {item.open && canAnswer && canSnooze && (
+            <SnoozeMenu snoozedUntil={item.snoozed ? q.snoozedUntil : undefined} onSnooze={(until) => void snooze(until)} onCustom={() => setChoosingTime(true)} />
+          )}
           {item.open && canAnswer && (
             <Button variant="secondary" size="sm" aria-label="Drop this question" disabled={dropping} onClick={() => void drop()}>
               <X />
@@ -673,6 +699,20 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
           )}
         </div>
       </header>
+
+      {choosingTime && (
+        <ReminderDialog
+          title={q.title}
+          heading="Snooze until"
+          outcome="The question comes back then, with one alert. The agent is not told."
+          action="Snooze"
+          onSet={(at) => {
+            setChoosingTime(false)
+            void snooze(at)
+          }}
+          onClose={() => setChoosingTime(false)}
+        />
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 md:px-6">
         <div className="mx-auto max-w-3xl space-y-3">
@@ -699,6 +739,45 @@ function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQue
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Snooze, with the times a session's reminder offers. A snoozed question leaves the waiting
+ * list until then and can be brought back at once.
+ */
+function SnoozeMenu({ snoozedUntil, onSnooze, onCustom }: { snoozedUntil?: string; onSnooze: (until: Date | null) => void; onCustom: () => void }) {
+  const now = new Date()
+  const hour = inAnHour(now)
+  const morning = tomorrowMorning(now)
+  const hint = 'ml-auto pl-3 font-mono text-[11px] text-faint-foreground'
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" aria-label={snoozedUntil ? 'Change the snooze' : 'Snooze this question'}>
+          <AlarmClock />
+          <span className="max-md:hidden">Snooze</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel className="pb-1 text-[11px] font-medium text-faint-foreground">Snooze until</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => onSnooze(hour)}>
+          <Clock /> In an hour<span className={hint}>{reminderLabel(hour, now)}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onSnooze(morning)}>
+          <Sunrise /> Tomorrow<span className={hint}>{reminderLabel(morning, now).replace('Tomorrow ', '')}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onCustom}><CalendarClock /> Custom…</DropdownMenuItem>
+        {snoozedUntil && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onSnooze(null)}>
+              <Inbox /> Bring back now
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

@@ -9,12 +9,16 @@ import { tomorrowMorning } from './reminders'
 
 const day = (d: Date) => format(d, 'yyyy-MM-dd')
 
-/** Choose a day and time for a reminder about a session. */
-export function ReminderDialog({ title, initial, onSet, onClose }: {
+/** Choose a day and time: for a reminder about a session, or to snooze a question until. */
+export function ReminderDialog({ title, initial, onSet, onClose, heading = 'Remind me', outcome = 'Your devices are notified; the agent is not woken.', action = 'Set reminder' }: {
   title: string
   initial?: Date
   onSet: (at: Date) => void
   onClose: () => void
+  /** The dialog's title, what happens at that time, and the Set button's accessible name. */
+  heading?: string
+  outcome?: string
+  action?: string
 }) {
   const [now] = useState(() => new Date())
   const start = initial && initial > now ? initial : tomorrowMorning(now)
@@ -34,7 +38,7 @@ export function ReminderDialog({ title, initial, onSet, onClose }: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Remind me</DialogTitle>
+            <DialogTitle>{heading}</DialogTitle>
             <DialogDescription className="truncate" title={title}>{title}</DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
@@ -53,13 +57,13 @@ export function ReminderDialog({ title, initial, onSet, onClose }: {
             </div>
             <p className={cn('text-xs', valid ? 'text-muted-foreground' : 'text-danger')}>
               {valid
-                ? `${at.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} at ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. Your devices are notified; the agent is not woken.`
+                ? `${at.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} at ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. ${outcome}`
                 : 'Choose a time in the future.'}
             </p>
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!valid} aria-label="Set reminder">Set</Button>
+            <Button type="submit" variant="primary" disabled={!valid} aria-label={action}>Set</Button>
           </DialogFooter>
         </form>
       </DialogContent>

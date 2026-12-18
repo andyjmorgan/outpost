@@ -4,10 +4,11 @@
 
 import type { Item, ItemStatus } from '../outpost/sessions'
 import { namesTool } from './operatorNote'
+import { format } from 'date-fns'
 
 export interface AskedQuestion {
   title: string
-  /** "3 options · recommended Switch tonight", or "2 questions". Empty with neither. */
+  /** "3 options · recommended Switch tonight · asks again on 20 Dec", or "2 questions". Empty with none of them. */
   detail: string
   /** Why it was not filed, when the call failed. */
   reason: string
@@ -29,12 +30,13 @@ export function askedQuestion(item: Pick<Item, 'type' | 'status' | 'body'>): Ask
   const options = list(input.options)
   const parts = list(input.questions)
   const recommended = options.find((o) => o.id === input.recommended)
-  const detail = parts.length > 0
-    ? `${parts.length} questions`
-    : [
-        options.length > 0 ? `${options.length} options` : '',
-        recommended ? `recommended ${text(recommended.label)}` : '',
-      ].filter(Boolean).join(' · ')
+  // The date, not "tomorrow": the row stays in the chat long after it was true.
+  const again = new Date(text(input.askAgainAfter))
+  const detail = [
+    parts.length > 0 ? `${parts.length} questions` : options.length > 0 ? `${options.length} options` : '',
+    parts.length === 0 && recommended ? `recommended ${text(recommended.label)}` : '',
+    isNaN(again.getTime()) ? '' : `asks again on ${format(again, 'd MMM')}`,
+  ].filter(Boolean).join(' · ')
   const failed = FAILED.has(item.status) || item.body?.isError === true
   const running = !failed && (item.status === 'running' || item.status === 'waiting')
   const output = typeof item.body?.output === 'string' ? item.body.output.trim() : ''

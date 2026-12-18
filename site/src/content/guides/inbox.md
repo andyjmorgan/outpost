@@ -49,10 +49,11 @@ In the web console and desktop app, open questions lead the list under **Questio
 - Choose an option, or press its number. Choosing sends nothing.
 - Add a note if you want to qualify the choice. Where the agent allows it, you can type your own answer and choose no option.
 - Choose **Answer**, or press Enter, to send it. A card with several questions asks for each in turn, then shows your answers for review before **Answer**.
+- **Snooze** puts the question aside until a time you choose. It leaves **All** and the count on the Inbox icon, stays under **Questions**, and comes back with one alert. Choose **Bring back now** from the same menu to end the snooze early. The agent is not told about a snooze.
 - **Drop** closes the question without an answer and tells the agent to stop waiting.
 - **Open** takes you to the agent’s conversation.
 
-Answering and dropping need steering access to the agent’s machine. With view access you can read the question and its options.
+Answering, snoozing and dropping need steering access to the agent’s machine. With view access you can read the question and its options.
 
 Outpost then starts a turn for the agent with the question, the agent’s own reminder of what it was doing, and your answer. In the agent’s conversation the question appears as **Asked you** and your answer as a message from **You**. Open **What … received** under it to see the text the agent was sent.
 
@@ -61,6 +62,8 @@ If the agent changes the question while you are reading it, Outpost refuses the 
 To ask for this, tell a named agent, for example:
 
 > If you are unsure whether to renew the certificate early, file a question in my Inbox with the options and your recommendation, then carry on with the rest of the run.
+
+An agent can also name a time to ask again. If the question is still open then, you are alerted once more, and the card shows the date under its options. Outpost never answers for you, and a question does not repeat its alert otherwise.
 
 On supporting hosts the agent uses `question_ask`. The title, body and options stay on the host. Only the optional short lock-screen line leaves it, as with a note. Questions follow the same limits as notes: a closed question stays for seven days, any question expires 30 days after it was asked, and deleting the agent removes its questions.
 
