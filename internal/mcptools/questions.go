@@ -15,7 +15,7 @@ import (
 
 // QuestionTools are the tools for questions a named agent files in the person's Inbox. They
 // are offered only while the account's Inbox switch is on.
-var QuestionTools = []string{"question_ask", "question_withdraw", "questions_list", "question_read"}
+var QuestionTools = []string{"question_ask", "question_withdraw", "question_answer", "questions_list", "question_read"}
 
 // ErrInboxOff is the answer to a question tool while the account's Inbox switch is off.
 var ErrInboxOff = Linked(AnchorLabs, errors.New("Inbox is not turned on for this account. Turn on Inbox in the Outpost web app, under Preferences → Labs."))
@@ -95,7 +95,50 @@ type Question struct {
 	AskedAt      time.Time            `json:"askedAt"`
 	UpdatedAt    time.Time            `json:"updatedAt"`
 	ClosedAt     *time.Time           `json:"closedAt,omitempty"`
+	Resolution   *QuestionOutcome     `json:"resolution,omitempty" jsonschema:"with answered and dropped: what was decided, and by whom"`
 	History      []wire.QuestionEvent `json:"history,omitempty" jsonschema:"question_read only: each step, oldest first"`
+}
+
+// ChosenOption is an option that was chosen.
+type ChosenOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// QuestionPartOutcome is the answer to one question on a card of several.
+type QuestionPartOutcome struct {
+	ID     string        `json:"id"`
+	Option *ChosenOption `json:"option,omitempty"`
+	Text   string        `json:"text,omitempty"`
+}
+
+// QuestionOutcome is how a question was closed. The machine sets by and via from the key
+// the answer arrived under.
+type QuestionOutcome struct {
+	Option  *ChosenOption         `json:"option,omitempty" jsonschema:"the option chosen; absent when dropped or answered in words alone"`
+	Answers []QuestionPartOutcome `json:"answers,omitempty" jsonschema:"one per question, for a card of several"`
+	Text    string                `json:"text,omitempty" jsonschema:"the note with the answer, or the answer itself where no option was chosen"`
+	By      string                `json:"by" jsonschema:"user: the person themselves. delegate: an agent or MCP client acting for them, named in via"`
+	Via     string                `json:"via,omitempty"`
+	At      time.Time             `json:"at"`
+}
+
+// QuestionPartAnswer answers one question on a card of several.
+type QuestionPartAnswer struct {
+	ID     string `json:"id" jsonschema:"the question's id on the card"`
+	Option string `json:"option,omitempty" jsonschema:"the id of the option chosen"`
+	Text   string `json:"text,omitempty" jsonschema:"or an answer in words, up to 500 characters, where that question allows free text"`
+}
+
+// QuestionAnswerInput is question_answer's request.
+type QuestionAnswerInput struct {
+	Machine  string               `json:"machine" jsonschema:"the machine id (or name) the question is on, from questions_list"`
+	ID       string               `json:"id" jsonschema:"the question id"`
+	Action   string               `json:"action,omitempty" jsonschema:"answer (the default), or drop to close it unanswered"`
+	Revision int64                `json:"revision,omitempty" jsonschema:"the revision you read with question_read; an answer is refused when the question changed since"`
+	Option   string               `json:"option,omitempty" jsonschema:"the id of the option the user chose, for one question"`
+	Answers  []QuestionPartAnswer `json:"answers,omitempty" jsonschema:"one per question, for a card that holds several"`
+	Text     string               `json:"text,omitempty" jsonschema:"the user's note to go with the answer, or the answer itself where free text is allowed and no option is chosen"`
 }
 
 // Questions is questions_list's answer.
@@ -134,6 +177,22 @@ func questionRow(h relayHost, q wire.Question) (Question, error) {
 			Recommended: wire.Val(p.Recommended, ""), FreeText: p.FreeText})
 	}
 	var err error
+	if r := q.Resolution; r != nil {
+		choice := func(c *wire.QuestionChoice) *ChosenOption {
+			if c == nil {
+				return nil
+			}
+			return &ChosenOption{ID: c.ID, Label: c.Label}
+		}
+		res := &QuestionOutcome{Option: choice(r.Option), Text: wire.Val(r.Text, ""), By: r.By, Via: wire.Val(r.Via, "")}
+		for _, a := range r.Answers {
+			res.Answers = append(res.Answers, QuestionPartOutcome{ID: a.ID, Option: choice(a.Option), Text: wire.Val(a.Text, "")})
+		}
+		if res.At, err = readTime(r.At); err != nil {
+			return Question{}, err
+		}
+		out.Resolution = res
+	}
 	if out.AskedAt, err = readTime(q.AskedAt); err != nil {
 		return Question{}, err
 	}
@@ -344,5 +403,68 @@ func (s *Tools) questionRead(ctx context.Context, req *mcp.CallToolRequest, in Q
 		return nil, Question{}, err
 	}
 	row, err := questionRow(h, res)
+	return nil, row, err
+}
+
+// questionAnswer answers or drops a question for the user, through a key that may steer. The
+// machine records it as a delegate's, never as the person's own.
+func (s *Tools) questionAnswer(ctx context.Context, req *mcp.CallToolRequest, in QuestionAnswerInput) (*mcp.CallToolResult, Question, error) {
+	u, err := s.b.Caller(req)
+	if err != nil {
+		return nil, Question{}, err
+	}
+	op := map[string]string{"": "question.answer", "answer": "question.answer", "drop": "question.drop"}[in.Action]
+	if op == "" {
+		return nil, Question{}, errors.New("action is answer or drop")
+	}
+	if strings.TrimSpace(in.ID) == "" {
+		return nil, Question{}, errors.New("pass the question id, from questions_list")
+	}
+	if op == "question.answer" && in.Revision == 0 {
+		return nil, Question{}, errors.New("pass revision, from question_read: read the question before answering it")
+	}
+	if err := s.inbox(ctx, u); err != nil {
+		return nil, Question{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, perHost)
+	defer cancel()
+	c, h, early, err := s.reach(ctx, u, in.Machine, true)
+	if err != nil {
+		return nil, Question{}, err
+	}
+	if c == nil {
+		return nil, Question{}, fmt.Errorf("%s did not answer (%s)", h.Name, cmp(early.Error, early.Access))
+	}
+	defer c.Close()
+	tooOld := func(err error) error {
+		if noQuestions(err) {
+			return fmt.Errorf("the Outpost agent on %s is too old to keep questions; update it", h.Name)
+		}
+		return err
+	}
+	var q wire.Question
+	if err := c.Call(ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: in.ID}, &q); err != nil {
+		return nil, Question{}, tooOld(err)
+	}
+	args := map[string]any{"questionId": q.ID}
+	if op == "question.answer" {
+		args["revision"], args["option"], args["text"] = in.Revision, in.Option, in.Text
+		if len(in.Answers) > 0 {
+			args["answers"] = in.Answers
+		}
+	}
+	if err := c.Call(ctx, wire.MethodCommand, command(q.SessionID, op, args), nil); err != nil {
+		if needsSteer(err) {
+			return nil, Question{}, readOnlyOn(h)
+		}
+		if strings.Contains(err.Error(), "unknown command") {
+			return nil, Question{}, fmt.Errorf("the Outpost agent on %s is too old to take an answer; update it", h.Name)
+		}
+		return nil, Question{}, err
+	}
+	if err := c.Call(ctx, wire.MethodQuestionsRead, wire.QuestionsReadParams{ID: in.ID}, &q); err != nil {
+		return nil, Question{}, fmt.Errorf("done, but the question could not be read back: %w", err)
+	}
+	row, err := questionRow(h, q)
 	return nil, row, err
 }

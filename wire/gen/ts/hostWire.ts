@@ -2246,7 +2246,8 @@ export interface SessionTurn {
     startedAt:      string;
     status:         TurnStatus;
     /**
-     * user | steer | background | continuation
+     * user | steer | background | continuation | scheduled | answer (the answers to questions a
+     * named agent filed)
      */
     trigger: string;
     usage:   null | SessionUsage;
@@ -2340,22 +2341,30 @@ export interface Command {
      * }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }.
      * turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }.
      * request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?,
-     * via? } (409 when already answered, with data.resolution). subagent.send { itemId, text,
-     * images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent
-     * card belonging to this session. Only hosts advertising session.subagent.route take route;
-     * older ones take direct sends to Codex children that accept direct input. route (default
-     * direct) is how the client offered to send; a send by another route than the agent's now
-     * is 409 with data.reason route_changed, and images on mail or parent are 422 with
-     * data.reason text_only. direct steers the Codex child's active turn or starts another in
-     * it; mail leaves text in a working native Codex child's mailbox (success means queued: it
-     * neither wakes the agent nor confirms it was read); parent sends an ordinary message to
-     * this session asking it to pass the text on (its user_message carries childItemId). A
-     * direct or mail send is recorded before it is handed over; one whose answer never came (or
-     * that a restart caught being handed over) is 503 with data.reason uncertain, and so is
-     * every retry of that id: it is never sent again or reported as sent. task.stop { taskId }
-     * stops a Claude task. A named agent's session refuses rename, archive and delete; one
-     * preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or
-     * delete once setup has stopped.
+     * via? } (409 when already answered, with data.resolution). question.answer { questionId,
+     * revision, option?, answers?: { id, option?, text? }[], text? } answers a question a named
+     * agent filed, on that agent's session (questions.answer capability): option is an option
+     * id; answers is one per question on a card of several, each an option id or up to 500
+     * characters of text; text is the note, or the answer itself where free text is allowed and
+     * no option is chosen. question.drop { questionId } closes it unanswered. Both record who
+     * decided from the caller's key and queue one turn for the agent with the outcome; 409 with
+     * data.reason revision when the question changed since revision, 409 with data.reason
+     * closed when it is already closed, 403 from a named agent or another machine.
+     * subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop
+     * { itemId } target a sub-agent card belonging to this session. Only hosts advertising
+     * session.subagent.route take route; older ones take direct sends to Codex children that
+     * accept direct input. route (default direct) is how the client offered to send; a send by
+     * another route than the agent's now is 409 with data.reason route_changed, and images on
+     * mail or parent are 422 with data.reason text_only. direct steers the Codex child's active
+     * turn or starts another in it; mail leaves text in a working native Codex child's mailbox
+     * (success means queued: it neither wakes the agent nor confirms it was read); parent sends
+     * an ordinary message to this session asking it to pass the text on (its user_message
+     * carries childItemId). A direct or mail send is recorded before it is handed over; one
+     * whose answer never came (or that a restart caught being handed over) is 503 with
+     * data.reason uncertain, and so is every retry of that id: it is never sent again or
+     * reported as sent. task.stop { taskId } stops a Claude task. A named agent's session
+     * refuses rename, archive and delete; one preparing a worktree accepts only
+     * worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
      */
     args?: { [key: string]: unknown };
     /**
@@ -2366,7 +2375,8 @@ export interface Command {
      * session.start, session.import, session.rename, session.configure, session.reload,
      * session.archive, session.delete, session.fork, session.remind, worktree.cancel,
      * worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove,
-     * request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+     * request.answer, question.answer, question.drop, subagent.send, subagent.stop or
+     * task.stop. Anything else is 422.
      */
     op: string;
     /**
@@ -2467,6 +2477,7 @@ export interface Question {
      */
     questions?:   QuestionPart[];
     recommended?: string;
+    resolution?:  QuestionResolution;
     /**
      * The agent's note to its future self. Only in questions.read, and only for the session
      * that asked.
@@ -2506,8 +2517,8 @@ export interface QuestionEvent {
     detail?:    string;
     seq:        number;
     /**
-     * filed | updated | alerted | withdrawn | superseded. Later versions add more; a client
-     * shows one it does not know as it is named.
+     * filed | updated | alerted | withdrawn | superseded | answered | dropped | delivered.
+     * Later versions add more; a client shows one it does not know as it is named.
      */
     type: string;
 }
@@ -2555,6 +2566,58 @@ export interface QuestionPart {
      * The question, 1 to 300 characters.
      */
     text: string;
+}
+
+/**
+ * How a question was closed by the person or for them. Who answered (by, via, clientId)
+ * comes from the key the command arrived under, never from its arguments.
+ */
+export interface QuestionResolution {
+    /**
+     * One per question, for a card of several.
+     */
+    answers?: QuestionPartAnswer[];
+    at:       string;
+    /**
+     * user | delegate.
+     */
+    by: string;
+    /**
+     * The key the answer arrived under.
+     */
+    clientId?: string;
+    option?:   QuestionChoice;
+    /**
+     * The note with the answer, or the answer itself where no option was chosen.
+     */
+    text?: string;
+    /**
+     * With delegate: the service or agent that answered.
+     */
+    via?: string;
+}
+
+/**
+ * The answer to one question on a card of several: an option, or the person's own words.
+ */
+export interface QuestionPartAnswer {
+    /**
+     * The question's id on the card.
+     */
+    id:      string;
+    option?: QuestionChoice;
+    /**
+     * At most 500 characters.
+     */
+    text?: string;
+}
+
+/**
+ * The option that was chosen, with its label as it read then.
+ */
+export interface QuestionChoice {
+    id:    string;
+    label: string;
 }
 
 /**

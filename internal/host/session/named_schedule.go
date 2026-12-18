@@ -670,6 +670,8 @@ func (s *Service) deliverNamedSchedule(ctx context.Context, token string) (bool,
 		} else {
 			text += "\n" + a.Spec.Task
 		}
+		// A task is text an agent may have set: it cannot carry the machine's answer block.
+		text = GuardAnswerTag(text)
 		messageID := newID("itm")
 		if a.Spec.CompactAfter {
 			compactMessage = messageID

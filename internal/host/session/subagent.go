@@ -116,7 +116,7 @@ func (s *Service) planChildCommand(ctx context.Context, l *live, sess *Session, 
 		}
 		return s.commitChild(ctx, l, w, after)
 	}
-	return s.deliverChild(ctx, l, sess, w, item, attempt, tried, route, TurnInput{MessageID: cmd.ID, Text: a.Text, Images: a.Images})
+	return s.deliverChild(ctx, l, sess, w, item, attempt, tried, route, TurnInput{MessageID: cmd.ID, Text: GuardAnswerTag(a.Text), Images: a.Images})
 }
 
 // childAnswer is an answer to a question a sub-agent asked, to be delivered to that agent.
