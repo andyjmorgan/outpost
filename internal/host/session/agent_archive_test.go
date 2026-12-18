@@ -293,6 +293,12 @@ func TestAgentBackupCarriesItsQuestions(t *testing.T) {
 		"one option":             func(q []archivedQuestion) { q[0].Options = q[0].Options[:1] },
 		"a body over the limit":  func(q []archivedQuestion) { q[0].Body = strings.Repeat("x", InboxMaxNoteBodyBytes+1) },
 		"a gap in the history":   func(q []archivedQuestion) { q[1].History[1].Seq = 5 },
+		"an answer on an open question": func(q []archivedQuestion) {
+			q[0].Resolution = &QuestionResolution{By: "user", At: time.Now()}
+		},
+		"an answer by nobody": func(q []archivedQuestion) {
+			q[1].State, q[1].Resolution = QuestionAnswered, &QuestionResolution{By: "agent", At: time.Now()}
+		},
 	} {
 		bad := ar
 		bad.Questions = nil
@@ -317,6 +323,24 @@ func TestAgentBackupCarriesItsQuestions(t *testing.T) {
 	}
 	if steps, err := b.store.QuestionEvents(b.ctx, closed.ID); err != nil || len(steps) != 2 || steps[1].Type != "withdrawn" || steps[0].ActorName != "Navi" {
 		t.Fatalf("restored history: %+v, %v", steps, err)
+	}
+	// An answered question travels with what was decided, and by whom.
+	answered := ar
+	answered.Questions = nil
+	if err := json.Unmarshal(body(ar.Questions), &answered.Questions); err != nil {
+		t.Fatal(err)
+	}
+	answered.Questions[1].State = QuestionAnswered
+	answered.Questions[1].Resolution = &QuestionResolution{Option: &QuestionChoice{ID: "switch", Label: "Switch tonight"}, Text: "Tonight.", By: "delegate",
+		Via: "Outpost MCP", ClientID: "key-mcp", At: time.Now().UTC().Truncate(time.Second)}
+	c := newRig(t, true)
+	if _, err := c.svc.RestoreAgent(c.ctx, &answered, "/home3", archiveDoc, "imported"); err != nil {
+		t.Fatal(err)
+	}
+	if was, err := c.store.Question(c.ctx, closed.ID); err != nil || was == nil || was.State != QuestionAnswered || was.Resolution == nil ||
+		*was.Resolution.Option != *answered.Questions[1].Resolution.Option || was.Resolution.Via != "Outpost MCP" || was.Resolution.By != "delegate" ||
+		!was.Resolution.At.Equal(answered.Questions[1].Resolution.At) {
+		t.Fatalf("restored answer: %+v, %v", was, err)
 	}
 	// It is the same question there: asking again under its key files no second one.
 	if again, err := b.svc.AskQuestion(b.ctx, from(id), p); err != nil || again.Created || again.ID != open.ID {

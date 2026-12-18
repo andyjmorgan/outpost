@@ -313,6 +313,12 @@ type Allowed struct {
 	// browser. What such a caller answers is recorded as the service's, whatever its arguments
 	// claim.
 	Delegate string
+	// Agent says the caller is a named agent, on this machine or another of the owner's.
+	// Such a caller never answers a question an agent filed for the person.
+	Agent bool
+	// ClientID and ClientName are the key the command arrived under, for the record of who
+	// did what.
+	ClientID, ClientName string
 }
 
 // Everything is what the machine's owner may ask.
@@ -327,7 +333,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // that allow some kinds and not others (another machine's level) place each of these.
 var CommandOps = []string{
 	"session.start", "session.import", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
-	"subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
+	questionAnswerOp, questionDropOp, "subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
 	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry", RemindCapability,
 }
 
@@ -400,6 +406,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	var after []func()
 	var pendingWakeTokens []string
+	var closed *InboxQuestion
 	if sess.Agent != nil {
 		switch cmd.Op {
 		case "session.rename", "session.archive", "session.delete":
@@ -459,6 +466,8 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 			// recorded with its outcome (subagent.go).
 			return s.answerChild(ctx, l, sess, w, child)
 		}
+	case questionAnswerOp, questionDropOp:
+		after, closed, err = s.planQuestion(ctx, l, sess, &w, cmd.Op, cmd.Args, may)
 	case "subagent.send", "subagent.stop":
 		return s.planChildCommand(ctx, l, sess, cmd, may, w)
 	case "task.stop":
@@ -616,6 +625,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		s.inbox.publish(events...)
 	}
 	s.questionsGone(deletedQuestionIDs)
+	if closed != nil {
+		s.inbox.publish(questionEvent(wire.InboxEventTypeQuestionUpdated, *closed))
+	}
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
 		// Release the runtime and withdraw cloud timers only after the record commits. A
 		// failed completion or delete leaves the process, wakes and queued instructions intact.
@@ -943,6 +955,9 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 			sess.Title, sess.TitleBy = &title, "prompt"
 		}
 	}
+	if !in.answer {
+		in.Text = GuardAnswerTag(in.Text)
+	}
 	if in.MessageID == "" {
 		in.MessageID = newID("itm")
 	}
@@ -958,14 +973,31 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	if in.Scheduled {
 		trigger = "scheduled"
 	}
+	if in.answer {
+		trigger = answerTrigger
+	}
 	message := func(turnID, intent string) *Item {
 		l.itemOrd++
 		b := map[string]any{"text": in.Text, "images": orEmpty(in.Images), "intent": intent}
 		if in.replyTo != "" {
 			b["replyTo"] = in.replyTo
 		}
+		if in.origin != nil {
+			b["origin"] = in.origin
+		}
 		return &Item{ID: in.MessageID, SessionID: sess.ID, TurnID: turnID, Ordinal: l.itemOrd, Type: "user_message", Status: ItemCompleted,
 			StartedAt: now, EndedAt: &now, Body: body(b)}
+	}
+	if in.answer {
+		// An answer joins the answers already waiting for the agent, if a turn of them has room.
+		join, err := s.joinAnswerTurn(ctx, sess.ID, len(in.Text))
+		if err != nil {
+			return nil, err
+		}
+		if join != nil {
+			w.Changes = append(w.Changes, message(join.ID, "queued"), touch(sess))
+			return nil, nil
+		}
 	}
 	if isActive(sess) {
 		steer := false
@@ -1051,6 +1083,9 @@ func (s *Service) planSend(ctx context.Context, l *live, sess *Session, w *Write
 	turn := &Turn{ID: newID("trn"), SessionID: sess.ID, Ordinal: l.turnOrd, Status: TurnStarting, Trigger: trigger, StartedAt: now}
 	sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 	w.Changes = append(w.Changes, turn, message(turn.ID, "start"), touch(sess))
+	if in.questionID != "" {
+		w.questions = append(w.questions, deliveredStep(in.questionID))
+	}
 	return []func(){s.startTurn(w, sess.ID, turn.ID, in)}, nil
 }
 
@@ -1123,6 +1158,10 @@ func (s *Service) queuedMessage(ctx context.Context, sess *Session, id string) (
 	}
 	if turn == nil || turn.Status != TurnQueued {
 		return nil, nil, errf("conflict", "this message is no longer waiting: it has already been sent")
+	}
+	if turn.Trigger == answerTrigger {
+		// The answer is already recorded on its question: the agent must hear it, in its turn.
+		return nil, nil, errf("conflict", "an answer to an agent's question waits for its turn and cannot be removed or sent early")
 	}
 	return item, turn, nil
 }
@@ -1462,6 +1501,13 @@ func (s *Service) planAnswer(ctx context.Context, l *live, sess *Session, w *Wri
 		Feedback  string              `json:"feedback"`
 	}
 	_ = json.Unmarshal(args, &a)
+	// What an answer says reaches the agent that asked, as any message does.
+	a.Feedback = GuardAnswerTag(a.Feedback)
+	for _, values := range a.Answers {
+		for i := range values {
+			values[i] = GuardAnswerTag(values[i])
+		}
+	}
 	req, err := s.store.Request(ctx, a.RequestID)
 	if err != nil {
 		return nil, nil, err
@@ -2232,6 +2278,11 @@ func (s *Service) startQueued(ctx context.Context, sess *Session, w *Write) (fun
 				return nil, err
 			}
 		}
+		if turn.Trigger == answerTrigger {
+			if err := s.answersDelivered(ctx, w, turn.ID); err != nil {
+				return nil, err
+			}
+		}
 		turn.Status, turn.StartedAt = TurnStarting, now
 		sess.Status, sess.ActiveTurnID, sess.LastError = StatusStarting, &turn.ID, nil
 		w.Changes = append(w.Changes, turn, touch(sess))
@@ -2247,6 +2298,18 @@ func (s *Service) turnInput(ctx context.Context, turn *Turn) (TurnInput, error) 
 	if turn.Trigger == "continuation" {
 		return TurnInput{Text: ContinuationPrompt}, nil
 	}
+	if turn.Trigger == answerTrigger {
+		// Every answer that joined the turn, as one input. The blocks are the machine's own.
+		items, err := s.store.TurnMessages(ctx, turn.ID)
+		if err != nil || len(items) == 0 {
+			return TurnInput{}, err
+		}
+		blocks := make([]string, 0, len(items))
+		for _, item := range items {
+			blocks = append(blocks, messageText(item))
+		}
+		return TurnInput{MessageID: items[0].ID, Text: strings.Join(blocks, "\n\n"), Scheduled: true, answer: true}, nil
+	}
 	item, err := s.store.TurnMessage(ctx, turn.ID)
 	if err != nil || item == nil {
 		return TurnInput{}, err
@@ -2258,7 +2321,8 @@ func (s *Service) turnInput(ctx context.Context, turn *Turn) (TurnInput, error) 
 		ChildItemID string   `json:"childItemId"`
 	}
 	_ = json.Unmarshal(item.Body, &b)
-	return TurnInput{MessageID: item.ID, Text: b.Text, Images: b.Images, replyTo: b.ReplyTo, childRelay: b.ChildItemID != "", Scheduled: turn.Trigger == "scheduled"}, nil
+	// Only a turn of answers carries the machine's answer block, however its message was kept.
+	return TurnInput{MessageID: item.ID, Text: GuardAnswerTag(b.Text), Images: b.Images, replyTo: b.ReplyTo, childRelay: b.ChildItemID != "", Scheduled: turn.Trigger == "scheduled"}, nil
 }
 
 func empty(in TurnInput) bool { return strings.TrimSpace(in.Text) == "" && len(in.Images) == 0 }

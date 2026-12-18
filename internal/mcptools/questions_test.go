@@ -257,12 +257,94 @@ func TestQuestionReadGivesTheWholeQuestion(t *testing.T) {
 func TestOnlyTheDeviceServerFilesQuestions(t *testing.T) {
 	public, device := listed(t, Public), listed(t, Device)
 	for _, name := range QuestionTools {
-		onPublic := name == "questions_list" || name == "question_read"
+		onPublic := name == "questions_list" || name == "question_read" || name == "question_answer"
 		if got := strings.Contains(" "+strings.Join(public, " ")+" ", " "+name+" "); got != onPublic {
 			t.Errorf("%s on the public server: %t, want %t", name, got, onPublic)
 		}
 		if !strings.Contains(" "+strings.Join(device, " ")+" ", " "+name+" ") {
 			t.Errorf("%s is missing from the device server", name)
+		}
+	}
+}
+
+// question_answer reads the question for its session, sends the answer as a command on it,
+// and answers with the question as the machine then keeps it.
+func TestQuestionAnswerSendsACommandOnTheAskersSession(t *testing.T) {
+	var sent []wire.Command
+	state, steer := "open", true
+	machine := func(method string, params, result any) error {
+		switch method {
+		case wire.MethodQuestionsRead:
+			js := `{"id":"qst_1","sessionId":"ses_a","agentName":"LLMOps","key":"evals","revision":2,"state":"` + state + `","title":"Move the evals?",
+				"options":[{"id":"switch","label":"Switch"},{"id":"stay","label":"Stay"}],"freeText":true,"askedAt":"2026-12-16T09:00:00Z","updatedAt":"2026-12-17T09:00:00Z"`
+			if state != "open" {
+				js += `,"closedAt":"2026-12-18T09:00:00Z","resolution":{"option":{"id":"switch","label":"Switch"},"text":"Tonight.","by":"delegate","via":"Outpost MCP","at":"2026-12-18T09:00:00Z"}`
+			}
+			return json.Unmarshal([]byte(js+"}"), result)
+		case wire.MethodCommand:
+			if !steer {
+				return &wire.Error{Code: 403, Message: `command needs the "steer" scope`}
+			}
+			sent = append(sent, params.(wire.Command))
+			state = "answered"
+			return nil
+		}
+		return errUnsupported
+	}
+	b := questionsBackend{access: inboxOn, hosts: []Host{{ID: "m1", Name: "build-box", Online: true}},
+		answer: map[string]func(string, any, any) error{"m1": machine}}
+	tools := New(b, "https://outpost.example", "test", "")
+	args := map[string]any{"machine": "build-box", "id": "qst_1", "revision": 2, "option": "switch", "text": "Tonight."}
+
+	for name, bad := range map[string]map[string]any{
+		"no revision":       {"machine": "build-box", "id": "qst_1", "option": "switch"},
+		"an unknown action": {"machine": "build-box", "id": "qst_1", "revision": 2, "action": "snooze"},
+		"no id":             {"machine": "build-box", "id": " ", "revision": 2},
+	} {
+		if _, err := callTool(t, tools, Public, "question_answer", bad); err == nil || len(sent) != 0 {
+			t.Fatalf("%s: %v, sent %d", name, err, len(sent))
+		}
+	}
+	out, err := callTool(t, tools, Public, "question_answer", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if len(sent) != 1 || wire.Val(sent[0].SessionID, "") != "ses_a" || sent[0].Op != "question.answer" || json.Unmarshal(sent[0].Args, &got) != nil ||
+		got["questionId"] != "qst_1" || got["revision"] != float64(2) || got["option"] != "switch" || got["text"] != "Tonight." || got["answers"] != nil {
+		t.Fatalf("sent: %+v %s", sent, sent[0].Args)
+	}
+	if !strings.Contains(out, `"state":"answered"`) || !strings.Contains(out, `"by":"delegate"`) || !strings.Contains(out, `"via":"Outpost MCP"`) {
+		t.Fatalf("answer: %s", out)
+	}
+
+	// Dropping needs no revision; a card of several sends one answer each.
+	sent, state = nil, "open"
+	if _, err := callTool(t, tools, Public, "question_answer", map[string]any{"machine": "m1", "id": "qst_1", "action": "drop"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 1 || sent[0].Op != "question.drop" || string(sent[0].Args) != `{"questionId":"qst_1"}` {
+		t.Fatalf("drop sent: %+v %s", sent, sent[0].Args)
+	}
+	sent, state = nil, "open"
+	if _, err := callTool(t, tools, Public, "question_answer", map[string]any{"machine": "m1", "id": "qst_1", "revision": 2,
+		"answers": []map[string]any{{"id": "a", "option": "y"}, {"id": "b", "text": "Later"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sent[0].Args), `"answers":[{"id":"a","option":"y"},{"id":"b","text":"Later"}]`) {
+		t.Fatalf("answers sent: %s", sent[0].Args)
+	}
+
+	// It needs steering, on the account and on the machine, and the Inbox switch.
+	sent, state, steer = nil, "open", false
+	if _, err := callTool(t, tools, Public, "question_answer", args); err == nil || !strings.Contains(err.Error(), "read-only on build-box") {
+		t.Fatalf("a machine without steer: %v", err)
+	}
+	steer = true
+	for name, access := range map[string]Access{"reading only": {Enabled: true, Inbox: true}, "Inbox off": {Enabled: true, Steer: true}} {
+		b.access = access
+		if _, err := callTool(t, New(b, "https://outpost.example", "test", ""), Public, "question_answer", args); err == nil || len(sent) != 0 {
+			t.Fatalf("%s: %v, sent %d", name, err, len(sent))
 		}
 	}
 }

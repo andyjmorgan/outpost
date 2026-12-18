@@ -44,8 +44,13 @@ func TestEveryMethodAndCommandHasASiblingClass(t *testing.T) {
 		t.Fatalf("only %d methods checked", checked)
 	}
 	for _, op := range session.CommandOps {
-		if peer.SiblingCommandLevel(op) == "" {
-			t.Errorf("command %s has no level for other machines", op)
+		if never := peer.SiblingNeverCommands[op]; never == (peer.SiblingCommandLevel(op) != "") {
+			t.Errorf("command %s must have one level for other machines, or be refused: never %v, level %q", op, never, peer.SiblingCommandLevel(op))
+		}
+	}
+	for op := range peer.SiblingNeverCommands {
+		if peer.SiblingAllows("steer", wire.MethodCommand, op) {
+			t.Errorf("another machine may send %s", op)
 		}
 	}
 	// Admin never reaches another machine.

@@ -245,7 +245,7 @@ Whether the machine is reachable is a fact about the connection, known to the cl
 ```ts
 Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'waiting'
          | 'completed' | 'interrupted' | 'failed',
-       trigger: 'user' | 'steer' | 'background' | 'continuation' | 'scheduled',
+       trigger: 'user' | 'steer' | 'background' | 'continuation' | 'scheduled' | 'answer',
        continuationOf: string | null, startedAt, endedAt,
        nativeId: string | null,           // Codex's turn id; Claude has none
        usage: { input, output, cacheRead, cacheWrite, reasoning } | null,
@@ -254,7 +254,8 @@ Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'wait
 ```
 
 A turn the CLI starts by itself after a background task completes has `trigger: 'background'`. A
-named agent's wake or scheduled assignment starts a turn with `trigger: 'scheduled'`.
+named agent's wake or scheduled assignment starts a turn with `trigger: 'scheduled'`. The turn
+that tells a named agent how its questions were closed has `trigger: 'answer'` (section 9).
 
 ### Item
 
@@ -266,9 +267,10 @@ Item { id, sessionId, turnId, parentItemId: string | null, ordinal, type,
        startedAt, endedAt, nativeId: string | null, body }
 
 type / body:
-      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' | 'mail', childItemId? }
+      'user_message'   { text, images: string[], intent: 'start' | 'queued' | 'steer' | 'agent' | 'mail', childItemId?, origin? }
                                                   // images: paths on the machine; agent: a Codex sub-agent's prompt;
-                                                  // mail: left in a sub-agent's mailbox; childItemId: a request to pass text on to that card's agent
+                                                  // mail: left in a sub-agent's mailbox; childItemId: a request to pass text on to that card's agent;
+                                                  // origin: set by the machine on the answer to a named agent's question (section 9)
     | 'assistant_message' { text, streaming: boolean }
     | 'reasoning'      { text, streaming }
     | 'command'        { command, description, cwd?, exitCode: number | null, output, outputTruncated, background: boolean }
@@ -338,6 +340,9 @@ best it can and never fails on it.
   asked for one outcome back. Public MCP sets `source="mcp"`, may set `from`, and never sets
   `reply`. The text is inside the tag. A client that recognises the block draws it as a message
   from that caller. Any other `user_message` is the person.
+- A `user_message` with `origin.kind: 'question'` is the outcome of a question a named agent
+  filed, written by the machine. A client draws it from `origin`, never by reading the text: a
+  message that merely contains an `outpost-answer` tag is ordinary text.
 - **Replies to `session_start`.** On outpost-local, `session_start` takes an optional `reply`
   (boolean) while the per-user Labs switch `session_reply` is on. The server sends its value in
   `directory.snapshot.sessionReply` (absent is off); off, the property is left out of the tool's
@@ -566,6 +571,8 @@ op: 'session.start'   { sessionId?, harness, cwd, mode?, plan?, model?, effort?,
   | 'message.send_now' { messageId }   // a queued message: into the running turn, or next if none runs
   | 'message.remove'   { messageId }   // a queued message, taken back with its turn
   | 'request.answer'  { requestId, decision?, answers?, feedback?, via? }  // via: the service answering for the person; recorded as resolution.by 'delegate'
+  | 'question.answer' { questionId, revision, option?, answers?, text? }   // a named agent's Inbox question (section 9)
+  | 'question.drop'   { questionId }
   | 'task.stop'       { taskId }
 ```
 
@@ -1491,7 +1498,8 @@ the Inbox notes, and nothing waits on it: the call returns at once.
 The tools are offered while the account's Inbox switch (`inbox`) is on. The server sends its
 value in `directory.snapshot.inbox` (absent is off), and in `GET /api/v1/mcp-access` for the
 MCP service. Off, `outpost-local` leaves the four tools out of its list and a call is refused.
-A host that keeps questions advertises the `questions` capability.
+A host that keeps questions advertises the `questions` capability, and one that takes answers
+`questions.answer`.
 
 | Method | Scope | Who | What |
 | --- | --- | --- | --- |
@@ -1527,6 +1535,12 @@ Question {
   agentName?,             // questions.list and questions.read
   body?,                  // not in questions.list
   resume?,                // questions.read, and only for the session that asked
+  resolution?: {          // with answered and dropped
+    option?: { id, label },                           // the option chosen, for one question
+    answers?: { id, option?: { id, label }, text? }[], // one per question, for a card of several
+    text?,                                            // the note, or the answer where no option was chosen
+    by: 'user' | 'delegate', via?, clientId?, at
+  },
   history?: { seq, at, type, actorKind, actorId?, actorName?, detail? }[]   // questions.read
 }
 ```
@@ -1540,9 +1554,10 @@ Question {
     `superseded` (`supersededBy` names the new one) and open another under the key. The new one
     keeps the first `askedAt`.
   - A closed question frees its key.
-- **This version writes** the states `open`, `withdrawn` and `superseded`, and the history
-  steps `filed`, `updated`, `alerted`, `withdrawn` and `superseded`. The other states are for
-  answering and snoozing, which come later. A client shows a step it does not know by its name.
+- **This version writes** the states `open`, `answered`, `dropped`, `withdrawn` and
+  `superseded`, and the history steps `filed`, `updated`, `alerted`, `answered`, `dropped`,
+  `delivered`, `withdrawn` and `superseded`. `snoozed` comes later. A client shows a step it
+  does not know by its name.
 - **`resume` is the agent's own.** It is never in `inbox.watch`, `inbox.events` or
   `questions.list`, and `questions.read` returns it only to the session that asked.
 - **`inbox.watch`** also returns `questions`, every question kept, and `inbox.events` carries
@@ -1558,8 +1573,77 @@ Question {
   after it was asked, open or not. An agent keeps at most 20 and a machine 200; one filed
   beyond either removes a closed question first, then the oldest asked. Deleting the agent
   removes its questions, and a backup or a move carries them with their history.
-- A Codex session outside full access calls all four tools without being asked, as it does
-  `notify_operator`: they reach nobody but the owner.
+- A Codex session outside full access calls `question_ask`, `question_withdraw`,
+  `questions_list` and `question_read` without being asked, as it does `notify_operator`: they
+  reach nobody but the owner.
+
+**Answering.** Two kinds of `command` on the asking agent's session close a question for the
+person (the `questions.answer` capability):
+
+```ts
+'question.answer' { questionId, revision, option?, answers?: { id, option?, text? }[], text? }
+'question.drop'   { questionId }
+```
+
+- `option` is an option id. A card of several questions takes `answers` instead, one per
+  question, each an option id or up to 500 characters of text, and every question must have
+  one. `text` (up to 16 KiB) is the note that goes with the answer, or the answer itself where
+  the question allows free text and no option is chosen.
+- An answer names the `revision` it was given for: 409 with `data.reason: 'revision'` when the
+  question changed since. A question already closed is 409 with `data.reason: 'closed'`; the
+  first answer wins. A drop needs no revision.
+- **Who may.** The person's own clients, and a delegated key that may steer (the Outpost MCP
+  key, through the `question_answer` tool). A named agent, through `outpost-local` here or
+  from another machine, is refused (403) whatever it may otherwise steer: agents never answer
+  each other for the person.
+- **Who did.** `resolution.by`, `via` and `clientId`, and the history step's actor, come from
+  the key the command arrived under, never from its arguments: `user` for the person's own
+  key, `delegate` with `via` naming the service for a delegated key.
+- **One transaction.** The resolution, its history step and the turn that tells the agent are
+  written together, so an answer is never recorded without being delivered, or delivered
+  twice. `inbox.events` then carries `question.updated`.
+- **The turn** has `trigger: 'answer'` and goes the way a wake does: an idle agent starts it
+  at once, and a working agent gets it queued behind the turn running, never steered into it.
+  Outcomes that arrive while such a turn is still queued join it, each as a `user_message` of
+  its own, up to 64 KiB of text a turn; more wait in a turn behind. A queued outcome cannot be
+  removed or sent early (`message.remove` and `message.send_now` are 409). The history gains
+  `delivered` when the turn is handed to the agent.
+- **What the agent reads** is one block per question, composed by the machine from its own
+  record so that it stands alone after a compaction:
+
+  ```
+  <outpost-answer question="qst_…" key="…" outcome="answered" by="operator" asked="…" at="…">
+  Question: <title>
+
+  Your note to yourself when you asked:
+  <resume>
+
+  The question as you wrote it, text only:
+  <body, without its images and diagrams> [1 image and 1 diagram left out]
+
+  Options:
+  - <id>: <label>. <description> [recommended] [chosen]
+
+  Chosen: <id> (<label>)
+  The person's note: <text>
+
+  The full question, with its charts and images: question_read qst_…
+  </outpost-answer>
+  ```
+
+  `outcome` is `answered` or `dropped`; `by` is `operator`, or `delegate` with `via`. A card
+  of several lists each question with its options and what was chosen. The body text is cut
+  at 2 KiB and the note at 4 KiB, each ending `[cut: question_read has the rest]`.
+- **`origin`** on that `user_message` is `{ kind: 'question', outcome, questionId, key, title,
+  option?: { id, label }, answers?: { id, header, question, option?, text? }[], text?, by,
+  via?, at }`.
+- **The tag is the machine's.** In every other text the machine accepts into a turn
+  (`turn.send` and `session.start` from any caller, a wake's or a schedule's message, a
+  reminder, the feedback and answers of `request.answer`, `subagent.send`, and a named agent's
+  standing prompt) the `<` of an opening or closing `outpost-answer` tag becomes `&lt;`. The
+  same is done to the agent's and the answerer's words inside a real block.
+- `questions.read` is how an agent checks an answer it is told about: it reads the record on
+  the machine that keeps it.
 
 ## 10. Models and limits
 

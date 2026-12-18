@@ -170,6 +170,8 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		if err := p.validate(profile); err != nil {
 			return nil, err
 		}
+		// A standing prompt is text an agent reads every turn, and another agent may set it.
+		p.Prompt = session.GuardAnswerTag(p.Prompt)
 		mu.Lock()
 		defer mu.Unlock()
 		// The shared part is this build's own: never text the control plane sent, which would

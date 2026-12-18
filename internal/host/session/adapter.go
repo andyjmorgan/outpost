@@ -81,6 +81,11 @@ type TurnInput struct {
 	Images     []string // paths on this machine
 	replyTo    string   // request answered by this message, including when queued
 	childRelay bool     // a request to forward text, never an answer to a parent question
+	// answer marks the machine's own outpost-answer block, with origin as the message's
+	// record of the question it closes (questionID). Nothing else may carry the tag.
+	answer     bool
+	origin     map[string]any
+	questionID string
 	// TurnsEnded (for Steer) is how many turns the service had seen this runtime end when it
 	// chose the turn to steer into. A harness that has ended more since refuses the steer as
 	// one that missed its turn, rather than put it into a turn the service does not yet know.

@@ -141,12 +141,14 @@ type Write struct {
 	importedQuestions    []archivedQuestion
 	importedQuestionsFor string
 	reminder             *reminderChange
-	ConsumeWake          string
-	ClearWakes           string
-	Draft                *worktreeDraft
-	ClearDraft           string
-	Receipt              *Receipt
-	AgentDocument        *AgentDocument
+	// questions are questions closed, and steps added to their histories, with this write.
+	questions     []questionWrite
+	ConsumeWake   string
+	ClearWakes    string
+	Draft         *worktreeDraft
+	ClearDraft    string
+	Receipt       *Receipt
+	AgentDocument *AgentDocument
 	// Creates names sessions this write makes. Each must not exist yet, checked in the same
 	// transaction, so two commands that make the same id never mix two conversations under it:
 	// the second gets ErrSessionExists.
@@ -219,6 +221,11 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 	}
 	if err := restoreQuestions(ctx, tx, w.importedQuestionsFor, w.importedQuestions); err != nil {
 		return nil, err
+	}
+	for _, change := range w.questions {
+		if err := change.apply(ctx, tx, now); err != nil {
+			return nil, err
+		}
 	}
 	for i := range w.importedRuns {
 		change := namedScheduleWrite{run: &w.importedRuns[i]}
@@ -508,6 +515,12 @@ func (s *Store) ItemByNative(ctx context.Context, sessionID, nativeID string) (*
 // since: what a queued turn is to send.
 func (s *Store) TurnMessage(ctx context.Context, turnID string) (*Item, error) {
 	return one(queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE turn_id = ? AND json_extract(payload, '$.type') = 'user_message' ORDER BY ordinal LIMIT 1`, turnID))
+}
+
+// TurnMessages are every user message of a turn, in order: a turn that delivers answers
+// holds one per question.
+func (s *Store) TurnMessages(ctx context.Context, turnID string) ([]*Item, error) {
+	return queryPayloads[Item](ctx, s.db, `SELECT payload FROM items WHERE turn_id = ? AND json_extract(payload, '$.type') = 'user_message' ORDER BY ordinal`, turnID)
 }
 
 func (s *Store) OpenItems(ctx context.Context, sessionID string) ([]*Item, error) {

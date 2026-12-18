@@ -156,7 +156,7 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		doc := agentprompt.Stable + promptDivider + ar.Prompt
+		doc := agentprompt.Stable + promptDivider + session.GuardAnswerTag(ar.Prompt)
 		tmp, err := stageDocument(path, doc)
 		if err != nil {
 			return err

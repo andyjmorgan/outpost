@@ -99,6 +99,8 @@ type InboxQuestion struct {
 	Parts        []InboxQuestionPart   `json:"questions,omitempty"`
 	Message      string                `json:"message,omitempty"`
 	SupersededBy string                `json:"supersededBy,omitempty"`
+	// Resolution is how the person, or a delegate, closed it: with answered and dropped.
+	Resolution *QuestionResolution `json:"resolution,omitempty"`
 	// AskedAt is when the decision was first asked for: a question that replaces another
 	// under its key keeps the first one's.
 	AskedAt   time.Time  `json:"askedAt"`
@@ -115,7 +117,7 @@ func (q InboxQuestion) wireCard() wire.Question {
 	out := wire.Question{ID: q.ID, SessionID: q.SessionID, Key: q.Key, Revision: q.Revision, State: wire.QuestionState(q.State),
 		Title: q.Title, Body: wire.Opt(q.Body), Options: wire.Each(q.Options, InboxQuestionOption.wire), Recommended: wire.Opt(q.Recommended),
 		FreeText: q.FreeText, SupersededBy: wire.Opt(q.SupersededBy), AskedAt: wire.Time(q.AskedAt), UpdatedAt: wire.Time(q.UpdatedAt),
-		ClosedAt: wire.TimePtr(q.ClosedAt)}
+		ClosedAt: wire.TimePtr(q.ClosedAt), Resolution: q.Resolution.wire()}
 	if out.Options == nil {
 		out.Options = []wire.QuestionOption{}
 	}
@@ -154,7 +156,7 @@ func (a archivedQuestion) valid() bool {
 		!slices.Contains(states, q.State) || q.Open() != (q.ClosedAt == nil) || q.AskedAt.IsZero() || q.UpdatedAt.IsZero() ||
 		q.Title == "" || utf8.RuneCountInString(q.Title) > InboxMaxNoteTitleRunes || len(q.Body) > InboxMaxNoteBodyBytes ||
 		len(q.Resume) > QuestionMaxResumeBytes || utf8.RuneCountInString(q.Message) > 200 || len(q.SupersededBy) > 64 ||
-		len(a.History) > maxArchivedSteps {
+		len(a.History) > maxArchivedSteps || !q.Resolution.valid(q) {
 		return false
 	}
 	options := func(opts []InboxQuestionOption) bool {
@@ -265,17 +267,22 @@ CREATE INDEX IF NOT EXISTS inbox_questions_session ON inbox_questions (session_i
 CREATE TABLE IF NOT EXISTS inbox_question_events (question_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, type TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', PRIMARY KEY (question_id, seq));
 `
 
-const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, created_at, updated_at, closed_at`
+const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, resolution, created_at, updated_at, closed_at`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanQuestion(sc rowScanner) (InboxQuestion, error) {
 	var q InboxQuestion
-	var options, parts, created, updated string
+	var options, parts, resolution, created, updated string
 	var closed sql.NullString
 	if err := sc.Scan(&q.ID, &q.SessionID, &q.Key, &q.Revision, &q.State, &q.Title, &q.Body, &q.Resume, &options, &q.Recommended,
-		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &created, &updated, &closed); err != nil {
+		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &resolution, &created, &updated, &closed); err != nil {
 		return InboxQuestion{}, err
+	}
+	if resolution != "" {
+		if err := json.Unmarshal([]byte(resolution), &q.Resolution); err != nil {
+			return InboxQuestion{}, fmt.Errorf("question %s: its resolution: %w", q.ID, err)
+		}
 	}
 	if err := json.Unmarshal([]byte(options), &q.Options); err != nil {
 		return InboxQuestion{}, fmt.Errorf("question %s: its options: %w", q.ID, err)
@@ -329,9 +336,14 @@ func insertQuestion(ctx context.Context, db queryer, q InboxQuestion) error {
 	if q.ClosedAt != nil {
 		closed = ptr(ts(*q.ClosedAt))
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	resolution := ""
+	if q.Resolution != nil {
+		raw, _ := json.Marshal(q.Resolution)
+		resolution = string(raw)
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.ID, q.SessionID, q.Key, q.Revision, q.State, q.Title, q.Body, q.Resume, string(options), q.Recommended, q.FreeText, parts,
-		q.Message, q.SupersededBy, ts(q.AskedAt), ts(q.UpdatedAt), closed)
+		q.Message, q.SupersededBy, resolution, ts(q.AskedAt), ts(q.UpdatedAt), closed)
 	return err
 }
 

@@ -6438,9 +6438,9 @@ public struct Command: Codable, Hashable, Sendable {
     public var id: String
     /// The session acted on; absent only for session.start and session.import, which name their session in args.
     public var sessionId: String?
-    /// session.start, session.import, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, subagent.send, subagent.stop or task.stop. Anything else is 422.
+    /// session.start, session.import, session.rename, session.configure, session.reload, session.archive, session.delete, session.fork, session.remind, worktree.cancel, worktree.retry, turn.send, turn.interrupt, message.send_now, message.remove, request.answer, question.answer, question.drop, subagent.send, subagent.stop or task.stop. Anything else is 422.
     public var op: String
-    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?, nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable listed (the new session resumes it), or with fork makes a copy and leaves it as it is; 409 when it is open in another process or (without fork) already an Outpost session, 404 when there is no such conversation, 422 when its folder is gone. Like session.start it names its session in args. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
+    /// By op. session.start { sessionId, harness, cwd, mode?, plan?, model?, effort?, title?, git?, prompt?, messageId?, images?, worktree?: { branch, from?, background?, github? } } (github: owner/name, cloned into the machine's own folder with from as its branch; cwd is then ignored; needs background and the session.github capability). session.rename { title }. session.configure { mode?, plan?, model?, effort? }. session.reload {} resumes the same conversation in a fresh harness once idle (session.reload capability). session.archive { archived? } (false unarchives). session.delete {}. session.fork { sessionId, fromItemId?, title? }. session.import { sessionId, harness, profile?, nativeId, fork?, mode?, title? } takes over a closed conversation sessions.importable listed (the new session resumes it), or with fork makes a copy and leaves it as it is; 409 when it is open in another process or (without fork) already an Outpost session, 404 when there is no such conversation, 422 when its folder is gone. Like session.start it names its session in args. session.remind { at? } sets or moves the owner's reminder (a future time), or with no at clears it, including one that has gone off (session.remind capability). worktree.cancel { attempt }. worktree.retry { attempt, branch?, from?, text? }. turn.send { messageId, text, images?, delivery?: auto | steer | queue }. turn.interrupt {}. message.send_now { messageId }. message.remove { messageId }. request.answer { requestId, decision?, answers?: { questionId: string[] }, feedback?, via? } (409 when already answered, with data.resolution). question.answer { questionId, revision, option?, answers?: { id, option?, text? }[], text? } answers a question a named agent filed, on that agent's session (questions.answer capability): option is an option id; answers is one per question on a card of several, each an option id or up to 500 characters of text; text is the note, or the answer itself where free text is allowed and no option is chosen. question.drop { questionId } closes it unanswered. Both record who decided from the caller's key and queue one turn for the agent with the outcome; 409 with data.reason revision when the question changed since revision, 409 with data.reason closed when it is already closed, 403 from a named agent or another machine. subagent.send { itemId, text, images?, route?: direct | mail | parent } and subagent.stop { itemId } target a sub-agent card belonging to this session. Only hosts advertising session.subagent.route take route; older ones take direct sends to Codex children that accept direct input. route (default direct) is how the client offered to send; a send by another route than the agent's now is 409 with data.reason route_changed, and images on mail or parent are 422 with data.reason text_only. direct steers the Codex child's active turn or starts another in it; mail leaves text in a working native Codex child's mailbox (success means queued: it neither wakes the agent nor confirms it was read); parent sends an ordinary message to this session asking it to pass the text on (its user_message carries childItemId). A direct or mail send is recorded before it is handed over; one whose answer never came (or that a restart caught being handed over) is 503 with data.reason uncertain, and so is every retry of that id: it is never sent again or reported as sent. task.stop { taskId } stops a Claude task. A named agent's session refuses rename, archive and delete; one preparing a worktree accepts only worktree.cancel, worktree.retry, rename, and archive or delete once setup has stopped.
     public var args: JSONValue?
 
     enum CodingKeys: String, CodingKey {
@@ -7882,7 +7882,7 @@ public struct QuestionPart: Codable, Hashable, Sendable {
 public struct QuestionEvent: Codable, Hashable, Sendable {
     public var seq: Int
     public var at: String
-    /// filed | updated | alerted | withdrawn | superseded. Later versions add more; a client shows one it does not know as it is named.
+    /// filed | updated | alerted | withdrawn | superseded | answered | dropped | delivered. Later versions add more; a client shows one it does not know as it is named.
     public var type: String
     /// agent (the asking session) | user | delegate | host.
     public var actorKind: String
@@ -7963,6 +7963,7 @@ public struct Question: Codable, Hashable, Sendable {
     public var askedAt: String
     public var updatedAt: String
     public var closedAt: String?
+    public var resolution: QuestionResolution?
     /// Only in questions.read.
     public var history: [QuestionEvent]?
 
@@ -7984,10 +7985,11 @@ public struct Question: Codable, Hashable, Sendable {
         case askedAt
         case updatedAt
         case closedAt
+        case resolution
         case history
     }
 
-    public init(id: String, sessionId: String, agentName: String? = nil, key: String, revision: Int, state: QuestionState, title: String, body: String? = nil, resume: String? = nil, options: [QuestionOption], recommended: String? = nil, freeText: Bool, questions: [QuestionPart]? = nil, supersededBy: String? = nil, askedAt: String, updatedAt: String, closedAt: String? = nil, history: [QuestionEvent]? = nil) {
+    public init(id: String, sessionId: String, agentName: String? = nil, key: String, revision: Int, state: QuestionState, title: String, body: String? = nil, resume: String? = nil, options: [QuestionOption], recommended: String? = nil, freeText: Bool, questions: [QuestionPart]? = nil, supersededBy: String? = nil, askedAt: String, updatedAt: String, closedAt: String? = nil, resolution: QuestionResolution? = nil, history: [QuestionEvent]? = nil) {
         self.id = id
         self.sessionId = sessionId
         self.agentName = agentName
@@ -8005,6 +8007,7 @@ public struct Question: Codable, Hashable, Sendable {
         self.askedAt = askedAt
         self.updatedAt = updatedAt
         self.closedAt = closedAt
+        self.resolution = resolution
         self.history = history
     }
 
@@ -8027,6 +8030,7 @@ public struct Question: Codable, Hashable, Sendable {
         self.askedAt = try c.decode(String.self, forKey: .askedAt)
         self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
         self.closedAt = try c.decodeIfPresent(String.self, forKey: .closedAt)
+        self.resolution = try c.decodeIfPresent(QuestionResolution.self, forKey: .resolution)
         self.history = try c.decodeLossyArray(QuestionEvent.self, forKey: .history)
     }
 
@@ -8049,7 +8053,129 @@ public struct Question: Codable, Hashable, Sendable {
         try c.encode(askedAt, forKey: .askedAt)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encodeIfPresent(closedAt, forKey: .closedAt)
+        try c.encodeIfPresent(resolution, forKey: .resolution)
         try c.encodeIfPresent(history, forKey: .history)
+    }
+}
+
+/// The option that was chosen, with its label as it read then.
+public struct QuestionChoice: Codable, Hashable, Sendable {
+    public var id: String
+    public var label: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case label
+    }
+
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.label = try c.decode(String.self, forKey: .label)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(label, forKey: .label)
+    }
+}
+
+/// The answer to one question on a card of several: an option, or the person's own words.
+public struct QuestionPartAnswer: Codable, Hashable, Sendable {
+    /// The question's id on the card.
+    public var id: String
+    public var option: QuestionChoice?
+    /// At most 500 characters.
+    public var text: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case option
+        case text
+    }
+
+    public init(id: String, option: QuestionChoice? = nil, text: String? = nil) {
+        self.id = id
+        self.option = option
+        self.text = text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.option = try c.decodeIfPresent(QuestionChoice.self, forKey: .option)
+        self.text = try c.decodeIfPresent(String.self, forKey: .text)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(option, forKey: .option)
+        try c.encodeIfPresent(text, forKey: .text)
+    }
+}
+
+/// How a question was closed by the person or for them. Who answered (by, via, clientId) comes from the key the command arrived under, never from its arguments.
+public struct QuestionResolution: Codable, Hashable, Sendable {
+    public var option: QuestionChoice?
+    /// One per question, for a card of several.
+    public var answers: [QuestionPartAnswer]?
+    /// The note with the answer, or the answer itself where no option was chosen.
+    public var text: String?
+    /// user | delegate.
+    public var by: String
+    /// With delegate: the service or agent that answered.
+    public var via: String?
+    /// The key the answer arrived under.
+    public var clientId: String?
+    public var at: String
+
+    enum CodingKeys: String, CodingKey {
+        case option
+        case answers
+        case text
+        case by
+        case via
+        case clientId
+        case at
+    }
+
+    public init(option: QuestionChoice? = nil, answers: [QuestionPartAnswer]? = nil, text: String? = nil, by: String, via: String? = nil, clientId: String? = nil, at: String) {
+        self.option = option
+        self.answers = answers
+        self.text = text
+        self.by = by
+        self.via = via
+        self.clientId = clientId
+        self.at = at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.option = try c.decodeIfPresent(QuestionChoice.self, forKey: .option)
+        self.answers = try c.decodeLossyArray(QuestionPartAnswer.self, forKey: .answers)
+        self.text = try c.decodeIfPresent(String.self, forKey: .text)
+        self.by = try c.decode(String.self, forKey: .by)
+        self.via = try c.decodeIfPresent(String.self, forKey: .via)
+        self.clientId = try c.decodeIfPresent(String.self, forKey: .clientId)
+        self.at = try c.decode(String.self, forKey: .at)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(option, forKey: .option)
+        try c.encodeIfPresent(answers, forKey: .answers)
+        try c.encodeIfPresent(text, forKey: .text)
+        try c.encode(by, forKey: .by)
+        try c.encodeIfPresent(via, forKey: .via)
+        try c.encodeIfPresent(clientId, forKey: .clientId)
+        try c.encode(at, forKey: .at)
     }
 }
 
@@ -8284,7 +8410,7 @@ public struct SessionTurn: Codable, Hashable, Sendable {
     public var sessionId: String
     public var ordinal: Int
     public var status: TurnStatus
-    /// user | steer | background | continuation
+    /// user | steer | background | continuation | scheduled | answer (the answers to questions a named agent filed)
     public var trigger: String
     public var nativeId: String?
     public var continuationOf: String?
