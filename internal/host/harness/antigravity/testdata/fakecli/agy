@@ -105,6 +105,15 @@ for line in sys.stdin:
             update("tool_call_update", toolCallId="ask", status="completed")
             text(json.dumps(reply["result"], sort_keys=True))
             finish(id)
+        elif word in ("steps", "steps-refused"):
+            # Antigravity 1.6.0 sends its to-do list as a tool call, whole each time.
+            def steps(call, last, *statuses):
+                args = {"steps":[{"status":status, "title":title} for status, title in zip(statuses, ["Fix add", "Verify the fix"])]}
+                for kind, status in [("tool_call", "in_progress"), ("tool_call_update", last)]:
+                    update(kind, toolCallId=call, name="update_steps", args=args, status=status, kind="other", title="Run update_steps", rawInput=args)
+            steps("steps-1", "completed", "in_progress", "pending")
+            steps("steps-2", "failed" if word == "steps-refused" else "completed", "done", "in_progress")
+            finish(id)
         elif word == "odd":
             update("mystery_update", detail=1)
             finish(id)

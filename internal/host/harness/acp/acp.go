@@ -200,6 +200,34 @@ func (s *State) Item(key, parent, kind, status string, body Object) {
 	s.rt.out.Send(session.AdapterEvent{Kind: session.EventItem, Item: &session.ItemUpdate{Key: key, ParentKey: parent, Type: kind, Status: status, Body: raw}})
 }
 
+// PlanStep is one entry of the agent's to-do list. Status is "in_progress" or "completed";
+// anything else is a step not yet started.
+type PlanStep struct{ Text, Status string }
+
+// Plan reports the agent's to-do list, whole each time. One item a turn holds the latest.
+func (s *State) Plan(steps []PlanStep) {
+	rt := s.rt
+	if !rt.active() {
+		return
+	}
+	rt.finishText()
+	if rt.planKey == "" {
+		rt.planKey = "plan:" + wire.NewUUID()
+	}
+	body := make([]Object, 0, len(steps))
+	status := session.ItemCompleted
+	for _, e := range steps {
+		if e.Status != "in_progress" && e.Status != "completed" {
+			e.Status = "pending"
+		}
+		if e.Status != "completed" {
+			status = session.ItemRunning
+		}
+		body = append(body, Object{"text": e.Text, "status": e.Status})
+	}
+	s.Item(rt.planKey, "", "plan", status, Object{"steps": body})
+}
+
 // FinishText completes the assistant message or reasoning item being streamed, if there is one.
 func (s *State) FinishText() { s.rt.finishText() }
 

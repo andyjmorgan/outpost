@@ -127,6 +127,26 @@ func TestStartupCommands(t *testing.T) {
 	}
 }
 
+// Antigravity's to-do list is a tool call, update_steps. It is shown as the turn's plan, one
+// item holding the latest list, and a call that did not go through stays a tool call.
+func TestStepsArePlan(t *testing.T) {
+	rt := harnesstest.Open(t, fixture(t), session.Session{Cwd: testdir.New(t), Mode: session.ModeAsk})
+	if e := harnesstest.Next(t, rt); e.NativeSessionID == nil {
+		t.Fatal("missing identity")
+	}
+	order, last := harnesstest.Items(harnesstest.Turn(t, rt, "steps"))
+	if len(order) != 1 || !strings.HasPrefix(order[0], "plan:") ||
+		last[order[0]] != `plan running {"steps":[{"status":"completed","text":"Fix add"},{"status":"in_progress","text":"Verify the fix"}]}` {
+		t.Fatalf("items: %q %q", order, last)
+	}
+	order, last = harnesstest.Items(harnesstest.Turn(t, rt, "steps-refused"))
+	if len(order) != 2 || order[0] == order[1] ||
+		last[order[0]] != `plan running {"steps":[{"status":"in_progress","text":"Fix add"},{"status":"pending","text":"Verify the fix"}]}` ||
+		last["steps-2"] != `tool failed {"input":{"steps":[{"status":"done","title":"Fix add"},{"status":"in_progress","title":"Verify the fix"}]},"isError":true,"name":"update_steps","output":""}` {
+		t.Fatalf("items: %q %q", order, last)
+	}
+}
+
 // A shape nothing maps is reported under the harness's name, as Claude's and Codex's are.
 func TestUnknownShapeReported(t *testing.T) {
 	a := fixture(t)
