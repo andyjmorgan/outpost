@@ -314,8 +314,14 @@ type Allowed struct {
 	// claim.
 	Delegate string
 	// Agent says the caller is a named agent, on this machine or another of the owner's.
-	// Such a caller never answers a question an agent filed for the person.
+	// Such a caller answers a question an agent filed for the person only when the person
+	// handed it that one.
 	Agent bool
+	// AgentDevice and AgentSession say which agent, when its own machine attributed the call
+	// to one: the machine it runs on and its session there. On this machine that is the
+	// kernel's word; from another of the owner's machines it is that machine's agent's.
+	// Never a tool's arguments.
+	AgentDevice, AgentSession string
 	// ClientID and ClientName are the key the command arrived under, for the record of who
 	// did what.
 	ClientID, ClientName string
@@ -333,7 +339,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // that allow some kinds and not others (another machine's level) place each of these.
 var CommandOps = []string{
 	"session.start", "session.import", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
-	questionAnswerOp, questionDropOp, questionSnoozeOp, "subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
+	questionAnswerOp, questionDropOp, questionSnoozeOp, questionDelegateOp, "subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
 	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry", RemindCapability,
 }
 
@@ -372,6 +378,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	if cmd.Op == questionSnoozeOp {
 		return s.snoozeQuestion(ctx, cmd, may)
+	}
+	if cmd.Op == questionDelegateOp {
+		return s.delegateQuestion(ctx, cmd, may)
 	}
 	var withdrawTokens []string
 	defer func() { s.withdraw(ctx, withdrawTokens...) }()

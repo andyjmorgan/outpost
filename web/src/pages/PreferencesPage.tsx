@@ -20,6 +20,8 @@ import { GitHubConnect } from './GitHubConnect'
 import { Feature, featureOptions, setFeatureOption, useFeature, type FeatureOption } from '../features'
 import { allowDesktopNotices, isDesktop } from '../desktop'
 import { desktopNoticesOn, setDesktopNotices } from '../session/desktopNotice'
+import { useActivity } from '../session/activity'
+import { delegateFromMenu, delegateMenu } from '../session/questionDelegate'
 
 const MODES: [Preferences['defaultMode'], string][] = [
   ['full-access', 'Full access'],
@@ -90,6 +92,23 @@ function DesktopNotifications() {
           title="Notify me on this computer"
           hint={hint}
         />
+      </div>
+    </FormSection>
+  )
+}
+
+// The one named agent that may decide a question for the person, once they hand it one from
+// Inbox. Kept with the account as the agent's machine and chat, never its name.
+export function QuestionDelegate({ choice, save }: { choice: Preferences['questionDelegate']; save: (patch: Partial<Preferences>) => void }) {
+  const { rows, loaded } = useActivity()
+  const { value, options } = delegateMenu(choice, rows, loaded)
+  const title = 'Agent that may decide for you'
+  return (
+    <FormSection id="inbox" title="Inbox">
+      <div className={CARD}>
+        <Row label={title} hint="A question in Inbox gets a button to hand it to this agent. It decides only the questions you hand it, and its answers are marked as its own.">
+          <Pick label={title} value={value} onChange={(v) => save({ questionDelegate: delegateFromMenu(v) })} options={options} />
+        </Row>
       </div>
     </FormSection>
   )
@@ -287,6 +306,9 @@ export function PreferencesPage() {
           </Row>
         </div>
       </FormSection>
+      <Feature flag="inbox">
+        <QuestionDelegate choice={prefs.questionDelegate} save={save} />
+      </Feature>
       {isDesktop && <DesktopNotifications />}
       <Feature flag="github">
         <GitHubConnect />

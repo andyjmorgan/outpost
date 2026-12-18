@@ -258,6 +258,49 @@ func TestQuestionReadGivesTheWholeQuestion(t *testing.T) {
 	}
 }
 
+// A question the person handed to an agent names that agent, and tells it when it is the one.
+func TestQuestionReadShowsWhoItWasHandedTo(t *testing.T) {
+	b := questionsBackend{access: inboxOn, hosts: []Host{{ID: "m1", Name: "build-box", Online: true}},
+		answer: map[string]func(string, any, any) error{"m1": func(method string, params, result any) error {
+			if method != wire.MethodQuestionsRead {
+				return errUnsupported
+			}
+			return json.Unmarshal([]byte(`{"id":"qst_1","sessionId":"ses_a","agentName":"LLMOps","key":"evals","revision":1,"state":"open","title":"Move the evals?",
+				"options":[{"id":"switch","label":"Switch"},{"id":"stay","label":"Stay"}],"freeText":false,"askedAt":"2026-12-16T09:00:00Z","updatedAt":"2026-12-17T09:00:00Z",
+				"delegate":{"hostId":"m2","sessionId":"ses_scout","name":"Scout","at":"2026-12-17T09:00:00Z"}}`), result)
+		}}}
+	read := func(tools *Tools) *QuestionHandedTo {
+		t.Helper()
+		out, err := callTool(t, tools, Device, "question_read", map[string]any{"machine": "build-box", "id": "qst_1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Question
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got.HandedTo
+	}
+	for name, c := range map[string]struct {
+		machine, session string
+		you              bool
+	}{
+		"the agent itself":               {"m2", "ses_scout", true},
+		"another agent on its machine":   {"m2", "ses_other", false},
+		"its session id on another host": {"m1", "ses_scout", false},
+	} {
+		tools := New(b, "", "test", LocalName)
+		tools.LocalTarget = func() (string, string, bool) { return c.machine, c.session, true }
+		if got := read(tools); got == nil || got.MachineID != "m2" || got.Session != "ses_scout" || got.Name != "Scout" || got.You != c.you {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+	// A caller that is no session on a machine is never the agent.
+	if got := read(New(b, "", "test", LocalName)); got == nil || got.You {
+		t.Fatalf("with no session: %+v", got)
+	}
+}
+
 // Filing and withdrawing are a named agent's own, so only the on-device server carries them.
 func TestOnlyTheDeviceServerFilesQuestions(t *testing.T) {
 	public, device := listed(t, Public), listed(t, Device)

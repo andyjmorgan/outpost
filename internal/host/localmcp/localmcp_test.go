@@ -560,7 +560,7 @@ func TestTheDeviceServerReachesSiblingsWhoamiAndGitHub(t *testing.T) {
 	var dialled string
 	var asked wire.GithubListParams
 	srv := &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Owner: "alice", Directory: d,
-		Dialer: func(_ context.Context, id string) (mcptools.Conn, error) {
+		Dialer: func(_ context.Context, id, _ string) (mcptools.Conn, error) {
 			dialled = id
 			return nil, errors.New("studio is offline")
 		},

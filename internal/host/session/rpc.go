@@ -298,6 +298,12 @@ func (s *Service) Register(r *rpc.Router) {
 			// A named agent, on this machine or another of the owner's, through the on-device
 			// MCP server (mcptools.LocalName).
 			may.Delegate, may.Agent = "outpost-local", true
+			// Which agent: this machine's own attribution of the process that asked, or, from
+			// another of the owner's machines, what that machine's agent says of its own.
+			may.AgentDevice, may.AgentSession = c.Caller.Device, c.Caller.SessionID
+			if from := wire.Val(p.CallerSession, ""); c.Caller.Kind == rpc.CallerSibling && wire.IsOpaqueSessionID(from) {
+				may.AgentSession = from
+			}
 		}
 		// A command outlives the connection that sent it: a dropped client retries with the
 		// same id and gets this result.

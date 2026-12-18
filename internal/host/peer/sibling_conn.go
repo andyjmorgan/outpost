@@ -428,7 +428,35 @@ func (t *Table) handleDialed(id uint32, kind byte, payload []byte) {
 }
 
 // SiblingConn is an open channel to a sibling: calls on it run there.
-type SiblingConn struct{ o *dialed }
+type SiblingConn struct {
+	o *dialed
+	// session is the session on this machine the channel's calls are made for.
+	session string
+}
+
+// For says which session on this machine the channel's calls are made for: what this
+// machine's own attribution of the asking process says, never a tool's argument. The other
+// machine reads it on a command (wire.Command.CallerSession) to tell the agent a question was
+// handed to from every other.
+func (c *SiblingConn) For(sessionID string) *SiblingConn {
+	c.session = sessionID
+	return c
+}
+
+// attributed is a command's params carrying the session this machine made the call for, and
+// never one the caller wrote there itself.
+func attributed(params any, session string) any {
+	raw, err := json.Marshal(params)
+	var m map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &m) != nil {
+		return params
+	}
+	delete(m, "callerSession")
+	if wire.IsOpaqueSessionID(session) {
+		m["callerSession"], _ = json.Marshal(session)
+	}
+	return m
+}
 
 // Call calls method on the sibling and decodes its result into out.
 func (c *SiblingConn) Call(ctx context.Context, method string, params, out any) error {
@@ -441,6 +469,9 @@ func (c *SiblingConn) Call(ctx context.Context, method string, params, out any) 
 		case <-ctx.Done():
 		}
 	}()
+	if method == wire.MethodCommand {
+		params = attributed(params, c.session)
+	}
 	resp, err := c.o.ep.Call(ctx, method, params)
 	if err != nil {
 		if c.o.ctx.Err() != nil {

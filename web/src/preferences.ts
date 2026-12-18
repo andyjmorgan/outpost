@@ -33,6 +33,11 @@ export interface Preferences {
   sessionRetentionDays?: number
   /** Set by the server on each change to sessionRetentionDays, to order them on the machines. */
   sessionRetentionRevision?: number
+  /**
+   * The named agent that may decide a question for you, once you hand it one: its machine and
+   * its chat. Never its name, which the server is not shown. Absent or null: nobody.
+   */
+  questionDelegate?: { hostId: string; sessionId: string } | null
   [key: string]: unknown
 }
 

@@ -66,11 +66,14 @@ var (
 		"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 		"subagent.send", "subagent.stop", "task.stop", "session.configure", "session.fork", "session.import", "session.rename",
 		"session.reload", "worktree.cancel", "worktree.retry", "session.remind",
+		// A question's commands reach the machine, which then refuses every agent but the
+		// one the person handed that question to (session.questionDecider).
+		"question.answer", "question.drop", "question.snooze",
 	)
 	SiblingTerminalCommands = set("session.archive", "session.delete")
-	// SiblingNeverCommands are refused from another machine at any level: an agent there
-	// never answers a question an agent here filed for the person.
-	SiblingNeverCommands = set("question.answer", "question.drop", "question.snooze")
+	// SiblingNeverCommands are refused from another machine at any level: only the person's
+	// own apps hand a question to an agent.
+	SiblingNeverCommands = set("question.delegate")
 )
 
 func set(items ...string) map[string]bool {

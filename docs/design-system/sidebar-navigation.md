@@ -58,6 +58,14 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
   Questions after the open ones with a neutral "Snoozed" and, in its header, "until Tomorrow
   9:00" in mono. Its menu adds "Bring back now". Where the agent asked to be reminded, the
   foot of the options says "Asks again on 20 Dec" in 12px `muted-foreground`, left of Answer.
+- Once an agent is chosen in Preferences (Inbox, "Agent that may decide for you", a menu that
+  starts with Nobody), an open question has one more outline button between Snooze and Drop:
+  the `corner-up-right` icon and that agent's name, labelled "Let Navi decide". It is absent
+  with nobody chosen, and on that agent's own questions. Handed over, the question stays in
+  the queue with a neutral "With Navi" for its status. Its card loses the options, Snooze and
+  Drop, and shows one line, "Navi is deciding. Its answer will be marked as Navi's, not
+  yours.", over its history; the header keeps Open and gains Take back (outline,
+  `rotate-ccw`). Taking it back puts the options back.
 - On desktop, Inbox is a split-pane queue (All, Questions, Unread) beside the note. The header is the
   session (its mark, name and state) with Open, Mark read and Dismiss. A note that has its own
   title keeps that as the heading and puts the session on the line under it. The card is only

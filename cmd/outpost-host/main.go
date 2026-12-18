@@ -775,12 +775,13 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	}
 	l.srv.NotifyOperator = notifyOwner(a, peers, relay)
 	l.srv.NotifyInbox = notifyOwnerInbox(a, peers, relay)
-	l.srv.Dialer = func(ctx context.Context, id string) (mcptools.Conn, error) {
+	l.srv.Dialer = func(ctx context.Context, id, sessionID string) (mcptools.Conn, error) {
 		c, err := peers.DialSibling(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		return c, nil
+		// The session is this machine's own attribution of the process that asked.
+		return c.For(sessionID), nil
 	}
 	go l.srv.Serve(ctx)
 	log.Printf("outpost-local listening on %s", l.srv.Path())

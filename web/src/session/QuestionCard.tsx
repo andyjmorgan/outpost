@@ -277,6 +277,8 @@ const STEPS: Record<string, string> = {
   delivered: 'Told the agent',
   snoozed: 'Snoozed',
   resumed: 'Back in Inbox',
+  handed_over: 'Handed over',
+  taken_back: 'Taken back',
   withdrawn: 'Withdrawn by the agent',
   superseded: 'Replaced by a new question',
 }
@@ -285,6 +287,13 @@ const STEPS: Record<string, string> = {
 function snoozedUntil(detail?: string): string {
   const at = new Date((detail ?? '').replace(/^until /, ''))
   return isNaN(at.getTime()) ? '' : reminderLabel(at, new Date())
+}
+
+/** A step's own words: a hand-over names the agent, from its detail ("to <name>"). */
+function stepLabel(e: NonNullable<InboxQuestion['history']>[number]): string {
+  if (e.type === 'handed_over' && e.detail?.startsWith('to ')) return `Handed to ${e.detail.slice(3)}`
+  if (e.type === 'taken_back' && e.detail?.startsWith('from ')) return `Taken back from ${e.detail.slice(5)}`
+  return STEPS[e.type] ?? e.type
 }
 
 /** Who did a step: the person's own browser by its name, a delegate, the agent, or nobody. */
@@ -334,21 +343,42 @@ export function QuestionOutcome({ question, history }: { question: InboxQuestion
         )
       })}
       {res?.text && <p className="mt-2 whitespace-pre-wrap wrap-anywhere">{res.text}</p>}
-      {!!history?.length && (
-        <ol aria-label="History" className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
-          {history.map((e) => (
-            <li key={e.seq} className="flex items-baseline gap-2">
-              <time dateTime={e.at} title={absoluteTime(e.at)} className="w-9 shrink-0 whitespace-nowrap font-mono text-[11px] text-faint-foreground">{short(relativeTime(e.at))}</time>
-              <span className="min-w-0">
-                <span className="text-foreground">{STEPS[e.type] ?? e.type}</span>
-                {actor(e) && <span> · {actor(e)}</span>}
-                {e.detail && e.type === 'answered' && <span> · {e.detail}</span>}
-                {e.type === 'snoozed' && snoozedUntil(e.detail) && <span> · until {snoozedUntil(e.detail)}</span>}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      <QuestionHistory history={history} />
+    </div>
+  )
+}
+
+/** A question's history, as the machine recorded it: what happened, when, and who did it. */
+function QuestionHistory({ history }: { history?: InboxQuestion['history'] }) {
+  if (!history?.length) return null
+  return (
+    <ol aria-label="History" className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+      {history.map((e) => (
+        <li key={e.seq} className="flex items-baseline gap-2">
+          <time dateTime={e.at} title={absoluteTime(e.at)} className="w-9 shrink-0 whitespace-nowrap font-mono text-[11px] text-faint-foreground">{short(relativeTime(e.at))}</time>
+          <span className="min-w-0">
+            <span className="text-foreground">{stepLabel(e)}</span>
+            {actor(e) && <span> · {actor(e)}</span>}
+            {e.detail && e.type === 'answered' && <span> · {e.detail}</span>}
+            {e.type === 'snoozed' && snoozedUntil(e.detail) && <span> · until {snoozedUntil(e.detail)}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/**
+ * A question handed to another agent: it waits on that agent now. Whatever it decides is
+ * recorded as its own, and the person can take the question back at any time.
+ */
+export function QuestionHandedOver({ name, history }: { name: string; history?: InboxQuestion['history'] }) {
+  return (
+    <div data-question-handed-over className="rounded-xl border border-border bg-card p-4 text-[13px] leading-5">
+      <p>
+        {name} is deciding. Its answer will be marked as {name}'s, not yours.
+      </p>
+      <QuestionHistory history={history} />
     </div>
   )
 }

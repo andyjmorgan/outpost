@@ -136,14 +136,15 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	tool(s, srv, place, &mcp.Tool{Name: "question_withdraw", Title: "Withdraw a question", Annotations: acts(false),
 		Description: "For a named agent: close a question you asked with question_ask and no longer need, by id or by key, for example once it was settled another way. Only your own questions."}, s.questionWithdraw)
 	tool(s, srv, place, &mcp.Tool{Name: "question_answer", Title: "Answer a question", Annotations: acts(true),
-		Description: "Answer, or drop, a question a named agent filed for the user, as the user tells you to and never on your own judgement. Read it first with question_read and pass its revision. " +
+		Description: "Answer, or drop, a question a named agent filed for the user, as the user tells you to and never on your own judgement, unless the user handed that question to you. Read it first with question_read and pass its revision. " +
 			"Give the id of the option the user chose (or, for a card of several questions, one answer each), with text for their note; text alone answers in the user's own words where the question allows it. action drop closes it unanswered. " +
 			"action snooze with until puts it aside until that time, when it comes back with one alert; snooze without until brings a snoozed question back now. A snooze tells the agent nothing. " +
-			"The agent that asked is told the outcome in its chat and acts on it, so an answer or a drop cannot be taken back. It is recorded as answered through this MCP client for the user, not by the user directly. Needs steer access. A named agent cannot answer a question for the user: its machine refuses."}, s.questionAnswer)
+			"The agent that asked is told the outcome in its chat and acts on it, so an answer or a drop cannot be taken back. It is recorded as answered through this MCP client for the user, not by the user directly. Needs steer access. A named agent cannot answer a question for the user, and its machine refuses, with one exception: the question the user handed to that agent, which question_read shows as handedTo with you true. " +
+			"That agent decides it on its own judgement, weighing what the asking agent wrote, and its answer is recorded under its own name, never as the user's."}, s.questionAnswer)
 	tool(s, srv, place, &mcp.Tool{Name: "questions_list", Title: "List questions", Annotations: readOnly(),
 		Description: "The questions named agents have filed for the user with question_ask, across machines, newest first: the agent, title, options, recommendation and state, without bodies. Open ones unless state is all. Reading changes nothing. Use it to tell the user what is waiting on them."}, s.questionsList)
 	tool(s, srv, place, &mcp.Tool{Name: "question_read", Title: "Read a question", Annotations: readOnly(),
-		Description: "One question in full: its body, options, state and history. Reading changes nothing. The agent that asked also gets back its own resume note."}, s.questionRead)
+		Description: "One question in full: its body, options, state and history, and handedTo when the user handed it to a named agent to decide. Reading changes nothing. The agent that asked also gets back its own resume note."}, s.questionRead)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),

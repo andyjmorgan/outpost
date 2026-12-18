@@ -141,10 +141,11 @@ export function questionSize(q: Pick<InboxQuestion, 'options' | 'questions'>): s
 }
 
 /** The word and tone for a question's state. */
-export function questionStatus(q: Pick<InboxQuestion, 'state' | 'resolution'>): { tone: 'warning' | 'muted' | 'success'; label: string } {
+export function questionStatus(q: Pick<InboxQuestion, 'state' | 'resolution' | 'delegate'>): { tone: 'warning' | 'muted' | 'success'; label: string } {
   switch (q.state) {
     case 'open':
-      return { tone: 'warning', label: 'Open' }
+      // Handed to an agent, it waits on that agent and no longer on the person.
+      return q.delegate ? { tone: 'muted', label: `With ${q.delegate.name}` } : { tone: 'warning', label: 'Open' }
     case 'snoozed':
       return { tone: 'muted', label: 'Snoozed' }
     case 'answered':

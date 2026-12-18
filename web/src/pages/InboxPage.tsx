@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { AlarmClock, Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CalendarClock, CheckCheck, ChevronLeft, Clock, Inbox, Mail, MailOpen, Sunrise, X } from 'lucide-react'
+import { AlarmClock, Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CalendarClock, CheckCheck, ChevronLeft, Clock, CornerUpRight, Inbox, Mail, MailOpen, RotateCcw, Sunrise, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
@@ -14,8 +14,10 @@ import { MachineImages, Prose } from '../session/controls'
 import { sessionState, short } from '../session/SessionRow'
 import { useActivity } from '../session/activity'
 import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown, questionItemKey, questionSize, questionStatus, type InboxFilter, type InboxItem, type InboxNoteItem, type InboxQuestionItem } from '../session/inbox'
-import { QuestionOutcome, QuestionPanel } from '../session/QuestionCard'
-import { answerQuestion, dropQuestion, markAllNotesRead, snoozeQuestion, updateInboxNote, type InboxQuestion } from '../outpost/inbox'
+import { QuestionHandedOver, QuestionOutcome, QuestionPanel } from '../session/QuestionCard'
+import { canDecide, chosenDelegate, handoverMessage, type DelegateAgent } from '../session/questionDelegate'
+import { answerQuestion, delegateQuestion, dropQuestion, markAllNotesRead, snoozeQuestion, updateInboxNote, type InboxQuestion } from '../outpost/inbox'
+import { usePreferences } from '../preferences'
 import { ReminderDialog } from '../session/ReminderDialog'
 import { inAnHour, reminderLabel, tomorrowMorning } from '../session/reminders'
 import type { HostConnection } from '../outpost/connection'
@@ -47,6 +49,10 @@ export function InboxPage() {
   const inboxHostIds = useMemo(() => hosts.filter((h) => h.inbox).map((h) => h.hostId), [hosts])
   const answerHostIds = useMemo(() => new Set(hosts.filter((h) => h.answerQuestions).map((h) => h.hostId)), [hosts])
   const snoozeHostIds = useMemo(() => new Set(hosts.filter((h) => h.snoozeQuestions).map((h) => h.hostId)), [hosts])
+  const delegateHostIds = useMemo(() => new Set(hosts.filter((h) => h.delegateQuestions).map((h) => h.hostId)), [hosts])
+  // The one agent chosen in Preferences to decide for the person, while it can be reached.
+  const { questionDelegate } = usePreferences()
+  const delegate = useMemo(() => chosenDelegate(questionDelegate, rows), [questionDelegate, rows])
 
   // An alert for a question opens its card: ?question=<machine>/<id>, taken once.
   const wanted = params.get('question')
@@ -85,7 +91,7 @@ export function InboxPage() {
   // Once a question is settled the next open one opens by itself; with none left, a phone goes
   // back to the list and a wide window stays on the card, now showing what was decided.
   const nextQuestion = (settledKey: string) => {
-    const open = allItems.filter((i) => i.kind === 'question' && i.open && !i.snoozed && i.key !== settledKey)
+    const open = allItems.filter((i) => i.kind === 'question' && i.open && !i.snoozed && !i.question.delegate && i.key !== settledKey)
     const at = allItems.findIndex((i) => i.key === settledKey)
     const next = open.find((i) => allItems.indexOf(i) > at) ?? open[0]
     if (next) setSelectedKey(next.key)
@@ -104,7 +110,7 @@ export function InboxPage() {
 
   const detail = (item: InboxItem, onBack?: () => void) =>
     item.kind === 'question' ? (
-      <QuestionDetail key={item.key} item={item} canAnswer={answerHostIds.has(item.hostId)} canSnooze={snoozeHostIds.has(item.hostId)} onBack={onBack} onSettled={() => nextQuestion(item.key)} />
+      <QuestionDetail key={item.key} item={item} canAnswer={answerHostIds.has(item.hostId)} canSnooze={snoozeHostIds.has(item.hostId)} delegate={delegateHostIds.has(item.hostId) ? delegate : undefined} onBack={onBack} onSettled={() => nextQuestion(item.key)} />
     ) : (
       <NoteDetail key={item.key} item={item} onBack={onBack} onDismissed={() => (onBack ? setSelectedKey(undefined) : advanceAfter(item.key))} />
     )
@@ -588,7 +594,7 @@ function QuestionRow({ item, selected, onSelect }: { item: InboxQuestionItem; se
  * sent on a pick. A closed question shows what was decided and its history, read from the
  * machine. Without steer on the machine the card can only be read.
  */
-function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { item: InboxQuestionItem; canAnswer: boolean; canSnooze: boolean; onBack?: () => void; onSettled: () => void }) {
+function QuestionDetail({ item, canAnswer, canSnooze, delegate, onBack, onSettled }: { item: InboxQuestionItem; canAnswer: boolean; canSnooze: boolean; delegate?: DelegateAgent; onBack?: () => void; onSettled: () => void }) {
   const navigate = useNavigate()
   const host = useHost(item.hostId)
   const conn = host.status === 'ready' ? host.conn : undefined
@@ -597,12 +603,16 @@ function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { ite
   const loadImage = useMachineImages(conn, home, item.session?.session.cwd ?? '')
   const status = questionStatus(q)
   const [dropping, setDropping] = useState(false)
+  const [handing, setHanding] = useState(false)
   const [choosingTime, setChoosingTime] = useState(false)
+  // Handed to an agent, the question waits on it: the card says so in place of the options.
+  const handed = item.open ? q.delegate : undefined
 
-  // The history is the machine's record of who did what: read when the question is closed.
+  // The history is the machine's record of who did what: read when the question is closed, or
+  // handed to an agent.
   const [history, setHistory] = useState<InboxQuestion['history']>()
   useEffect(() => {
-    if (item.open || !conn) return
+    if ((item.open && !handed) || !conn) return
     let live = true
     conn
       .call('questions.read', { id: q.id })
@@ -611,7 +621,7 @@ function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { ite
     return () => {
       live = false
     }
-  }, [conn, item.open, q.id, q.updatedAt])
+  }, [conn, item.open, handed, q.id, q.updatedAt])
 
   const refused = (e: unknown) => {
     const reason = (e as { data?: { reason?: string } })?.data?.reason
@@ -636,6 +646,44 @@ function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { ite
       }
     } catch (e) {
       refused(e)
+    }
+  }
+  // Hands the question to the agent chosen in Preferences, then tells that agent in its chat.
+  // The message is only a nudge; if it cannot be sent, the question is taken back, so nothing
+  // waits on an agent that was never told.
+  const handOver = async (to: DelegateAgent) => {
+    if (handing) return
+    setHanding(true)
+    try {
+      await delegateQuestion(item.hostId, q, to)
+      try {
+        await command(to.hostId, 'turn.send', to.sessionId, {
+          messageId: 'msg_' + crypto.randomUUID(),
+          text: handoverMessage(q, askerName(item), item.machine, item.hostId),
+          images: [],
+          delivery: 'queue',
+        })
+        toast.success(`Handed to ${to.name}`)
+        onSettled()
+      } catch (e) {
+        await delegateQuestion(item.hostId, q, null).catch(() => {})
+        toast.error(`${to.name} could not be told: ${refusal(e)}`)
+      }
+    } catch (e) {
+      refused(e)
+    } finally {
+      setHanding(false)
+    }
+  }
+  const takeBack = async () => {
+    if (handing) return
+    setHanding(true)
+    try {
+      await delegateQuestion(item.hostId, q, null)
+    } catch (e) {
+      refused(e)
+    } finally {
+      setHanding(false)
     }
   }
   const drop = async () => {
@@ -687,10 +735,22 @@ function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { ite
               <ArrowUpRight />
             </Button>
           )}
-          {item.open && canAnswer && canSnooze && (
+          {handed && canAnswer && (
+            <Button variant="outline" size="sm" aria-label="Take the question back" disabled={handing} onClick={() => void takeBack()}>
+              <RotateCcw />
+              <span>Take back</span>
+            </Button>
+          )}
+          {item.open && !handed && canAnswer && canSnooze && (
             <SnoozeMenu snoozedUntil={item.snoozed ? q.snoozedUntil : undefined} onSnooze={(until) => void snooze(until)} onCustom={() => setChoosingTime(true)} />
           )}
-          {item.open && canAnswer && (
+          {item.open && !handed && canAnswer && canDecide(delegate, q) && (
+            <Button variant="outline" size="sm" data-question-hand-over aria-label={`Let ${delegate.name} decide`} disabled={handing} onClick={() => void handOver(delegate)}>
+              <CornerUpRight />
+              <span className="max-w-24 truncate max-md:hidden">{delegate.name}</span>
+            </Button>
+          )}
+          {item.open && !handed && canAnswer && (
             <Button variant="secondary" size="sm" aria-label="Drop this question" disabled={dropping} onClick={() => void drop()}>
               <X />
               {/* The word stays on a phone: an X alone reads as close, and Drop cannot be undone. */}
@@ -724,10 +784,11 @@ function QuestionDetail({ item, canAnswer, canSnooze, onBack, onSettled }: { ite
             </article>
           )}
           {!item.open && <QuestionOutcome question={q} history={history} />}
+          {handed && <QuestionHandedOver name={handed.name} history={history} />}
         </div>
       </div>
 
-      {item.open && (
+      {item.open && !handed && (
         <div className="shrink-0 border-t border-border px-4 py-3 md:px-6">
           <div className="mx-auto max-w-3xl">
             {canAnswer ? (
