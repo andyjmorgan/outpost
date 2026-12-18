@@ -41,6 +41,15 @@ https://mcp.agentoutpost.app/mcp
 
 Use your assistant's current setup instructions: [ChatGPT apps and custom MCP connections](https://help.openai.com/en/articles/11487775-connectors-in-chatgpt) or [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). Availability depends on your plan and workspace settings. Make the Outpost tools available in the conversation where you want to use them.
 
+For the Codex CLI, add the URL and sign in:
+
+```sh
+codex mcp add outpost --url https://mcp.agentoutpost.app/mcp
+codex mcp login outpost
+```
+
+Outpost accepts each of Codex's `--oauth-client-registration` choices: `auto`, `cimd` and `dcr`.
+
 ## Steer agents by voice
 
 ChatGPT Live can use connected apps and plugins available to your account. With Outpost connected, start a Live conversation and ask it to read an agent's progress or send an assignment.
