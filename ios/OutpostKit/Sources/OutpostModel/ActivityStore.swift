@@ -54,6 +54,9 @@ public struct ActivityHost: Equatable, Sendable {
     public var compactSchedules = false
     public var agentHome: String? = nil
     public var canCreateFolder = false
+    /// Keeps Inbox notes and unread state for worker sessions, and lets this account change them.
+    public var inbox = false
+    public var home: String? = nil
 }
 
 public struct MachineCounts: Equatable, Sendable {
@@ -69,6 +72,8 @@ public final class ActivityStore {
     public private(set) var rows: [ActivityRow] = []
     public private(set) var machines: MachineCounts?
     public private(set) var hosts: [ActivityHost] = []
+    /// Every Inbox note on the online machines, in no order.
+    public private(set) var notes: [InboxEntry] = []
     /// Each reachable machine's own hostname, before any name given on this device.
     public private(set) var hostnames: [String: String] = [:]
     /// The server's name for each listed machine, for one this device has not reached yet.
@@ -80,6 +85,7 @@ public final class ActivityStore {
 
     @ObservationIgnored private let backend: ActivityBackend
     @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
+    @ObservationIgnored private var notesByHost: [String: [InboxNote]] = [:]
     @ObservationIgnored private var hostInfo: [String: ActivityHost] = [:]
     /// The owner's name for each machine on the server, when it has one.
     public private(set) var displayNames: [String: String] = [:]
@@ -92,6 +98,7 @@ public final class ActivityStore {
     @MainActor private final class Watch {
         let token = UUID()
         var feed: SessionsFeed?
+        var inbox: InboxFeed?
         var closeTask: Task<Void, Never>?
     }
 
@@ -179,7 +186,9 @@ public final class ActivityStore {
                 pauseSchedules: capabilities.contains("agents.pauseSchedule"),
                 compactSchedules: scopes.contains("steer") && capabilities.contains("agents.compactAfter"),
                 agentHome: capabilities.contains("agents.cwd") ? home : nil,
-                canCreateFolder: FileActionsAllowed(scopes: scopes, capabilities: capabilities).mkdir
+                canCreateFolder: FileActionsAllowed(scopes: scopes, capabilities: capabilities).mkdir,
+                inbox: scopes.contains("steer") && capabilities.contains("inbox.watch"),
+                home: home
             )
             failed.remove(hostId)
             let feed = SessionsFeed(source: HostSessionsSource(conn), onChange: { [weak self] sessions in
@@ -193,6 +202,15 @@ public final class ActivityStore {
                 self.disconnected(hostId, forget: true)
             })
             watch.feed = feed
+            if capabilities.contains("inbox.watch") {
+                let inbox = InboxFeed(source: HostInboxSource(conn)) { [weak self] notes in
+                    guard let self, self.watches[hostId] === watch else { return }
+                    self.notesByHost[hostId] = notes
+                    self.publish()
+                }
+                watch.inbox = inbox
+                Task { await inbox.start() }
+            }
             watch.closeTask = Task { [weak self] in
                 let reason = await conn.waitForClose()
                 guard let self, self.watches[hostId] === watch else { return }
@@ -218,6 +236,7 @@ public final class ActivityStore {
     /// The relay moved this machine's path: its rows stay as they are until the new snapshot replaces them.
     private func moved(_ host: RelayHost, _ old: Watch) {
         old.feed?.stop()
+        old.inbox?.stop()
         let next = Watch()
         watches[host.hostId] = next
         Task { await self.watch(host, next, movedUntil: .now + Self.moveGrace) }
@@ -226,11 +245,13 @@ public final class ActivityStore {
     private func stopWatching(_ hostId: String) {
         guard let watch = watches.removeValue(forKey: hostId) else { return }
         watch.feed?.stop()
+        watch.inbox?.stop()
         watch.closeTask?.cancel()
     }
 
     /// A dropped machine's rows go at once, except sessions still preparing a worktree, kept as stale.
     private func disconnected(_ hostId: String, forget: Bool) {
+        notesByHost[hostId] = nil
         byHost[hostId] = forget ? [] : (byHost[hostId] ?? []).filter { $0.session.preparation != nil }.map {
             var row = $0
             row.stale = true
@@ -248,12 +269,26 @@ public final class ActivityStore {
             return row
         }
         .sorted(by: Self.order)
+        notes = notesByHost.flatMap { hostId, notes in
+            let machine = renamed[hostId] ?? hostInfo[hostId]?.machine ?? "A machine"
+            return notes.map { InboxEntry(hostId: hostId, machine: machine, note: $0) }
+        }
         hosts = hostInfo.values.map { host in
             var host = host
             if let name = renamed[host.hostId] { host.machine = name }
             return host
         }
         .sorted { $0.hostId < $1.hostId }
+    }
+
+    public func markSession(hostId: String, sessionId: String?, unread: Bool, upToSeq: Int? = nil) async throws {
+        let params = InboxMarkSessionParams(sessionId: sessionId, unread: unread, upToSeq: upToSeq)
+        _ = try await backend.connect(hostId).call(HostMethods.inboxMarkSession, params)
+    }
+
+    /// Without `id`, read or dismiss applies to every note on the machine.
+    public func updateNote(hostId: String, id: String?, action: InboxNoteAction) async throws {
+        _ = try await backend.connect(hostId).call(HostMethods.inboxUpdateNote, InboxUpdateNoteParams(id: id, action: action))
     }
 
     /// Live sessions keep their places: last-update order would reshuffle them as they work.

@@ -44,6 +44,12 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
   title keeps that as the heading and puts the session on the line under it. The card is only
   the writing (inline machine images and diagrams). A reply quotes the note, then what was
   typed. On phones it is a list that opens the note view, and those actions keep their icons.
+- On iOS, Inbox is a tray icon in the drawer foot's glass capsule, between Usage and the
+  settings menu, in place of the Notes bell, with the same 6pt `info` spot. The queue is a plain
+  native list under an All/Unread segmented picker, with Read all in the toolbar; a leading
+  swipe marks a note read or unread and a trailing swipe dismisses it, both neutral. The note
+  page puts Open, Mark read and Dismiss in the glass toolbar and the reply in a bar at the
+  bottom.
 
 ## Activity groups
 

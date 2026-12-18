@@ -29,6 +29,8 @@ Changing a level closes that machine’s open channels. Its next call uses the n
 
 Turn on **Preferences → Labs → Agent migration** to use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine). The local `session_handoff` tool verifies the checkout on the destination and sends the new session a handover prompt. On source host v0.1.594 or later, the new session keeps the source's permission mode, including **Full access**. Only the calling session can hand itself off. The hosted MCP service does not expose this tool.
 
+With **Preferences → Labs → Session replies** enabled on a supporting service and caller host, local agents can [hear back from a new session](/docs/teamwork/#hear-back-from-a-new-session) automatically. Hosted MCP has no calling session and does not offer this option.
+
 ## Connect an external agent
 
 1. From a browser your machine already trusts, open **Preferences**, then **Outpost MCP**. Turn on **Allow MCP** and **Allow steering**. Check that the online machine has applied the setting.
@@ -41,14 +43,16 @@ https://mcp.agentoutpost.app/mcp
 
 Use your assistant's current setup instructions: [ChatGPT apps and custom MCP connections](https://help.openai.com/en/articles/11487775-connectors-in-chatgpt) or [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). Availability depends on your plan and workspace settings. Make the Outpost tools available in the conversation where you want to use them.
 
-For the Codex CLI, add the URL and sign in:
+### Connect the Codex CLI
+
+After enabling Outpost MCP above, add the hosted URL and sign in:
 
 ```sh
 codex mcp add outpost --url https://mcp.agentoutpost.app/mcp
 codex mcp login outpost
 ```
 
-Outpost accepts each of Codex's `--oauth-client-registration` choices: `auto`, `cimd` and `dcr`.
+Complete the browser sign-in with your Outpost account, then ask Codex to list your machines. Use Codex’s default OAuth registration setting. A self-hosted Outpost service needs compatible OAuth client registration configured by its operator.
 
 ## Steer agents by voice
 

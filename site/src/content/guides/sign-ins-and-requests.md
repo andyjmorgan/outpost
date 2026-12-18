@@ -12,6 +12,8 @@ When a CLI on your machine opens a sign-in URL through Outpost’s browser helpe
 
 Some tools finish at a `localhost` or `127.0.0.1` address. On your phone, that address points to the phone while the CLI is waiting on the remote machine. Copy the full final address from the browser, return to the sign-in card, paste it in the callback field and select **Finish**. Outpost delivers it to the waiting CLI. This lets you complete the sign-in without opening a terminal on that machine.
 
+On a supporting iOS build, you can paste Safari’s copied callback even if it omits `http://`. Keep the port, path and everything after `?` intact. Outpost accepts only an HTTP loopback address on the port expected by that sign-in; an unrelated address will not work.
+
 ## Sign in to an MCP server
 
 For a Claude Code session in the web console or desktop app, open **Details**, then find the server under **Tool servers**. Choose **Sign in** when offered, then **Open** or the copy button labelled **Copy link**. This server sign-in stays in Details; it does not add a card to the conversation.

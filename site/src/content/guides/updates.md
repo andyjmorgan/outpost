@@ -95,14 +95,30 @@ The `updates:` line in the status output explains whether an update is waiting, 
 
 ## Update or roll back by hand
 
+Host v0.1.607 or later waits for running turns and background tasks before a manual update. Older hosts do not offer this wait; finish work before updating them.
+
 ```sh
-outpost-host update             # install a newer release and restart once running turns finish
-outpost-host update --wait 2h   # ... waiting up to two hours (the default is 30 minutes)
-outpost-host update --force     # ... restart now, even mid-turn or while a session waits on you
-outpost-host update --rollback  # put back the version the last update replaced
+# Wait up to 30 minutes
+outpost-host update
+
+# Wait up to two hours
+outpost-host update --wait 2h
+
+# Refuse if work is running
+outpost-host update --wait 0
+
+# Interrupt work and restart
+outpost-host update --force
+
+# Restore the saved version
+outpost-host update --rollback
 ```
 
-`outpost-host update` waits for running turns and background tasks to finish before it installs anything, and shows what it is waiting for. New turns can still start meanwhile; it checks again just before the restart. If they have not finished within the wait, it gives up without changing anything and exits with an error. It will not restart while a session waits on you unless you add `--force`, which also restarts at once without waiting.
+The command shows what it is waiting for. Press Ctrl-C to stop waiting. Answer pending requests first: a request already waiting for you when the command checks prevents the update from proceeding. Requests that arrive during the wait also hold it up.
+
+New work can start during the download, so the command checks again before restarting. Both waits share one time limit. If the first wait expires, nothing is installed. If the final check prevents a restart, the new binary may already be installed while the old service keeps running. Read the result and check `outpost-host status` before retrying; the service can restart into the installed version at a later quiet update check.
+
+`--force` skips the wait and can interrupt running work or discard a pending approval, plan or form. The app’s [Update to action](#update-a-host-from-the-app) also forces a restart; it does not use this command’s wait.
 
 A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host tries to restore the previous version. The saved version must support the current session storage; an incompatible rollback is refused. After a successful rollback, the host skips the failed version until a newer one is published. A network outage during probation can also cause this. Check the status output if the host cannot recover.
 

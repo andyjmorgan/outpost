@@ -233,7 +233,7 @@ struct ActivityScreen: View {
     private var sessions: [ActivityRow] { filter.apply(app.activity.rows, isFlagged: app.marks.flagged) }
 
     private var sections: [ActivitySection] {
-        let rank = { (rows: [ActivityRow]) in app.marks.ranked(rows) }
+        let rank = { (rows: [ActivityRow]) in app.marks.ranked(rows, unread: app.inboxOn) }
         guard byGroups, app.groups.loaded else { return ActivitySections.byStatus(sessions, rank: rank) }
         return ActivitySections.byGroups(sessions, groups: app.groups.groups, members: app.groups.members, rank: rank)
     }
@@ -310,7 +310,7 @@ struct ActivityScreen: View {
             navigation.open(hostId: row.hostId, session: row.session.id, agent: row.session.agent != nil, requestId: row.session.pendingRequest?.id)
         }
         let card = ActivityCard(app: app, row: row, now: now, flagged: mark.flagged, pinned: mark.pinned,
-                                selected: highlighted == row.id, open: open)
+                                unread: app.unreadSpot(row), selected: highlighted == row.id, open: open)
             .id(row.id)
         if byGroups, app.groups.loaded, row.session.archivedAt == nil {
             card.draggable("row:" + row.id) { dragPreview(row.title) }
@@ -527,7 +527,8 @@ struct ActivityRowView: View {
     let open: () -> Void
     @Environment(\.op) private var c
 
-    private var state: SessionDisplayState { SessionDisplayState(row.session, stale: row.stale) }
+    private var unread: Bool { app.unreadSpot(row) }
+    private var state: SessionDisplayState { SessionDisplayState(row.session, stale: row.stale, unread: unread) }
     private var time: String { row.session.preparation?.reportedAt ?? row.session.updatedAt }
     private var commands: SessionRowCommands { SessionRowCommands(app: app, row: row) }
 
@@ -563,7 +564,7 @@ struct ActivityRowView: View {
     private var mark: some View {
         OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
-                      size: .inline, dim: row.session.status == "idle", working: state.live,
+                      size: .inline, dim: row.session.status == "idle" && !unread, working: state.live,
                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
     }
 
@@ -611,7 +612,7 @@ struct ActivityRowView: View {
                     HStack(spacing: 12) {
                         OPSessionIcon(harness: Harness(row.session.harness.rawValue),
                                       agent: row.session.agent.map { (name: row.title, iconURL: URL(string: $0.iconUrl), iconColor: $0.iconColor) },
-                                      size: .md, tinted: false, dim: row.session.status == "idle", working: state.live,
+                                      size: .md, tinted: false, dim: row.session.status == "idle" && !unread, working: state.live,
                                       count: row.session.archivedAt == nil ? row.session.backgroundTasks.count : 0)
                         VStack(alignment: .leading, spacing: 4) {
                             titled(Text(row.title).opFont(.bodyMedium).foregroundStyle(c.foreground).lineLimit(1), wide: true)
@@ -648,6 +649,7 @@ struct ActivityRowView: View {
         let mark = app.marks[row]
         return HStack(spacing: 4) {
             if mark.flagged { OPIcon.symbol("flag.fill").view(size: 10).foregroundStyle(c.warning) }
+            if unread { UnreadSpot() }
             title
             if mark.pinned { OPIcon.symbol("pin").view(size: 10).rotationEffect(.degrees(45)).foregroundStyle(c.faintForeground) }
             if let reminder = row.session.reminder {

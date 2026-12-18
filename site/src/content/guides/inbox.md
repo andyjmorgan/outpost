@@ -12,15 +12,19 @@ Use Inbox to return to an agent’s report after its alert disappears. A release
 
 In an updated web console or desktop app, turn on **Preferences → Labs → Inbox**. This needs a supporting server and hosts. Open **Inbox** from the bottom icon row, between **Triggers** and **Machines**. It replaces the **Notes** bell. On a phone browser, open the navigation drawer first.
 
-Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access. The native iOS app keeps its separate [recent Notes list](/docs/notifications/#find-recent-notes).
+On a supporting iPhone or iPad build, the same Labs switch replaces **Notes** with the Inbox tray beside **Usage**. Find it at the bottom of the iPad sidebar or phone drawer. Native Inbox was introduced in TestFlight build 79; public App Store availability alone does not confirm that your installed build includes it.
+
+Keep the hosts online. Inbox reads their saved notes through your encrypted connections. Reading needs view access; marking notes read or unread, dismissing them and replying need steering access.
 
 ## Read and reply
 
-Choose **All** to see saved notes or **Unread** to focus on those you have not marked read. A dot on the Inbox icon marks unread notes. Hover over the icon or focus it with the keyboard to see the count. Screen readers announce it with the icon’s name.
+Choose **All** to see saved notes or **Unread** to focus on those you have not marked read. A dot on the Inbox icon marks unread notes. In the web console or desktop app, hover over the icon or focus it with the keyboard to see the count. Screen readers announce it with the icon’s name, including in the native app.
 
 Inbox contains agent notifications, review notes and reminders that have fired. Questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
 
-Select a note from the list to mark it read and open it. On a computer, the note appears beside the list. On a phone, use **Back to Inbox** to return. The heading identifies the session unless the agent supplied a title of its own.
+Select a note from the list to mark it read and open it. In a wide web or desktop window, the note appears beside the list. A narrow window offers **Back to Inbox**. The heading identifies the session unless the agent supplied a title of its own.
+
+In the web console and desktop app:
 
 - **Open** takes you to the linked conversation.
 - **Keep unread** leaves the note for later. **Read all** clears unread marks across the list.
@@ -29,6 +33,12 @@ Select a note from the list to mark it read and open it. On a computer, the note
 For a session that is still open, type in **Reply to…** and choose **Send reply**. Outpost sends the full note as a Markdown quote followed by your reply, so the agent knows which report you mean. Replying sends a message to the session; it does not answer a pending approval for you. Open the conversation to handle that request.
 
 An alert’s **Dismiss** button only closes the alert. Its saved Inbox note remains. Loading alerts go away when their work finishes.
+
+### Read notes on iPhone and iPad
+
+The native app opens each note on its own screen. Use Back to return to the list. Swipe right on a list row for **Read** or **Unread**, or left for **Dismiss**. **Read all** clears the list’s unread marks.
+
+In an open note, use **Open session** to reach its conversation, **Keep unread** to save it for later, or **Dismiss** to remove it. Enter a reply and tap the send arrow, labelled **Send reply** for accessibility. As on the web, this quotes the full note and needs an open linked session and steering access.
 
 ## Ask for a review note
 
@@ -51,3 +61,5 @@ Read notes remain for up to seven days after being marked read. All notes, inclu
 With Inbox enabled, a blue dot in Activity or its sidebar marks an idle ordinary session with unseen output. Named agents do not use this unread-session marker. Folded groups show unread counts separately from the count waiting for your answer.
 
 Actively viewing the latest reply clears the marker when you have steering access. You can also use **Mark as read** or **Mark as unread** in the session’s Activity menu. Replying to or completing the session clears its unread state. These markers help you catch up; they do not add the conversation to Inbox or replace the **Needs you** requests.
+
+Supporting native iOS builds also show unread ordinary sessions in Activity. Use the session row’s **Mark as read** or **Mark as unread** action. Inside the conversation, **Keep unread** preserves its unread state during that visit, even while you read the latest reply.
