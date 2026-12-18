@@ -977,11 +977,23 @@ func cmdUpdate(args []string) error {
 	check := fs.Bool("check", false, "only say whether a newer release exists")
 	noRestart := fs.Bool("no-restart", false, "replace the binary but leave the running service alone")
 	rollback := fs.Bool("rollback", false, "put back the binary the last update replaced (needs no network)")
-	force := fs.Bool("force", false, "restart even while a session waits on you (its pending request is lost)")
+	force := fs.Bool("force", false, "restart at once, even mid-turn or while a session waits on you (its pending request is lost)")
+	wait := fs.Duration("wait", defaultUpdateWait, "how long to wait for running turns and background tasks to finish before giving up")
 	_ = fs.Parse(args)
 	dir, err := config.Dir()
 	if err != nil {
 		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	// One budget for the whole command: the wait before the binary changes and the recheck
+	// just before the restart share it.
+	var deadline time.Time
+	restartAllowed := func() error {
+		if deadline.IsZero() {
+			deadline = time.Now().Add(max(*wait, 0))
+		}
+		return awaitRestart(ctx, dir, *noRestart, *force, deadline, *wait)
 	}
 	if *rollback && *check {
 		return errors.New("--rollback changes the binary: it does not go with --check")
@@ -991,22 +1003,22 @@ func cmdUpdate(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := restartAllowed(dir, *noRestart, *force); err != nil {
-			return err
+		if err := restartAllowed(); err != nil {
+			return fmt.Errorf("%w. Nothing was changed", err)
 		}
 		if d := runningAgent(dir); d != nil && update.Newer(version, d.Version) {
 			// Already put back, and the restart was held off: only the restart is left.
 			fmt.Printf("%s is already back at %s; the service still runs %s.\n", version, bin, d.Version)
 			return restartService(*noRestart, "the previous binary")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		back, err := update.Rollback(ctx, dir, bin, version, "rolled back by hand (outpost-host update --rollback)", nil)
+		rctx, rcancel := context.WithTimeout(ctx, time.Minute)
+		defer rcancel()
+		back, err := update.Rollback(rctx, dir, bin, version, "rolled back by hand (outpost-host update --rollback)", nil)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("Put %s back at %s. Updates skip %s from now on; `outpost-host update` installs it again.\n", back, bin, version)
-		if err := restartAllowed(dir, *noRestart, *force); err != nil {
+		if err := restartAllowed(); err != nil {
 			return fmt.Errorf("%w. The service runs %s until it next restarts", err, back)
 		}
 		return restartService(*noRestart, "the previous binary")
@@ -1032,8 +1044,6 @@ func cmdUpdate(args []string) error {
 	}
 	// A person asking installs even a version that was rolled back here.
 	u := &update.Updater{Current: version, Source: src, Binary: bin, StateDir: dir, Retry: true}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	cctx, ccancel := context.WithTimeout(ctx, time.Minute)
 	rel, newer, err := u.Check(cctx)
 	ccancel()
@@ -1050,8 +1060,8 @@ func cmdUpdate(args []string) error {
 		// holding the restart back until nothing needs you.
 		if d := runningAgent(dir); d != nil && !*check && update.Newer(d.Version, version) {
 			fmt.Printf("Up to date, but the service still runs %s.\n", d.Version)
-			if err := restartAllowed(dir, *noRestart, *force); err != nil {
-				return err
+			if err := restartAllowed(); err != nil {
+				return fmt.Errorf("%w. Nothing was changed", err)
 			}
 			return restartService(*noRestart, "this binary")
 		}
@@ -1062,8 +1072,8 @@ func cmdUpdate(args []string) error {
 		fmt.Printf("%s is available: run `outpost-host update`.\n", rel.Version)
 		return nil
 	}
-	if err := restartAllowed(dir, *noRestart, *force); err != nil {
-		return err
+	if err := restartAllowed(); err != nil {
+		return fmt.Errorf("%w. Nothing was changed", err)
 	}
 	actx, acancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer acancel()
@@ -1071,31 +1081,104 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 	fmt.Printf("Installed %s at %s (the previous binary is kept at %s).\n", rel.Version, bin, update.PrevPath(bin))
-	// Something may have started waiting on you during the download.
-	if err := restartAllowed(dir, *noRestart, *force); err != nil {
-		return fmt.Errorf("%w. The running service restarts into %s by itself, at a check once nothing needs you", err, rel.Version)
+	// Something may have started during the download: check again just before the restart.
+	if err := restartAllowed(); err != nil {
+		return fmt.Errorf("%w. The running service restarts into %s by itself, at a check once nothing is running", err, rel.Version)
 	}
 	return restartService(*noRestart, "the new binary")
 }
 
-// restartAllowed checks what restarting the service would cut short. Running turns get a
-// warning: they are picked up again after the restart. A session waiting on the person needs
-// --force, because the agent that asked goes with the process: a question can still be
-// answered afterwards, an approval, plan or form cannot.
-func restartAllowed(dir string, noRestart, force bool) error {
+// defaultUpdateWait is how long `outpost-host update` waits for running turns and background
+// tasks before it gives up.
+const defaultUpdateWait = 30 * time.Minute
+
+// updatePoll is how often `outpost-host update` looks again while it waits.
+var updatePoll = 2 * time.Second
+
+// awaitRestart returns once restarting the service cuts nothing short. Without force it waits
+// for running turns and background tasks to finish, until deadline; new turns may start
+// meanwhile, and the check that lets the restart go is the last one. A session waiting on the
+// person needs --force, because the agent that asked goes with the process: a question can
+// still be answered afterwards, an approval, plan or form cannot. --force restarts at once,
+// with a warning.
+func awaitRestart(ctx context.Context, dir string, noRestart, force bool, deadline time.Time, wait time.Duration) error {
 	if noRestart || runningAgent(dir) == nil {
 		// With no agent running, nothing can take an answer now: recovery settles what is open
 		// when it starts.
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	busy, err := session.BusyIn(ctx, filepath.Join(dir, "sessions.db"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: cannot tell what the restart would interrupt: %v\n", err)
-		return nil
+	busy := func(ctx context.Context) (update.Hold, []string, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		a, names, err := session.BusyIn(ctx, filepath.Join(dir, "sessions.db"))
+		return hold(a), names, err
 	}
-	return restartCheck(hold(busy), force, os.Stderr)
+	return waitQuiet(ctx, busy, force, deadline, wait, updatePoll, os.Stderr)
+}
+
+// waitQuiet is awaitRestart's decision, given a way to read what is held up.
+func waitQuiet(ctx context.Context, busy func(context.Context) (update.Hold, []string, error), force bool,
+	deadline time.Time, wait, poll time.Duration, out io.Writer) error {
+	shown := ""
+	for first := true; ; first = false {
+		h, names, err := busy(ctx)
+		switch {
+		case err != nil && force:
+			fmt.Fprintf(out, "warning: cannot tell what the restart would interrupt: %v\n", err)
+			return nil
+		case err != nil:
+			if !time.Now().Before(deadline) {
+				return fmt.Errorf("not restarting: cannot tell what the restart would interrupt (%v). "+
+					"Run with --force to restart anyway", err)
+			}
+			if s := "cannot read the sessions: " + err.Error(); s != shown {
+				fmt.Fprintf(out, "%s; trying again…\n", s)
+				shown = s
+			}
+		case force:
+			forceWarning(h, out)
+			return nil
+		case h.Quiet():
+			if shown != "" {
+				fmt.Fprintln(out, "Nothing is running now.")
+			}
+			return nil
+		case h.NeedYou > 0 && first:
+			return fmt.Errorf("not restarting: %s. Answer them first, or run with --force: a pending approval, plan or form "+
+				"is lost when the agent restarts (a question can still be answered)", describe(h, names))
+		case !time.Now().Before(deadline):
+			return fmt.Errorf("not restarting: still %s after waiting %s. Run it again once they finish, "+
+				"give it longer with --wait, or restart now with --force (a turn cut short is picked up again "+
+				"where the agent can resume it)", describe(h, names), wait)
+		default:
+			if s := describe(h, names); s != shown {
+				fmt.Fprintf(out, "waiting for %s… (up to %s more; Ctrl-C stops)\n", s, time.Until(deadline).Round(time.Second))
+				shown = s
+			}
+		}
+		if !sleep(ctx, min(poll, max(time.Until(deadline), 0))) {
+			return errors.New("stopped waiting")
+		}
+	}
+}
+
+// describe is h for a person, with the sessions it counts: "1 turn running (Librarian)".
+func describe(h update.Hold, names []string) string {
+	if len(names) == 0 {
+		return h.String()
+	}
+	return h.String() + " (" + strings.Join(names, ", ") + ")"
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }
 
 // runningAgent is what the running agent says about itself, or nil when none is running.
@@ -1107,14 +1190,10 @@ func runningAgent(dir string) *config.Status {
 	return st
 }
 
-// restartCheck is restartAllowed's decision, given what is held up.
-func restartCheck(h update.Hold, force bool, warn io.Writer) error {
+// forceWarning is what --force says before it restarts regardless.
+func forceWarning(h update.Hold, warn io.Writer) {
 	if h.Quiet() {
-		return nil
-	}
-	if h.NeedYou > 0 && !force {
-		return fmt.Errorf("not restarting: %s. Answer them first, or run with --force: a pending approval, plan or form "+
-			"is lost when the agent restarts (a question can still be answered)", h)
+		return
 	}
 	fmt.Fprintf(warn, "warning: restarting although %s; ", h)
 	if h.NeedYou > 0 {
@@ -1124,7 +1203,6 @@ func restartCheck(h update.Hold, force bool, warn io.Writer) error {
 		fmt.Fprint(warn, "background tasks are stopped, and ")
 	}
 	fmt.Fprintln(warn, "a turn cut short is picked up again where the agent can resume it.")
-	return nil
 }
 
 // restartService restarts the installed service so it runs what is now on disk.

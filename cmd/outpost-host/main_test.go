@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/config"
 	"github.com/andyjmorgan/outpost/internal/host/update"
@@ -59,25 +62,123 @@ func TestStablePromptURL(t *testing.T) {
 	}
 }
 
-func TestRestartCheck(t *testing.T) {
-	var warn strings.Builder
-	if err := restartCheck(update.Hold{}, false, &warn); err != nil || warn.Len() != 0 {
-		t.Fatalf("nothing running: %v, %q", err, warn.String())
+// busySeq answers with each Hold in turn, then the last one for good, naming a running turn
+// "Librarian".
+func busySeq(holds ...update.Hold) (func(context.Context) (update.Hold, []string, error), *int) {
+	calls := new(int)
+	return func(context.Context) (update.Hold, []string, error) {
+		h := holds[min(*calls, len(holds)-1)]
+		*calls++
+		var names []string
+		if !h.Quiet() {
+			names = []string{"Librarian"}
+		}
+		return h, names, nil
+	}, calls
+}
+
+func TestUpdateWaitsForRunningTurns(t *testing.T) {
+	ctx := context.Background()
+	soon := time.Now().Add(time.Minute)
+
+	busy, calls := busySeq(update.Hold{})
+	var out strings.Builder
+	if err := waitQuiet(ctx, busy, false, soon, time.Minute, time.Millisecond, &out); err != nil || out.Len() != 0 || *calls != 1 {
+		t.Fatalf("nothing running: %v, %q, %d checks", err, out.String(), *calls)
 	}
-	if err := restartCheck(update.Hold{Turns: 2}, false, &warn); err != nil || !strings.Contains(warn.String(), "2 turns running") {
-		t.Fatalf("running turns only warn: %v, %q", err, warn.String())
+
+	// A turn finishes, another starts while it waits, then that one finishes: it goes only
+	// once a check finds nothing running.
+	busy, calls = busySeq(update.Hold{Turns: 1}, update.Hold{}, update.Hold{Turns: 1}, update.Hold{})
+	out.Reset()
+	if err := waitQuiet(ctx, busy, false, soon, time.Minute, time.Millisecond, &out); err != nil {
+		t.Fatalf("waiting: %v", err)
 	}
-	warn.Reset()
-	if err := restartCheck(update.Hold{Background: 1}, false, &warn); err != nil || !strings.Contains(warn.String(), "background tasks are stopped") {
-		t.Fatalf("background tasks only warn: %v, %q", err, warn.String())
+	if *calls != 2 || !strings.Contains(out.String(), "waiting for 1 turn running (Librarian)…") {
+		t.Fatalf("after %d checks: %q", *calls, out.String())
 	}
-	warn.Reset()
-	err := restartCheck(update.Hold{NeedYou: 1}, false, &warn)
-	if err == nil || !strings.Contains(err.Error(), "1 session needs you") || !strings.Contains(err.Error(), "--force") {
-		t.Fatalf("a session waiting on you needs --force: %v", err)
+	busy, calls = busySeq(update.Hold{Background: 2}, update.Hold{Turns: 1}, update.Hold{})
+	out.Reset()
+	if err := waitQuiet(ctx, busy, false, soon, time.Minute, time.Millisecond, &out); err != nil || *calls != 3 {
+		t.Fatalf("background tasks are waited for too: %v after %d checks", err, *calls)
 	}
-	if err := restartCheck(update.Hold{NeedYou: 1}, true, &warn); err != nil || !strings.Contains(warn.String(), "interrupted") {
-		t.Fatalf("--force goes ahead with a warning: %v, %q", err, warn.String())
+}
+
+func TestUpdateGivesUpAfterTheWait(t *testing.T) {
+	busy, calls := busySeq(update.Hold{Turns: 1})
+	var out strings.Builder
+	start := time.Now()
+	err := waitQuiet(context.Background(), busy, false, start.Add(30*time.Millisecond), 30*time.Minute, time.Millisecond, &out)
+	if err == nil || !strings.Contains(err.Error(), "still 1 turn running (Librarian) after waiting 30m0s") ||
+		!strings.Contains(err.Error(), "--wait") || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("timed out: %v", err)
+	}
+	if *calls < 2 || time.Since(start) < 30*time.Millisecond {
+		t.Fatalf("gave up after %d checks, %s", *calls, time.Since(start))
+	}
+	// --wait 0 checks once.
+	busy, calls = busySeq(update.Hold{Turns: 1})
+	if err := waitQuiet(context.Background(), busy, false, time.Now(), 0, time.Millisecond, &out); err == nil || *calls != 1 {
+		t.Fatalf("--wait 0: %v after %d checks", err, *calls)
+	}
+}
+
+func TestUpdateStopsWaitingOnInterrupt(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	busy, _ := busySeq(update.Hold{Turns: 1})
+	if err := waitQuiet(ctx, busy, false, time.Now().Add(time.Minute), time.Minute, time.Hour, io.Discard); err == nil {
+		t.Fatal("went ahead after an interrupt")
+	}
+}
+
+func TestUpdateRefusesWhileASessionNeedsYou(t *testing.T) {
+	busy, calls := busySeq(update.Hold{NeedYou: 1})
+	err := waitQuiet(context.Background(), busy, false, time.Now().Add(time.Minute), time.Minute, time.Millisecond, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "1 session needs you") || !strings.Contains(err.Error(), "--force") || *calls != 1 {
+		t.Fatalf("a session waiting on you needs --force at once: %v", err)
+	}
+	// A running turn that comes to ask the person while it waits is still waited for.
+	busy, _ = busySeq(update.Hold{Turns: 1}, update.Hold{NeedYou: 1}, update.Hold{})
+	if err := waitQuiet(context.Background(), busy, false, time.Now().Add(time.Minute), time.Minute, time.Millisecond, io.Discard); err != nil {
+		t.Fatalf("waiting through a request: %v", err)
+	}
+}
+
+// --force restarts at once, as before, with a warning.
+func TestUpdateForceDoesNotWait(t *testing.T) {
+	for _, h := range []update.Hold{{Turns: 2}, {Background: 1}, {NeedYou: 1}} {
+		busy, calls := busySeq(h)
+		var warn strings.Builder
+		if err := waitQuiet(context.Background(), busy, true, time.Now().Add(time.Minute), time.Minute, time.Hour, &warn); err != nil ||
+			*calls != 1 || !strings.Contains(warn.String(), "warning: restarting although "+h.String()) {
+			t.Fatalf("--force with %s: %v, %q", h, err, warn.String())
+		}
+	}
+	fail := func(context.Context) (update.Hold, []string, error) { return update.Hold{}, nil, errors.New("locked") }
+	if err := waitQuiet(context.Background(), fail, true, time.Now(), 0, time.Hour, io.Discard); err != nil {
+		t.Fatalf("--force when the sessions cannot be read: %v", err)
+	}
+}
+
+// Without --force, sessions that cannot be read are not taken as quiet.
+func TestUpdateUnreadableSessionsHoldTheRestart(t *testing.T) {
+	n := 0
+	flaky := func(context.Context) (update.Hold, []string, error) {
+		if n++; n == 1 {
+			return update.Hold{}, nil, errors.New("database is locked")
+		}
+		return update.Hold{}, nil, nil
+	}
+	if err := waitQuiet(context.Background(), flaky, false, time.Now().Add(time.Minute), time.Minute, time.Millisecond, io.Discard); err != nil || n != 2 {
+		t.Fatalf("read again: %v after %d reads", err, n)
+	}
+	fail := func(context.Context) (update.Hold, []string, error) {
+		return update.Hold{}, nil, errors.New("database is locked")
+	}
+	if err := waitQuiet(context.Background(), fail, false, time.Now().Add(20*time.Millisecond), time.Minute, time.Millisecond, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "cannot tell") {
+		t.Fatalf("unreadable until the end: %v", err)
 	}
 }
 
