@@ -564,7 +564,7 @@ func cmdRun(args []string) error {
 	watchServiceHost(cancel)
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
-	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, DetectTools: true, StateDir: dir,
+	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, RefreshEnv: login.Refresh, DetectTools: true, StateDir: dir,
 		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory), AgentMigration: directory.AgentMigrationEnabled, MultipleAgentSchedules: directory.MultipleAgentSchedulesEnabled})
 	var updated atomic.Bool
 	if updateFrom == "" {

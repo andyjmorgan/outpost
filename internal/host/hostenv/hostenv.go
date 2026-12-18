@@ -72,13 +72,34 @@ func Get(env []string, name string) string {
 type Login struct {
 	Disabled bool
 	once     sync.Once
+	mu       sync.Mutex
 	env      []string
 }
 
 // Env returns the captured environment (a copy).
 func (l *Login) Env() []string {
 	l.once.Do(func() { l.env = l.capture() })
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	return append([]string(nil), l.env...)
+}
+
+// Refresh captures the login environment again, so a PATH change made since start-up (an
+// installer adding its directory in ~/.bashrc) reaches what is looked up and started from now on.
+// A failed capture keeps the environment there is.
+func (l *Login) Refresh() {
+	l.Env()
+	if l.Disabled {
+		return
+	}
+	captured := loginShellEnv()
+	if len(captured) == 0 {
+		return
+	}
+	env := withLocalBin(mergeLists(os.Environ(), captured))
+	l.mu.Lock()
+	l.env = env
+	l.mu.Unlock()
 }
 
 func (l *Login) capture() []string {
