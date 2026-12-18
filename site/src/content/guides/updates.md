@@ -96,12 +96,13 @@ The `updates:` line in the status output explains whether an update is waiting, 
 ## Update or roll back by hand
 
 ```sh
-outpost-host update             # install a newer release now and restart the service
-outpost-host update --force     # ... even while a session waits on you
+outpost-host update             # install a newer release and restart once running turns finish
+outpost-host update --wait 2h   # ... waiting up to two hours (the default is 30 minutes)
+outpost-host update --force     # ... restart now, even mid-turn or while a session waits on you
 outpost-host update --rollback  # put back the version the last update replaced
 ```
 
-`outpost-host update` warns when a turn or background task is running. It will not restart while a session waits on you unless you add `--force`. Finish background work before updating by hand; a restart stops those tasks.
+`outpost-host update` waits for running turns and background tasks to finish before it installs anything, and shows what it is waiting for. New turns can still start meanwhile; it checks again just before the restart. If they have not finished within the wait, it gives up without changing anything and exits with an error. It will not restart while a session waits on you unless you add `--force`, which also restarts at once without waiting.
 
 A new version is on probation until it connects to Outpost. If it keeps crashing, or has not connected within five minutes, the host tries to restore the previous version. The saved version must support the current session storage; an incompatible rollback is refused. After a successful rollback, the host skips the failed version until a newer one is published. A network outage during probation can also cause this. Check the status output if the host cannot recover.
 

@@ -7,6 +7,7 @@ package session
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,7 +78,7 @@ func TestBusyCountsBackgroundTasks(t *testing.T) {
 // `outpost-host update` reads the store the running agent keeps open.
 func TestBusyInReadsTheStore(t *testing.T) {
 	ctx := context.Background()
-	if a, err := BusyIn(ctx, filepath.Join(t.TempDir(), "none.db")); err != nil || a != (Activity{}) {
+	if a, names, err := BusyIn(ctx, filepath.Join(t.TempDir(), "none.db")); err != nil || a != (Activity{}) || len(names) != 0 {
 		t.Fatalf("no store: %+v, %v", a, err)
 	}
 	path := filepath.Join(t.TempDir(), "sessions.db")
@@ -87,16 +88,21 @@ func TestBusyInReadsTheStore(t *testing.T) {
 	}
 	defer st.Close()
 	now := time.Now().UTC()
+	librarian := "Librarian"
 	if _, err := st.Commit(ctx, Write{Changes: []any{
 		&Session{ID: "ses_a", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusWaiting, PendingRequest: &PendingRef{ID: "req", Kind: "plan"},
 			BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now},
-		&Session{ID: "ses_b", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusRunning, BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now},
+		&Session{ID: "ses_b", Harness: "fake", Title: &librarian, Cwd: "/w", Mode: ModeAsk, Status: StatusRunning, BackgroundTasks: []BackgroundTask{}, CreatedAt: now, UpdatedAt: now},
 		&Session{ID: "ses_c", Harness: "fake", Cwd: "/w", Mode: ModeAsk, Status: StatusIdle,
 			BackgroundTasks: []BackgroundTask{{ID: "sh-1", Status: TaskRunning}}, CreatedAt: now, UpdatedAt: now},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := BusyIn(ctx, path); err != nil || a != (Activity{Turns: 1, NeedYou: 1, Background: 1}) {
+	a, names, err := BusyIn(ctx, path)
+	if err != nil || a != (Activity{Turns: 1, NeedYou: 1, Background: 1}) {
 		t.Fatalf("BusyIn = %+v, %v", a, err)
+	}
+	if got := strings.Join(names, ", "); got != "fake ses_a, Librarian, fake ses_c" {
+		t.Fatalf("BusyIn names %q", got)
 	}
 }
