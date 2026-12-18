@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '../outpost/sessions'
 import { INBOX_READ_RETENTION_MS, isInboxNoteVisible, isUnreadWorker } from '../outpost/inbox'
-import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown } from './inbox'
-import type { ActivityRow, InboxNoteRow } from './activity'
+import { buildInboxItems, filterInboxItems, inboxBadge, inboxCounts, inboxReply, previewMarkdown, questionSize, questionStatus } from './inbox'
+import type { ActivityRow, InboxNoteRow, InboxQuestionRow } from './activity'
+import type { InboxQuestion } from '../outpost/inbox'
 
 function row(id: string, overrides: Partial<Session> = {}): ActivityRow {
   const session: Session = {
@@ -83,14 +84,56 @@ describe('Inbox model', () => {
     expect(isInboxNoteVisible(notes[1].note, now)).toBe(true)
     expect(isInboxNoteVisible(notes[2].note, now)).toBe(false)
 
-    const items = buildInboxItems([rUnread, rLinked], notes, now)
-    expect(items.map((i) => i.note.id)).toEqual(['n_unread', 'n_read_recent'])
+    const items = buildInboxItems([rUnread, rLinked], notes, [], now)
+    const ids = (list: typeof items) => list.map((i) => (i.kind === 'note' ? i.note.id : i.question.id))
+    expect(ids(items)).toEqual(['n_unread', 'n_read_recent'])
     expect(items[0].session?.session.id).toBe('w2')
     expect(filterInboxItems(items, 'all')).toHaveLength(2)
-    expect(filterInboxItems(items, 'unread').map((i) => i.note.id)).toEqual(['n_unread'])
+    expect(ids(filterInboxItems(items, 'unread'))).toEqual(['n_unread'])
 
     // Sidebar badge tracks unread notes only; total includes read notes kept for 7 days.
-    expect(inboxCounts(notes, now)).toEqual({ total: 2, unread: 1, read: 1 })
+    expect(inboxCounts(notes, [], now)).toEqual({ total: 2, unread: 1, read: 1, questions: 0, waiting: 1 })
+  })
+
+  it('puts open questions first, hides the note a question left, and keeps closed questions under Questions', () => {
+    const now = Date.parse('2026-12-18T12:00:00Z')
+    const question = (id: string, askedAt: string, over: Partial<InboxQuestion> = {}): InboxQuestionRow => ({
+      hostId: 'h1',
+      machine: 'build-box',
+      question: {
+        id, sessionId: 'agent', key: id, revision: 1, state: 'open', title: `Question ${id}`, freeText: true, askedAt, updatedAt: askedAt,
+        options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }],
+        ...over,
+      },
+    })
+    const questions = [
+      question('qst_old', '2026-12-16T09:00:00Z'),
+      question('qst_new', '2026-12-18T09:00:00Z'),
+      question('qst_done', '2026-12-17T09:00:00Z', { state: 'answered', closedAt: '2026-12-17T10:00:00Z', resolution: { by: 'user', at: '2026-12-17T10:00:00Z', option: { id: 'a', label: 'A' } } }),
+    ]
+    const notes: InboxNoteRow[] = [
+      { hostId: 'h1', machine: 'build-box', note: { id: 'n1', sessionId: 'agent', kind: 'info', body: 'Released', createdAt: '2026-12-18T11:00:00Z' } },
+      // The note a question's alert leaves for clients that draw no cards.
+      { hostId: 'h1', machine: 'build-box', note: { id: 'qst_new', questionId: 'qst_new', sessionId: 'agent', kind: 'steer', title: 'Question qst_new', body: '1. A', createdAt: '2026-12-18T09:00:00Z' } },
+    ]
+    const agent = { ...row('agent', { agent: { job: 'Ops', iconUrl: '', revision: '1' }, title: 'LLMOps' }), title: 'LLMOps' }
+    const items = buildInboxItems([agent], notes, questions, now)
+    const ids = (list: typeof items) => list.map((i) => (i.kind === 'note' ? i.note.id : i.question.id))
+    expect(ids(items)).toEqual(['qst_new', 'qst_old', 'n1', 'qst_done'])
+    expect(items[0].session?.title).toBe('LLMOps')
+    expect(ids(filterInboxItems(items, 'all'))).toEqual(['qst_new', 'qst_old', 'n1'])
+    expect(ids(filterInboxItems(items, 'questions'))).toEqual(['qst_new', 'qst_old', 'qst_done'])
+    expect(ids(filterInboxItems(items, 'unread'))).toEqual(['n1'])
+    // The icon counts what waits: open questions and unread notes together.
+    expect(inboxCounts(notes, questions, now)).toEqual({ total: 3, unread: 1, read: 0, questions: 2, waiting: 3 })
+    expect([0, 7, 99, 100, 999].map(inboxBadge)).toEqual(['0', '7', '99', '99+', '99+'])
+
+    expect(questionSize(questions[0].question)).toBe('3 options')
+    expect(questionSize({ options: [], questions: [{ id: 'x', header: 'X', text: 'X?', options: [] }, { id: 'y', header: 'Y', text: 'Y?', options: [] }] })).toBe('2 questions')
+    expect(questionStatus(questions[0].question)).toEqual({ tone: 'warning', label: 'Open' })
+    expect(questionStatus(questions[2].question).label).toBe('Answered')
+    expect(questionStatus({ state: 'answered', resolution: { by: 'delegate', via: 'Outpost MCP', at: '' } }).label).toBe('Answered by Outpost MCP')
+    expect(questionStatus({ state: 'superseded' }).label).toBe('Replaced')
   })
 
   it('strips markdown formatting and image links from note previews', () => {

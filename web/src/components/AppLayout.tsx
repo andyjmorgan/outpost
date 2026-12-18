@@ -14,7 +14,7 @@ import { openShell, patchWindow, terminalPath, useTerminals, tmuxShell } from '.
 import { useTmux, type TmuxSession } from '../terminal/tmux'
 import { chatPath } from '../outpost/sessions'
 import { isUnreadWorker } from '../outpost/inbox'
-import { inboxCounts } from '../session/inbox'
+import { inboxBadge, inboxCounts } from '../session/inbox'
 import { useUnreachableHosts } from '../outpost/hosts'
 import { SessionIcon } from './HarnessIcon'
 import { CountBadge } from './CountBadge'
@@ -277,19 +277,26 @@ function MachinesLink({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
   )
 }
 
-/** Inbox footer link, with a 6px `info` spot on the icon while notes are unread. */
+/**
+ * Inbox footer link. One blue count on the icon: open questions plus unread notes. It is held by
+ * its left edge, so a wide count grows away from the icon and never covers it.
+ */
 function InboxLink({ onOpen }: { onOpen: () => void }) {
-  const { notes } = useActivity()
-  const unread = inboxCounts(notes).unread
+  const { notes, questions } = useActivity()
+  const { waiting, questions: asked, unread } = inboxCounts(notes, questions)
+  const parts = [
+    asked > 0 ? `${asked} ${asked === 1 ? 'question' : 'questions'}` : '',
+    unread > 0 ? `${unread} unread` : '',
+  ].filter(Boolean).join(', ')
   return (
     <FooterLink to="/inbox" end name="Inbox" onOpen={onOpen}
-      hint={unread > 0 ? `Inbox, ${unread} unread` : undefined}
-      label={unread > 0 ? `Inbox (${unread} unread)` : 'Inbox'}
+      hint={waiting > 0 ? `Inbox, ${parts}` : undefined}
+      label={waiting > 0 ? `Inbox (${parts})` : 'Inbox'}
       icon={
         <span data-sidebar-inbox className="relative shrink-0">
           <Inbox aria-hidden="true" className="size-4" />
-          {unread > 0 && (
-            <span aria-hidden="true" data-unread-spot className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-info outline-2 outline-sidebar" />
+          {waiting > 0 && (
+            <CountBadge tone="info" ground="sidebar" data-inbox-count aria-hidden className="-top-1.5 left-2 right-auto">{inboxBadge(waiting)}</CountBadge>
           )}
         </span>
       } />

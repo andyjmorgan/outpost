@@ -16,13 +16,16 @@ export interface OperatorNote {
 
 const FAILED = new Set<ItemStatus>(['failed', 'blocked', 'interrupted', 'declined'])
 
-/** True for this tool, whether the name is plain or mcp__server__notify_operator. */
-export function isNotifyOperator(name: unknown): boolean {
+/** True when a tool call's name is `tool`, plain or as mcp__server__<tool>. */
+export function namesTool(name: unknown, tool: string): boolean {
   if (typeof name !== 'string' || !name) return false
-  if (name === 'notify_operator') return true
+  if (name === tool) return true
   const parts = name.split('__')
-  return parts[0] === 'mcp' && parts.length >= 3 && parts.slice(2).join('__') === 'notify_operator'
+  return parts[0] === 'mcp' && parts.length >= 3 && parts.slice(2).join('__') === tool
 }
+
+/** True for this tool, whether the name is plain or mcp__server__notify_operator. */
+export const isNotifyOperator = (name: unknown): boolean => namesTool(name, 'notify_operator')
 
 /** The note a tool item sent, or null when the item is some other tool. */
 export function operatorNote(item: Pick<Item, 'type' | 'status' | 'body'>): OperatorNote | null {

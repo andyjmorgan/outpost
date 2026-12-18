@@ -33,6 +33,27 @@ The message is 13px with 20px line height, plain text, line breaks kept, links c
 web. "Notification queued." is not shown. A call with no message shows the header only. Kind
 left out is steer, as the tool itself treats it.
 
+
+## A question from the agent
+
+Source: `web/src/session/questionRows.ts` and `web/src/session/controls.tsx`.
+
+A `question_ask` tool call is drawn as the question, not as the call, on its own rule outside
+the folded run of steps, like a note. The header is 12px medium in `muted-foreground`: the
+`message-circle-question` icon and "Asked you". While the call runs it says "Asking you" in
+`foreground` with a `faint-foreground` icon; when it fails, "Not asked" in `danger` with the
+tool's own error in 12px `danger`. Under the header is the title in 13px, then one 12px
+`muted-foreground` line: "3 options · recommended Switch tonight", or "2 questions".
+
+When the question is closed, the message Outpost wrote for the agent is drawn as a message
+bubble on the right: the `user-round` icon and "You", then "Answer" or "Dropped" in
+`muted-foreground` (another agent that answered shows its mark and name, and "Answer, for
+you"). Under it: the question's title in 12px `muted-foreground`, the chosen option in 13px
+semibold after a `success` check, and the person's words in 13px. Several questions each show
+their heading and answer. Below a hairline, "What <agent> received" is a disclosure, closed by
+default, holding the text the agent was sent in 12px `muted-foreground`. The row has the time
+and Copy, and no queued-message menu.
+
 ## Last seen
 
 Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers

@@ -5,7 +5,7 @@ import type { SessionMode } from '@wire/hostWire'
 import { useSyncExternalStore } from 'react'
 import { connect, FINAL, listRelayHosts, machineLabel, MOVED, reasonOf, supportsGemini, supportsGrok, whenBack, type HostInfo, type RelayHost } from '../outpost/hosts'
 import { needsYou, watchSessions, type Session } from '../outpost/sessions'
-import { watchInbox, type InboxNote } from '../outpost/inbox'
+import { watchInbox, type InboxNote, type InboxQuestion } from '../outpost/inbox'
 import { sessionTitle } from '../pages/SessionPage'
 import { tilde, whileVisible } from '../lib'
 import type { OperatorNotice } from './operatorNotice'
@@ -26,6 +26,12 @@ export interface InboxNoteRow {
   note: InboxNote
 }
 
+export interface InboxQuestionRow {
+  hostId: string
+  machine: string
+  question: InboxQuestion
+}
+
 export interface Activity {
   loaded: boolean
   /** Active sessions first, each held where it landed when it became active; then the rest
@@ -33,9 +39,11 @@ export interface Activity {
   rows: ActivityRow[]
   /** Durable agent notes across all online machines that support inbox.watch, newest first. */
   notes: InboxNoteRow[]
+  /** The questions named agents filed, across the same machines, newest asked first. */
+  questions: InboxQuestionRow[]
   machines: { total: number; online: number; unreachable: number } | null
   /** The machines being watched, and whether this browser may open a terminal on each. */
-  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; multiSchedules?: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean }[]
+  hosts: { hostId: string; machine: string; gemini: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[]; manageAgents: boolean; agentHome?: string; agentTransfers?: boolean; favoriteAgents: boolean; deleteAgents: boolean; manageSchedules: boolean; multiSchedules?: boolean; pauseSchedules?: boolean; compactSchedules?: boolean; terminal: boolean; remind?: boolean; inbox?: boolean; answerQuestions?: boolean }[]
 }
 
 // Notices the machines' agents send the person themselves (operatorNotice.ts), as they arrive
@@ -104,17 +112,19 @@ const pins = new Map<string, number>()
 /** How long a machine whose path moved keeps its rows as they were, waiting for it to be back. */
 export const MOVE_GRACE = 5000
 
-let state: Activity = { loaded: false, rows: [], notes: [], machines: null, hosts: [] }
+let state: Activity = { loaded: false, rows: [], notes: [], questions: [], machines: null, hosts: [] }
 let known: Record<string, Activity['hosts'][number]> = {}
 let byHost: Record<string, ActivityRow[]> = {}
 let notesByHost: Record<string, InboxNoteRow[]> = {}
+let questionsByHost: Record<string, InboxQuestionRow[]> = {}
 const listeners = new Set<() => void>()
 let stop: (() => void) | undefined
 
-function publish(patch: Partial<Omit<Activity, 'rows' | 'notes'>> = {}) {
+function publish(patch: Partial<Omit<Activity, 'rows' | 'notes' | 'questions'>> = {}) {
   const rows = orderRows(Object.values(byHost).flat(), pins)
   const notes = Object.values(notesByHost).flat().sort((a, b) => b.note.createdAt.localeCompare(a.note.createdAt) || a.note.id.localeCompare(b.note.id))
-  state = { ...state, ...patch, rows, notes }
+  const questions = Object.values(questionsByHost).flat().sort((a, b) => b.question.askedAt.localeCompare(a.question.askedAt) || a.question.id.localeCompare(b.question.id))
+  state = { ...state, ...patch, rows, notes, questions }
   listeners.forEach((l) => l())
 }
 
@@ -143,6 +153,7 @@ function start(): () => void {
     const rows = forget ? [] : (byHost[hostId] ?? []).filter((row) => row.session.preparation).map((row) => ({ ...row, stale: true }))
     byHost = { ...byHost, [hostId]: rows }
     notesByHost = { ...notesByHost, [hostId]: [] }
+    questionsByHost = { ...questionsByHost, [hostId]: [] }
     publish()
   }
   // A moved path that did not come straight back: the rows stay as they were while hosts.ts
@@ -198,6 +209,7 @@ function start(): () => void {
         terminal: info.scopes?.includes('terminal') ?? false,
         remind: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('session.remind')),
         inbox: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('inbox.watch')),
+        answerQuestions: !!(info.scopes?.includes('steer') && info.host.capabilities?.includes('questions.answer')),
       } }
       const off = watchSessions(
         conn,
@@ -216,10 +228,11 @@ function start(): () => void {
         },
       )
       const offInbox = info.host.capabilities?.includes('inbox.watch')
-        ? watchInbox(conn, (notes) => {
+        ? watchInbox(conn, (notes, questions) => {
             if (!live || watches.get(hostId) !== self) return
             const name = known[hostId]?.machine ?? machine
             notesByHost = { ...notesByHost, [hostId]: notes.map((note) => ({ hostId, machine: name, note })) }
+            questionsByHost = { ...questionsByHost, [hostId]: questions.map((question) => ({ hostId, machine: name, question })) }
             publish()
           })
         : () => {}
@@ -271,11 +284,13 @@ function start(): () => void {
         known = { ...known, [h.hostId]: { ...was, machine: name } }
         if (byHost[h.hostId]) byHost = { ...byHost, [h.hostId]: byHost[h.hostId].map((row) => ({ ...row, machine: name })) }
         if (notesByHost[h.hostId]) notesByHost = { ...notesByHost, [h.hostId]: notesByHost[h.hostId].map((row) => ({ ...row, machine: name })) }
+        if (questionsByHost[h.hostId]) questionsByHost = { ...questionsByHost, [h.hostId]: questionsByHost[h.hostId].map((row) => ({ ...row, machine: name })) }
       }
       await Promise.all(online.filter((h) => !watches.has(h.hostId)).map((h) => watch(h.hostId, h)))
       if (!live) return
       byHost = Object.fromEntries(Object.entries(byHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
       notesByHost = Object.fromEntries(Object.entries(notesByHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
+      questionsByHost = Object.fromEntries(Object.entries(questionsByHost).filter(([id]) => hosts.some((h) => h.hostId === id)))
       known = Object.fromEntries(Object.entries(known).filter(([id]) => watches.has(id)))
       const seen = Object.values(known)
       publish({ hosts: sameHosts(seen, state.hosts) ? state.hosts : seen, loaded: true, machines: { total: hosts.length, online: online.length, unreachable: failed.size } })

@@ -627,6 +627,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	s.questionsGone(deletedQuestionIDs)
 	if closed != nil {
 		s.inbox.publish(questionEvent(wire.InboxEventTypeQuestionUpdated, *closed))
+		s.dropQuestionNotes(closed.ID)
 	}
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
 		// Release the runtime and withdraw cloud timers only after the record commits. A

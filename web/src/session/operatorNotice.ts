@@ -33,11 +33,17 @@ const REASONS: Record<NoticeReason, string> = {
   reminder: 'Reminder',
 }
 
+/** Where an agent's question opens: its card in Inbox. */
+export const questionPath = (hostId: string, questionId: string) =>
+  `/inbox?question=${encodeURIComponent(`${hostId}/${questionId}`)}`
+
 /** The words a notice shows: the body on its own, and the line a toast uses. */
 export function describeNotice(n: OperatorNotice, session?: { title: string; path: string }) {
   const steer = n.kind === 'steer'
   const title = session?.title ?? 'Your agent'
-  const path = session ? requestPath(session.path, n.requestId) : undefined
+  // A question is answered on its card in Inbox, not in the asker's chat.
+  const path = n.questionId ? questionPath(n.hostId, n.questionId)
+    : session ? requestPath(session.path, n.requestId) : undefined
   const words = n.reason ? REASONS[n.reason] : n.message
   const body = words ?? (steer ? 'Needs your attention' : 'Sent you a note')
   return { title, body, text: `${body} · ${n.machine}`, steer, path }

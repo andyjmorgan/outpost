@@ -1,41 +1,61 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CheckCheck, ChevronLeft, Inbox, Mail, MailOpen } from 'lucide-react'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Archive, ArrowUp, ArrowUpRight, Bell, BellRing, CheckCheck, ChevronLeft, Inbox, Mail, MailOpen, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { Segment, Segmented } from '../ui/components/segmented'
 import { MobileMenuContext } from '../components/PageHeader'
 import { SessionIcon } from '../components/HarnessIcon'
+import { AgentIcon } from '../agents/AgentIcon'
 import { StatusPill } from '../components/StatusPill'
 import { ListEmpty } from '../components/ListCard'
 import { MachineImages, Prose } from '../session/controls'
 import { sessionState, short } from '../session/SessionRow'
 import { useActivity } from '../session/activity'
-import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown, type InboxFilter, type InboxItem } from '../session/inbox'
-import { markAllNotesRead, updateInboxNote } from '../outpost/inbox'
+import { buildInboxItems, filterInboxItems, inboxCounts, inboxReply, previewMarkdown, questionItemKey, questionSize, questionStatus, type InboxFilter, type InboxItem, type InboxNoteItem, type InboxQuestionItem } from '../session/inbox'
+import { QuestionOutcome, QuestionPanel } from '../session/QuestionCard'
+import { answerQuestion, dropQuestion, markAllNotesRead, updateInboxNote, type InboxQuestion } from '../outpost/inbox'
+import type { HostConnection } from '../outpost/connection'
 import { chatPath, command, refusal } from '../outpost/sessions'
-import { useFeature } from '../features'
+import { useFeature, useFeaturesSettled } from '../features'
 import { absoluteTime, cn, DESKTOP, relativeTime, useMedia } from '../lib'
 import { useHost } from './useHost'
 
 /**
- * Durable Inbox for agent notifications, review notes, and fired session reminders.
- * Read messages stay visible for 7 days unless dismissed. Urgent approvals stay in the
+ * Inbox: the questions named agents filed for the person, then durable agent notifications,
+ * review notes, and fired session reminders. Read messages stay visible for 7 days unless
+ * dismissed, and a closed question for 7 days under Questions. Urgent approvals stay in the
  * global NeedsYou banner; unread worker sessions show their blue unread spot in Activity.
  */
 export function InboxPage() {
   const inboxOn = useFeature('inbox')
-  const { rows, notes, hosts, loaded } = useActivity()
+  const settled = useFeaturesSettled()
+  const { rows, notes, questions, hosts, loaded } = useActivity()
   const desktop = useMedia(DESKTOP)
   const mobileMenu = useContext(MobileMenuContext)
+  const [params, setParams] = useSearchParams()
 
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [selectedKey, setSelectedKey] = useState<string | undefined>(undefined)
 
-  const allItems = useMemo(() => buildInboxItems(rows, notes), [rows, notes])
+  const allItems = useMemo(() => buildInboxItems(rows, notes, questions), [rows, notes, questions])
   const visible = useMemo(() => filterInboxItems(allItems, filter), [allItems, filter])
-  const counts = useMemo(() => inboxCounts(notes), [notes])
+  const counts = useMemo(() => inboxCounts(notes, questions), [notes, questions])
   const inboxHostIds = useMemo(() => hosts.filter((h) => h.inbox).map((h) => h.hostId), [hosts])
+  const answerHostIds = useMemo(() => new Set(hosts.filter((h) => h.answerQuestions).map((h) => h.hostId)), [hosts])
+
+  // An alert for a question opens its card: ?question=<machine>/<id>, taken once.
+  const wanted = params.get('question')
+  useEffect(() => {
+    if (!wanted) return
+    const cut = wanted.indexOf('/')
+    if (cut > 0) setSelectedKey(questionItemKey(wanted.slice(0, cut), wanted.slice(cut + 1)))
+    setParams((was) => {
+      const next = new URLSearchParams(was)
+      next.delete('question')
+      return next
+    }, { replace: true })
+  }, [wanted, setParams])
 
   const selected = useMemo(() => {
     if (selectedKey) {
@@ -47,7 +67,7 @@ export function InboxPage() {
 
   const selectItem = (item: InboxItem) => {
     setSelectedKey(item.key)
-    if (item.unread) {
+    if (item.kind === 'note' && item.unread) {
       void updateInboxNote(item.hostId, item.note.id, 'read').catch(() => {})
     }
   }
@@ -58,24 +78,43 @@ export function InboxPage() {
     setSelectedKey(next?.key)
   }
 
+  // Once a question is settled the next open one opens by itself; with none left, a phone goes
+  // back to the list and a wide window stays on the card, now showing what was decided.
+  const nextQuestion = (settledKey: string) => {
+    const open = allItems.filter((i) => i.kind === 'question' && i.open && i.key !== settledKey)
+    const at = allItems.findIndex((i) => i.key === settledKey)
+    const next = open.find((i) => allItems.indexOf(i) > at) ?? open[0]
+    if (next) setSelectedKey(next.key)
+    else if (!desktop) setSelectedKey(undefined)
+  }
+
   const readAll = async () => {
     if (!inboxHostIds.length) return
     await markAllNotesRead(inboxHostIds)
   }
 
-  if (!inboxOn) return <Navigate to="/activity" replace />
+  // Opened cold (a reload, or an alert's link), the switches are not read yet: wait for them.
+  if (!inboxOn) return settled ? <Navigate to="/activity" replace /> : null
 
   const showMobileNote = !desktop && !!selected
 
-  if (showMobileNote && selected) {
-    return (
-      <NoteDetail
-        item={selected}
-        onBack={() => setSelectedKey(undefined)}
-        onDismissed={() => setSelectedKey(undefined)}
-      />
+  const detail = (item: InboxItem, onBack?: () => void) =>
+    item.kind === 'question' ? (
+      <QuestionDetail key={item.key} item={item} canAnswer={answerHostIds.has(item.hostId)} onBack={onBack} onSettled={() => nextQuestion(item.key)} />
+    ) : (
+      <NoteDetail key={item.key} item={item} onBack={onBack} onDismissed={() => (onBack ? setSelectedKey(undefined) : advanceAfter(item.key))} />
     )
-  }
+
+  if (showMobileNote && selected) return detail(selected, () => setSelectedKey(undefined))
+
+  // All shows what still matters in two groups; the other filters are one list.
+  const groups: { label?: string; items: InboxItem[] }[] =
+    filter === 'all' && counts.questions > 0
+      ? [
+          { label: 'Questions', items: visible.filter((i) => i.kind === 'question') },
+          { label: 'Notes', items: visible.filter((i) => i.kind === 'note') },
+        ].filter((g) => g.items.length > 0)
+      : [{ items: visible }]
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -110,6 +149,9 @@ export function InboxPage() {
             <Segment selected={filter === 'all'} onClick={() => setFilter('all')}>
               All{counts.total > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.total}</span>}
             </Segment>
+            <Segment selected={filter === 'questions'} onClick={() => setFilter('questions')}>
+              Questions{counts.questions > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.questions}</span>}
+            </Segment>
             <Segment selected={filter === 'unread'} onClick={() => setFilter('unread')}>
               Unread{counts.unread > 0 && <span className="font-mono text-[11px] text-faint-foreground">{counts.unread}</span>}
             </Segment>
@@ -122,34 +164,50 @@ export function InboxPage() {
           ) : visible.length === 0 ? (
             <ListEmpty
               icon={Inbox}
-              title={filter === 'all' ? 'All caught up' : 'No unread messages'}
+              title={filter === 'all' ? 'All caught up' : filter === 'questions' ? 'No questions' : 'No unread messages'}
               hint={
                 filter === 'all'
-                  ? 'Agent notifications, review notes, and reminders show up here. Read messages stay for 7 days.'
-                  : 'Read messages stay in All for 7 days unless you dismiss them.'
+                  ? 'Questions from your agents, notifications, review notes, and reminders show up here. Read messages stay for 7 days.'
+                  : filter === 'questions'
+                    ? 'A named agent that needs a decision files it here and carries on. Closed questions stay for 7 days.'
+                    : 'Read messages stay in All for 7 days unless you dismiss them.'
               }
             />
           ) : (
-            <div className="divide-y divide-border/70">
-              {visible.map((item) => (
-                <QueueRow
-                  key={item.key}
-                  item={item}
-                  selected={desktop && selected?.key === item.key}
-                  onSelect={() => selectItem(item)}
-                  onToggleRead={() => {
-                    void updateInboxNote(item.hostId, item.note.id, item.unread ? 'read' : 'unread').catch((e) => toast.error(refusal(e)))
-                  }}
-                  onQuickDismiss={() => {
-                    void updateInboxNote(item.hostId, item.note.id, 'dismiss')
-                      .then(() => {
-                        if (selected?.key === item.key) advanceAfter(item.key)
-                      })
-                      .catch((e) => toast.error(refusal(e)))
-                  }}
-                />
-              ))}
-            </div>
+            groups.map((group) => (
+              <div key={group.label ?? 'all'} data-inbox-group={group.label}>
+                {group.label && (
+                  <h2 className="flex items-center gap-1.5 border-b border-border/70 bg-background px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
+                    {group.label}
+                    <span className="font-mono text-[11px] text-faint-foreground">{group.items.length}</span>
+                  </h2>
+                )}
+                <div className="divide-y divide-border/70 border-b border-border/70">
+                  {group.items.map((item) =>
+                    item.kind === 'question' ? (
+                      <QuestionRow key={item.key} item={item} selected={desktop && selected?.key === item.key} onSelect={() => selectItem(item)} />
+                    ) : (
+                      <QueueRow
+                        key={item.key}
+                        item={item}
+                        selected={desktop && selected?.key === item.key}
+                        onSelect={() => selectItem(item)}
+                        onToggleRead={() => {
+                          void updateInboxNote(item.hostId, item.note.id, item.unread ? 'read' : 'unread').catch((e) => toast.error(refusal(e)))
+                        }}
+                        onQuickDismiss={() => {
+                          void updateInboxNote(item.hostId, item.note.id, 'dismiss')
+                            .then(() => {
+                              if (selected?.key === item.key) advanceAfter(item.key)
+                            })
+                            .catch((e) => toast.error(refusal(e)))
+                        }}
+                      />
+                    ),
+                  )}
+                </div>
+              </div>
+            ))
           )}
         </div>
       </section>
@@ -162,15 +220,11 @@ export function InboxPage() {
               <ListEmpty
                 icon={Inbox}
                 title="All caught up"
-                hint="Agent notifications, review notes, and reminders show up here. Read messages stay for 7 days."
+                hint="Questions from your agents, notifications, review notes, and reminders show up here. Read messages stay for 7 days."
               />
             </div>
           ) : (
-            <NoteDetail
-              key={selected.key}
-              item={selected}
-              onDismissed={() => advanceAfter(selected.key)}
-            />
+            detail(selected)
           )}
         </section>
       )}
@@ -185,7 +239,7 @@ function QueueRow({
   onToggleRead,
   onQuickDismiss,
 }: {
-  item: InboxItem
+  item: InboxNoteItem
   selected: boolean
   onSelect: () => void
   onToggleRead: () => void
@@ -269,31 +323,10 @@ function QueueRow({
 }
 
 /**
- * Stable review view for a durable agent note. Renders full Markdown (including local machine
- * images, Mermaid diagrams, and SVG drawings) over the encrypted host channel, plus a quick reply
- * that quotes the note back to the linked session.
+ * Loads the images a note's or a question's Markdown names from the machine, over the
+ * encrypted channel (files.read), as SessionPage's canvas does. Paths are the machine's own.
  */
-function NoteDetail({
-  item,
-  onBack,
-  onDismissed,
-}: {
-  item: InboxItem
-  onBack?: () => void
-  onDismissed: () => void
-}) {
-  const navigate = useNavigate()
-  const host = useHost(item.hostId)
-  const conn = host.status === 'ready' ? host.conn : undefined
-  const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
-  const canSteer = host.status === 'ready' && host.info.scopes.includes('steer')
-  const cwd = item.session?.session.cwd ?? ''
-
-  const [reply, setReply] = useState('')
-  const [sending, setSending] = useState(false)
-
-  // Load images referenced in the note's Markdown from the machine over E2EE files.read,
-  // matching SessionPage's canvas image loader.
+function useMachineImages(conn: HostConnection | undefined, home: string, cwd: string) {
   const images = useRef(new Map<string, Promise<string>>())
   const where = useRef({ home, cwd })
   where.current = { home, cwd }
@@ -326,6 +359,34 @@ function NoteDetail({
       cache.clear()
     }
   }, [])
+
+  return loadImage
+}
+
+/**
+ * Stable review view for a durable agent note. Renders full Markdown (including local machine
+ * images, Mermaid diagrams, and SVG drawings) over the encrypted host channel, plus a quick reply
+ * that quotes the note back to the linked session.
+ */
+function NoteDetail({
+  item,
+  onBack,
+  onDismissed,
+}: {
+  item: InboxNoteItem
+  onBack?: () => void
+  onDismissed: () => void
+}) {
+  const navigate = useNavigate()
+  const host = useHost(item.hostId)
+  const conn = host.status === 'ready' ? host.conn : undefined
+  const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
+  const canSteer = host.status === 'ready' && host.info.scopes.includes('steer')
+  const cwd = item.session?.session.cwd ?? ''
+
+  const [reply, setReply] = useState('')
+  const [sending, setSending] = useState(false)
+  const loadImage = useMachineImages(conn, home, cwd)
 
   const isReminder = item.note.reason === 'reminder'
   const quote = previewMarkdown(item.note.body)
@@ -465,6 +526,202 @@ function NoteDetail({
           </div>
         </form>
       )}
+    </div>
+  )
+}
+
+/** The agent's own mark when its chat is known here, else a plain tile with its initial. */
+function AskerIcon({ item, dim = false }: { item: InboxQuestionItem; dim?: boolean }) {
+  const linked = item.session
+  if (linked) {
+    const st = sessionState(linked.session, linked.stale)
+    return <SessionIcon session={linked.session} size="inline" working={st.live} dim={dim && !st.live} className="size-6 bg-transparent" />
+  }
+  return (
+    <span className="grid size-6 place-items-center">
+      <AgentIcon name="Agent" iconUrl="" px={18} />
+    </span>
+  )
+}
+
+const askerName = (item: InboxQuestionItem) => item.session?.title ?? 'Agent'
+
+function QuestionRow({ item, selected, onSelect }: { item: InboxQuestionItem; selected: boolean; onSelect: () => void }) {
+  const q = item.question
+  const status = questionStatus(q)
+  const preview = previewMarkdown(q.body ?? '')
+  return (
+    <div
+      data-inbox-item="question"
+      data-state={q.state}
+      className={cn('group relative flex items-start gap-2.5 px-3.5 py-2.5 transition-colors', selected ? 'bg-accent-subtle' : 'hover:bg-elevated/70')}
+    >
+      <button type="button" onClick={onSelect} className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left focus-visible:outline-offset-2">
+        <span className="mt-0.5 shrink-0">
+          <AskerIcon item={item} dim={!item.open} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className={cn('min-w-0 flex-1 truncate text-[13px] leading-5', item.open ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground')}>{q.title}</span>
+            <span className="shrink-0 font-mono text-[11px] text-faint-foreground" title={absoluteTime(q.askedAt)}>{short(relativeTime(q.askedAt))}</span>
+          </span>
+          {preview && <span className="mt-0.5 line-clamp-2 block text-xs leading-4 text-muted-foreground">{preview}</span>}
+          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-faint-foreground">
+            <StatusPill tone={status.tone} className="text-[11px]">{status.label}</StatusPill>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">{askerName(item)}</span>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{questionSize(q)}</span>
+          </span>
+        </span>
+      </button>
+    </div>
+  )
+}
+
+/**
+ * A question a named agent filed: what it needs decided, the options, and Answer. Nothing is
+ * sent on a pick. A closed question shows what was decided and its history, read from the
+ * machine. Without steer on the machine the card can only be read.
+ */
+function QuestionDetail({ item, canAnswer, onBack, onSettled }: { item: InboxQuestionItem; canAnswer: boolean; onBack?: () => void; onSettled: () => void }) {
+  const navigate = useNavigate()
+  const host = useHost(item.hostId)
+  const conn = host.status === 'ready' ? host.conn : undefined
+  const home = host.status === 'ready' ? (host.info.host.home ?? '') : ''
+  const q = item.question
+  const loadImage = useMachineImages(conn, home, item.session?.session.cwd ?? '')
+  const status = questionStatus(q)
+  const [dropping, setDropping] = useState(false)
+
+  // The history is the machine's record of who did what: read when the question is closed.
+  const [history, setHistory] = useState<InboxQuestion['history']>()
+  useEffect(() => {
+    if (item.open || !conn) return
+    let live = true
+    conn
+      .call('questions.read', { id: q.id })
+      .then((read) => live && setHistory(read.history))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [conn, item.open, q.id, q.updatedAt])
+
+  const refused = (e: unknown) => {
+    const reason = (e as { data?: { reason?: string } })?.data?.reason
+    toast.error(reason === 'revision' ? 'The agent changed this question. Read it again before answering.' : reason === 'closed' ? 'This question is already closed.' : refusal(e))
+  }
+  const send = async (answer: Parameters<typeof answerQuestion>[2]) => {
+    try {
+      await answerQuestion(item.hostId, q, answer)
+      toast.success(`Answer sent to ${askerName(item)}`)
+      onSettled()
+    } catch (e) {
+      refused(e)
+    }
+  }
+  const drop = async () => {
+    if (dropping) return
+    setDropping(true)
+    try {
+      await dropQuestion(item.hostId, q)
+      toast.success('Question dropped')
+      onSettled()
+    } catch (e) {
+      refused(e)
+    } finally {
+      setDropping(false)
+    }
+  }
+
+  return (
+    <div data-inbox-question={q.id} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5 md:px-6">
+        <div className="flex min-w-0 items-center gap-2">
+          {onBack && (
+            <Button variant="outline" size="iconSm" aria-label="Back to Inbox" onClick={onBack}>
+              <ChevronLeft />
+            </Button>
+          )}
+          <AskerIcon item={item} />
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold leading-5">{q.title}</h2>
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-xs font-medium text-foreground">{askerName(item)}</span>
+              <StatusPill tone={status.tone} className="shrink-0 text-[11px]">{status.label}</StatusPill>
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={absoluteTime(q.askedAt)}>
+                <span className="hidden md:inline">{item.machine} · </span>
+                asked {short(relativeTime(q.askedAt))} ago
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {item.session && (
+            <Button variant="outline" size="sm" aria-label="Open the agent's chat" onClick={() => navigate(chatPath(item.hostId, item.session!.session))}>
+              <span className="max-md:hidden">Open</span>
+              <ArrowUpRight />
+            </Button>
+          )}
+          {item.open && canAnswer && (
+            <Button variant="secondary" size="sm" aria-label="Drop this question" disabled={dropping} onClick={() => void drop()}>
+              <X />
+              {/* The word stays on a phone: an X alone reads as close, and Drop cannot be undone. */}
+              <span>Drop</span>
+            </Button>
+          )}
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 md:px-6">
+        <div className="mx-auto max-w-3xl space-y-3">
+          {q.body?.trim() && (
+            <article data-inbox-note-card className="rounded-xl border border-border bg-card p-4 md:p-5">
+              <MachineImages.Provider value={loadImage}>
+                <Prose text={q.body} className="text-sm leading-6 text-foreground" />
+              </MachineImages.Provider>
+            </article>
+          )}
+          {!item.open && <QuestionOutcome question={q} history={history} />}
+        </div>
+      </div>
+
+      {item.open && (
+        <div className="shrink-0 border-t border-border px-4 py-3 md:px-6">
+          <div className="mx-auto max-w-3xl">
+            {canAnswer ? (
+              <QuestionPanel key={`${q.id}/${q.revision}`} question={q} onSend={send} />
+            ) : (
+              <ReadOnlyOptions question={q} machine={item.machine} />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The options as a list to read, where this browser may not answer on the machine. */
+function ReadOnlyOptions({ question: q, machine }: { question: InboxQuestion; machine: string }) {
+  const parts = q.questions?.length ? q.questions : [{ id: '', text: '', options: q.options, recommended: q.recommended }]
+  return (
+    <div data-question-readonly className="rounded-xl border border-border bg-card p-3 text-[13px] leading-5">
+      {parts.map((p) => (
+        <div key={p.id} className="mb-2">
+          {p.text && <p className="mb-1 text-xs text-muted-foreground">{p.text}</p>}
+          <ul className="space-y-1">
+            {p.options.map((o) => (
+              <li key={o.id}>
+                <span className="font-semibold">{o.label}</span>
+                {o.description && <span className="text-muted-foreground"> {o.description}</span>}
+                {p.recommended === o.id && <span className="ml-1.5 text-[11px] font-medium text-muted-foreground">Recommended</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">This browser can only read on {machine}, or {machine} needs an Outpost update to take answers here.</p>
     </div>
   )
 }

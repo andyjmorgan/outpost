@@ -49,9 +49,11 @@ func (n InboxNote) wire() wire.InboxNote {
 		Title:     wire.Opt(n.Title),
 		Body:      n.Body,
 		RequestID: wire.Opt(n.RequestID),
-		Reason:    wire.Opt(wire.NoticeReason(n.Reason)),
-		CreatedAt: wire.Time(n.CreatedAt),
-		ReadAt:    wire.TimePtr(n.ReadAt),
+		// The note a question's alert leaves is kept under the question's own id.
+		QuestionID: wire.Opt(questionOfNote(n.ID)),
+		Reason:     wire.Opt(wire.NoticeReason(n.Reason)),
+		CreatedAt:  wire.Time(n.CreatedAt),
+		ReadAt:     wire.TimePtr(n.ReadAt),
 	}
 }
 
