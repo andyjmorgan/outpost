@@ -82,6 +82,12 @@ Three limits apply:
 
 The short alert message can include up to 200 characters. Without a message, the note says “Your Outpost agent needs your attention.” The relay receives that text even when your phone is not alerted, so keep private information out of it.
 
+## Return to an Inbox decision
+
+A [question filed by a named agent](/docs/inbox/#answer-a-named-agents-question) uses the routing for a note that needs you. In supporting web and desktop apps, its in-app alert opens the Inbox card. Native iOS currently shows a fallback note; answer the card in the web console or desktop app.
+
+These questions do not use the later unanswered-approval reminder. They alert again when a snooze ends or at a time the asking agent set. See [putting a decision aside](/docs/inbox/#put-a-decision-aside). Opening the alert or selecting a recommended option does not send an answer.
+
 ## Find recent notes
 
 With **Preferences → Labs → Inbox** enabled, use [Inbox](/docs/inbox/) for notes saved on your hosts and shared across connected clients. It replaces the Notes bell in supporting web, desktop and native iOS apps. Native Inbox needs a build that includes it; see [iPhone and iPad availability](/docs/inbox/#turn-on-inbox).

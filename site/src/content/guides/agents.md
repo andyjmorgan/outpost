@@ -55,6 +55,8 @@ Turn on **Preferences → Labs → Agent migration** and open **Agents** in the 
 
 The ZIP and move carry the agent's permanent ID, profile, prompt, Outpost chat and favorite status. The coding CLI starts fresh. Project files, attachments and CLI sign-ins stay behind. The ZIP limit is 64 MiB and the expanded limit is 128 MiB.
 
+On hosts with [Inbox questions](/docs/inbox/#answer-a-named-agents-question), backups and moves also carry the agent’s questions and their history. They leave behind question snoozes, times to ask again and handovers to deciding agents. A restored snoozed question returns open; review it and set any new reminder or handover yourself.
+
 If the connection drops or the source changes during a move, check both machines. The destination may show **Timers on hold**. Make sure only one copy will run scheduled work before restoring timers. To continue a regular coding session elsewhere, use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine).
 
 ## Choose an icon for apps and notifications
@@ -66,6 +68,12 @@ PNG and JPEG images can appear in notifications. SVG icons display in the web, d
 You can set **Icon color** for generated initials or an SVG icon URL. Choose **Reset** to restore the default icon color. PNG and JPEG images keep their own colors.
 
 Phone alerts show the sender. This needs host v0.1.515 or later, a supporting iOS build and server support. Check the [notification icon limits and privacy details](/docs/notifications/#show-who-sent-an-iphone-notification).
+
+## Keep decisions in Inbox
+
+With **Inbox** enabled and supporting hosts and apps, ask your agent to [file a question in Inbox](/docs/inbox/#ask-an-agent-to-file-a-decision) when it needs a decision. It can finish its turn or continue independent work while the question waits. Your answer returns with the original context in a later turn.
+
+For a scheduled reviewer, name the choices and what it should keep doing until you decide. An Inbox question does not grant a pending tool approval; those still appear in **Needs you**.
 
 ## Schedule an assignment
 
