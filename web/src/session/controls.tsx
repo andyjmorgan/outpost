@@ -32,6 +32,7 @@ import {
   MoreHorizontal,
   RotateCcw,
   Scissors,
+  ShieldAlert,
   ShieldQuestion,
   SquareTerminal,
   Target,
@@ -957,6 +958,18 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
         </Divider>
       )
     }
+    case 'model_switch': {
+      // The model refused the turn and the agent retried it on another; a session scope means the
+      // session now runs on it, local that only a background task did.
+      const from = str(b.fromName) || str(b.from)
+      const to = str(b.toName) || str(b.to)
+      const switched = `${b.scope === 'local' ? 'A background task switched' : 'Switched'}${from ? ` from ${from}` : ''} to ${to || 'another model'}`
+      return (
+        <Divider shape="model_switch" status={item.status} icon={ShieldAlert}>
+          <span>{switched} after a flagged message</span>
+        </Divider>
+      )
+    }
     case 'conversation_reset': {
       // The agent started a new conversation in this session (Claude's /clear). Earlier items stay.
       const trigger = str(b.trigger)
@@ -1571,7 +1584,7 @@ export function TurnNote({ turn }: { turn: Turn }) {
 }
 
 /** The item types an agent's own conversation is made of: not requests, and not shapes with no control. */
-export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'goal', 'goal_end', 'link', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
+export const TRANSCRIPT_TYPES = new Set(['assistant_message', 'command', 'compaction', 'conversation_reset', 'file_change', 'goal', 'goal_end', 'link', 'model_switch', 'notice', 'plan', 'reasoning', 'subagent', 'tool', 'user_message', 'web_search'])
 
 /** A raw sample as readable JSON where it is JSON. */
 function pretty(sample: unknown): unknown {
