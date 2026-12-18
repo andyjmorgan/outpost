@@ -167,7 +167,7 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 		Description: "Create a named agent on one of the user's machines, its home machine, with a permanent chat and standing instructions. Optional folder sets the actual working folder and model selects the harness model; omitted or empty uses the machine user's home and harness default. Folder requires Agent migration in Preferences → Labs; folder/model need an updated host. Needs steer access. The agent runs unattended, so its chat starts idle in full access unless permissions names another mode the user chose, or the machine allows less; then it gets the most permissive mode the machine allows. permissions in the result is the mode it got, which its scheduled and woken runs use, and note says why it is not full access. A creation retry returns the existing agent without changing its settings; use agent_profile to edit it. Use the returned chat URL to open it, or use session_send with its machine and session IDs to assign work."}, s.agentCreate)
 	tool(s, srv, place, &mcp.Tool{Name: "session_handoff", Title: "Hand off this session", Annotations: acts(false),
 		Description: "During /handoff, continue this ordinary session on another machine after committing and pushing the user's task branch. Verifies both checkouts, sends the handover to a new session with the same harness, permission mode, plan mode, model and profile, and marks this one complete when this turn ends successfully. Requires steer. Never repeat an uncertain handoff without checking the destination."}, s.sessionHandoff)
-	tool(s, srv, place, &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
+	startTool := &mcp.Tool{Name: "session_start", Title: "Start a session", Annotations: acts(false),
 		Description: "Start a new coding session on one of the user's machines: an agent (Claude Code, Codex, Gemini through Antigravity, OpenCode, Pi or Grok where machines_list shows it) in a folder, with a first prompt. Needs steer access. " +
 			"The agent then works on the user's machine with the permissions given, so start what the user asked for, where they asked. " +
 			"permissions decides how much it may do unasked: ask (asks before commands and edits; the default here), accept-edits, auto, or full-access (never asks). " +
@@ -176,7 +176,12 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"To start from GitHub instead of a folder, pass github (owner/name), from (an existing source branch) and branch (a new branch name). " +
 			"Find repositories and source branches with github_repos_list and github_branches_list. The host clones and fetches using the account's GitHub connection, then prepares a worktree in the background. " +
 			"A session started from another session joins that session's group on Activity; pass group to choose one, or none. " +
-			"Answers with the new session; follow it with session_read."}, s.sessionStart)
+			"Answers with the new session; follow it with session_read."}
+	if place == Device {
+		tool(s, srv, place, startTool, s.deviceSessionStart)
+	} else {
+		tool(s, srv, place, startTool, s.sessionStart)
+	}
 	tool(s, srv, place, &mcp.Tool{Name: "session_answer", Title: "Answer a session", Annotations: acts(true),
 		Description: "Answer what a session is waiting on the user for: a request for permission, a question, or a plan to approve. Needs steer access. " +
 			"This decides for the user, on their machine: accepting lets the coding agent run the command, change the files or use the tool it asked about, " +
@@ -1066,7 +1071,25 @@ func fullPath(p string) bool {
 	return (p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')
 }
 
+// deviceSessionStartInput is session_start on outpost-local, where the caller is a session on
+// this machine and may ask to hear back.
+type deviceSessionStartInput struct {
+	SessionStartInput
+	Reply bool `json:"reply,omitempty" jsonschema:"hear back once, as an agent-message with an outcome attribute, when the new session finishes its first assignment (its final text and pull requests), fails, or stalls; no need to poll or set a wake"`
+}
+
+func (s *Tools) deviceSessionStart(ctx context.Context, req *mcp.CallToolRequest, in deviceSessionStartInput) (*mcp.CallToolResult, SessionRead, error) {
+	return s.startSession(ctx, req, in.SessionStartInput, in.Reply)
+}
+
 func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in SessionStartInput) (*mcp.CallToolResult, SessionRead, error) {
+	return s.startSession(ctx, req, in, false)
+}
+
+func (s *Tools) startSession(ctx context.Context, req *mcp.CallToolRequest, in SessionStartInput, reply bool) (*mcp.CallToolResult, SessionRead, error) {
+	if reply && !s.replyOn() {
+		return nil, SessionRead{}, errReplyOff
+	}
 	u, err := s.b.Caller(req)
 	if err != nil {
 		return nil, SessionRead{}, err
@@ -1156,6 +1179,9 @@ func (s *Tools) sessionStart(ctx context.Context, req *mcp.CallToolRequest, in S
 			return nil, SessionRead{}, noFullAccessOn(h)
 		}
 		return nil, SessionRead{}, err
+	}
+	if reply {
+		s.watchReply(u, h, id)
 	}
 	grouped := ""
 	if group != "" {

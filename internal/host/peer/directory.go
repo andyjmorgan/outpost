@@ -47,6 +47,7 @@ type directoryState struct {
 	AgentMigration         bool   `json:"agentMigration,omitempty"`
 	OpenCode               bool   `json:"openCode,omitempty"`
 	Pi                     bool   `json:"pi,omitempty"`
+	SessionReply           bool   `json:"sessionReply,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -183,6 +184,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		MultipleAgentSchedules: wire.Val(p.MultipleAgentSchedules, false),
 		OpenCode:               p.OpenCode != nil && *p.OpenCode,
 		Pi:                     p.Pi != nil && *p.Pi,
+		SessionReply:           wire.Val(p.SessionReply, false),
 		MCPUsage:               p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction:         p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:          p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
@@ -409,6 +411,14 @@ func CanWake(store *Store, dir *Directory) func(stored string) bool {
 		rec := store.Lookup(c.ID)
 		return rec != nil && rec.Has(ScopeSteer) && rec.Active(time.Now())
 	}
+}
+
+// SessionReplyEnabled reports the account's Session replies Labs setting from the current
+// connection.
+func (d *Directory) SessionReplyEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.SessionReply
 }
 
 func (d *Directory) MultipleAgentSchedulesEnabled() bool {

@@ -330,6 +330,27 @@ best it can and never fails on it.
   asked for one outcome back. Public MCP sets `source="mcp"`, may set `from`, and never sets
   `reply`. The text is inside the tag. A client that recognises the block draws it as a message
   from that caller. Any other `user_message` is the person.
+- **Replies to `session_start`.** On outpost-local, `session_start` takes an optional `reply`
+  (boolean) while the per-user Labs switch `session_reply` is on. The server sends its value in
+  `directory.snapshot.sessionReply` (absent is off); off, the property is left out of the tool's
+  schema and a call that passes it anyway is refused before anything starts. With `reply`, the
+  calling session's own agent watches the started session, on this machine or another the
+  account reaches, and sends the caller one `agent-message` per outcome, delivered as
+  `session_send` delivers (`turn.send`). The tag carries `from` (the started session's title),
+  `session` and `machine` (the started session) and `outcome`, never `reply`:
+  - `done`: the first turn ended and the session is idle. The text is the final assistant
+    message, trimmed and capped at 2,000 characters, then its pull request links (the session's
+    linked PRs and any GitHub PR URL in that text). The watch ends.
+  - `failed`: the session failed, its turn ended with an error, its worktree could not be
+    prepared, or it is gone. The text says why. The watch ends.
+  - `stalled`: still running, starting or waiting on the person with no visible progress (status,
+    `updatedAt`, newest entries, preparation) for the stall time, 30 minutes unless the caller's
+    host sets `OUTPOST_SESSION_REPLY_STALL` (a Go duration of a minute or more). Sent once; the
+    watch goes on and a later `done` or `failed` is still sent.
+
+  The watch polls every 15 seconds, lives in the caller's host agent's memory (a restart of that
+  agent drops it) and ends after 24 hours. Before each delivery it reads the caller: a caller
+  that no longer exists or is marked complete is not woken and the watch ends.
 
 Child cards persist `toolCount` and `turnCount` when known. Codex deduplicates native tool item and turn IDs. Claude reports tool uses and identifies separate runs with `run_id`. Older data can omit either count. An explicit `activity: "idle"` on a running card identifies an idle child. A terminal item status takes precedence. The Claude native agent identity is `agentId`.
 

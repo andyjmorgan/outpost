@@ -10,6 +10,8 @@ import (
 type agentNote struct {
 	From, Session, Machine, Source string
 	Reply                          bool
+	// Outcome is set on a session_start reply: done, failed or stalled.
+	Outcome string
 }
 
 const (
@@ -30,6 +32,7 @@ func agentMessage(n agentNote, text string) string {
 	if n.Reply {
 		writeAttr(&b, "reply", "yes")
 	}
+	writeAttr(&b, "outcome", oneLine(n.Outcome))
 	b.WriteString(">\n")
 	b.WriteString(strings.ReplaceAll(text, agentMessageClose, `<\/agent-message>`))
 	b.WriteString("\n")

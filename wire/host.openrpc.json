@@ -2918,6 +2918,7 @@
           "agentMigration": { "type": "boolean", "description": "Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
+          "sessionReply": { "type": "boolean", "description": "Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off." },
           "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
           "warmCompaction": { "type": "boolean", "description": "Always sent true. An older host treats a missing field as off and then skips compact-after." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },

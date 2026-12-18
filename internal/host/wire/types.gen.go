@@ -1050,6 +1050,9 @@ type DirectorySnapshotParams struct {
 	OpenCode *bool `json:"openCode,omitempty"`
 	// Offer Pi for new work in local MCP for this account. Absent is off.
 	Pi *bool `json:"pi,omitempty"`
+	// Offer reply on local MCP session_start for this account: the caller hears once when the
+	// started session finishes, fails or stalls. Absent is off.
+	SessionReply *bool `json:"sessionReply,omitempty"`
 	// Always sent true. An older host or MCP service treats a missing field as off and then
 	// refuses usage_read.
 	MCPUsage *bool `json:"mcpUsage,omitempty"`

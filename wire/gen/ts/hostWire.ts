@@ -1418,6 +1418,11 @@ export interface DirectorySnapshotParams {
      */
     revision: number;
     /**
+     * Offer reply on local MCP session_start for this account: the caller hears once when the
+     * started session finishes, fails or stalls. Absent is off.
+     */
+    sessionReply?: boolean;
+    /**
      * Machines may reach each other directly (the server's kill switch).
      */
     siblingAccess: boolean;

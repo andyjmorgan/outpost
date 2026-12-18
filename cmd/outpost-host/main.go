@@ -760,6 +760,10 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	}
 	l.srv.Router, l.srv.Hello, l.srv.Spawns = a.Router, a.Hello, a.OpenURL
 	l.srv.Directory, l.srv.Owner = peers.Directory, owner
+	if d := peers.Directory; d != nil {
+		l.srv.SessionReply = d.SessionReplyEnabled
+	}
+	l.srv.ReplyStall = replyStall()
 	l.srv.GitHub = relay.GitHubList
 	l.srv.Groups = relay.Groups
 	if a.Sessions2 != nil {
@@ -776,6 +780,22 @@ func (l *localMCP) serve(ctx context.Context, a *agent.Agent, peers *peer.Table,
 	}
 	go l.srv.Serve(ctx)
 	log.Printf("outpost-local listening on %s", l.srv.Path())
+}
+
+// replyStall is OUTPOST_SESSION_REPLY_STALL (a Go duration such as 45m): how long a session
+// started with reply may show no progress before its caller is told it has stalled. Unset or
+// invalid, outpost-local's default applies.
+func replyStall() time.Duration {
+	v := strings.TrimSpace(os.Getenv("OUTPOST_SESSION_REPLY_STALL"))
+	if v == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Minute {
+		log.Printf("OUTPOST_SESSION_REPLY_STALL=%q is not a duration of a minute or more; using the default", v)
+		return 0
+	}
+	return d
 }
 
 // notifyOwner tells the owner about a session: an agent's notify_operator, or a reminder going
