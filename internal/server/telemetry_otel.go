@@ -137,6 +137,14 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 	if err != nil {
 		return err
 	}
+	shedding, err := m.Int64ObservableGauge("outpost.relay.memory.shedding")
+	if err != nil {
+		return err
+	}
+	shedRefusals, err := m.Int64ObservableCounter("outpost.relay.memory.refusals")
+	if err != nil {
+		return err
+	}
 	alertsHeld, err := m.Int64ObservableCounter("outpost.relay.alerts.held")
 	if err != nil {
 		return err
@@ -186,6 +194,14 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 			d = 1
 		}
 		o.ObserveInt64(draining, d)
+		var shed int64
+		if s.shedding.Load() {
+			shed = 1
+		}
+		o.ObserveInt64(shedding, shed)
+		for i, kind := range shedKindNames {
+			o.ObserveInt64(shedRefusals, st.shed[i].Load(), metric.WithAttributes(attribute.String("kind", kind)))
+		}
 		for i, outcome := range heldOutcomeNames {
 			o.ObserveInt64(alertsHeld, st.alertsHeld[i].Load(), metric.WithAttributes(attribute.String("outcome", outcome)))
 		}
@@ -193,7 +209,7 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 			o.ObserveInt64(alertsKept, st.alertsKept[i].Load(), metric.WithAttributes(attribute.String("outcome", outcome)))
 		}
 		return nil
-	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, muxSockets, muxChannels, muxDials, alertsHeld, alertsKept)
+	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, shedding, shedRefusals, muxSockets, muxChannels, muxDials, alertsHeld, alertsKept)
 	if err != nil {
 		return err
 	}

@@ -250,6 +250,10 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
 		return
 	}
+	// Near the memory limit, likewise before the ticket is spent (memshed.go).
+	if s.shed(w, shedClient) {
+		return
+	}
 	pass, ok := s.spend(r.Context(), r.URL.Query().Get("ticket"))
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)

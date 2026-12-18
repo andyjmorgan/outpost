@@ -145,6 +145,13 @@ type Server struct {
 	// at once (default DefaultMaxClientSockets; below zero, no limit). The socket past it is
 	// refused with 429 before it is accepted.
 	MaxClientSockets int
+	// MemoryShed is the share of the memory limit (0 to 1) from which new machine and client
+	// sockets are refused with 503 (memshed.go). Zero: never. RunMemoryGuard watches it.
+	MemoryShed float64
+	// readMemory replaces the cgroup and runtime readings (tests).
+	readMemory func() (memoryUse, error)
+	// shedding is set while the process is near its memory limit.
+	shedding atomic.Bool
 	// muxOwners counts each account's client sockets at this process, with mu held.
 	muxOwners map[string]int
 	// drainUntil is when a drain's time is up (Unix nanoseconds), once one has begun.
@@ -363,6 +370,10 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	if s.draining.Load() {
 		// The agent tries again and reaches a process that is staying.
 		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
+		return
+	}
+	if s.shed(w, shedMachine) {
+		// Near the memory limit: the agent backs off and tries again, often at another process.
 		return
 	}
 	dev, err := s.Devices.Get(r.Context(), id)
