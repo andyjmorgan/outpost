@@ -10,6 +10,12 @@ A session can keep a command running or ask another agent to help. In the web co
 
 For example, your main agent might ask a reviewer to inspect a change while a test command runs in the background. The reviewer has a conversation; the command has output and an exit status. Each has its own controls.
 
+## Follow Gemini’s checklist
+
+On a supporting host, Gemini’s to-do updates appear as a checklist in the conversation. It keeps the latest list for each turn and marks finished steps complete. For example, a test fix can show investigation, implementation and verification as separate steps.
+
+This is a progress report, not a request for approval or the **Plan** permission mode. Failed, interrupted or unrecognized updates remain tool steps. Older recorded turns keep their original tool rows; updating the host does not rewrite them.
+
 ## Inspect a background command
 
 For Claude Code, Codex and supported [Grok sessions](/docs/grok/), open the background task list and select a command under **Running** or **Recent**. Its details show the command, status, elapsed time and retained output. The working folder and exit code appear when the coding tool reports them.

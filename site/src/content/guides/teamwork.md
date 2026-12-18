@@ -99,6 +99,28 @@ Each worker has its own conversation and files. Agents do not automatically shar
 
 For example, the builder returns a commit and test results. The planner passes that exact commit to the reviewer, then sends any corrections to the builder. The writer checks the finished change. Your planner returns the combined result, with unresolved work explicit.
 
+## Hear back from a new session
+
+Turn on **Preferences → Labs → Session replies** to let a local agent hear when a session it starts finishes, fails or stops making progress. The service and caller’s host must support this feature. It is off by default and applies only to `outpost-local`, including assignments sent to another machine.
+
+For example, ask your planner:
+
+> Start a fresh Codex review session on devbox for the builder’s exact commit. Ask for findings without edits, and request an automatic outcome with `session_start` and `reply: true`. Read its findings before deciding what to do next.
+
+The caller receives an agent message with an outcome:
+
+| Outcome | What it means |
+| --- | --- |
+| `done` | The first assignment ended and the session is idle. The message includes up to 2,000 characters of final assistant text and any captured PR links. |
+| `failed` | The session failed, its preparation failed or was cancelled, or the session no longer exists. |
+| `stalled` | A working session made no visible progress for 30 minutes, including time waiting for your answer. Read the session to see what it needs. |
+
+A stalled report does not stop the work. A later done or failed report can still arrive. The outcome describes session state; read the result and check the evidence before treating the assignment as successful.
+
+Keep the caller’s host running. It remembers the watch only until it restarts, for at most 24 hours. Each outcome is attempted once; failed delivery is not retried. A completed or deleted caller receives no reply. If no reply arrives, use `session_read` before repeating work that might already have finished.
+
+This differs from `session_send` with `reply: true`, which asks an existing agent to send an answer itself. The automatic watch covers only a newly started session’s first assignment. Hosted MCP clients such as ChatGPT and Claude have no calling session for this reply; they can read progress with `session_read`.
+
 ## Steer the team from another assistant
 
 Connect Outpost to [ChatGPT or Claude through MCP](/docs/mcp/#connect-an-external-agent). Ask that assistant to send a message to your planner or read its latest result. You can change direction from that conversation while the coding agents continue on their hosts.

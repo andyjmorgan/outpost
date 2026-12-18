@@ -93,7 +93,7 @@ On iPad, the sidebar lists every open session while favorite agents and the Acti
 
 With the updated native sidebar, [favorite agents](/docs/agents/#keep-favorite-agents-close) appear first in rows of three, followed by working, waiting or failed agents. Use the idle divider to reveal the others. At a wide iPad window size, the sidebar stays visible; narrow windows use the drawer.
 
-At the bottom, **Usage** opens subscription limits and **Notes** opens recent agent messages. With **Preferences → Labs → Inbox** on, an updated build shows [Inbox](/docs/inbox/) there instead of **Notes**. The **Settings** menu contains **Triggers**, **Machines** and **Preferences**. These controls need a supporting native build. If they are missing, check for an app update or use the [web console in Safari](#open-a-session-in-safari).
+At the bottom, **Usage** opens subscription limits and **Notes** opens recent agent messages. With **Preferences → Labs → Inbox** on, an updated build shows [Inbox](/docs/inbox/) there instead of **Notes**. See [native Inbox availability and controls](/docs/inbox/#turn-on-inbox) if the tray is missing. The **Settings** menu contains **Triggers**, **Machines** and **Preferences**. These controls need a supporting native build. If they are missing, check for an app update or use the [web console in Safari](#open-a-session-in-safari).
 
 When starting a session, search the repository and branch pickers instead of scrolling a long list. The app remembers whether you last used a folder or GitHub on each machine.
 

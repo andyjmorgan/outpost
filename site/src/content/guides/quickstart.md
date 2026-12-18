@@ -96,6 +96,8 @@ Each app or browser must establish trust with the new host. Be ready to sign in 
 
 Check that the host is online, that the installer finished signing in and that the console uses the same account. If the machine appears but an agent is unavailable, check that the host’s user can run that coding CLI and has signed in to it.
 
+On an updated host, a coding CLI installed after the host started can appear without a restart. While a tool is missing, the host rechecks its login environment at most once a minute. Allow time for discovery, then check **Machines** again. If it stays missing, confirm the CLI is on the host user’s login `PATH`. New sessions use the refreshed environment.
+
 If the host is listed but asks you to sign in again, finish that sign-in before retrying. On iPhone or iPad, use **Sign in again** on the machine page. This establishes trust with your device; it does not require reinstalling the host.
 
 To work across providers and machines, [plan a task with a dedicated agent team](/docs/teamwork/).
