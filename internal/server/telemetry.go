@@ -147,4 +147,6 @@ type relayStats struct {
 	// alertsKept are the requests the person was shown and that were kept until answered, by
 	// how that ended.
 	alertsKept [keptOutcomes]atomic.Int64
+	// shed are the new sockets refused near the memory limit, by kind (machine, client).
+	shed [shedKinds]atomic.Int64
 }

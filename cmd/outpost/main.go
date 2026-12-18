@@ -76,16 +76,21 @@ func main() {
 	drainSettle := flag.Duration("drain-settle", envDuration("OUTPOST_DRAIN_SETTLE", 5*time.Second), "on SIGTERM, how long to keep serving while the load balancer stops sending new connections")
 	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
 	maxClientSockets := flag.Int("max-client-sockets", envInt("OUTPOST_MAX_CLIENT_SOCKETS", server.DefaultMaxClientSockets), "how many client sockets one account may have open at this process at once (0: the default; below zero: no limit)")
+	memoryShed := flag.String("memory-shed", env("OUTPOST_MEMORY_SHED", ""), "refuse new machine and client sockets from this percentage of the memory limit (cgroup v2, else GOMEMLIMIT), 1 to 99, or off (default 85)")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	ctx := context.Background()
+	shedAt, err := server.ParseMemoryShed(*memoryShed)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	s := &server.Server{Logf: log.Printf, Features: server.FeaturesFromEnv(os.Environ()),
 		// On unless turned off: the rollback levers for the on-device MCP and for machines
 		// reaching each other. Machines learn of a change in their next directory snapshot.
 		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS"),
-		MaxClientSockets: *maxClientSockets}
+		MaxClientSockets: *maxClientSockets, MemoryShed: shedAt}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:
@@ -172,6 +177,7 @@ func main() {
 	if err := s.Start(); err != nil {
 		log.Fatalf("mesh: %v", err)
 	}
+	go s.RunMemoryGuard(ctx)
 	log.Printf("switches: local MCP %t, sibling access %t", s.LocalMCP, s.SiblingAccess)
 	for name := range s.Features {
 		log.Printf("feature on: %s", name)

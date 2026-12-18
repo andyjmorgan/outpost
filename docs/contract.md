@@ -1873,7 +1873,7 @@ ticket request or on the upgrade (below).
 | 101 | Open. | |
 | 401 | The ticket is missing, spent or expired. | Get a new ticket and try again. |
 | 429 | The account already has as many sockets open at that process as it may (64 unless the operator sets another limit). The ticket was spent. | Close a socket you no longer need, then try again with a new ticket. |
-| 503 | That process is restarting. The ticket was not spent. | Try again at once with the same ticket. |
+| 503 | That process is restarting, or is near its memory limit and takes no new sockets (with `Retry-After`). The ticket was not spent. | Try again at once with the same ticket, then with the usual backoff. |
 
 The relay's first message is `relay.hello` (below). Read it before dialling.
 
@@ -2046,7 +2046,9 @@ for an unknown close.
 
 A restarting process may still be sent a new connection for a few seconds. It answers the
 WebSocket upgrade, for clients and machines alike, with `503`. Try again at once, then with the
-usual backoff.
+usual backoff. A process near its memory limit answers new sockets the same way, with
+`Retry-After: 5`, until it has room again; the sockets it already has stay open. With more than
+one process the next try can land on another.
 
 **The agent.** The relay sends `host.relocate` on the machine's control plane:
 

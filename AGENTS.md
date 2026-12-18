@@ -237,9 +237,13 @@ The relay runs as several identical processes behind one address.
 | Wait after failing readiness | `--drain-settle` | `OUTPOST_DRAIN_SETTLE` | 5s |
 | Time machines and clients get to move | `--drain-grace` | `OUTPOST_DRAIN_GRACE` | 30s |
 | Client sockets per account, per process | `--max-client-sockets` | `OUTPOST_MAX_CLIENT_SOCKETS` | 64 (below zero: none) |
+| Refuse new sockets from this % of the memory limit | `--memory-shed` | `OUTPOST_MEMORY_SHED` | 85 (`off` to turn off) |
 
 - Advertise the pod IP (`$(POD_IP):9443` from the downward API), not the service name. Keep the
   mesh port inside the cluster with a network policy that admits only relay pods.
+- Near its memory limit (the cgroup v2 limit, else `GOMEMLIMIT`) a process answers new machine
+  and client sockets with 503 and `Retry-After`, as a restarting one does, and keeps the ones it
+  has, until use is five points under the threshold. It logs when that starts and stops.
 - `terminationGracePeriodSeconds` must exceed settle plus grace (45+). `/readyz` must be the
   readiness probe. Roll one pod at a time (`maxUnavailable: 0`, `maxSurge: 1`).
 - `OUTPOST_DATABASE_URL` must reach PostgreSQL directly or through a session-mode pooler:
@@ -277,6 +281,8 @@ dashboard to import is `internal/server/datadog-relay-dashboard.json` (it filter
 - `outpost.relay.mux.{sockets,channels,dials}` for client sockets.
 - `outpost.relay.mesh.*`, `host.closes` (by `reason`), `drain.*`, `draining`,
   `alerts.{held,kept}`, `recheck.corrections` and `events.listens` for several processes.
+- `outpost.relay.memory.shedding` (1 while refusing new sockets near the memory limit) and
+  `outpost.relay.memory.refusals` (by `kind` machine/client).
 
 A client is counted at the process that holds its machine, so summing over processes counts each
 socket once; user gauges summed across processes can count an account twice. During a restart,
