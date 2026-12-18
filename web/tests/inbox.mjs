@@ -65,7 +65,7 @@ export async function checkInbox(browser, ok, shots) {
     // The icon: one count, open questions plus unread notes; the note standing for a card is not counted.
     assert.equal((await badge.innerText()).trim(), '3')
     assert.match(await page.getByRole('link', { name: /^Inbox/ }).getAttribute('aria-label'), /2 questions, 1 unread/)
-    ok('the Inbox icon counts open questions and unread notes together')
+    ok('the Inbox icon counts open questions and unread notes together', true)
 
     // The queue: open questions first, then notes; no note for a card, and closed questions
     // only under Questions.
@@ -73,7 +73,7 @@ export async function checkInbox(browser, ok, shots) {
     assert.equal(await page.locator('[data-inbox-item="question"]').count(), 2)
     assert.equal(await page.getByText('Move nightly evals to the 4-bit build?').count(), 2) // its row and its card
     assert.equal(await card.getAttribute('data-inbox-question'), 'qst_evals')
-    ok('questions lead the queue, and the note left for older apps is not drawn beside its card')
+    ok('questions lead the queue, and the note left for older apps is not drawn beside its card', true)
     await shot('question')
 
     // A pick sends nothing; Answer does.
@@ -81,13 +81,13 @@ export async function checkInbox(browser, ok, shots) {
     await option('Switch tonight').click()
     assert.equal(await option('Switch tonight').getAttribute('aria-checked'), 'true')
     assert.deepEqual(await sent(), [])
-    ok('choosing an option sends nothing')
+    ok('choosing an option sends nothing', true)
     await card.getByPlaceholder(/note/i).fill('Keep the 8-bit build until the new year.')
     await shot('question-picked')
     await answer.click()
     await page.waitForFunction(() => window.inboxFixture.sent().length === 1)
     assert.deepEqual(await sent(), [{ op: 'question.answer', id: 'qst_evals', revision: 1, answer: { option: 'switch', text: 'Keep the 8-bit build until the new year.' } }])
-    ok('Answer sends the option and the note, at the revision that was read')
+    ok('Answer sends the option and the note, at the revision that was read', true)
 
     // The next open question opens by itself: two questions on one card.
     await page.waitForFunction(() => document.querySelector('[data-inbox-question]')?.getAttribute('data-inbox-question') === 'qst_backup')
@@ -104,7 +104,7 @@ export async function checkInbox(browser, ok, shots) {
     await answer.click()
     await page.waitForFunction(() => window.inboxFixture.sent().length === 2)
     assert.deepEqual((await sent())[1], { op: 'question.answer', id: 'qst_backup', revision: 1, answer: { answers: [{ id: 'when', option: 'night' }, { id: 'old', option: 'retire' }] } })
-    ok('several questions are answered together, after a review')
+    ok('several questions are answered together, after a review', true)
 
     // Closed questions stay under Questions, with who decided and the history.
     await page.getByRole('radio', { name: /^Questions/ }).or(page.getByRole('button', { name: /^Questions/ })).first().click()
@@ -115,7 +115,7 @@ export async function checkInbox(browser, ok, shots) {
     assert.match(await outcome.innerText(), /You answered/)
     assert.match(await outcome.innerText(), /Switch tonight/)
     assert.equal(await answer.count(), 0)
-    ok('a closed question shows what was decided and its history, with nothing to press')
+    ok('a closed question shows what was decided and its history, with nothing to press', true)
     await shot('closed')
 
     // A refusal says why and leaves the card open; Drop closes it.
@@ -128,7 +128,7 @@ export async function checkInbox(browser, ok, shots) {
     await card.getByRole('button', { name: 'Drop this question' }).click()
     await page.waitForFunction(() => window.inboxFixture.sent().length === 1)
     assert.deepEqual(await sent(), [{ op: 'question.drop', id: 'qst_evals', revision: 1 }])
-    ok('a refused answer says why, and Drop closes the question without one')
+    ok('a refused answer says why, and Drop closes the question without one', true)
 
     // Without steer on the machine the card is only read.
     await page.evaluate(() => { window.inboxFixture.reset(); window.inboxFixture.readOnly() })
@@ -136,7 +136,7 @@ export async function checkInbox(browser, ok, shots) {
     await card.locator('[data-question-readonly]').waitFor()
     assert.equal(await answer.count(), 0)
     assert.equal(await card.getByRole('button', { name: 'Drop this question' }).count(), 0)
-    ok('a browser that may not steer the machine reads the question and cannot answer it')
+    ok('a browser that may not steer the machine reads the question and cannot answer it', true)
 
     // A long count reads 99+ and grows away from the icon.
     await page.evaluate(() => window.inboxFixture.many(120))
@@ -144,7 +144,7 @@ export async function checkInbox(browser, ok, shots) {
     const [icon, count] = await Promise.all([page.locator('[data-sidebar-inbox] svg').boundingBox(), badge.boundingBox()])
     assert.ok(count.x >= icon.x + icon.width / 2 - 1, 'the count starts on the icon\'s far half')
     assert.ok(count.x + count.width > icon.x + icon.width, 'and grows past its edge')
-    ok('above 99 the count reads 99+ and grows away from the icon')
+    ok('above 99 the count reads 99+ and grows away from the icon', true)
     if (shots) await page.locator('#app-navigation nav').screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-count.png`) })
 
     // The asker's chat: the question outside the folded steps, and the answer with what was sent.
@@ -162,7 +162,7 @@ export async function checkInbox(browser, ok, shots) {
     await answered.getByRole('button', { name: 'What LLMOps received' }).click()
     assert.match(await answered.locator('[data-question-received]').innerText(), /^Question: Move nightly evals[\s\S]*Chosen: switch \(Switch tonight\)/)
     assert.match(await bubbles.nth(1).innerText(), /You\s+Dropped\s+Keep the Saturday briefing\?/)
-    ok('the chat shows the question as asked and the answer as the agent received it')
+    ok('the chat shows the question as asked and the answer as the agent received it', true)
     await shot('chat-open')
 
     assert.deepEqual(errors, [])
