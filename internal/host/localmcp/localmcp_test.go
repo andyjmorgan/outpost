@@ -908,3 +908,37 @@ func TestTheDeviceServerReachesTheAccountsGroups(t *testing.T) {
 		t.Fatalf("old server: %s", out)
 	}
 }
+
+func TestSessionStartReplyFollowsLabsOnOpenConnections(t *testing.T) {
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	sp := &openurl.Service{}
+	sp.Bind(sp.Mint(localmcp.SessionHint+"ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"), os.Getpid())
+	_, path := listen(t, &localmcp.Server{DeviceID: "box1", Directory: d, Spawns: sp, SessionReply: d.SessionReplyEnabled})
+	cs := connect(t, path)
+	for _, on := range []*bool{nil, wire.Ptr(true), wire.Ptr(false)} {
+		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", SessionReply: on, LocalMCP: true}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := cs.ListTools(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "session_start" })
+		if i < 0 {
+			t.Fatal("session_start is not listed")
+		}
+		raw, _ := json.Marshal(list.Tools[i].InputSchema)
+		if strings.Contains(string(raw), `"reply"`) != wire.Val(on, false) || !strings.Contains(string(raw), `"prompt"`) {
+			t.Errorf("session_start schema with sessionReply %v: %s", on, raw)
+		}
+	}
+	// Off, a caller that passes reply anyway is refused before anything starts.
+	res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "session_start", Arguments: map[string]any{
+		"machine": "box1", "agent": "claude", "folder": "/tmp", "prompt": "go", "reply": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(res); !res.IsError || !strings.Contains(string(raw), "Labs") {
+		t.Fatalf("reply while off: %s", raw)
+	}
+}

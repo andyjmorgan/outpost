@@ -5240,6 +5240,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var openCode: Bool?
     /// Offer Pi for new work in local MCP for this account. Absent is off.
     public var pi: Bool?
+    /// Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off.
+    public var sessionReply: Bool?
     /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
     public var mcpUsage: Bool?
     /// Always sent true. An older host treats a missing field as off and then skips compact-after.
@@ -5260,6 +5262,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case agentMigration
         case openCode
         case pi
+        case sessionReply
         case mcpUsage
         case warmCompaction
         case localMcp
@@ -5268,13 +5271,14 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, sessionReply: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.multipleAgentSchedules = multipleAgentSchedules
         self.agentMigration = agentMigration
         self.openCode = openCode
         self.pi = pi
+        self.sessionReply = sessionReply
         self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
@@ -5291,6 +5295,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.agentMigration = try c.decodeIfPresent(Bool.self, forKey: .agentMigration)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
+        self.sessionReply = try c.decodeIfPresent(Bool.self, forKey: .sessionReply)
         self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
@@ -5307,6 +5312,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(agentMigration, forKey: .agentMigration)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
+        try c.encodeIfPresent(sessionReply, forKey: .sessionReply)
         try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)

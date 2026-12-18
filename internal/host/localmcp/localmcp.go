@@ -78,6 +78,11 @@ type Server struct {
 	NotifyOperator func(context.Context, wire.HostNotifyOperatorParams) error
 	NotifyInbox    func(context.Context, wire.HostNotifyOperatorParams, *string, *string) error
 	Handoff        func(context.Context, string, func(wire.Session, func() error) error) error
+	// SessionReply is the account's Session replies switch (directory.snapshot's sessionReply):
+	// on, session_start takes reply. ReplyStall is how long a started session may show no
+	// progress before its caller hears it has stalled (zero: mcptools' default).
+	SessionReply func() bool
+	ReplyStall   time.Duration
 	// WebURL is the web app's origin, for links to chats.
 	WebURL  string
 	Version string
@@ -87,6 +92,8 @@ type Server struct {
 	degraded sync.Once
 	ln       net.Listener
 	path     string
+	// life ends when Serve's context does: reply watches outlive the call that started them.
+	life atomic.Pointer[context.Context]
 }
 
 // Refusals is how many callers the guard has refused since the agent started.
@@ -127,6 +134,7 @@ func (s *Server) Path() string { return s.path }
 
 // Serve accepts callers until ctx ends, then removes the socket.
 func (s *Server) Serve(ctx context.Context) {
+	s.life.Store(&ctx)
 	go func() {
 		<-ctx.Done()
 		s.ln.Close()
@@ -212,6 +220,14 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 				(tools.Handoff == nil || s.Directory == nil || !s.Directory.AgentMigrationEnabled()) {
 				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == "session_handoff" })
 			}
+			// Without Session replies, session_start reads as it did before reply.
+			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil && !s.replyOn() {
+				for i, t := range list.Tools {
+					if t.Name == "session_start" {
+						list.Tools[i] = withoutProperty(t, "reply")
+					}
+				}
+			}
 			return result, err
 		}
 	})
@@ -240,6 +256,7 @@ func (s *Server) tools(who string) *mcptools.Tools {
 			}
 		}
 		t.LocalTarget = func() (string, string, bool) { return s.DeviceID, sessionID, true }
+		t.Reply = &mcptools.ReplyWatch{Enabled: s.replyOn, Go: s.goWatch, Stall: s.ReplyStall, Logf: s.Logf}
 	}
 	if s.NotifyInbox != nil || s.NotifyOperator != nil {
 		t.NotifyInbox = func(ctx context.Context, message *string, kind string, title, body *string) error {
@@ -256,6 +273,38 @@ func (s *Server) tools(who string) *mcptools.Tools {
 		}
 	}
 	return t
+}
+
+func (s *Server) replyOn() bool { return s.SessionReply != nil && s.SessionReply() }
+
+// goWatch runs a reply watch until the agent stops.
+func (s *Server) goWatch(run func(ctx context.Context)) {
+	ctx := context.Background()
+	if p := s.life.Load(); p != nil {
+		ctx = *p
+	}
+	go run(ctx)
+}
+
+// withoutProperty is a copy of t whose input schema lacks the named property.
+func withoutProperty(t *mcp.Tool, name string) *mcp.Tool {
+	raw, err := json.Marshal(t.InputSchema)
+	if err != nil {
+		return t
+	}
+	var schema map[string]any
+	if json.Unmarshal(raw, &schema) != nil {
+		return t
+	}
+	if props, ok := schema["properties"].(map[string]any); ok {
+		delete(props, name)
+	}
+	if req, ok := schema["required"].([]any); ok {
+		schema["required"] = slices.DeleteFunc(req, func(v any) bool { return v == name })
+	}
+	cp := *t
+	cp.InputSchema = schema
+	return &cp
 }
 
 // backend serves the tools on this machine.

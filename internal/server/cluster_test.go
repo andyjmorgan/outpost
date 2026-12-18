@@ -1217,6 +1217,10 @@ func TestAgentMigrationLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeatureAgentMigration, func(p wire.DirectorySnapshotParams) *bool { return p.AgentMigration })
 }
 
+func TestSessionReplyLabsFollowsTheOwner(t *testing.T) {
+	checkLabsFollowsTheOwner(t, FeatureSessionReply, func(p wire.DirectorySnapshotParams) *bool { return p.SessionReply })
+}
+
 func TestPiLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeaturePi, func(p wire.DirectorySnapshotParams) *bool { return p.Pi })
 }
@@ -1245,8 +1249,8 @@ func checkLabsFollowsTheOwner(t *testing.T, feature string, field func(wire.Dire
 		for _, user := range []string{"alice", "bob"} {
 			want := user == "alice" && step.on
 			for _, path := range []string{"/api/v1/features", "/api/v1/mcp-access"} {
-				if feature == FeatureAgentMigration && path == "/api/v1/mcp-access" {
-					continue // Handoff is only available to the local bridge.
+				if (feature == FeatureAgentMigration || feature == FeatureSessionReply) && path == "/api/v1/mcp-access" {
+					continue // Handoff and replies are only available to the local bridge.
 				}
 				code, body := r.h[1].do("GET", path, "web:"+user, "")
 				var values map[string]bool
@@ -1255,7 +1259,7 @@ func checkLabsFollowsTheOwner(t *testing.T, feature string, field func(wire.Dire
 				}
 			}
 		}
-		if feature == FeatureAgentMigration {
+		if feature == FeatureAgentMigration || feature == FeatureSessionReply {
 			continue
 		}
 		// Switch back to a normal default so this is a fresh selection each time.

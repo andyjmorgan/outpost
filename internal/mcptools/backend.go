@@ -93,6 +93,8 @@ type Tools struct {
 	// LocalTarget returns this machine's ID and the calling session's ID when outpost-local
 	// attributed the caller to a tracked session process on this machine.
 	LocalTarget func() (machine, session string, ok bool)
+	// Reply serves session_start's reply (outpost-local only; nil: not offered).
+	Reply *ReplyWatch
 	// WebURL is the web app's origin, for links to chats.
 	WebURL string
 	// Version is the serving program's version.
