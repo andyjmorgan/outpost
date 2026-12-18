@@ -289,6 +289,8 @@ func (s *Service) deleteAgent(ctx context.Context, id, revision, snapshot string
 	if err := unpublish(); err != nil {
 		return err
 	}
+	// Its questions go with it: an open one is withdrawn by the agent being gone.
+	questions, _ := s.store.SessionQuestionIDs(ctx, id)
 	if _, err := s.commit(ctx, Write{Changes: []any{Removed{SessionID: id}}}); err != nil {
 		l.loaded = false
 		if doc != "" {
@@ -296,6 +298,7 @@ func (s *Service) deleteAgent(ctx context.Context, id, revision, snapshot string
 		}
 		return err
 	}
+	s.questionsGone(questions)
 	if rt := l.rt; rt != nil {
 		l.rt = nil
 		l.effects.push(func() { _ = rt.Close() })

@@ -203,7 +203,11 @@ export interface OperatorNoticeParams {
      * The agent's own words. Absent for the generic alert.
      */
     message?: string;
-    reason?:  NoticeReason;
+    /**
+     * The question a named agent filed (questions.ask), when the notice is about one.
+     */
+    questionId?: string;
+    reason?:     NoticeReason;
     /**
      * The session's pending request, when the notice is about one.
      */
@@ -1383,6 +1387,11 @@ export interface DirectorySnapshotParams {
      */
     agentMigration?: boolean;
     /**
+     * The account's Inbox switch: offer the question tools to named agents and through the MCP
+     * service. Absent is off; questions already filed stay readable by the person's own apps.
+     */
+    inbox?: boolean;
+    /**
      * Named agents may use the on-device Outpost MCP server (the server's kill switch).
      */
     localMcp: boolean;
@@ -2396,7 +2405,12 @@ export interface SessionTaskOutput {
 
 export interface InboxWatchResult {
     notes: InboxNote[];
-    sub:   string;
+    /**
+     * Every question kept on the machine, newest first, without resume or history. Absent from
+     * a host without the questions capability.
+     */
+    questions?: Question[];
+    sub:        string;
 }
 
 /**
@@ -2415,18 +2429,154 @@ export interface InboxNote {
     title?:     string;
 }
 
+/**
+ * A decision a named agent asked the person for, kept on the agent's machine. It is one
+ * card: either one question (options) or several that belong together (questions).
+ */
+export interface Question {
+    /**
+     * The asking agent's name, in questions.list and questions.read.
+     */
+    agentName?: string;
+    /**
+     * When the decision was first asked for: kept when new options replace the question under
+     * its key.
+     */
+    askedAt: string;
+    /**
+     * Markdown, as an Inbox note's. Left out of questions.list.
+     */
+    body?:     string;
+    closedAt?: string;
+    freeText:  boolean;
+    /**
+     * Only in questions.read.
+     */
+    history?: QuestionEvent[];
+    id:       string;
+    /**
+     * The agent's own name for the decision. One open question per agent and key.
+     */
+    key: string;
+    /**
+     * Empty when the card holds several questions.
+     */
+    options: QuestionOption[];
+    /**
+     * 2 to 4 when the card holds several questions; otherwise absent.
+     */
+    questions?:   QuestionPart[];
+    recommended?: string;
+    /**
+     * The agent's note to its future self. Only in questions.read, and only for the session
+     * that asked.
+     */
+    resume?: string;
+    /**
+     * Starts at 1 and rises when the title, body or recommendation changes.
+     */
+    revision: number;
+    /**
+     * The asking agent's permanent chat.
+     */
+    sessionId: string;
+    state:     QuestionState;
+    /**
+     * The question that replaced this one.
+     */
+    supersededBy?: string;
+    title:         string;
+    updatedAt:     string;
+}
+
+/**
+ * One step of a question's history.
+ */
+export interface QuestionEvent {
+    /**
+     * The session for an agent, the key for a person or a delegate.
+     */
+    actorId?: string;
+    /**
+     * agent (the asking session) | user | delegate | host.
+     */
+    actorKind:  string;
+    actorName?: string;
+    at:         string;
+    detail?:    string;
+    seq:        number;
+    /**
+     * filed | updated | alerted | withdrawn | superseded. Later versions add more; a client
+     * shows one it does not know as it is named.
+     */
+    type: string;
+}
+
+export interface QuestionOption {
+    /**
+     * What choosing it does, up to 300 characters.
+     */
+    description?: string;
+    /**
+     * The agent's own id for the option, unique within its question. 1 to 40 characters.
+     */
+    id: string;
+    /**
+     * 1 to 80 characters.
+     */
+    label: string;
+}
+
+/**
+ * One question on a card that holds several.
+ */
+export interface QuestionPart {
+    /**
+     * May the person answer in their own words alone. Left out of questions.ask it is true.
+     */
+    freeText?: boolean;
+    /**
+     * The tab's word, 1 to 12 characters.
+     */
+    header: string;
+    /**
+     * Unique on the card. 1 to 40 characters.
+     */
+    id: string;
+    /**
+     * 2 to 4.
+     */
+    options: QuestionOption[];
+    /**
+     * An option id.
+     */
+    recommended?: string;
+    /**
+     * The question, 1 to 300 characters.
+     */
+    text: string;
+}
+
+/**
+ * open and snoozed wait for the person. The rest are closed: answered or dropped by the
+ * person or a delegate, withdrawn by the asking agent (or with its deletion), superseded by
+ * the agent asking again with other options.
+ */
+export type QuestionState = "open" | "snoozed" | "answered" | "dropped" | "withdrawn" | "superseded";
+
 export interface InboxEventsParams {
     events: InboxEvent[];
     sub:    string;
 }
 
 export interface InboxEvent {
-    id:    string;
-    note?: InboxNote;
-    type:  InboxEventType;
+    id:        string;
+    note?:     InboxNote;
+    question?: Question;
+    type:      InboxEventType;
 }
 
-export type InboxEventType = "note.added" | "note.updated" | "note.removed";
+export type InboxEventType = "note.added" | "note.updated" | "note.removed" | "question.added" | "question.updated" | "question.removed";
 
 export interface InboxMarkSessionParams {
     sessionId?: string;
@@ -2440,6 +2590,90 @@ export interface InboxUpdateNoteParams {
 }
 
 export type InboxNoteAction = "read" | "unread" | "dismiss";
+
+export interface QuestionsAskParams {
+    /**
+     * now | none. now (the default) alerts the person when the question is filed or replaced.
+     * none files it quietly.
+     */
+    alert?: string;
+    /**
+     * Markdown up to 32 KiB.
+     */
+    body?: string;
+    /**
+     * Left out it is true.
+     */
+    freeText?: boolean;
+    /**
+     * 1 to 120 characters.
+     */
+    key: string;
+    /**
+     * For the lock screen: the only text of a question that leaves the machine.
+     */
+    message?: string;
+    /**
+     * 2 to 4 for one question; left out with questions.
+     */
+    options?: QuestionOption[];
+    /**
+     * 2 to 4, in place of options, recommended and freeText.
+     */
+    questions?:   QuestionPart[];
+    recommended?: string;
+    /**
+     * Up to 4 KiB. Changing it alone does not raise the revision.
+     */
+    resume?: string;
+    /**
+     * Keys of this agent's open questions that this one replaces. At most 8.
+     */
+    supersedes?: string[];
+    /**
+     * 1 to 200 characters.
+     */
+    title: string;
+}
+
+export interface QuestionsAskResult {
+    /**
+     * A question was opened by this call. False when the open one was left as it is or updated,
+     * and for questions.withdraw.
+     */
+    created:  boolean;
+    id:       string;
+    key:      string;
+    revision: number;
+    state:    QuestionState;
+}
+
+export interface QuestionsWithdrawParams {
+    id?: string;
+    /**
+     * The open question under this key, when no id is given.
+     */
+    key?: string;
+}
+
+export interface QuestionsListParams {
+    /**
+     * Only this agent's.
+     */
+    sessionId?: string;
+    /**
+     * open | all. open (the default): open and snoozed. all: closed ones still kept too.
+     */
+    state?: string;
+}
+
+export interface QuestionsListResult {
+    questions: Question[];
+}
+
+export interface QuestionsReadParams {
+    id: string;
+}
 
 export interface SessionPage {
     hasMore: boolean;
@@ -3210,6 +3444,10 @@ export interface HostMethods {
     "inbox.events": { params: InboxEventsParams; result: void };
     "inbox.markSession": { params: InboxMarkSessionParams; result: EmptyResult };
     "inbox.updateNote": { params: InboxUpdateNoteParams; result: EmptyResult };
+    "questions.ask": { params: QuestionsAskParams; result: QuestionsAskResult };
+    "questions.withdraw": { params: QuestionsWithdrawParams; result: QuestionsAskResult };
+    "questions.list": { params: QuestionsListParams | undefined; result: QuestionsListResult };
+    "questions.read": { params: QuestionsReadParams; result: Question };
     "agents.create": { params: AgentProfile; result: Session };
     "agents.saveProfile": { params: AgentProfile; result: Session };
     "agents.saveDefinition": { params: AgentProfile; result: EmptyResult };

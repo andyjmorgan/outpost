@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/agentprompt"
+	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
 const archiveDoc = agentprompt.Stable + agentprompt.Divider + "  Review the changes.\n"
@@ -247,5 +248,85 @@ func TestAgentTimerImportCanRetryOrDiscard(t *testing.T) {
 		} else if len(tm) != 2 || len(state.Wakes) != 2 || state.Schedule == nil || !state.Schedule.Paused || state.NextAt != nil {
 			t.Fatalf("restored paused or past timers: %+v", state)
 		}
+	}
+}
+
+// A backup carries the agent's questions and their history, so a restored or moved agent still
+// has what it asked, and the source keeps none.
+func TestAgentBackupCarriesItsQuestions(t *testing.T) {
+	a, b := newRig(t, true), newRig(t, true)
+	const id = "agent_navi"
+	s, err := a.svc.SaveAgent(a.ctx, id, "/home", AgentSettings{Name: "Navi", Job: "Review", Harness: "fake", Mode: ModeAsk}, archiveDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ask("evals-4bit", "Move nightly evals to the 4-bit build?")
+	p.Resume = wire.Ptr("If switch: flip the job.")
+	open, err := a.svc.AskQuestion(a.ctx, from(id), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, err := a.svc.AskQuestion(a.ctx, from(id), ask("cert", "Renew the certificate early?"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.svc.WithdrawQuestion(a.ctx, from(id), &wire.QuestionsWithdrawParams{ID: &closed.ID}); err != nil {
+		t.Fatal(err)
+	}
+	raw, snapshot, err := a.svc.BackupAgent(a.ctx, id, s.Agent.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ar AgentArchive
+	if err := json.Unmarshal(raw, &ar); err != nil {
+		t.Fatal(err)
+	}
+	if len(ar.Questions) != 2 || ar.Questions[0].ID != open.ID || len(ar.Questions[1].History) != 2 {
+		t.Fatalf("questions in the backup: %+v", ar.Questions)
+	}
+
+	// A backup whose questions this machine could not have kept is refused whole.
+	for name, tamper := range map[string]func(q []archivedQuestion){
+		"two open under one key": func(q []archivedQuestion) { q[1].State, q[1].ClosedAt, q[1].Key = QuestionOpen, nil, q[0].Key },
+		"one id twice":           func(q []archivedQuestion) { q[1].ID = q[0].ID },
+		"an unknown state":       func(q []archivedQuestion) { q[0].State = "decided" },
+		"one option":             func(q []archivedQuestion) { q[0].Options = q[0].Options[:1] },
+		"a body over the limit":  func(q []archivedQuestion) { q[0].Body = strings.Repeat("x", InboxMaxNoteBodyBytes+1) },
+		"a gap in the history":   func(q []archivedQuestion) { q[1].History[1].Seq = 5 },
+	} {
+		bad := ar
+		bad.Questions = nil
+		if err := json.Unmarshal(body(ar.Questions), &bad.Questions); err != nil {
+			t.Fatal(err)
+		}
+		tamper(bad.Questions)
+		if _, err := b.svc.RestoreAgent(b.ctx, &bad, "/home2", archiveDoc, "imported"); code(err) != "invalid" {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+
+	if _, err := b.svc.RestoreAgent(b.ctx, &ar, "/home2", archiveDoc, "imported"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := b.store.Question(b.ctx, open.ID)
+	if err != nil || got == nil || got.SessionID != id || !got.Open() || got.Resume != "If switch: flip the job." || got.Recommended != "switch" || len(got.Options) != 2 {
+		t.Fatalf("restored question: %+v, %v", got, err)
+	}
+	if was, err := b.store.Question(b.ctx, closed.ID); err != nil || was == nil || was.State != QuestionWithdrawn || was.ClosedAt == nil {
+		t.Fatalf("restored closed question: %+v, %v", was, err)
+	}
+	if steps, err := b.store.QuestionEvents(b.ctx, closed.ID); err != nil || len(steps) != 2 || steps[1].Type != "withdrawn" || steps[0].ActorName != "Navi" {
+		t.Fatalf("restored history: %+v, %v", steps, err)
+	}
+	// It is the same question there: asking again under its key files no second one.
+	if again, err := b.svc.AskQuestion(b.ctx, from(id), p); err != nil || again.Created || again.ID != open.ID {
+		t.Fatalf("asking again after a restore: %+v, %v", again, err)
+	}
+	// Finishing the move leaves the source with none.
+	if err := a.svc.FinishMove(a.ctx, id, snapshot, func() error { return nil }, func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := a.store.ListQuestions(a.ctx, false, ""); len(left) != 0 {
+		t.Fatalf("the source kept %d questions", len(left))
 	}
 }

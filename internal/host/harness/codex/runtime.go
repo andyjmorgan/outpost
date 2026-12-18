@@ -112,11 +112,13 @@ func (p Policy) sandboxPolicy(cwd string) map[string]any {
 }
 
 // autoApproved are the Outpost tools a session that is not in full access may still call without
-// being asked: the ones that only read, and notify_operator, which reaches nobody but the owner.
-// Every other tool acts (starts, steers, answers or stops a session, or changes a named agent),
-// and a tool this list does not know is asked about.
+// being asked: the ones that only read, and the ones that reach nobody but the owner
+// (notify_operator, and a named agent filing or withdrawing its own question: asking leave to
+// ask would defeat it). Every other tool acts (starts, steers, answers or stops a session, or
+// changes a named agent), and a tool this list does not know is asked about.
 var autoApproved = []string{"whoami", "machines_list", "sessions_list", "session_read", "usage_read", "folders_list",
-	"github_repos_list", "github_branches_list", "groups_list", "notify_operator"}
+	"github_repos_list", "github_branches_list", "groups_list", "notify_operator",
+	"questions_list", "question_read", "question_ask", "question_withdraw"}
 
 // AutoApproved lists the Outpost tools a session outside full access calls without being asked.
 func AutoApproved() []string { return slices.Clone(autoApproved) }

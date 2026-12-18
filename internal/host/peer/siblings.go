@@ -19,6 +19,7 @@ var SiblingView = set(
 	wire.MethodClaudeSessionsHostList, wire.MethodHostMetricsSubscribe, wire.MethodHostMetricsUnsubscribe,
 	wire.MethodHostMetricsSnapshot, wire.MethodHostMetricsHistory, wire.MethodModelsList, wire.MethodUsageRead,
 	wire.MethodToolsCheck, wire.MethodShapesList, wire.MethodHostInfo,
+	wire.MethodQuestionsList, wire.MethodQuestionsRead,
 )
 
 // SiblingSteer adds starting, sending to, answering and stopping sessions (including full-access
@@ -55,6 +56,8 @@ var SiblingNever = set(
 	wire.MethodGrantsList, wire.MethodMcpSet, wire.MethodMachinesSet, wire.MethodAuthToken,
 	wire.MethodTidyGet, wire.MethodTidySet,
 	wire.MethodInboxWatch, wire.MethodInboxMarkSession, wire.MethodInboxUpdateNote,
+	// A question is filed and withdrawn only by the agent that asks, on its own machine.
+	wire.MethodQuestionsAsk, wire.MethodQuestionsWithdraw,
 )
 
 // Session command kinds (wire.MethodCommand's op). All of them need steer.

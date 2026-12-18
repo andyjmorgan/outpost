@@ -1147,7 +1147,8 @@ workspace-write for its "ask first" mode.
 Outpost's own MCP servers (`outpost-local`, and `outpost` for a named agent) follow the mode in a
 Codex session. In `full-access` every tool is approved in its configuration
 (`default_tools_approval_mode = "approve"`), so a named agent works unattended. In any other mode
-the default is `"prompt"` and only the tools that read, and `notify_operator`, are approved
+the default is `"prompt"` and only the tools that read, `notify_operator` and the question tools
+(`question_ask`, `question_withdraw`) are approved
 (`tools.<name>.approval_mode = "approve"`): a tool that acts, such as `session_start` or
 `session_answer`, goes to whoever approves for the session, as a command does. Otherwise a session
 started to ask first could start another in full access with one unasked call. These are launch
@@ -1413,8 +1414,11 @@ encrypted channel, as an `operator.notice` notification (scope `view`):
 
 ```ts
 { id: string, sessionId?: string, kind: 'steer' | 'info', message?: string,
-  reason?: 'reminder', requestId?: string, at: string }
+  reason?: 'reminder', requestId?: string, questionId?: string, at: string }
 ```
+
+`questionId` names the question a named agent filed, when the notice is about one
+([below](#questions-from-an-agent)).
 
 `reason` marks a notice Outpost sends itself, in place of `message`: `reminder` when the owner's
 reminder about the session goes off (`session.remind`). Each client words it in its own language.
@@ -1477,6 +1481,85 @@ A phone alert from `host.notifyOperator` shows who sent it.
   icon and the app's icon as a badge. It fetches the icon over https only, within 5 seconds and
   1 MB. With no `iconUrl` it draws a generic icon. If the icon can't be fetched or decoded, or
   anything else fails, the alert shows as plain title and body.
+
+### Questions from an agent
+
+A named agent asks the person for a decision with the `question_ask` tool (the `outpost-local`
+MCP server on its machine). The question is kept on that machine, in the session store beside
+the Inbox notes, and nothing waits on it: the call returns at once.
+
+The tools are offered while the account's Inbox switch (`inbox`) is on. The server sends its
+value in `directory.snapshot.inbox` (absent is off), and in `GET /api/v1/mcp-access` for the
+MCP service. Off, `outpost-local` leaves the four tools out of its list and a call is refused.
+A host that keeps questions advertises the `questions` capability.
+
+| Method | Scope | Who | What |
+| --- | --- | --- | --- |
+| `questions.ask` | `steer` | a named agent's own chat, through `outpost-local` | File a question, or update the open one with the same key. |
+| `questions.withdraw` | `steer` | the same | Close its own open question, by id or key. |
+| `questions.list` | `view` | any key with `view`, the MCP key and sibling machines included | The questions kept, without `body`. Open ones unless `state: 'all'`. |
+| `questions.read` | `view` | the same | One question with its `body` and `history`. |
+
+`questions.ask` and `questions.withdraw` take the asking session from the caller, which
+`outpost-local` attributes to a session process from the operating system. A browser, a
+delegated key, a sibling machine and a session that is not a named agent's permanent chat are
+refused (403), whatever scope they hold.
+
+```ts
+questions.ask {
+  key: string             // 1 to 120 characters, the agent's own name for the decision
+  title: string           // 1 to 200 characters
+  body?: string           // Markdown up to 32 KiB, as an Inbox note's
+  resume?: string         // up to 4 KiB, the agent's note to its future self
+  options?: { id, label, description? }[]   // 2 to 4, for one question
+  recommended?: string    // an option id
+  freeText?: boolean      // default true
+  questions?: { id, header, text, options, recommended?, freeText? }[]  // 2 to 4, in place of the three above
+  message?: string        // 1 to 200 characters for the lock screen
+  alert?: 'now' | 'none'  // default now
+  supersedes?: string[]   // keys of this agent's other open questions to close, at most 8
+} → { id, key, state, revision, created }
+
+Question {
+  id, sessionId, key, revision, title, options, recommended?, freeText, questions?,
+  state: 'open' | 'snoozed' | 'answered' | 'dropped' | 'withdrawn' | 'superseded',
+  askedAt, updatedAt, closedAt?, supersededBy?,
+  agentName?,             // questions.list and questions.read
+  body?,                  // not in questions.list
+  resume?,                // questions.read, and only for the session that asked
+  history?: { seq, at, type, actorKind, actorId?, actorName?, detail? }[]   // questions.read
+}
+```
+
+- **The key is the dedupe.** An agent has one open question per key.
+  - The same key and content changes nothing: `created` is false and the revision stays.
+  - A changed title, body or recommendation (or a reworded question on a card of several)
+    updates the question and raises `revision`.
+  - A changed `resume` or `message` is saved without a new revision: neither is on the card.
+  - Changed options, or a change between one question and several, close the question as
+    `superseded` (`supersededBy` names the new one) and open another under the key. The new one
+    keeps the first `askedAt`.
+  - A closed question frees its key.
+- **This version writes** the states `open`, `withdrawn` and `superseded`, and the history
+  steps `filed`, `updated`, `alerted`, `withdrawn` and `superseded`. The other states are for
+  answering and snoozing, which come later. A client shows a step it does not know by its name.
+- **`resume` is the agent's own.** It is never in `inbox.watch`, `inbox.events` or
+  `questions.list`, and `questions.read` returns it only to the session that asked.
+- **`inbox.watch`** also returns `questions`, every question kept, and `inbox.events` carries
+  `question.added`, `question.updated` and `question.removed`. Both stay with the person's own
+  clients. A host from before questions sends no `questions`.
+- **The alert.** A question newly opened alerts the person as a `steer` note does, unless
+  `alert` is `none`: `operator.notice` with `questionId` to their own clients, and
+  `host.notifyOperator` to the relay. The relay and Apple receive `message` or the generic
+  line, never the title, body or options. Until the apps draw a question as a card of its own,
+  the alert also leaves a `steer` note in Inbox with the title, the body and the options as a
+  list, and the person answers by replying to it. A question updated in place does not alert.
+- **Kept as a note is.** A closed question goes 7 days after it closed and any question 30 days
+  after it was asked, open or not. An agent keeps at most 20 and a machine 200; one filed
+  beyond either removes a closed question first, then the oldest asked. Deleting the agent
+  removes its questions, and a backup or a move carries them with their history.
+- A Codex session outside full access calls all four tools without being asked, as it does
+  `notify_operator`: they reach nobody but the owner.
 
 ## 10. Models and limits
 

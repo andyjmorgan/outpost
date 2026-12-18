@@ -607,18 +607,25 @@ func TestTheDeviceServerReachesSiblingsWhoamiAndGitHub(t *testing.T) {
 // or stops a session, or changes a named agent) is never on that list, and a new tool is asked
 // about until it is placed on it.
 func TestCodexOutsideFullAccessIsAskedAboutEveryToolThatActs(t *testing.T) {
-	_, path := listen(t, &localmcp.Server{NotifyOperator: func(context.Context, wire.HostNotifyOperatorParams) error { return nil }})
+	// With the account's Inbox on, so the question tools are served too.
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", LocalMCP: true, Inbox: wire.Ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	_, path := listen(t, &localmcp.Server{Directory: d, NotifyOperator: func(context.Context, wire.HostNotifyOperatorParams) error { return nil }})
 	tools, err := connect(t, path).ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	approved := codex.AutoApproved()
+	// These act, but reach nobody but the owner.
+	ownerOnly := []string{"notify_operator", "question_ask", "question_withdraw"}
 	served := map[string]bool{}
 	for _, tl := range tools.Tools {
 		served[tl.Name] = true
 		reads := tl.Annotations != nil && tl.Annotations.ReadOnlyHint
 		switch auto := slices.Contains(approved, tl.Name); {
-		case auto && !reads && tl.Name != "notify_operator":
+		case auto && !reads && !slices.Contains(ownerOnly, tl.Name):
 			t.Errorf("%s acts, and Codex would call it without asking", tl.Name)
 		case !auto && reads:
 			t.Errorf("%s only reads, and Codex would ask before it", tl.Name)
@@ -940,5 +947,124 @@ func TestSessionStartReplyFollowsLabsOnOpenConnections(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(res); !res.IsError || !strings.Contains(string(raw), "Labs") {
 		t.Fatalf("reply while off: %s", raw)
+	}
+}
+
+// A named agent files a question over outpost-local. The asking session is the one the machine
+// attributes the calling process to, the tools follow the account's Inbox switch on connections
+// already open, and a coding session is refused.
+func TestANamedAgentFilesAQuestionOverLocalSocket(t *testing.T) {
+	store, err := session.Open(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	svc := session.New(store, noopAdapter{})
+	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+	svc.Questions = d.InboxEnabled
+	alerts := make(chan session.QuestionAlert, 4)
+	svc.NotifyQuestion = func(_ context.Context, a session.QuestionAlert) error {
+		alerts <- a
+		return nil
+	}
+	router := rpc.NewRouter()
+	svc.Register(router)
+	ctx := t.Context()
+	const namedID, workerID = "agent_llmops", "ses_worker"
+	if _, err := svc.SaveAgent(ctx, namedID, "/work", session.AgentSettings{Name: "LLMOps", Job: "Evals", Harness: "fake"}, "instructions"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"sessionId": workerID, "harness": "fake", "cwd": "/work", "mode": session.ModeAsk})
+	if _, err := svc.Execute(ctx, session.Command{ID: "start-worker", Op: "session.start", Args: raw}); err != nil {
+		t.Fatal(err)
+	}
+	serve := func(sessionID string) *mcp.ClientSession {
+		sp := &openurl.Service{}
+		sp.Bind(sp.Mint(localmcp.SessionHint+sessionID), os.Getpid())
+		_, path := listen(t, &localmcp.Server{Router: router, DeviceID: "box1", Spawns: sp, Directory: d})
+		return connect(t, path)
+	}
+	call := func(cs *mcp.ClientSession, name string, args any) (string, bool) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		out, _ := json.Marshal(res)
+		return string(out), !res.IsError
+	}
+	listed := func(cs *mcp.ClientSession) int {
+		t.Helper()
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, tool := range list.Tools {
+			if slices.Contains(mcptools.QuestionTools, tool.Name) {
+				n++
+			}
+		}
+		return n
+	}
+	question := map[string]any{"key": "evals-4bit", "title": "Move nightly evals to the 4-bit build?", "body": "Three nights are in.",
+		"resume": "If switch: flip the job.", "recommended": "switch", "message": "LLMOps has a question",
+		"options": []map[string]any{{"id": "switch", "label": "Switch tonight"}, {"id": "stay", "label": "Stay on 8-bit"}}}
+
+	agent := serve(namedID)
+	// Inbox off for the account: the tools are not offered, and a call is refused.
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", LocalMCP: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := listed(agent); n != 0 {
+		t.Fatalf("%d question tools listed with Inbox off", n)
+	}
+	if out, ok := call(agent, "question_ask", question); ok || !strings.Contains(out, "Inbox is not turned on") {
+		t.Fatalf("question_ask with Inbox off: %s", out)
+	}
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", LocalMCP: true, Inbox: wire.Ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := listed(agent); n != len(mcptools.QuestionTools) {
+		t.Fatalf("%d question tools listed with Inbox on", n)
+	}
+
+	out, ok := call(agent, "question_ask", question)
+	if !ok || !strings.Contains(out, `"created":true`) {
+		t.Fatalf("question_ask: %s", out)
+	}
+	alert := <-alerts
+	if alert.SessionID != namedID || alert.Message != "LLMOps has a question" || alert.Title != question["title"] ||
+		!strings.Contains(alert.Body, "1. **Switch tonight** (recommended)") {
+		t.Fatalf("alert: %+v", alert)
+	}
+	if again, ok := call(agent, "question_ask", question); !ok || !strings.Contains(again, `"created":false`) || len(alerts) != 0 {
+		t.Fatalf("the same question again: %s", again)
+	}
+	list, ok := call(agent, "questions_list", map[string]any{})
+	if !ok || !strings.Contains(list, `"agent":"LLMOps"`) || !strings.Contains(list, `"id":"`+alert.QuestionID+`"`) || strings.Contains(list, "If switch") {
+		t.Fatalf("questions_list: %s", list)
+	}
+	// The agent that asked reads its own note back. A coding session reads the question
+	// without it, and may neither file nor withdraw one.
+	read := map[string]any{"machine": "box1", "id": alert.QuestionID}
+	if out, ok := call(agent, "question_read", read); !ok || !strings.Contains(out, "If switch: flip the job.") || !strings.Contains(out, `"type":"alerted"`) {
+		t.Fatalf("question_read as the asker: %s", out)
+	}
+	worker := serve(workerID)
+	if out, ok := call(worker, "question_read", read); !ok || strings.Contains(out, "If switch") || !strings.Contains(out, "Three nights are in.") {
+		t.Fatalf("question_read as another session: %s", out)
+	}
+	if out, ok := call(worker, "question_ask", question); ok || !strings.Contains(out, "named agent") {
+		t.Fatalf("a coding session asked: %s", out)
+	}
+	if out, ok := call(worker, "question_withdraw", map[string]any{"id": alert.QuestionID}); ok {
+		t.Fatalf("a coding session withdrew: %s", out)
+	}
+	if out, ok := call(agent, "question_withdraw", map[string]any{"key": "evals-4bit"}); !ok || !strings.Contains(out, `"state":"withdrawn"`) {
+		t.Fatalf("question_withdraw: %s", out)
+	}
+	if list, ok := call(agent, "questions_list", map[string]any{}); !ok || strings.Contains(list, alert.QuestionID) {
+		t.Fatalf("a withdrawn question is still listed as open: %s", list)
 	}
 }

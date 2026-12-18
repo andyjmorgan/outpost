@@ -81,7 +81,7 @@ const FeatureInbox = "inbox"
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
 	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration || name == FeatureMultipleAgentSchedules ||
-		name == FeatureSessionReply
+		name == FeatureSessionReply || name == FeatureInbox
 }
 
 // notAFlag are names that used to be switches. The behaviour is on. The name is not announced,

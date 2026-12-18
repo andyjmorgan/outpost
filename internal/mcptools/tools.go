@@ -72,6 +72,10 @@ var places = map[string]Place{
 	"agent_schedule_runs":  Both,
 	"agent_wake":           Both,
 	"notify_operator":      Device,
+	"question_ask":         Device,
+	"question_withdraw":    Device,
+	"questions_list":       Both,
+	"question_read":        Both,
 	"agent_profile":        Both,
 	"agent_create":         Both,
 	"agent_delete":         Both,
@@ -120,6 +124,19 @@ func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 			"Pass title and body (Markdown up to 32 KiB, including local image paths like ![alt](/path/to/file.png) and mermaid/svg diagrams) when handing the user a stable report, summary, or artifact to review in their Inbox; title and body stay encrypted on this machine and are never sent to the relay or Apple. " +
 			"kind controls interruption: steer (the default) when you are blocked and need the user to decide or act; info for a status report or finished job. " +
 			"The relay and Apple receive only message (never title or body); leave out secrets, private data and command output from message. Mention to the user when you send a message so they know to check their Inbox."}, s.notifyOperator)
+	tool(s, srv, place, &mcp.Tool{Name: "question_ask", Title: "Ask the user a question", Annotations: acts(false),
+		Description: "For a named agent: file a decision you need from the user as a question in their Outpost Inbox, with 2 to 4 options, and carry on. It returns at once and nothing waits on it; the answer arrives later as a message in this chat, possibly days later and after your context was compacted. " +
+			"Use it, and not notify_operator or a question in prose, when you need the user to choose. " +
+			"key is your stable name for the decision: asking again under the same key updates the open question (a changed title, body or recommendation), or replaces it when the options change, and never files a duplicate. " +
+			"Put what the user needs in title and body (Markdown, with local images and mermaid or svg diagrams), mark the option you recommend, and write resume as a note to your future self: what you were doing and what you will do for each option. " +
+			"Send questions only for 2 to 4 questions that must be answered together; separate decisions go in separate calls. " +
+			"Title, body and options stay on this machine. Only message, if you give one, reaches the relay and Apple."}, s.questionAsk)
+	tool(s, srv, place, &mcp.Tool{Name: "question_withdraw", Title: "Withdraw a question", Annotations: acts(false),
+		Description: "For a named agent: close a question you asked with question_ask and no longer need, by id or by key, for example once it was settled another way. Only your own questions."}, s.questionWithdraw)
+	tool(s, srv, place, &mcp.Tool{Name: "questions_list", Title: "List questions", Annotations: readOnly(),
+		Description: "The questions named agents have filed for the user with question_ask, across machines, newest first: the agent, title, options, recommendation and state, without bodies. Open ones unless state is all. Reading changes nothing. Use it to tell the user what is waiting on them."}, s.questionsList)
+	tool(s, srv, place, &mcp.Tool{Name: "question_read", Title: "Read a question", Annotations: readOnly(),
+		Description: "One question in full: its body, options, state and history. Reading changes nothing. The agent that asked also gets back its own resume note."}, s.questionRead)
 	tool(s, srv, place, &mcp.Tool{Name: "whoami", Title: "Who am I", Annotations: readOnly(),
 		Description: "The signed-in Outpost account, the key machines know this service by, and whether the account allows MCP and steering."}, s.whoami)
 	tool(s, srv, place, &mcp.Tool{Name: "machines_list", Title: "List machines", Annotations: readOnly(),

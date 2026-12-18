@@ -781,6 +781,8 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
     public var reason: NoticeReason?
     /// The session's pending request, when the notice is about one.
     public var requestId: String?
+    /// The question a named agent filed (questions.ask), when the notice is about one.
+    public var questionId: String?
     public var at: String
 
     enum CodingKeys: String, CodingKey {
@@ -790,16 +792,18 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         case message
         case reason
         case requestId
+        case questionId
         case at
     }
 
-    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, reason: NoticeReason? = nil, requestId: String? = nil, at: String) {
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, message: String? = nil, reason: NoticeReason? = nil, requestId: String? = nil, questionId: String? = nil, at: String) {
         self.id = id
         self.sessionId = sessionId
         self.kind = kind
         self.message = message
         self.reason = reason
         self.requestId = requestId
+        self.questionId = questionId
         self.at = at
     }
 
@@ -811,6 +815,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         self.message = try c.decodeIfPresent(String.self, forKey: .message)
         self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.questionId = try c.decodeIfPresent(String.self, forKey: .questionId)
         self.at = try c.decode(String.self, forKey: .at)
     }
 
@@ -822,6 +827,7 @@ public struct OperatorNoticeParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(message, forKey: .message)
         try c.encodeIfPresent(reason, forKey: .reason)
         try c.encodeIfPresent(requestId, forKey: .requestId)
+        try c.encodeIfPresent(questionId, forKey: .questionId)
         try c.encode(at, forKey: .at)
     }
 }
@@ -5240,6 +5246,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var openCode: Bool?
     /// Offer Pi for new work in local MCP for this account. Absent is off.
     public var pi: Bool?
+    /// The account's Inbox switch: offer the question tools to named agents and through the MCP service. Absent is off; questions already filed stay readable by the person's own apps.
+    public var inbox: Bool?
     /// Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off.
     public var sessionReply: Bool?
     /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
@@ -5262,6 +5270,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case agentMigration
         case openCode
         case pi
+        case inbox
         case sessionReply
         case mcpUsage
         case warmCompaction
@@ -5271,13 +5280,14 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, sessionReply: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, inbox: Bool? = nil, sessionReply: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.multipleAgentSchedules = multipleAgentSchedules
         self.agentMigration = agentMigration
         self.openCode = openCode
         self.pi = pi
+        self.inbox = inbox
         self.sessionReply = sessionReply
         self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
@@ -5295,6 +5305,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.agentMigration = try c.decodeIfPresent(Bool.self, forKey: .agentMigration)
         self.openCode = try c.decodeIfPresent(Bool.self, forKey: .openCode)
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
+        self.inbox = try c.decodeIfPresent(Bool.self, forKey: .inbox)
         self.sessionReply = try c.decodeIfPresent(Bool.self, forKey: .sessionReply)
         self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
@@ -5312,6 +5323,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(agentMigration, forKey: .agentMigration)
         try c.encodeIfPresent(openCode, forKey: .openCode)
         try c.encodeIfPresent(pi, forKey: .pi)
+        try c.encodeIfPresent(inbox, forKey: .inbox)
         try c.encodeIfPresent(sessionReply, forKey: .sessionReply)
         try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
@@ -7504,6 +7516,9 @@ public enum InboxEventType: Codable, Hashable, Sendable {
     case noteAdded
     case noteUpdated
     case noteRemoved
+    case questionAdded
+    case questionUpdated
+    case questionRemoved
     case unknown(String)
 
     public init(rawValue: String) {
@@ -7511,6 +7526,9 @@ public enum InboxEventType: Codable, Hashable, Sendable {
         case "note.added": self = .noteAdded
         case "note.updated": self = .noteUpdated
         case "note.removed": self = .noteRemoved
+        case "question.added": self = .questionAdded
+        case "question.updated": self = .questionUpdated
+        case "question.removed": self = .questionRemoved
         default: self = .unknown(rawValue)
         }
     }
@@ -7520,6 +7538,9 @@ public enum InboxEventType: Codable, Hashable, Sendable {
         case .noteAdded: "note.added"
         case .noteUpdated: "note.updated"
         case .noteRemoved: "note.removed"
+        case .questionAdded: "question.added"
+        case .questionUpdated: "question.updated"
+        case .questionRemoved: "question.removed"
         case .unknown(let value): value
         }
     }
@@ -7538,17 +7559,20 @@ public struct InboxEvent: Codable, Hashable, Sendable {
     public var type: InboxEventType
     public var id: String
     public var note: InboxNote?
+    public var question: Question?
 
     enum CodingKeys: String, CodingKey {
         case type
         case id
         case note
+        case question
     }
 
-    public init(type: InboxEventType, id: String, note: InboxNote? = nil) {
+    public init(type: InboxEventType, id: String, note: InboxNote? = nil, question: Question? = nil) {
         self.type = type
         self.id = id
         self.note = note
+        self.question = question
     }
 
     public init(from decoder: Decoder) throws {
@@ -7556,6 +7580,7 @@ public struct InboxEvent: Codable, Hashable, Sendable {
         self.type = try c.decode(InboxEventType.self, forKey: .type)
         self.id = try c.decode(String.self, forKey: .id)
         self.note = try c.decodeIfPresent(InboxNote.self, forKey: .note)
+        self.question = try c.decodeIfPresent(Question.self, forKey: .question)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -7563,33 +7588,40 @@ public struct InboxEvent: Codable, Hashable, Sendable {
         try c.encode(type, forKey: .type)
         try c.encode(id, forKey: .id)
         try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(question, forKey: .question)
     }
 }
 
 public struct InboxWatchResult: Codable, Hashable, Sendable {
     public var sub: String
     public var notes: [InboxNote]
+    /// Every question kept on the machine, newest first, without resume or history. Absent from a host without the questions capability.
+    public var questions: [Question]?
 
     enum CodingKeys: String, CodingKey {
         case sub
         case notes
+        case questions
     }
 
-    public init(sub: String, notes: [InboxNote]) {
+    public init(sub: String, notes: [InboxNote], questions: [Question]? = nil) {
         self.sub = sub
         self.notes = notes
+        self.questions = questions
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.sub = try c.decode(String.self, forKey: .sub)
         self.notes = try c.decodeLossyArray(InboxNote.self, forKey: .notes) ?? []
+        self.questions = try c.decodeLossyArray(Question.self, forKey: .questions)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(sub, forKey: .sub)
         try c.encode(notes, forKey: .notes)
+        try c.encodeIfPresent(questions, forKey: .questions)
     }
 }
 
@@ -7710,6 +7742,540 @@ public struct InboxUpdateNoteParams: Codable, Hashable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(id, forKey: .id)
         try c.encode(action, forKey: .action)
+    }
+}
+
+/// open and snoozed wait for the person. The rest are closed: answered or dropped by the person or a delegate, withdrawn by the asking agent (or with its deletion), superseded by the agent asking again with other options.
+public enum QuestionState: Codable, Hashable, Sendable {
+    case `open`
+    case snoozed
+    case answered
+    case dropped
+    case withdrawn
+    case superseded
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "open": self = .`open`
+        case "snoozed": self = .snoozed
+        case "answered": self = .answered
+        case "dropped": self = .dropped
+        case "withdrawn": self = .withdrawn
+        case "superseded": self = .superseded
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .`open`: "open"
+        case .snoozed: "snoozed"
+        case .answered: "answered"
+        case .dropped: "dropped"
+        case .withdrawn: "withdrawn"
+        case .superseded: "superseded"
+        case .unknown(let value): value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+public struct QuestionOption: Codable, Hashable, Sendable {
+    /// The agent's own id for the option, unique within its question. 1 to 40 characters.
+    public var id: String
+    /// 1 to 80 characters.
+    public var label: String
+    /// What choosing it does, up to 300 characters.
+    public var description: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case label
+        case description
+    }
+
+    public init(id: String, label: String, description: String? = nil) {
+        self.id = id
+        self.label = label
+        self.description = description
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.label = try c.decode(String.self, forKey: .label)
+        self.description = try c.decodeIfPresent(String.self, forKey: .description)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(label, forKey: .label)
+        try c.encodeIfPresent(description, forKey: .description)
+    }
+}
+
+/// One question on a card that holds several.
+public struct QuestionPart: Codable, Hashable, Sendable {
+    /// Unique on the card. 1 to 40 characters.
+    public var id: String
+    /// The tab's word, 1 to 12 characters.
+    public var header: String
+    /// The question, 1 to 300 characters.
+    public var text: String
+    /// 2 to 4.
+    public var options: [QuestionOption]
+    /// An option id.
+    public var recommended: String?
+    /// May the person answer in their own words alone. Left out of questions.ask it is true.
+    public var freeText: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case header
+        case text
+        case options
+        case recommended
+        case freeText
+    }
+
+    public init(id: String, header: String, text: String, options: [QuestionOption], recommended: String? = nil, freeText: Bool? = nil) {
+        self.id = id
+        self.header = header
+        self.text = text
+        self.options = options
+        self.recommended = recommended
+        self.freeText = freeText
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.header = try c.decode(String.self, forKey: .header)
+        self.text = try c.decode(String.self, forKey: .text)
+        self.options = try c.decodeLossyArray(QuestionOption.self, forKey: .options) ?? []
+        self.recommended = try c.decodeIfPresent(String.self, forKey: .recommended)
+        self.freeText = try c.decodeIfPresent(Bool.self, forKey: .freeText)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(header, forKey: .header)
+        try c.encode(text, forKey: .text)
+        try c.encode(options, forKey: .options)
+        try c.encodeIfPresent(recommended, forKey: .recommended)
+        try c.encodeIfPresent(freeText, forKey: .freeText)
+    }
+}
+
+/// One step of a question's history.
+public struct QuestionEvent: Codable, Hashable, Sendable {
+    public var seq: Int
+    public var at: String
+    /// filed | updated | alerted | withdrawn | superseded. Later versions add more; a client shows one it does not know as it is named.
+    public var type: String
+    /// agent (the asking session) | user | delegate | host.
+    public var actorKind: String
+    /// The session for an agent, the key for a person or a delegate.
+    public var actorId: String?
+    public var actorName: String?
+    public var detail: String?
+
+    enum CodingKeys: String, CodingKey {
+        case seq
+        case at
+        case type
+        case actorKind
+        case actorId
+        case actorName
+        case detail
+    }
+
+    public init(seq: Int, at: String, type: String, actorKind: String, actorId: String? = nil, actorName: String? = nil, detail: String? = nil) {
+        self.seq = seq
+        self.at = at
+        self.type = type
+        self.actorKind = actorKind
+        self.actorId = actorId
+        self.actorName = actorName
+        self.detail = detail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.seq = try c.decode(Int.self, forKey: .seq)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.type = try c.decode(String.self, forKey: .type)
+        self.actorKind = try c.decode(String.self, forKey: .actorKind)
+        self.actorId = try c.decodeIfPresent(String.self, forKey: .actorId)
+        self.actorName = try c.decodeIfPresent(String.self, forKey: .actorName)
+        self.detail = try c.decodeIfPresent(String.self, forKey: .detail)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(seq, forKey: .seq)
+        try c.encode(at, forKey: .at)
+        try c.encode(type, forKey: .type)
+        try c.encode(actorKind, forKey: .actorKind)
+        try c.encodeIfPresent(actorId, forKey: .actorId)
+        try c.encodeIfPresent(actorName, forKey: .actorName)
+        try c.encodeIfPresent(detail, forKey: .detail)
+    }
+}
+
+/// A decision a named agent asked the person for, kept on the agent's machine. It is one card: either one question (options) or several that belong together (questions).
+public struct Question: Codable, Hashable, Sendable {
+    public var id: String
+    /// The asking agent's permanent chat.
+    public var sessionId: String
+    /// The asking agent's name, in questions.list and questions.read.
+    public var agentName: String?
+    /// The agent's own name for the decision. One open question per agent and key.
+    public var key: String
+    /// Starts at 1 and rises when the title, body or recommendation changes.
+    public var revision: Int
+    public var state: QuestionState
+    public var title: String
+    /// Markdown, as an Inbox note's. Left out of questions.list.
+    public var body: String?
+    /// The agent's note to its future self. Only in questions.read, and only for the session that asked.
+    public var resume: String?
+    /// Empty when the card holds several questions.
+    public var options: [QuestionOption]
+    public var recommended: String?
+    public var freeText: Bool
+    /// 2 to 4 when the card holds several questions; otherwise absent.
+    public var questions: [QuestionPart]?
+    /// The question that replaced this one.
+    public var supersededBy: String?
+    /// When the decision was first asked for: kept when new options replace the question under its key.
+    public var askedAt: String
+    public var updatedAt: String
+    public var closedAt: String?
+    /// Only in questions.read.
+    public var history: [QuestionEvent]?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sessionId
+        case agentName
+        case key
+        case revision
+        case state
+        case title
+        case body
+        case resume
+        case options
+        case recommended
+        case freeText
+        case questions
+        case supersededBy
+        case askedAt
+        case updatedAt
+        case closedAt
+        case history
+    }
+
+    public init(id: String, sessionId: String, agentName: String? = nil, key: String, revision: Int, state: QuestionState, title: String, body: String? = nil, resume: String? = nil, options: [QuestionOption], recommended: String? = nil, freeText: Bool, questions: [QuestionPart]? = nil, supersededBy: String? = nil, askedAt: String, updatedAt: String, closedAt: String? = nil, history: [QuestionEvent]? = nil) {
+        self.id = id
+        self.sessionId = sessionId
+        self.agentName = agentName
+        self.key = key
+        self.revision = revision
+        self.state = state
+        self.title = title
+        self.body = body
+        self.resume = resume
+        self.options = options
+        self.recommended = recommended
+        self.freeText = freeText
+        self.questions = questions
+        self.supersededBy = supersededBy
+        self.askedAt = askedAt
+        self.updatedAt = updatedAt
+        self.closedAt = closedAt
+        self.history = history
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.agentName = try c.decodeIfPresent(String.self, forKey: .agentName)
+        self.key = try c.decode(String.self, forKey: .key)
+        self.revision = try c.decode(Int.self, forKey: .revision)
+        self.state = try c.decode(QuestionState.self, forKey: .state)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.body = try c.decodeIfPresent(String.self, forKey: .body)
+        self.resume = try c.decodeIfPresent(String.self, forKey: .resume)
+        self.options = try c.decodeLossyArray(QuestionOption.self, forKey: .options) ?? []
+        self.recommended = try c.decodeIfPresent(String.self, forKey: .recommended)
+        self.freeText = try c.decode(Bool.self, forKey: .freeText)
+        self.questions = try c.decodeLossyArray(QuestionPart.self, forKey: .questions)
+        self.supersededBy = try c.decodeIfPresent(String.self, forKey: .supersededBy)
+        self.askedAt = try c.decode(String.self, forKey: .askedAt)
+        self.updatedAt = try c.decode(String.self, forKey: .updatedAt)
+        self.closedAt = try c.decodeIfPresent(String.self, forKey: .closedAt)
+        self.history = try c.decodeLossyArray(QuestionEvent.self, forKey: .history)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encodeIfPresent(agentName, forKey: .agentName)
+        try c.encode(key, forKey: .key)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(state, forKey: .state)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(body, forKey: .body)
+        try c.encodeIfPresent(resume, forKey: .resume)
+        try c.encode(options, forKey: .options)
+        try c.encodeIfPresent(recommended, forKey: .recommended)
+        try c.encode(freeText, forKey: .freeText)
+        try c.encodeIfPresent(questions, forKey: .questions)
+        try c.encodeIfPresent(supersededBy, forKey: .supersededBy)
+        try c.encode(askedAt, forKey: .askedAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(closedAt, forKey: .closedAt)
+        try c.encodeIfPresent(history, forKey: .history)
+    }
+}
+
+public struct QuestionsAskParams: Codable, Hashable, Sendable {
+    /// 1 to 120 characters.
+    public var key: String
+    /// 1 to 200 characters.
+    public var title: String
+    /// Markdown up to 32 KiB.
+    public var body: String?
+    /// Up to 4 KiB. Changing it alone does not raise the revision.
+    public var resume: String?
+    /// 2 to 4 for one question; left out with questions.
+    public var options: [QuestionOption]?
+    public var recommended: String?
+    /// Left out it is true.
+    public var freeText: Bool?
+    /// 2 to 4, in place of options, recommended and freeText.
+    public var questions: [QuestionPart]?
+    /// For the lock screen: the only text of a question that leaves the machine.
+    public var message: String?
+    /// now | none. now (the default) alerts the person when the question is filed or replaced. none files it quietly.
+    public var alert: String?
+    /// Keys of this agent's open questions that this one replaces. At most 8.
+    public var supersedes: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case title
+        case body
+        case resume
+        case options
+        case recommended
+        case freeText
+        case questions
+        case message
+        case alert
+        case supersedes
+    }
+
+    public init(key: String, title: String, body: String? = nil, resume: String? = nil, options: [QuestionOption]? = nil, recommended: String? = nil, freeText: Bool? = nil, questions: [QuestionPart]? = nil, message: String? = nil, alert: String? = nil, supersedes: [String]? = nil) {
+        self.key = key
+        self.title = title
+        self.body = body
+        self.resume = resume
+        self.options = options
+        self.recommended = recommended
+        self.freeText = freeText
+        self.questions = questions
+        self.message = message
+        self.alert = alert
+        self.supersedes = supersedes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.key = try c.decode(String.self, forKey: .key)
+        self.title = try c.decode(String.self, forKey: .title)
+        self.body = try c.decodeIfPresent(String.self, forKey: .body)
+        self.resume = try c.decodeIfPresent(String.self, forKey: .resume)
+        self.options = try c.decodeLossyArray(QuestionOption.self, forKey: .options)
+        self.recommended = try c.decodeIfPresent(String.self, forKey: .recommended)
+        self.freeText = try c.decodeIfPresent(Bool.self, forKey: .freeText)
+        self.questions = try c.decodeLossyArray(QuestionPart.self, forKey: .questions)
+        self.message = try c.decodeIfPresent(String.self, forKey: .message)
+        self.alert = try c.decodeIfPresent(String.self, forKey: .alert)
+        self.supersedes = try c.decodeLossyArray(String.self, forKey: .supersedes)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(key, forKey: .key)
+        try c.encode(title, forKey: .title)
+        try c.encodeIfPresent(body, forKey: .body)
+        try c.encodeIfPresent(resume, forKey: .resume)
+        try c.encodeIfPresent(options, forKey: .options)
+        try c.encodeIfPresent(recommended, forKey: .recommended)
+        try c.encodeIfPresent(freeText, forKey: .freeText)
+        try c.encodeIfPresent(questions, forKey: .questions)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(alert, forKey: .alert)
+        try c.encodeIfPresent(supersedes, forKey: .supersedes)
+    }
+}
+
+public struct QuestionsAskResult: Codable, Hashable, Sendable {
+    public var id: String
+    public var key: String
+    public var state: QuestionState
+    public var revision: Int
+    /// A question was opened by this call. False when the open one was left as it is or updated, and for questions.withdraw.
+    public var created: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case key
+        case state
+        case revision
+        case created
+    }
+
+    public init(id: String, key: String, state: QuestionState, revision: Int, created: Bool) {
+        self.id = id
+        self.key = key
+        self.state = state
+        self.revision = revision
+        self.created = created
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.key = try c.decode(String.self, forKey: .key)
+        self.state = try c.decode(QuestionState.self, forKey: .state)
+        self.revision = try c.decode(Int.self, forKey: .revision)
+        self.created = try c.decode(Bool.self, forKey: .created)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(key, forKey: .key)
+        try c.encode(state, forKey: .state)
+        try c.encode(revision, forKey: .revision)
+        try c.encode(created, forKey: .created)
+    }
+}
+
+public struct QuestionsWithdrawParams: Codable, Hashable, Sendable {
+    public var id: String?
+    /// The open question under this key, when no id is given.
+    public var key: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case key
+    }
+
+    public init(id: String? = nil, key: String? = nil) {
+        self.id = id
+        self.key = key
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(String.self, forKey: .id)
+        self.key = try c.decodeIfPresent(String.self, forKey: .key)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(key, forKey: .key)
+    }
+}
+
+public struct QuestionsListParams: Codable, Hashable, Sendable {
+    /// open | all. open (the default): open and snoozed. all: closed ones still kept too.
+    public var state: String?
+    /// Only this agent's.
+    public var sessionId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case state
+        case sessionId
+    }
+
+    public init(state: String? = nil, sessionId: String? = nil) {
+        self.state = state
+        self.sessionId = sessionId
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.state = try c.decodeIfPresent(String.self, forKey: .state)
+        self.sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(state, forKey: .state)
+        try c.encodeIfPresent(sessionId, forKey: .sessionId)
+    }
+}
+
+public struct QuestionsListResult: Codable, Hashable, Sendable {
+    public var questions: [Question]
+
+    enum CodingKeys: String, CodingKey {
+        case questions
+    }
+
+    public init(questions: [Question]) {
+        self.questions = questions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.questions = try c.decodeLossyArray(Question.self, forKey: .questions) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(questions, forKey: .questions)
+    }
+}
+
+public struct QuestionsReadParams: Codable, Hashable, Sendable {
+    public var id: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+    }
+
+    public init(id: String) {
+        self.id = id
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
     }
 }
 

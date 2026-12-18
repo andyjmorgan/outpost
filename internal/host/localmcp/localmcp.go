@@ -220,6 +220,10 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 				(tools.Handoff == nil || s.Directory == nil || !s.Directory.AgentMigrationEnabled()) {
 				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == "session_handoff" })
 			}
+			// The question tools are offered only while the account's Inbox is on.
+			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil && !s.inboxOn() {
+				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return slices.Contains(mcptools.QuestionTools, t.Name) })
+			}
 			// Without Session replies, session_start reads as it did before reply.
 			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil && !s.replyOn() {
 				for i, t := range list.Tools {
@@ -277,6 +281,9 @@ func (s *Server) tools(who string) *mcptools.Tools {
 
 func (s *Server) replyOn() bool { return s.SessionReply != nil && s.SessionReply() }
 
+// inboxOn is the account's Inbox switch (directory.snapshot's inbox).
+func (s *Server) inboxOn() bool { return s.Directory != nil && s.Directory.InboxEnabled() }
+
 // goWatch runs a reply watch until the agent stops.
 func (s *Server) goWatch(run func(ctx context.Context)) {
 	ctx := context.Background()
@@ -322,7 +329,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // outside-app MCP setting says.
 func (b backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
 	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled(),
-		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), MCPUsage: true}, nil
+		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), Inbox: b.s.inboxOn(), MCPUsage: true}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {

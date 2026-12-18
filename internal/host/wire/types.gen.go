@@ -137,8 +137,10 @@ type OperatorNoticeParams struct {
 	ID   string     `json:"id"`
 	Kind NoticeKind `json:"kind"`
 	// The agent's own words. Absent for the generic alert.
-	Message *string       `json:"message,omitempty"`
-	Reason  *NoticeReason `json:"reason,omitempty"`
+	Message *string `json:"message,omitempty"`
+	// The question a named agent filed (questions.ask), when the notice is about one.
+	QuestionID *string       `json:"questionId,omitempty"`
+	Reason     *NoticeReason `json:"reason,omitempty"`
 	// The session's pending request, when the notice is about one.
 	RequestID *string `json:"requestId,omitempty"`
 	// The session whose agent sent it, when the caller is one.
@@ -1050,6 +1052,9 @@ type DirectorySnapshotParams struct {
 	OpenCode *bool `json:"openCode,omitempty"`
 	// Offer Pi for new work in local MCP for this account. Absent is off.
 	Pi *bool `json:"pi,omitempty"`
+	// The account's Inbox switch: offer the question tools to named agents and through the MCP
+	// service. Absent is off; questions already filed stay readable by the person's own apps.
+	Inbox *bool `json:"inbox,omitempty"`
 	// Offer reply on local MCP session_start for this account: the caller hears once when the
 	// started session finishes, fails or stalls. Absent is off.
 	SessionReply *bool `json:"sessionReply,omitempty"`
@@ -1731,6 +1736,9 @@ type SessionTaskOutput struct {
 type InboxWatchResult struct {
 	Sub   string      `json:"sub"`
 	Notes []InboxNote `json:"notes"`
+	// Every question kept on the machine, newest first, without resume or history. Absent from
+	// a host without the questions capability.
+	Questions []Question `json:"questions,omitempty"`
 }
 
 // A durable notification or review message posted by an agent via notify_operator, stored
@@ -1747,15 +1755,92 @@ type InboxNote struct {
 	ReadAt    *string       `json:"readAt,omitempty"`
 }
 
+// A decision a named agent asked the person for, kept on the agent's machine. It is one
+// card: either one question (options) or several that belong together (questions).
+type Question struct {
+	ID string `json:"id"`
+	// The asking agent's permanent chat.
+	SessionID string `json:"sessionId"`
+	// The asking agent's name, in questions.list and questions.read.
+	AgentName *string `json:"agentName,omitempty"`
+	// The agent's own name for the decision. One open question per agent and key.
+	Key string `json:"key"`
+	// Starts at 1 and rises when the title, body or recommendation changes.
+	Revision int64         `json:"revision"`
+	State    QuestionState `json:"state"`
+	Title    string        `json:"title"`
+	// Markdown, as an Inbox note's. Left out of questions.list.
+	Body *string `json:"body,omitempty"`
+	// The agent's note to its future self. Only in questions.read, and only for the session
+	// that asked.
+	Resume *string `json:"resume,omitempty"`
+	// Empty when the card holds several questions.
+	Options     []QuestionOption `json:"options"`
+	Recommended *string          `json:"recommended,omitempty"`
+	FreeText    bool             `json:"freeText"`
+	// 2 to 4 when the card holds several questions; otherwise absent.
+	Questions []QuestionPart `json:"questions,omitempty"`
+	// The question that replaced this one.
+	SupersededBy *string `json:"supersededBy,omitempty"`
+	// When the decision was first asked for: kept when new options replace the question under
+	// its key.
+	AskedAt   string  `json:"askedAt"`
+	UpdatedAt string  `json:"updatedAt"`
+	ClosedAt  *string `json:"closedAt,omitempty"`
+	// Only in questions.read.
+	History []QuestionEvent `json:"history,omitempty"`
+}
+
+// One step of a question's history.
+type QuestionEvent struct {
+	Seq int64  `json:"seq"`
+	At  string `json:"at"`
+	// filed | updated | alerted | withdrawn | superseded. Later versions add more; a client
+	// shows one it does not know as it is named.
+	Type string `json:"type"`
+	// agent (the asking session) | user | delegate | host.
+	ActorKind string `json:"actorKind"`
+	// The session for an agent, the key for a person or a delegate.
+	ActorID   *string `json:"actorId,omitempty"`
+	ActorName *string `json:"actorName,omitempty"`
+	Detail    *string `json:"detail,omitempty"`
+}
+
+type QuestionOption struct {
+	// The agent's own id for the option, unique within its question. 1 to 40 characters.
+	ID string `json:"id"`
+	// 1 to 80 characters.
+	Label string `json:"label"`
+	// What choosing it does, up to 300 characters.
+	Description *string `json:"description,omitempty"`
+}
+
+// One question on a card that holds several.
+type QuestionPart struct {
+	// Unique on the card. 1 to 40 characters.
+	ID string `json:"id"`
+	// The tab's word, 1 to 12 characters.
+	Header string `json:"header"`
+	// The question, 1 to 300 characters.
+	Text string `json:"text"`
+	// 2 to 4.
+	Options []QuestionOption `json:"options"`
+	// An option id.
+	Recommended *string `json:"recommended,omitempty"`
+	// May the person answer in their own words alone. Left out of questions.ask it is true.
+	FreeText *bool `json:"freeText,omitempty"`
+}
+
 type InboxEventsParams struct {
 	Sub    string       `json:"sub"`
 	Events []InboxEvent `json:"events"`
 }
 
 type InboxEvent struct {
-	Type InboxEventType `json:"type"`
-	ID   string         `json:"id"`
-	Note *InboxNote     `json:"note,omitempty"`
+	Type     InboxEventType `json:"type"`
+	ID       string         `json:"id"`
+	Note     *InboxNote     `json:"note,omitempty"`
+	Question *Question      `json:"question,omitempty"`
 }
 
 type InboxMarkSessionParams struct {
@@ -1767,6 +1852,62 @@ type InboxMarkSessionParams struct {
 type InboxUpdateNoteParams struct {
 	ID     *string         `json:"id,omitempty"`
 	Action InboxNoteAction `json:"action"`
+}
+
+type QuestionsAskParams struct {
+	// 1 to 120 characters.
+	Key string `json:"key"`
+	// 1 to 200 characters.
+	Title string `json:"title"`
+	// Markdown up to 32 KiB.
+	Body *string `json:"body,omitempty"`
+	// Up to 4 KiB. Changing it alone does not raise the revision.
+	Resume *string `json:"resume,omitempty"`
+	// 2 to 4 for one question; left out with questions.
+	Options     []QuestionOption `json:"options,omitempty"`
+	Recommended *string          `json:"recommended,omitempty"`
+	// Left out it is true.
+	FreeText *bool `json:"freeText,omitempty"`
+	// 2 to 4, in place of options, recommended and freeText.
+	Questions []QuestionPart `json:"questions,omitempty"`
+	// For the lock screen: the only text of a question that leaves the machine.
+	Message *string `json:"message,omitempty"`
+	// now | none. now (the default) alerts the person when the question is filed or replaced.
+	// none files it quietly.
+	Alert *string `json:"alert,omitempty"`
+	// Keys of this agent's open questions that this one replaces. At most 8.
+	Supersedes []string `json:"supersedes,omitempty"`
+}
+
+type QuestionsAskResult struct {
+	ID       string        `json:"id"`
+	Key      string        `json:"key"`
+	State    QuestionState `json:"state"`
+	Revision int64         `json:"revision"`
+	// A question was opened by this call. False when the open one was left as it is or updated,
+	// and for questions.withdraw.
+	Created bool `json:"created"`
+}
+
+type QuestionsWithdrawParams struct {
+	ID *string `json:"id,omitempty"`
+	// The open question under this key, when no id is given.
+	Key *string `json:"key,omitempty"`
+}
+
+type QuestionsListParams struct {
+	// open | all. open (the default): open and snoozed. all: closed ones still kept too.
+	State *string `json:"state,omitempty"`
+	// Only this agent's.
+	SessionID *string `json:"sessionId,omitempty"`
+}
+
+type QuestionsListResult struct {
+	Questions []Question `json:"questions"`
+}
+
+type QuestionsReadParams struct {
+	ID string `json:"id"`
 }
 
 type SessionPage struct {
@@ -2463,12 +2604,29 @@ const (
 	TurnStatusWaiting     TurnStatus = "waiting"
 )
 
+// open and snoozed wait for the person. The rest are closed: answered or dropped by the
+// person or a delegate, withdrawn by the asking agent (or with its deletion), superseded by
+// the agent asking again with other options.
+type QuestionState string
+
+const (
+	QuestionStateAnswered   QuestionState = "answered"
+	QuestionStateDropped    QuestionState = "dropped"
+	QuestionStateOpen       QuestionState = "open"
+	QuestionStateSnoozed    QuestionState = "snoozed"
+	QuestionStateSuperseded QuestionState = "superseded"
+	QuestionStateWithdrawn  QuestionState = "withdrawn"
+)
+
 type InboxEventType string
 
 const (
-	InboxEventTypeNoteAdded   InboxEventType = "note.added"
-	InboxEventTypeNoteRemoved InboxEventType = "note.removed"
-	InboxEventTypeNoteUpdated InboxEventType = "note.updated"
+	InboxEventTypeNoteAdded       InboxEventType = "note.added"
+	InboxEventTypeNoteRemoved     InboxEventType = "note.removed"
+	InboxEventTypeNoteUpdated     InboxEventType = "note.updated"
+	InboxEventTypeQuestionAdded   InboxEventType = "question.added"
+	InboxEventTypeQuestionRemoved InboxEventType = "question.removed"
+	InboxEventTypeQuestionUpdated InboxEventType = "question.updated"
 )
 
 type InboxNoteAction string

@@ -60,6 +60,7 @@ func (s *Service) Register(r *rpc.Router) {
 	s.registerFolders(r)
 	s.registerImport(r)
 	s.registerTidy(r)
+	s.registerQuestions(r)
 	subs := &subscriptions{subs: map[string]subscription{}, inbox: map[string]inboxSubEntry{}}
 	if s.Prepare != nil {
 		r.Handle(wire.MethodSessionWorktreeDraft, rpc.Typed(func(c *rpc.Call, p *wire.SessionIDParams) (any, error) {
@@ -144,7 +145,7 @@ func (s *Service) Register(r *rpc.Router) {
 	}), false)
 
 	r.Handle(wire.MethodInboxWatch, func(c *rpc.Call) (any, error) {
-		sub, notes, err := s.WatchInbox(c.Ctx)
+		sub, notes, questions, err := s.WatchInbox(c.Ctx)
 		if err != nil {
 			return nil, WireError(err)
 		}
@@ -188,7 +189,7 @@ func (s *Service) Register(r *rpc.Router) {
 				}
 			}()
 		})
-		return wire.InboxWatchResult{Notes: wire.Each(notes, InboxNote.wire), Sub: id}, nil
+		return wire.InboxWatchResult{Notes: wire.Each(notes, InboxNote.wire), Questions: wire.Each(questions, InboxQuestion.wireCard), Sub: id}, nil
 	}, false)
 
 	r.Handle(wire.MethodInboxMarkSession, rpc.Typed(func(c *rpc.Call, p *wire.InboxMarkSessionParams) (any, error) {

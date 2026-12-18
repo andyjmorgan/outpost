@@ -48,6 +48,7 @@ type directoryState struct {
 	OpenCode               bool   `json:"openCode,omitempty"`
 	Pi                     bool   `json:"pi,omitempty"`
 	SessionReply           bool   `json:"sessionReply,omitempty"`
+	Inbox                  bool   `json:"inbox,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -185,6 +186,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		OpenCode:               p.OpenCode != nil && *p.OpenCode,
 		Pi:                     p.Pi != nil && *p.Pi,
 		SessionReply:           wire.Val(p.SessionReply, false),
+		Inbox:                  wire.Val(p.Inbox, false),
 		MCPUsage:               p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction:         p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:          p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
@@ -419,6 +421,14 @@ func (d *Directory) SessionReplyEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.SessionReply
+}
+
+// InboxEnabled reports the account's Inbox Labs setting from the current connection: named
+// agents are offered the question tools only while it is on.
+func (d *Directory) InboxEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.Inbox
 }
 
 func (d *Directory) MultipleAgentSchedulesEnabled() bool {

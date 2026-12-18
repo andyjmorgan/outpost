@@ -75,7 +75,7 @@ func Open(path string) (*Store, error) {
 	}
 	// One connection: every write is one transaction at a time, and reads see what was committed.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaSQL + namedScheduleSchema); err != nil {
+	if _, err := db.Exec(schemaSQL + namedScheduleSchema + questionSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -137,13 +137,16 @@ type Write struct {
 	namedSchedule  *namedScheduleWrite
 	namedSchedules []*namedScheduleWrite
 	importedRuns   []ScheduleRun
-	reminder       *reminderChange
-	ConsumeWake    string
-	ClearWakes     string
-	Draft          *worktreeDraft
-	ClearDraft     string
-	Receipt        *Receipt
-	AgentDocument  *AgentDocument
+	// importedQuestions are a restored agent's questions, written for importedQuestionsFor.
+	importedQuestions    []archivedQuestion
+	importedQuestionsFor string
+	reminder             *reminderChange
+	ConsumeWake          string
+	ClearWakes           string
+	Draft                *worktreeDraft
+	ClearDraft           string
+	Receipt              *Receipt
+	AgentDocument        *AgentDocument
 	// Creates names sessions this write makes. Each must not exist yet, checked in the same
 	// transaction, so two commands that make the same id never mix two conversations under it:
 	// the second gets ErrSessionExists.
@@ -213,6 +216,9 @@ func (s *Store) Commit(ctx context.Context, w Write) ([]Event, error) {
 		if err := w.agentTransfer.apply(ctx, tx); err != nil {
 			return nil, err
 		}
+	}
+	if err := restoreQuestions(ctx, tx, w.importedQuestionsFor, w.importedQuestions); err != nil {
+		return nil, err
 	}
 	for i := range w.importedRuns {
 		change := namedScheduleWrite{run: &w.importedRuns[i]}
@@ -366,7 +372,11 @@ func upsert(ctx context.Context, tx *sql.Tx, c any, insertOnly bool) (typ, sessi
 		}
 		typ, sessionID = EventSessionRemoved, v.SessionID
 		payload, _ = json.Marshal(map[string]string{"id": v.SessionID})
-		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output", "inbox_notes"} {
+		// A named agent's questions and their history go with its chat.
+		if _, err = tx.ExecContext(ctx, `DELETE FROM inbox_question_events WHERE question_id IN (SELECT id FROM inbox_questions WHERE session_id = ?)`, v.SessionID); err != nil {
+			return
+		}
+		for _, table := range []string{"turns", "items", "requests", "outbox", "worktree_drafts", "task_output", "inbox_notes", "inbox_questions"} {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE session_id = ?`, v.SessionID); err != nil {
 				return
 			}

@@ -57,18 +57,23 @@ func (n InboxNote) wire() wire.InboxNote {
 
 // InboxEvent is pushed over inbox.events to connected inbox.watch subscribers.
 type InboxEvent struct {
-	Type wire.InboxEventType
-	ID   string
-	Note *InboxNote
+	Type     wire.InboxEventType
+	ID       string
+	Note     *InboxNote
+	Question *InboxQuestion
 }
 
 func (e InboxEvent) wire() wire.InboxEvent {
-	var n *wire.InboxNote
+	out := wire.InboxEvent{Type: e.Type, ID: e.ID}
 	if e.Note != nil {
 		w := e.Note.wire()
-		n = &w
+		out.Note = &w
 	}
-	return wire.InboxEvent{Type: e.Type, ID: e.ID, Note: n}
+	if e.Question != nil {
+		w := e.Question.wireCard()
+		out.Question = &w
+	}
+	return out
 }
 
 type inboxSubscriber struct {
@@ -451,15 +456,20 @@ func (s *Service) RecordInboxNote(ctx context.Context, n InboxNote) (InboxNote, 
 	return saved, nil
 }
 
-// WatchInbox returns the current durable notes and a live subscription for changes.
-func (s *Service) WatchInbox(ctx context.Context) (*inboxSubscriber, []InboxNote, error) {
+// WatchInbox returns the current durable notes and questions, and a live subscription for
+// changes to either.
+func (s *Service) WatchInbox(ctx context.Context) (*inboxSubscriber, []InboxNote, []InboxQuestion, error) {
 	sub := s.inbox.subscribe()
 	notes, err := s.store.ListInboxNotes(ctx)
+	var questions []InboxQuestion
+	if err == nil {
+		questions, err = s.store.ListQuestions(ctx, false, "")
+	}
 	if err != nil {
 		s.inbox.unsubscribe(sub)
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return sub, notes, nil
+	return sub, notes, questions, nil
 }
 
 // UpdateInboxNote marks one note (or all notes when id is empty) read, unread, or dismissed.
