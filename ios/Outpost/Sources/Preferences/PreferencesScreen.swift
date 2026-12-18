@@ -35,6 +35,7 @@ struct PreferencesScreen: View {
                 NavigationLink("Preferences gallery") { PreferencesGallery(app: app) }
                 NavigationLink("Agents gallery") { AgentsGallery() }
                 NavigationLink("Activity cards") { ActivityCardsGallery() }
+                NavigationLink("Inbox gallery") { InboxGallery() }
                 NavigationLink("Usage gallery") { UsageGallery() }
             }
             #endif

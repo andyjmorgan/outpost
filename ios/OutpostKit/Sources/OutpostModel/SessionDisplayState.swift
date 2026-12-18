@@ -12,7 +12,8 @@ public struct SessionDisplayState: Equatable, Sendable {
     public var tone: StatusTone
     public var live: Bool
 
-    public init(_ session: Session, stale: Bool = false) {
+    /// `unread` shows an idle worker with output not yet seen as Unread.
+    public init(_ session: Session, stale: Bool = false, unread: Bool = false) {
         if session.archivedAt != nil {
             self = .init(label: "Complete", tone: .muted, live: false)
         } else if let prep = session.preparation {
@@ -31,7 +32,7 @@ public struct SessionDisplayState: Equatable, Sendable {
             case "starting": self = .init(label: "Starting", tone: .info, live: !stale)
             case "failed":
                 self = .init(label: session.lastError?.class == "usage_limit" ? "Usage limit" : "Failed", tone: .danger, live: false)
-            case "idle": self = .init(label: "Idle", tone: .muted, live: false)
+            case "idle": self = unread ? .init(label: "Unread", tone: .info, live: false) : .init(label: "Idle", tone: .muted, live: false)
             default: self = .init(label: session.status.rawValue, tone: .muted, live: false)
             }
         }

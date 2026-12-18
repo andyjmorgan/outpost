@@ -38,8 +38,11 @@ public final class SessionMarks {
     }
 
     /// Pinned sessions first, then any whose reminder has gone off, otherwise in the order given.
-    public func ranked(_ rows: [ActivityRow]) -> [ActivityRow] {
-        let rank = { (row: ActivityRow) in self.pinned(row) ? 2 : row.session.reminder?.firedAt != nil ? 1 : 0 }
+    /// With `unread`, idle workers with unseen output come after pinned rows and fired reminders.
+    public func ranked(_ rows: [ActivityRow], unread: Bool = false) -> [ActivityRow] {
+        let rank = { (row: ActivityRow) in
+            self.pinned(row) ? 3 : row.session.reminder?.firedAt != nil ? 2 : unread && row.session.unreadWorker ? 1 : 0
+        }
         return rows.enumerated().sorted { a, b in
             let ra = rank(a.element), rb = rank(b.element)
             return ra != rb ? ra > rb : a.offset < b.offset

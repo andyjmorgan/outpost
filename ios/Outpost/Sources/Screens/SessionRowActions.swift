@@ -39,6 +39,14 @@ struct SessionRowCommands {
         row.session.agent == nil && !row.stale && app.activity.hosts.contains { $0.hostId == row.hostId && $0.remind }
     }
 
+    /// Only an idle worker session can be unread.
+    var canMarkUnread: Bool {
+        app.inboxOn && app.inboxAllowed(row.hostId) && !row.stale && row.session.agent == nil
+            && row.session.archivedAt == nil && idle
+    }
+    var unread: Bool { row.session.unreadWorker }
+    func toggleUnread() { app.markSession(row, unread: !unread) }
+
     var canFork: Bool { canArchive && row.session.preparation == nil && !archived }
 
     func remind(_ at: Date?) {
@@ -129,6 +137,10 @@ private struct SessionRowMenu: ViewModifier {
                 }
                 if commands.row.session.agent == nil {
                     Section {
+                        if commands.canMarkUnread {
+                            Button(commands.unread ? "Mark as read" : "Mark as unread",
+                                   systemImage: commands.unread ? "envelope.open" : "envelope.badge") { commands.toggleUnread() }
+                        }
                         Button(commands.pinned ? "Unpin" : "Pin to top", systemImage: commands.pinned ? "pin.slash" : "pin") { commands.togglePin() }
                         Button(commands.flagged ? "Remove flag" : "Flag", systemImage: commands.flagged ? "flag.slash" : "flag") { commands.toggleFlag() }
                     }

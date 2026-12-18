@@ -103,6 +103,7 @@ private extension Destination {
         case .machines: "3"
         case .triggers: "4"
         case .preferences: ","
+        case .inbox: "5"
         }
     }
 }

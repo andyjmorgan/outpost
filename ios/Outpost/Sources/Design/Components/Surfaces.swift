@@ -772,3 +772,12 @@ private struct OPJsonNode: View {
         }
     }
 }
+
+/// The 6 pt info spot on a worker session, or Inbox note, the person hasn't read.
+struct UnreadSpot: View {
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Circle().fill(c.info).frame(width: OPSize.dot, height: OPSize.dot).accessibilityLabel("Unread")
+    }
+}

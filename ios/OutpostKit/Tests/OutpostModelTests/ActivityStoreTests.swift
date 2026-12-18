@@ -8,6 +8,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
     let hostId: String
     private let lock = NSLock()
     var sessions: [Session]
+    var notes: [InboxNote] = []
     var scopes = ["view", "steer", "files", "terminal", "admin"]
     var openCode: ToolVersion?
     var pi: ToolVersion?
@@ -31,6 +32,8 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
                 capabilities: capabilities, opencode: openCode, pi: pi)))
         case "sessions.watch":
             return try encode(SessionsWatchResult(sub: "w-\(hostId)", seq: 10, sessions: sessions))
+        case "inbox.watch":
+            return try encode(InboxWatchResult(sub: "i-\(hostId)", notes: notes))
         default:
             return .object([:])
         }
@@ -171,7 +174,7 @@ struct ActivityStoreTests {
         #expect(store.rows[0].machine == "studio-a")
         #expect(store.machines == MachineCounts(total: 2, online: 2, unreachable: 0))
         #expect(store.hosts.first == ActivityHost(hostId: "a", machine: "studio-a", manageAgents: true, deleteAgents: true,
-                                                   manageSchedules: true, terminal: true))
+                                                   manageSchedules: true, terminal: true, home: "/Users/dev"))
     }
 
     @Test func eventsUpdateAndRemoveRowsAndDuplicatesAreDropped() async {

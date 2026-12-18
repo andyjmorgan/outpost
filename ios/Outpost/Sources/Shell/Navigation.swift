@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum Destination: String, Codable, CaseIterable, Hashable {
-    case activity, agents, triggers, machines, preferences
+    case activity, agents, triggers, machines, preferences, inbox
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum Destination: String, Codable, CaseIterable, Hashable {
         case .triggers: "Triggers"
         case .machines: "Machines"
         case .preferences: "Preferences"
+        case .inbox: "Inbox"
         }
     }
 
@@ -21,6 +22,7 @@ enum Destination: String, Codable, CaseIterable, Hashable {
         case .triggers: .symbol("timer")
         case .machines: .server
         case .preferences: .slidersHorizontal
+        case .inbox: .symbol("tray")
         }
     }
 }
@@ -31,6 +33,7 @@ enum Route: Hashable, Codable {
     case request(hostId: String, sessionId: String, requestId: String)
     case machine(hostId: String)
     case terminal(hostId: String)
+    case inboxNote(hostId: String, noteId: String)
     case canvasGallery
     case machinesGallery
 }

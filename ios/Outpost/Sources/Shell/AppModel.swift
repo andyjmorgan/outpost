@@ -23,6 +23,8 @@ final class AppModel {
     let newSessionOn = true
     private(set) var agentMigrationOn = false
     private(set) var multipleAgentSchedulesOn = false
+    /// Labs: Inbox for agent notes and unread worker sessions, in place of the Notes bell.
+    private(set) var inboxOn = false
     /// The server's grok switch: Grok is offered for new work only while it is on.
     private(set) var grok = false {
         didSet {
@@ -139,8 +141,48 @@ final class AppModel {
             grok = features["grok"] == true
             agentMigrationOn = features["agent_migration"] == true
             multipleAgentSchedulesOn = features["multiple_agent_schedules"] == true
+            inboxOn = features["inbox"] == true
         }
         await groups.reload()
+    }
+
+    /// Whether this account may change Inbox state on the machine.
+    func inboxAllowed(_ hostId: String) -> Bool {
+        activity.hosts.contains { $0.hostId == hostId && $0.inbox }
+    }
+
+    func unreadSpot(_ row: ActivityRow) -> Bool { inboxOn && row.session.unreadWorker }
+
+    func markSession(_ row: ActivityRow, unread: Bool) {
+        let activity = activity, toasts = toasts
+        Task {
+            do {
+                try await activity.markSession(hostId: row.hostId, sessionId: row.session.id, unread: unread,
+                                               upToSeq: unread ? nil : row.session.unreadSeq)
+            } catch {
+                toasts.show(OPToast(id: "unread-\(row.id)", kind: .error, title: AgentsBackend.refusal(error)))
+            }
+        }
+    }
+
+    @discardableResult
+    func updateNote(_ entry: InboxEntry, _ action: InboxNoteAction) async -> Bool {
+        do {
+            try await activity.updateNote(hostId: entry.hostId, id: entry.note.id, action: action)
+            return true
+        } catch {
+            toasts.show(OPToast(id: "note-\(entry.id)", kind: .error, title: AgentsBackend.refusal(error)))
+            return false
+        }
+    }
+
+    func readAllNotes() {
+        let activity = activity, hosts = activity.hosts.filter(\.inbox).map(\.hostId)
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for hostId in hosts { group.addTask { try? await activity.updateNote(hostId: hostId, id: nil, action: .read) } }
+            }
+        }
     }
 
     func pause() {
