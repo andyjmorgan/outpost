@@ -79,6 +79,8 @@ func (s *Service) maintain() {
 		now := time.Now()
 		s.lane.Lock() // between commits, so a subscriber never sees the log move under it
 		prunedNotes, noteErr := s.store.PruneInboxNotes(context.Background(), retention.Notes, retention.ReadNotes, now)
+		// Questions are kept as notes are: a closed one as long as a read note, any as long as a note.
+		prunedQuestions, questionErr := s.store.PruneQuestions(context.Background(), retention.Notes, retention.ReadNotes, now)
 		r := retention
 		r.Notes = 0
 		r.ReadNotes = 0
@@ -94,8 +96,12 @@ func (s *Service) maintain() {
 			}
 			s.inbox.publish(events...)
 		}
+		s.questionsGone(prunedQuestions)
 		if noteErr != nil && !s.closing.Load() {
 			s.Logf("sessions: pruning inbox notes: %v", noteErr)
+		}
+		if questionErr != nil && !s.closing.Load() {
+			s.Logf("sessions: pruning questions: %v", questionErr)
 		}
 		if err != nil && !s.closing.Load() {
 			s.Logf("sessions: pruning the store: %v", err)

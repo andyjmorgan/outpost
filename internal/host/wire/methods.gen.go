@@ -203,14 +203,22 @@ const (
 	MethodSessionEvents = "session.events"
 	// MethodSubscriptionClosed: The host ended a subscription (reason resume_required: the client fell more than 1,000 events or 8 MiB behind). Subscribe again from the last seq held.
 	MethodSubscriptionClosed = "subscription.closed"
-	// MethodInboxWatch: Every durable agent note on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.
+	// MethodInboxWatch: Every durable agent note and every question a named agent filed on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed, question.added / question.updated / question.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.
 	MethodInboxWatch = "inbox.watch"
-	// MethodInboxEvents: Changes to the durable agent notes for an inbox.watch subscription.
+	// MethodInboxEvents: Changes to the durable agent notes and questions for an inbox.watch subscription.
 	MethodInboxEvents = "inbox.events"
 	// MethodInboxMarkSession: Mark a worker session read (optionally guarded by upToSeq so newer output is never cleared) or manually mark it unread. Omit sessionId with unread false to mark every unread worker session read.
 	MethodInboxMarkSession = "inbox.markSession"
 	// MethodInboxUpdateNote: Mark a durable agent note read, unread, or dismissed (deleted). Omit id to apply read or dismiss to every stored note.
 	MethodInboxUpdateNote = "inbox.updateNote"
+	// MethodQuestionsAsk: A named agent files a question for the person, or updates its open one with the same key. Only for a session on this machine calling through the on-device MCP server, and only a named agent's permanent chat: the session is the one the operating system attributes the caller to, never a parameter. The same key and content changes nothing; a changed title, body or recommendation updates the question and raises its revision; changed options close it as superseded and open another under the key, which keeps the first asked time. The questions capability is this method.
+	MethodQuestionsAsk = "questions.ask"
+	// MethodQuestionsWithdraw: The asking agent closes its own open question, by id or by key. The same caller rule as questions.ask. One already closed is answered as it stands.
+	MethodQuestionsWithdraw = "questions.withdraw"
+	// MethodQuestionsList: The questions named agents on this machine have filed, newest first, without body, resume or history. Open ones (open or snoozed) unless state is all. Reachable by the Outpost MCP key and by the owner's other machines.
+	MethodQuestionsList = "questions.list"
+	// MethodQuestionsRead: One question in full: body, state and history. resume is included only for the session that asked. Reachable by the Outpost MCP key and by the owner's other machines.
+	MethodQuestionsRead = "questions.read"
 	// MethodAgentsCreate: Create a named agent's idle permanent session. Optional cwd selects a validated absolute folder (empty or omitted: host user's home) and requires Agent migration; model selects the harness model (empty or omitted: default). agents.profileSettings advertises folder/model support for steering callers. mode defaults to the most permissive mode offered to this caller; full-access needs terminal scope (403). Its id is derived from the caller's key and requestKey; a repeat with the same profile returns the existing session without changing its run settings. Refuses id, revision and plan. Reachable by the Outpost MCP key.
 	MethodAgentsCreate = "agents.create"
 	// MethodAgentsSaveProfile: Create or edit a named agent: its profile, standing prompt and session settings. An edit carries the revision it read; a stale one is refused (409). Publishes <state>/agents/<id>/AGENT.md. A caller without admin may change an existing named agent's prompt, name, cwd and model at the revision it read (agents.profileSettings capability); other fields it sends must match the stored profile (403). Omitted cwd/model keep their values; empty resets to the host user's home/harness default. Folder changes require Agent migration, a validated absolute path and an idle agent; the Outpost chat and timers remain, with a fresh CLI conversation.
@@ -381,6 +389,10 @@ var Methods = []MethodInfo{
 	{Name: MethodInboxEvents, Direction: "agent", Notification: true},
 	{Name: MethodInboxMarkSession, Direction: "plane", Notification: false},
 	{Name: MethodInboxUpdateNote, Direction: "plane", Notification: false},
+	{Name: MethodQuestionsAsk, Direction: "plane", Notification: false},
+	{Name: MethodQuestionsWithdraw, Direction: "plane", Notification: false},
+	{Name: MethodQuestionsList, Direction: "plane", Notification: false},
+	{Name: MethodQuestionsRead, Direction: "plane", Notification: false},
 	{Name: MethodAgentsCreate, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSaveProfile, Direction: "plane", Notification: false},
 	{Name: MethodAgentsSaveDefinition, Direction: "plane", Notification: false},

@@ -52,6 +52,11 @@ type Service struct {
 	scheduleTimerMu        sync.Mutex
 	// Notify sends the owner's devices a notification about a session (a reminder going off).
 	Notify func(context.Context, wire.HostNotifyOperatorParams) error
+	// NotifyQuestion tells the owner's devices a named agent filed a question (nil: no alert).
+	NotifyQuestion func(context.Context, QuestionAlert) error
+	// Questions reads the account's Inbox switch from the directory (nil: on). Off, no
+	// question is filed or withdrawn; ones already kept stay readable.
+	Questions func() bool
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
@@ -579,8 +584,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if err != nil {
 		return 0, err
 	}
-	var deletedNoteIDs []string
+	var deletedNoteIDs, deletedQuestionIDs []string
 	if cmd.Op == "session.delete" {
+		deletedQuestionIDs, _ = s.store.SessionQuestionIDs(ctx, sess.ID)
 		if notes, nerr := s.store.ListInboxNotes(ctx); nerr == nil {
 			for _, n := range notes {
 				if n.SessionID == sess.ID {
@@ -609,6 +615,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 		}
 		s.inbox.publish(events...)
 	}
+	s.questionsGone(deletedQuestionIDs)
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
 		// Release the runtime and withdraw cloud timers only after the record commits. A
 		// failed completion or delete leaves the process, wakes and queued instructions intact.

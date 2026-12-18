@@ -1221,6 +1221,12 @@ func TestSessionReplyLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeatureSessionReply, func(p wire.DirectorySnapshotParams) *bool { return p.SessionReply })
 }
 
+// The Inbox switch reaches machines, which offer named agents the question tools by it, and
+// the MCP service, whose question tools answer by it.
+func TestInboxLabsFollowsTheOwner(t *testing.T) {
+	checkLabsFollowsTheOwner(t, FeatureInbox, func(p wire.DirectorySnapshotParams) *bool { return p.Inbox })
+}
+
 func TestPiLabsFollowsTheOwner(t *testing.T) {
 	checkLabsFollowsTheOwner(t, FeaturePi, func(p wire.DirectorySnapshotParams) *bool { return p.Pi })
 }
@@ -1259,8 +1265,8 @@ func checkLabsFollowsTheOwner(t *testing.T, feature string, field func(wire.Dire
 				}
 			}
 		}
-		if feature == FeatureAgentMigration || feature == FeatureSessionReply {
-			continue
+		if feature == FeatureAgentMigration || feature == FeatureSessionReply || feature == FeatureInbox {
+			continue // not harnesses
 		}
 		// Switch back to a normal default so this is a fresh selection each time.
 		r.h[1].do("PUT", "/api/v1/preferences", "web:alice", `{"defaultHarness":"codex"}`)

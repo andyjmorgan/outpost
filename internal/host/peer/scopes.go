@@ -33,6 +33,12 @@ var methodScope = map[string]string{
 	wire.MethodInboxWatch:         ScopeView,
 	wire.MethodInboxMarkSession:   ScopeSteer,
 	wire.MethodInboxUpdateNote:    ScopeSteer,
+	// Filing and withdrawing are a named agent's own, on this machine: the handler refuses
+	// every caller but a session outpost-local attributes (session/questions.go).
+	wire.MethodQuestionsAsk:       ScopeSteer,
+	wire.MethodQuestionsWithdraw:  ScopeSteer,
+	wire.MethodQuestionsList:      ScopeView,
+	wire.MethodQuestionsRead:      ScopeView,
 	wire.MethodShapesList:         ScopeView,
 	wire.MethodToolsCheck:         ScopeView,
 	wire.MethodHostMetricsHistory: ScopeView,

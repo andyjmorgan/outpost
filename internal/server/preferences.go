@@ -368,6 +368,10 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if resolveFeature(s.Features, featureChoices(saved), FeaturePi) {
 		out["pi"] = true
 	}
+	// The question tools (questions_list, question_read) answer only with the account's Inbox on.
+	if resolveFeature(s.Features, featureChoices(saved), FeatureInbox) {
+		out["inbox"] = true
+	}
 	// Not a switch. An MCP service from before it was removed still refuses usage_read without it.
 	out["mcp_usage"] = true
 	writeJSON(w, out)

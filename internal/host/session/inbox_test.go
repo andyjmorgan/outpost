@@ -21,7 +21,7 @@ func TestInboxNotesLifecycleCapsAndPrune(t *testing.T) {
 	svc := New(store)
 	defer svc.Close()
 
-	sub, initial, err := svc.WatchInbox(ctx)
+	sub, initial, _, err := svc.WatchInbox(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

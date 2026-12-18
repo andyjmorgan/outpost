@@ -54,6 +54,8 @@ var GrantMethods = map[string]bool{
 	wire.MethodModelsList:              true,
 	wire.MethodUsageRead:               true,
 	wire.MethodCommand:                 true, // steer only, by its scope
+	wire.MethodQuestionsList:           true, // what named agents have asked the person
+	wire.MethodQuestionsRead:           true, // one question; never the agent's own resume note
 }
 
 // MCPName is what machines list the Outpost MCP key as.

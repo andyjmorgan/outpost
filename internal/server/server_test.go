@@ -891,7 +891,8 @@ func readHost(ctx context.Context, ws *websocket.Conn) (websocket.MessageType, [
 
 // The hosted MCP service receives the server's switches with the account's access level.
 func TestMCPAccessCarriesHarnessSwitches(t *testing.T) {
-	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok} {
+	// And Inbox, which the service's question tools answer by.
+	for _, feature := range []string{FeatureOpenCode, FeaturePi, FeatureGrok, FeatureInbox} {
 		for _, enabled := range []bool{false, true} {
 			var env []string
 			if enabled {

@@ -984,7 +984,7 @@
     },
     {
       "name": "inbox.watch",
-      "summary": "Every durable agent note on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.",
+      "summary": "Every durable agent note and every question a named agent filed on the machine, then inbox.events on this connection for each change (note.added / note.updated / note.removed, question.added / question.updated / question.removed) until subscription.cancel or the channel ends. Also advertises Inbox and session unread support.",
       "x-direction": "plane",
       "x-scope": "view",
       "paramStructure": "by-name",
@@ -994,7 +994,7 @@
     },
     {
       "name": "inbox.events",
-      "summary": "Changes to the durable agent notes for an inbox.watch subscription.",
+      "summary": "Changes to the durable agent notes and questions for an inbox.watch subscription.",
       "x-direction": "agent",
       "x-notification": true,
       "paramStructure": "by-name",
@@ -1018,6 +1018,46 @@
       "paramStructure": "by-name",
       "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/InboxUpdateNoteParams" } }],
       "result": { "name": "result", "schema": { "$ref": "#/components/schemas/EmptyResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "questions.ask",
+      "summary": "A named agent files a question for the person, or updates its open one with the same key. Only for a session on this machine calling through the on-device MCP server, and only a named agent's permanent chat: the session is the one the operating system attributes the caller to, never a parameter. The same key and content changes nothing; a changed title, body or recommendation updates the question and raises its revision; changed options close it as superseded and open another under the key, which keeps the first asked time. The questions capability is this method.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/QuestionsAskParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/QuestionsAskResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "questions.withdraw",
+      "summary": "The asking agent closes its own open question, by id or by key. The same caller rule as questions.ask. One already closed is answered as it stands.",
+      "x-direction": "plane",
+      "x-scope": "steer",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/QuestionsWithdrawParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/QuestionsAskResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/Forbidden" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "questions.list",
+      "summary": "The questions named agents on this machine have filed, newest first, without body, resume or history. Open ones (open or snoozed) unless state is all. Reachable by the Outpost MCP key and by the owner's other machines.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": false, "schema": { "$ref": "#/components/schemas/QuestionsListParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/QuestionsListResult" } },
+      "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/AgentError" }]
+    },
+    {
+      "name": "questions.read",
+      "summary": "One question in full: body, state and history. resume is included only for the session that asked. Reachable by the Outpost MCP key and by the owner's other machines.",
+      "x-direction": "plane",
+      "x-scope": "view",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/QuestionsReadParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/Question" } },
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
@@ -1677,6 +1717,7 @@
           "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The agent's own words. Absent for the generic alert." },
           "reason": { "$ref": "#/components/schemas/NoticeReason" },
           "requestId": { "type": "string", "description": "The session's pending request, when the notice is about one." },
+          "questionId": { "type": "string", "description": "The question a named agent filed (questions.ask), when the notice is about one." },
           "at": { "type": "string", "format": "date-time" }
         },
         "required": ["id", "kind", "at"],
@@ -2918,6 +2959,7 @@
           "agentMigration": { "type": "boolean", "description": "Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
+          "inbox": { "type": "boolean", "description": "The account's Inbox switch: offer the question tools to named agents and through the MCP service. Absent is off; questions already filed stay readable by the person's own apps." },
           "sessionReply": { "type": "boolean", "description": "Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off." },
           "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
           "warmCompaction": { "type": "boolean", "description": "Always sent true. An older host treats a missing field as off and then skips compact-after." },
@@ -3474,7 +3516,7 @@
       },
       "InboxEventType": {
         "type": "string",
-        "enum": ["note.added", "note.updated", "note.removed"]
+        "enum": ["note.added", "note.updated", "note.removed", "question.added", "question.updated", "question.removed"]
       },
       "InboxEvent": {
         "type": "object",
@@ -3482,7 +3524,8 @@
         "properties": {
           "type": { "$ref": "#/components/schemas/InboxEventType" },
           "id": { "type": "string" },
-          "note": { "$ref": "#/components/schemas/InboxNote" }
+          "note": { "$ref": "#/components/schemas/InboxNote" },
+          "question": { "$ref": "#/components/schemas/Question", "description": "With question.added and question.updated, without resume or history." }
         },
         "required": ["type", "id"]
       },
@@ -3491,7 +3534,8 @@
         "x-go-ordered": true,
         "properties": {
           "sub": { "type": "string" },
-          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/InboxNote" } }
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/InboxNote" } },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" }, "description": "Every question kept on the machine, newest first, without resume or history. Absent from a host without the questions capability." }
         },
         "required": ["sub", "notes"]
       },
@@ -3526,6 +3570,138 @@
           "action": { "$ref": "#/components/schemas/InboxNoteAction" }
         },
         "required": ["action"]
+      },
+      "QuestionState": {
+        "type": "string",
+        "enum": ["open", "snoozed", "answered", "dropped", "withdrawn", "superseded"],
+        "description": "open and snoozed wait for the person. The rest are closed: answered or dropped by the person or a delegate, withdrawn by the asking agent (or with its deletion), superseded by the agent asking again with other options."
+      },
+      "QuestionOption": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string", "description": "The agent's own id for the option, unique within its question. 1 to 40 characters." },
+          "label": { "type": "string", "description": "1 to 80 characters." },
+          "description": { "type": "string", "description": "What choosing it does, up to 300 characters." }
+        },
+        "required": ["id", "label"]
+      },
+      "QuestionPart": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "One question on a card that holds several.",
+        "properties": {
+          "id": { "type": "string", "description": "Unique on the card. 1 to 40 characters." },
+          "header": { "type": "string", "description": "The tab's word, 1 to 12 characters." },
+          "text": { "type": "string", "description": "The question, 1 to 300 characters." },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionOption" }, "description": "2 to 4." },
+          "recommended": { "type": "string", "description": "An option id." },
+          "freeText": { "type": "boolean", "description": "May the person answer in their own words alone. Left out of questions.ask it is true." }
+        },
+        "required": ["id", "header", "text", "options"]
+      },
+      "QuestionEvent": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "One step of a question's history.",
+        "properties": {
+          "seq": { "type": "integer" },
+          "at": { "type": "string", "format": "date-time" },
+          "type": { "type": "string", "description": "filed | updated | alerted | withdrawn | superseded. Later versions add more; a client shows one it does not know as it is named." },
+          "actorKind": { "type": "string", "description": "agent (the asking session) | user | delegate | host." },
+          "actorId": { "type": "string", "description": "The session for an agent, the key for a person or a delegate." },
+          "actorName": { "type": "string" },
+          "detail": { "type": "string" }
+        },
+        "required": ["seq", "at", "type", "actorKind"]
+      },
+      "Question": {
+        "type": "object",
+        "x-go-ordered": true,
+        "description": "A decision a named agent asked the person for, kept on the agent's machine. It is one card: either one question (options) or several that belong together (questions).",
+        "properties": {
+          "id": { "type": "string" },
+          "sessionId": { "type": "string", "description": "The asking agent's permanent chat." },
+          "agentName": { "type": "string", "description": "The asking agent's name, in questions.list and questions.read." },
+          "key": { "type": "string", "description": "The agent's own name for the decision. One open question per agent and key." },
+          "revision": { "type": "integer", "description": "Starts at 1 and rises when the title, body or recommendation changes." },
+          "state": { "$ref": "#/components/schemas/QuestionState" },
+          "title": { "type": "string" },
+          "body": { "type": "string", "description": "Markdown, as an Inbox note's. Left out of questions.list." },
+          "resume": { "type": "string", "description": "The agent's note to its future self. Only in questions.read, and only for the session that asked." },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionOption" }, "description": "Empty when the card holds several questions." },
+          "recommended": { "type": "string" },
+          "freeText": { "type": "boolean" },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionPart" }, "description": "2 to 4 when the card holds several questions; otherwise absent." },
+          "supersededBy": { "type": "string", "description": "The question that replaced this one." },
+          "askedAt": { "type": "string", "format": "date-time", "description": "When the decision was first asked for: kept when new options replace the question under its key." },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "closedAt": { "type": "string", "format": "date-time" },
+          "history": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionEvent" }, "description": "Only in questions.read." }
+        },
+        "required": ["id", "sessionId", "key", "revision", "state", "title", "options", "freeText", "askedAt", "updatedAt"]
+      },
+      "QuestionsAskParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "key": { "type": "string", "description": "1 to 120 characters." },
+          "title": { "type": "string", "description": "1 to 200 characters." },
+          "body": { "type": "string", "description": "Markdown up to 32 KiB." },
+          "resume": { "type": "string", "description": "Up to 4 KiB. Changing it alone does not raise the revision." },
+          "options": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionOption" }, "description": "2 to 4 for one question; left out with questions." },
+          "recommended": { "type": "string" },
+          "freeText": { "type": "boolean", "description": "Left out it is true." },
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionPart" }, "description": "2 to 4, in place of options, recommended and freeText." },
+          "message": { "type": "string", "minLength": 1, "maxLength": 200, "description": "For the lock screen: the only text of a question that leaves the machine." },
+          "alert": { "type": "string", "description": "now | none. now (the default) alerts the person when the question is filed or replaced. none files it quietly." },
+          "supersedes": { "type": "array", "items": { "type": "string" }, "description": "Keys of this agent's open questions that this one replaces. At most 8." }
+        },
+        "required": ["key", "title"]
+      },
+      "QuestionsAskResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "key": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/QuestionState" },
+          "revision": { "type": "integer" },
+          "created": { "type": "boolean", "description": "A question was opened by this call. False when the open one was left as it is or updated, and for questions.withdraw." }
+        },
+        "required": ["id", "key", "state", "revision", "created"]
+      },
+      "QuestionsWithdrawParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" },
+          "key": { "type": "string", "description": "The open question under this key, when no id is given." }
+        }
+      },
+      "QuestionsListParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "state": { "type": "string", "description": "open | all. open (the default): open and snoozed. all: closed ones still kept too." },
+          "sessionId": { "type": "string", "description": "Only this agent's." }
+        }
+      },
+      "QuestionsListResult": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } }
+        },
+        "required": ["questions"]
+      },
+      "QuestionsReadParams": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "id": { "type": "string" }
+        },
+        "required": ["id"]
       },
       "SessionTurn": {
         "type": "object",

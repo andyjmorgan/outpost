@@ -30,6 +30,9 @@ type AgentArchive struct {
 	Items           []*Item       `json:"items"`
 	Requests        []*Request    `json:"requests"`
 	ScheduleRuns    []ScheduleRun `json:"scheduleRuns,omitempty"`
+	// Questions the agent filed that are still kept, with their history. A host from before
+	// questions leaves them out of a backup and ignores them in one.
+	Questions []archivedQuestion `json:"questions,omitempty"`
 }
 
 type agentTimers struct {
@@ -146,6 +149,9 @@ func (s *Service) backupLocked(ctx context.Context, sess *Session, doc string) (
 	if ar.Requests, err = s.store.Requests(ctx, id, false); err != nil {
 		return nil, "", err
 	}
+	if ar.Questions, err = s.store.archiveQuestions(ctx, id); err != nil {
+		return nil, "", err
+	}
 	for _, t := range ar.Turns {
 		t.NativeID = nil
 	}
@@ -242,6 +248,9 @@ func (ar *AgentArchive) validate() error {
 			return invalid
 		}
 	}
+	if !validQuestions(ar.Questions) {
+		return invalid
+	}
 	return ar.Timers.validate()
 }
 
@@ -264,6 +273,7 @@ func (ar *agentImport) restore(sess *Session, w *Write) {
 	if ar.Version == 2 {
 		w.namedSchedules = append(w.namedSchedules, &namedScheduleWrite{session: sess.ID, migrate: &NamedSchedule{}})
 	}
+	w.importedQuestions, w.importedQuestionsFor = ar.Questions, sess.ID
 	w.importedRuns = ar.ScheduleRuns
 	for i := range w.importedRuns {
 		w.importedRuns[i].session = sess.ID

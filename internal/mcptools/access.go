@@ -20,6 +20,8 @@ type Access struct {
 	Grok     bool `json:"grok,omitempty"`
 	OpenCode bool `json:"opencode,omitempty"`
 	Pi       bool `json:"pi,omitempty"`
+	// Inbox is the account's Inbox switch: the question tools answer only while it is on.
+	Inbox bool `json:"inbox,omitempty"`
 	// MCPUsage is ignored. An MCP service from before the switch was removed still reads it and
 	// treats a missing field as off, so answers still send it.
 	MCPUsage bool `json:"mcp_usage,omitempty"`

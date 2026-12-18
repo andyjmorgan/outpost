@@ -659,6 +659,10 @@ func cmdRun(args []string) error {
 		a.Sessions2.ChangeWake = client.ChangeWake
 		a.Sessions2.StartScheduleTimers()
 		a.Sessions2.Notify = notifyOwner(a, peers, client)
+		a.Sessions2.NotifyQuestion = notifyOwnerQuestion(a, peers, client)
+		if d := peers.Directory; d != nil {
+			a.Sessions2.Questions = d.InboxEnabled
+		}
 	}
 	local.serve(ctx, a, peers, owner, client)
 	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
@@ -810,8 +814,27 @@ func notifyOwner(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(con
 }
 
 func notifyOwnerInbox(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, wire.HostNotifyOperatorParams, *string, *string) error {
+	deliver := notifyOwnerNote(a, peers, relay)
 	return func(ctx context.Context, p wire.HostNotifyOperatorParams, title, body *string) error {
-		if p.Message == nil && p.Reason == nil && p.SessionID != nil && a.Sessions2 != nil {
+		return deliver(ctx, p, title, body, nil)
+	}
+}
+
+// notifyOwnerQuestion alerts the owner to a question a named agent filed, as a steer note is:
+// their own clients, then the relay for the phone. Until the apps draw a question as a card of
+// its own, the note it leaves in Inbox is where the person reads it.
+func notifyOwnerQuestion(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, session.QuestionAlert) error {
+	deliver := notifyOwnerNote(a, peers, relay)
+	return func(ctx context.Context, q session.QuestionAlert) error {
+		p := wire.HostNotifyOperatorParams{SessionID: &q.SessionID, Message: wire.Opt(q.Message), Kind: wire.Ptr(wire.NoticeKindSteer)}
+		return deliver(ctx, p, &q.Title, &q.Body, &q.QuestionID)
+	}
+}
+
+// notifyOwnerNote is notifyOwnerInbox, and for a question names it in the notice.
+func notifyOwnerNote(a *agent.Agent, peers *peer.Table, relay *conn.Client) func(context.Context, wire.HostNotifyOperatorParams, *string, *string, *string) error {
+	return func(ctx context.Context, p wire.HostNotifyOperatorParams, title, body, questionID *string) error {
+		if p.Message == nil && p.Reason == nil && questionID == nil && p.SessionID != nil && a.Sessions2 != nil {
 			p.RequestID = a.Sessions2.PendingPushRequest(ctx, *p.SessionID)
 		}
 		// Who it is from, for the phone's title and picture. The relay is sent it only when it
@@ -861,7 +884,7 @@ func notifyOwnerInbox(a *agent.Agent, peers *peer.Table, relay *conn.Client) fun
 		// Only the short lock-screen-safe message goes over operator.notice and to the relay;
 		// title and rich markdown body stay on this machine in inbox_notes.
 		_ = peers.Notify(peer.ScopeView, wire.MethodOperatorNotice, wire.OperatorNoticeParams{
-			ID: id, SessionID: p.SessionID, Kind: kind, Message: p.Message, Reason: p.Reason, RequestID: p.RequestID, At: wire.Time(now),
+			ID: id, SessionID: p.SessionID, Kind: kind, Message: p.Message, Reason: p.Reason, RequestID: p.RequestID, QuestionID: questionID, At: wire.Time(now),
 		})
 		if err := relay.NotifyOperator(ctx, p); err != nil {
 			// When the note is already persisted in Inbox, no registered phone or open browser

@@ -230,9 +230,23 @@ func (r *dirRig) conn(id string) *hostConn {
 
 func TestSnapshotCarriesMCPUsage(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false)
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false)
 	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
 		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
+	}
+}
+
+// The Inbox switch reaches machines, which offer named agents the question tools by it.
+func TestSnapshotCarriesInbox(t *testing.T) {
+	s := &Server{LocalMCP: true}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
+		t.Fatalf("inbox off: %v", snap.Inbox)
+	}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, true); snap.Inbox == nil || !*snap.Inbox {
+		t.Fatalf("inbox on: %v", snap.Inbox)
+	}
+	if !inDirectory(FeatureInbox) {
+		t.Fatal("changing the Inbox switch must push the directory again")
 	}
 }
 
