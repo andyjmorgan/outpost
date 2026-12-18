@@ -198,15 +198,19 @@ struct LoginLinkCard: View {
         }
     }
 
-    struct Refusal: Error { let message: String }
+    struct Refusal: Error, Equatable { let message: String }
 
     static func callback(_ text: String, port: Int) -> Result<String, Refusal> {
-        guard let parts = URLComponents(string: text), let scheme = parts.scheme?.lowercased(), !scheme.isEmpty else {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Safari can leave the scheme off a copied localhost address.
+        let bareLoopback = address.range(of: #"^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?#]|$)"#,
+                                         options: [.regularExpression, .caseInsensitive]) != nil
+        let normalized = bareLoopback ? "http://" + address : address
+        guard let parts = URLComponents(string: normalized), let scheme = parts.scheme?.lowercased(), !scheme.isEmpty else {
             return .failure(Refusal(message: "That is not an address."))
         }
         let host = (parts.host ?? "").lowercased()
-        let standard = scheme == "https" ? 443 : 80
-        guard ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host), (parts.port ?? standard) == port else {
+        guard scheme == "http", ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host), (parts.port ?? 80) == port else {
             return .failure(Refusal(message: "It should start with http://localhost:\(port)/"))
         }
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
