@@ -70,7 +70,7 @@ Ask an agent in any Outpost coding session to tell you when it needs attention o
 | at the computer, in another app | A desktop system notification. Your phone is alerted only if you do not open it within 20 seconds. | Your phone is alerted. |
 | away from the computer | Your phone is alerted. | Your phone is alerted. |
 
-A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. With [Inbox](/docs/inbox/) enabled, supporting web and desktop apps let you return to saved notes and reply. The older Notes bell is described below.
+A note is sent once. Unlike an approval or question, a note that an app displayed does not reach your phone later. With [Inbox](/docs/inbox/) enabled, supporting web, desktop and native iOS apps let you return to saved notes and reply. The older Notes bell is described below.
 
 The native iOS app receives agent notes through push notifications and can show them as foreground banners. Its active status alone does not count as displaying a note.
 
@@ -84,7 +84,7 @@ The short alert message can include up to 200 characters. Without a message, the
 
 ## Find recent notes
 
-With **Preferences → Labs → Inbox** enabled, use [Inbox](/docs/inbox/) for notes saved on your hosts and shared across connected clients. It replaces the web and desktop Notes bell described here. Native iOS keeps its own Notes list.
+With **Preferences → Labs → Inbox** enabled, use [Inbox](/docs/inbox/) for notes saved on your hosts and shared across connected clients. It replaces the Notes bell in supporting web, desktop and native iOS apps. Native Inbox needs a build that includes it; see [iPhone and iPad availability](/docs/inbox/#turn-on-inbox).
 
 When Inbox is off, open **Notes**, the bell at the bottom of the sidebar, to find an agent’s message after its alert disappears. On a phone browser, open the navigation drawer first. Use an updated web console or desktop v0.1.552 or later.
 
@@ -92,7 +92,7 @@ The list keeps the latest 40 notes received by this browser or desktop app, newe
 
 Notes stay in this browser’s or desktop app’s local storage; they do not sync across devices. Clearing that storage removes them. If storage is unavailable, the list lasts only while the page stays open. This list is separate from notes shown in the conversation.
 
-Supporting native iOS builds also have **Notes** at the bottom of the sidebar or phone drawer. The list keeps up to 40 recent notes received through the app’s connections to its hosts. Selecting one removes it and opens its conversation when available; **Clear** removes the list.
+Native iOS builds with the older Notes view show **Notes** at the bottom of the sidebar or phone drawer when Inbox is off or unavailable. The list keeps up to 40 recent notes received through the app’s connections to its hosts. Selecting one removes it and opens its conversation when available; **Clear** removes the list.
 
 Native notes stay on that device and do not sync with the browser or desktop app. The list is not a history of every push notification delivered while the app was away. See [native navigation](/docs/ios/#find-work-and-send-a-prompt) if the bell is missing.
 

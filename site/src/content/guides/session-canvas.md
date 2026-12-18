@@ -23,6 +23,12 @@ on the device in the same way.
 
 When an agent sends you a notification, updated web and desktop apps show its message in the conversation, outside folded tool steps. **Notified you** marks an information note; **Needs you** marks one asking for attention. See [notification states and delivery rules](/docs/notifications/#read-a-note-in-the-conversation).
 
+## See when Claude changes model
+
+When Claude Code retries a flagged message on another model, supporting hosts and apps show a divider naming the change. A switch for a background task is labelled separately; it does not change the main session’s model.
+
+For an ordinary session, a session-wide switch also updates its displayed model. A named agent keeps your saved model choice. Any partial reply already shown stays in the conversation. This display needs an updated web or desktop app, or a supporting native iOS build.
+
 ## Inspect a tool result
 
 In an updated web console or desktop app, expand a tool step to read its input and result. JSON objects and lists appear as a read-only tree. For example, expand a session-list result to inspect one session without reading every entry.

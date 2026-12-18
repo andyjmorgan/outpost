@@ -169,6 +169,7 @@ Use the guide for the task you want to try:
 - [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Inbox](/docs/inbox/) to review agent notes and reminders across devices
+- [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
 - [Named schedules](/docs/agents/#give-one-agent-several-schedules) to give one agent several recurring assignments and review their run history
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
 
