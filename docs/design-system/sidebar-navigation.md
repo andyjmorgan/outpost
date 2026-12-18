@@ -52,6 +52,12 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
   Enter once something is chosen or typed. Several questions are tabs, each with its options
   and "Other", ending in a review before Answer. A closed question shows who decided, what
   they chose, their words and its history, and no controls.
+- Snooze sits between Open and Drop on an open question, an outline button with the
+  `alarm-clock` icon and a menu of the times a session's reminder offers (In an hour,
+  Tomorrow, Custom…). A snoozed question leaves All and the count on the icon, and stays under
+  Questions after the open ones with a neutral "Snoozed" and, in its header, "until Tomorrow
+  9:00" in mono. Its menu adds "Bring back now". Where the agent asked to be reminded, the
+  foot of the options says "Asks again on 20 Dec" in 12px `muted-foreground`, left of Answer.
 - On desktop, Inbox is a split-pane queue (All, Questions, Unread) beside the note. The header is the
   session (its mark, name and state) with Open, Mark read and Dismiss. A note that has its own
   title keeps that as the heading and puts the session on the line under it. The card is only

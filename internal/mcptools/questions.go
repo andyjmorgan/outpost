@@ -39,17 +39,18 @@ type QuestionPart struct {
 
 // QuestionAskInput is question_ask's request.
 type QuestionAskInput struct {
-	Key         string           `json:"key" jsonschema:"your own stable name for this decision (1 to 120 characters), such as renew-wildcard-cert. One open question per key: asking again under it updates that question and never files a second"`
-	Title       string           `json:"title" jsonschema:"the question in one line, 1 to 200 characters"`
-	Body        string           `json:"body,omitempty" jsonschema:"what the person needs to decide well, as Markdown up to 32 KiB: local image paths, mermaid and svg diagrams are drawn. Stays on this machine"`
-	Resume      string           `json:"resume,omitempty" jsonschema:"a note to your future self, up to 4 KiB: what you were doing and what you will do for each option. It comes back to you with the answer, so write it for a reader who remembers nothing of this turn. The person does not see it"`
-	Options     []QuestionOption `json:"options,omitempty" jsonschema:"2 to 4 options, for one question. Leave out when sending questions"`
-	Recommended string           `json:"recommended,omitempty" jsonschema:"the id of the option you recommend"`
-	FreeText    *bool            `json:"freeText,omitempty" jsonschema:"may the person answer in their own words alone; true when left out"`
-	Questions   []QuestionPart   `json:"questions,omitempty" jsonschema:"only for 2 to 4 questions that must be answered together, in place of options, recommended and freeText. Decisions that do not depend on each other go in separate calls"`
-	Message     string           `json:"message,omitempty" jsonschema:"optional line for the lock screen, 1 to 200 characters. The only text that leaves this machine: no secrets, private data or command output"`
-	Alert       string           `json:"alert,omitempty" jsonschema:"now (the default) alerts the person. none files the question quietly, for a decision that can wait for your next summary"`
-	Supersedes  []string         `json:"supersedes,omitempty" jsonschema:"keys of your other open questions that this one replaces; they are closed"`
+	Key           string           `json:"key" jsonschema:"your own stable name for this decision (1 to 120 characters), such as renew-wildcard-cert. One open question per key: asking again under it updates that question and never files a second"`
+	Title         string           `json:"title" jsonschema:"the question in one line, 1 to 200 characters"`
+	Body          string           `json:"body,omitempty" jsonschema:"what the person needs to decide well, as Markdown up to 32 KiB: local image paths, mermaid and svg diagrams are drawn. Stays on this machine"`
+	Resume        string           `json:"resume,omitempty" jsonschema:"a note to your future self, up to 4 KiB: what you were doing and what you will do for each option. It comes back to you with the answer, so write it for a reader who remembers nothing of this turn. The person does not see it"`
+	Options       []QuestionOption `json:"options,omitempty" jsonschema:"2 to 4 options, for one question. Leave out when sending questions"`
+	Recommended   string           `json:"recommended,omitempty" jsonschema:"the id of the option you recommend"`
+	FreeText      *bool            `json:"freeText,omitempty" jsonschema:"may the person answer in their own words alone; true when left out"`
+	Questions     []QuestionPart   `json:"questions,omitempty" jsonschema:"only for 2 to 4 questions that must be answered together, in place of options, recommended and freeText. Decisions that do not depend on each other go in separate calls"`
+	Message       string           `json:"message,omitempty" jsonschema:"optional line for the lock screen, 1 to 200 characters. The only text that leaves this machine: no secrets, private data or command output"`
+	Alert         string           `json:"alert,omitempty" jsonschema:"now (the default) alerts the person. none files the question quietly, for a decision that can wait for your next summary"`
+	Supersedes    []string         `json:"supersedes,omitempty" jsonschema:"keys of your other open questions that this one replaces; they are closed"`
+	AskAgainAfter string           `json:"askAgainAfter,omitempty" jsonschema:"a time, such as 2026-12-20T09:00:00Z: if the question is still open then, the person is alerted once more. Left out, nothing asks again. Outpost never answers for the person"`
 }
 
 // QuestionFiled is question_ask's and question_withdraw's answer.
@@ -95,6 +96,8 @@ type Question struct {
 	AskedAt      time.Time            `json:"askedAt"`
 	UpdatedAt    time.Time            `json:"updatedAt"`
 	ClosedAt     *time.Time           `json:"closedAt,omitempty"`
+	AskAgainAt   *time.Time           `json:"askAgainAt,omitempty" jsonschema:"while it waits: when the user is alerted once more"`
+	SnoozedUntil *time.Time           `json:"snoozedUntil,omitempty" jsonschema:"with snoozed: when it comes back"`
 	Resolution   *QuestionOutcome     `json:"resolution,omitempty" jsonschema:"with answered and dropped: what was decided, and by whom"`
 	History      []wire.QuestionEvent `json:"history,omitempty" jsonschema:"question_read only: each step, oldest first"`
 }
@@ -134,7 +137,8 @@ type QuestionPartAnswer struct {
 type QuestionAnswerInput struct {
 	Machine  string               `json:"machine" jsonschema:"the machine id (or name) the question is on, from questions_list"`
 	ID       string               `json:"id" jsonschema:"the question id"`
-	Action   string               `json:"action,omitempty" jsonschema:"answer (the default), or drop to close it unanswered"`
+	Action   string               `json:"action,omitempty" jsonschema:"answer (the default), drop to close it unanswered, or snooze to put it aside"`
+	Until    string               `json:"until,omitempty" jsonschema:"for snooze: the time the question comes back, such as 2026-12-20T09:00:00Z. Left out, a snoozed question comes back now"`
 	Revision int64                `json:"revision,omitempty" jsonschema:"the revision you read with question_read; an answer is refused when the question changed since"`
 	Option   string               `json:"option,omitempty" jsonschema:"the id of the option the user chose, for one question"`
 	Answers  []QuestionPartAnswer `json:"answers,omitempty" jsonschema:"one per question, for a card that holds several"`
@@ -202,6 +206,12 @@ func questionRow(h relayHost, q wire.Question) (Question, error) {
 	if out.ClosedAt, err = readTimePtr(q.ClosedAt); err != nil {
 		return Question{}, err
 	}
+	if out.AskAgainAt, err = readTimePtr(q.AskAgainAt); err != nil {
+		return Question{}, err
+	}
+	if out.SnoozedUntil, err = readTimePtr(q.SnoozedUntil); err != nil {
+		return Question{}, err
+	}
 	return out, nil
 }
 
@@ -263,7 +273,7 @@ func (s *Tools) questionAsk(ctx context.Context, req *mcp.CallToolRequest, in Qu
 	defer c.Close()
 	p := wire.QuestionsAskParams{Key: in.Key, Title: in.Title, Body: wire.Opt(in.Body), Resume: wire.Opt(in.Resume),
 		Options: wireOptions(in.Options), Recommended: wire.Opt(in.Recommended), FreeText: in.FreeText,
-		Message: wire.Opt(in.Message), Alert: wire.Opt(in.Alert), Supersedes: in.Supersedes}
+		Message: wire.Opt(in.Message), Alert: wire.Opt(in.Alert), Supersedes: in.Supersedes, AskAgainAfter: wire.Opt(strings.TrimSpace(in.AskAgainAfter))}
 	for _, part := range in.Questions {
 		p.Questions = append(p.Questions, wire.QuestionPart{ID: part.ID, Header: part.Header, Text: part.Text,
 			Options: wireOptions(part.Options), Recommended: wire.Opt(part.Recommended), FreeText: part.FreeText})
@@ -413,9 +423,18 @@ func (s *Tools) questionAnswer(ctx context.Context, req *mcp.CallToolRequest, in
 	if err != nil {
 		return nil, Question{}, err
 	}
-	op := map[string]string{"": "question.answer", "answer": "question.answer", "drop": "question.drop"}[in.Action]
+	op := map[string]string{"": "question.answer", "answer": "question.answer", "drop": "question.drop", "snooze": "question.snooze"}[in.Action]
 	if op == "" {
-		return nil, Question{}, errors.New("action is answer or drop")
+		return nil, Question{}, errors.New("action is answer, drop or snooze")
+	}
+	until := strings.TrimSpace(in.Until)
+	if until != "" {
+		if op != "question.snooze" {
+			return nil, Question{}, errors.New("until goes with action snooze")
+		}
+		if _, err := time.Parse(time.RFC3339, until); err != nil {
+			return nil, Question{}, errors.New("until is a time, such as 2026-12-20T09:00:00Z")
+		}
 	}
 	if strings.TrimSpace(in.ID) == "" {
 		return nil, Question{}, errors.New("pass the question id, from questions_list")
@@ -453,12 +472,15 @@ func (s *Tools) questionAnswer(ctx context.Context, req *mcp.CallToolRequest, in
 			args["answers"] = in.Answers
 		}
 	}
+	if until != "" {
+		args["until"] = until
+	}
 	if err := c.Call(ctx, wire.MethodCommand, command(q.SessionID, op, args), nil); err != nil {
 		if needsSteer(err) {
 			return nil, Question{}, readOnlyOn(h)
 		}
 		if strings.Contains(err.Error(), "unknown command") {
-			return nil, Question{}, fmt.Errorf("the Outpost agent on %s is too old to take an answer; update it", h.Name)
+			return nil, Question{}, fmt.Errorf("the Outpost agent on %s is too old for this; update it", h.Name)
 		}
 		return nil, Question{}, err
 	}

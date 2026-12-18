@@ -30,7 +30,10 @@ export interface InboxNoteItem extends ItemBase {
 export interface InboxQuestionItem extends ItemBase {
   kind: 'question'
   unread: false
+  /** It can still be answered: open, or snoozed. */
   open: boolean
+  /** Put aside until a time: out of the waiting list, and still answerable. */
+  snoozed: boolean
   question: InboxQuestion
 }
 
@@ -54,7 +57,7 @@ export function previewMarkdown(text: string): string {
 /**
  * Builds the Inbox list from durable notes, the questions named agents filed, and live Activity
  * rows (used to link each back to its session). Open questions come first, newest asked first,
- * then notes, newest first, then closed questions. Read notes older than 7 days are excluded,
+ * then notes, newest first, then snoozed questions, then closed ones. Read notes older than 7 days are excluded,
  * and so is the note a question's alert left: the card stands for it.
  */
 export function buildInboxItems(
@@ -88,10 +91,13 @@ export function buildInboxItems(
     at: entry.question.askedAt,
     unread: false,
     open: isOpenQuestion(entry.question),
+    snoozed: entry.question.state === 'snoozed',
     question: entry.question,
     session: linked(entry.hostId, entry.question.sessionId),
   }))
-  return [...asked.filter((q) => q.open).sort(newest), ...noteItems.sort(newest), ...asked.filter((q) => !q.open).sort(newest)]
+  const waiting = asked.filter((q) => q.open && !q.snoozed)
+  const aside = asked.filter((q) => q.snoozed)
+  return [...waiting.sort(newest), ...noteItems.sort(newest), ...aside.sort(newest), ...asked.filter((q) => !q.open).sort(newest)]
 }
 
 /**
@@ -106,7 +112,8 @@ export function inboxCounts(notes: InboxNoteRow[], questions: InboxQuestionRow[]
     total++
     if (!entry.note.readAt) unread++
   }
-  const open = questions.filter((q) => isOpenQuestion(q.question)).length
+  // A snoozed question is put aside: it does not wait on the person until it comes back.
+  const open = questions.filter((q) => q.question.state === 'open').length
   return {
     total: total + open,
     unread,
@@ -118,12 +125,12 @@ export function inboxCounts(notes: InboxNoteRow[], questions: InboxQuestionRow[]
 
 /**
  * All is what still matters: open questions and notes. Questions is every question kept, the
- * closed ones too (7 days). Unread is unread notes.
+ * snoozed and the closed ones too (7 days). Unread is unread notes.
  */
 export function filterInboxItems(items: InboxItem[], filter: InboxFilter): InboxItem[] {
   if (filter === 'unread') return items.filter((i) => i.unread)
   if (filter === 'questions') return items.filter((i) => i.kind === 'question')
-  return items.filter((i) => i.kind === 'note' || i.open)
+  return items.filter((i) => i.kind === 'note' || (i.open && !i.snoozed))
 }
 
 /** What a queue row says a question offers: "3 options", or "3 questions" for a card of several. */

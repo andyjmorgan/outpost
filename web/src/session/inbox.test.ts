@@ -134,6 +134,18 @@ describe('Inbox model', () => {
     expect(questionStatus(questions[2].question).label).toBe('Answered')
     expect(questionStatus({ state: 'answered', resolution: { by: 'delegate', via: 'Outpost MCP', at: '' } }).label).toBe('Answered by Outpost MCP')
     expect(questionStatus({ state: 'superseded' }).label).toBe('Replaced')
+
+    // Snoozed, a question is put aside: out of All and the count, kept under Questions after
+    // the open ones, and still one that can be answered.
+    const aside = [...questions, question('qst_later', '2026-12-18T10:00:00Z', { state: 'snoozed', snoozedUntil: '2026-12-19T09:00:00Z' })]
+    const withAside = buildInboxItems([agent], notes, aside, now)
+    expect(ids(withAside)).toEqual(['qst_new', 'qst_old', 'n1', 'qst_later', 'qst_done'])
+    expect(ids(filterInboxItems(withAside, 'all'))).toEqual(['qst_new', 'qst_old', 'n1'])
+    expect(ids(filterInboxItems(withAside, 'questions'))).toEqual(['qst_new', 'qst_old', 'qst_later', 'qst_done'])
+    expect(inboxCounts(notes, aside, now)).toMatchObject({ questions: 2, waiting: 3 })
+    const later = withAside.find((i) => i.kind === 'question' && i.question.id === 'qst_later')
+    expect(later).toMatchObject({ open: true, snoozed: true })
+    expect(questionStatus({ state: 'snoozed' })).toEqual({ tone: 'muted', label: 'Snoozed' })
   })
 
   it('strips markdown formatting and image links from note previews', () => {

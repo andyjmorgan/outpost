@@ -43,7 +43,8 @@ the folded run of steps, like a note. The header is 12px medium in `muted-foregr
 `message-circle-question` icon and "Asked you". While the call runs it says "Asking you" in
 `foreground` with a `faint-foreground` icon; when it fails, "Not asked" in `danger` with the
 tool's own error in 12px `danger`. Under the header is the title in 13px, then one 12px
-`muted-foreground` line: "3 options · recommended Switch tonight", or "2 questions".
+`muted-foreground` line: "3 options · recommended Switch tonight · asks again on 20 Dec", or
+"2 questions". The time to ask again is always a date, never "tomorrow".
 
 When the question is closed, the message Outpost wrote for the agent is drawn as a message
 bubble on the right: the `user-round` icon and "You", then "Answer" or "Dropped" in

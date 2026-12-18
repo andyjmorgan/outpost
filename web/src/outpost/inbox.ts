@@ -155,6 +155,14 @@ export function answerQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'se
   return command(hostId, 'question.answer', q.sessionId, { questionId: q.id, revision: q.revision, ...answer })
 }
 
+/**
+ * Puts a waiting question aside until a time, when it comes back with one alert; with no time
+ * a snoozed one comes back now. The agent is told nothing: nothing was decided.
+ */
+export function snoozeQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'sessionId'>, until: Date | null): Promise<void> {
+  return command(hostId, 'question.snooze', q.sessionId, { questionId: q.id, ...(until && { until: until.toISOString() }) })
+}
+
 /** Closes a question unanswered. The agent is told to stop waiting for it. */
 export function dropQuestion(hostId: string, q: Pick<InboxQuestion, 'id' | 'sessionId'>): Promise<void> {
   return command(hostId, 'question.drop', q.sessionId, { questionId: q.id })

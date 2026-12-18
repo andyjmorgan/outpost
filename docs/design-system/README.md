@@ -119,6 +119,7 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- An open question in Inbox has Snooze, with a session reminder's times; snoozed, it leaves the waiting list and the count until then: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - With Inbox on in Labs, the Inbox icon carries one `info` count of open questions plus unread notes (`99+` above 99, growing away from the icon) in place of the 6px spot, and CountBadge gains the `info` tone for it: [CountBadge](components/CountBadge.md), [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - A named agent's question is a card in Inbox under a Questions filter, answered with radios, a note and an explicit Answer, never on a pick: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - In the asker's chat a filed question is an "Asked you" row on its own rule, and its answer is a bubble from "You" with what the agent received folded under it: [Conversation messages](conversation-messages.md#a-question-from-the-agent) (2026-12-18).

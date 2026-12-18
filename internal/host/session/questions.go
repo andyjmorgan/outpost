@@ -106,6 +106,22 @@ type InboxQuestion struct {
 	AskedAt   time.Time  `json:"askedAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	ClosedAt  *time.Time `json:"closedAt,omitempty"`
+	// AskAgainAt is when the person is alerted once more if it still waits; SnoozedUntil is
+	// when a snoozed one comes back. Neither is carried by a backup: the cloud timers behind
+	// them belong to this machine, so a restored question comes back open with neither.
+	AskAgainAt   *time.Time `json:"-"`
+	SnoozedUntil *time.Time `json:"-"`
+	// timer is the token of the one cloud timer the question holds: its snooze while
+	// snoozed, otherwise its time to ask again.
+	timer string
+}
+
+// due is when the question's cloud timer goes off, or nil with none to wait for.
+func (q InboxQuestion) due() *time.Time {
+	if q.State == QuestionSnoozed {
+		return q.SnoozedUntil
+	}
+	return q.AskAgainAt
 }
 
 // Open reports whether the question still waits for the person.
@@ -118,6 +134,12 @@ func (q InboxQuestion) wireCard() wire.Question {
 		Title: q.Title, Body: wire.Opt(q.Body), Options: wire.Each(q.Options, InboxQuestionOption.wire), Recommended: wire.Opt(q.Recommended),
 		FreeText: q.FreeText, SupersededBy: wire.Opt(q.SupersededBy), AskedAt: wire.Time(q.AskedAt), UpdatedAt: wire.Time(q.UpdatedAt),
 		ClosedAt: wire.TimePtr(q.ClosedAt), Resolution: q.Resolution.wire()}
+	if q.Open() {
+		out.AskAgainAt = wire.TimePtr(q.AskAgainAt)
+	}
+	if q.State == QuestionSnoozed {
+		out.SnoozedUntil = wire.TimePtr(q.SnoozedUntil)
+	}
 	if out.Options == nil {
 		out.Options = []wire.QuestionOption{}
 	}
@@ -235,6 +257,11 @@ func restoreQuestions(ctx context.Context, tx queryer, sessionID string, qs []ar
 	for _, a := range qs {
 		q := a.InboxQuestion
 		q.SessionID = sessionID
+		// Its snooze and its time to ask again were timers of the machine it came from.
+		if q.State == QuestionSnoozed {
+			q.State = QuestionOpen
+		}
+		q.AskAgainAt, q.SnoozedUntil, q.timer = nil, nil, ""
 		if q.Options == nil {
 			q.Options = []InboxQuestionOption{}
 		}
@@ -267,16 +294,16 @@ CREATE INDEX IF NOT EXISTS inbox_questions_session ON inbox_questions (session_i
 CREATE TABLE IF NOT EXISTS inbox_question_events (question_id TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, type TEXT NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT NOT NULL DEFAULT '', actor_name TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', PRIMARY KEY (question_id, seq));
 `
 
-const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, resolution, created_at, updated_at, closed_at`
+const questionColumns = `id, session_id, key, revision, state, title, body, resume, options, recommended, free_text, questions, message, superseded_by, resolution, created_at, updated_at, closed_at, ask_again_at, snoozed_until, timer_token`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
 func scanQuestion(sc rowScanner) (InboxQuestion, error) {
 	var q InboxQuestion
 	var options, parts, resolution, created, updated string
-	var closed sql.NullString
+	var closed, askAgain, snoozed sql.NullString
 	if err := sc.Scan(&q.ID, &q.SessionID, &q.Key, &q.Revision, &q.State, &q.Title, &q.Body, &q.Resume, &options, &q.Recommended,
-		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &resolution, &created, &updated, &closed); err != nil {
+		&q.FreeText, &parts, &q.Message, &q.SupersededBy, &resolution, &created, &updated, &closed, &askAgain, &snoozed, &q.timer); err != nil {
 		return InboxQuestion{}, err
 	}
 	if resolution != "" {
@@ -294,11 +321,13 @@ func scanQuestion(sc rowScanner) (InboxQuestion, error) {
 	}
 	q.AskedAt, _ = time.Parse(time.RFC3339Nano, created)
 	q.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
-	if closed.Valid && closed.String != "" {
-		if t, err := time.Parse(time.RFC3339Nano, closed.String); err == nil {
-			q.ClosedAt = &t
+	stamp := func(v sql.NullString) *time.Time {
+		if t, err := time.Parse(time.RFC3339Nano, v.String); v.Valid && err == nil {
+			return &t
 		}
+		return nil
 	}
+	q.ClosedAt, q.AskAgainAt, q.SnoozedUntil = stamp(closed), stamp(askAgain), stamp(snoozed)
 	return q, nil
 }
 
@@ -332,18 +361,20 @@ func insertQuestion(ctx context.Context, db queryer, q InboxQuestion) error {
 		raw, _ := json.Marshal(q.Parts)
 		parts = string(raw)
 	}
-	var closed *string
-	if q.ClosedAt != nil {
-		closed = ptr(ts(*q.ClosedAt))
+	stamp := func(t *time.Time) *string {
+		if t == nil {
+			return nil
+		}
+		return ptr(ts(*t))
 	}
 	resolution := ""
 	if q.Resolution != nil {
 		raw, _ := json.Marshal(q.Resolution)
 		resolution = string(raw)
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := db.ExecContext(ctx, `INSERT INTO inbox_questions (`+questionColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		q.ID, q.SessionID, q.Key, q.Revision, q.State, q.Title, q.Body, q.Resume, string(options), q.Recommended, q.FreeText, parts,
-		q.Message, q.SupersededBy, resolution, ts(q.AskedAt), ts(q.UpdatedAt), closed)
+		q.Message, q.SupersededBy, resolution, ts(q.AskedAt), ts(q.UpdatedAt), stamp(q.ClosedAt), stamp(q.AskAgainAt), stamp(q.SnoozedUntil), q.timer)
 	return err
 }
 
@@ -373,6 +404,8 @@ type questionAsk struct {
 	Question   InboxQuestion // SessionID, Key, Title, Body, Resume, Options, Recommended, FreeText, Parts, Message
 	Supersedes []string
 	By         questionActor
+	// Timer is the cloud timer registered for Question.AskAgainAt, when it has one.
+	Timer string
 }
 
 // questionChange is what filing a question did.
@@ -384,6 +417,9 @@ type questionChange struct {
 	// Closed are the questions this call superseded; Evicted the ids the caps removed.
 	Closed  []InboxQuestion
 	Evicted []string
+	// Timers are the cloud timers this call may have left with no question: each is
+	// withdrawn unless an open question still holds it.
+	Timers []string
 }
 
 // sameAnswers reports whether two questions offer the person the same things to choose: an
@@ -422,8 +458,11 @@ func (s *Store) AskQuestion(ctx context.Context, in questionAsk, now time.Time) 
 		return questionChange{}, err
 	}
 	defer tx.Rollback()
-	var out questionChange
+	out := questionChange{Timers: []string{in.Timer}}
 	want := in.Question
+	if want.AskAgainAt != nil {
+		want.timer = in.Timer
+	}
 	open, err := queryQuestions(ctx, tx, `WHERE session_id=? AND key=? AND state IN ('open','snoozed')`, want.SessionID, want.Key)
 	if err != nil {
 		return questionChange{}, err
@@ -445,10 +484,15 @@ func (s *Store) AskQuestion(ctx context.Context, in questionAsk, now time.Time) 
 		// time the decision was first asked for.
 		// The old one closes first: only one question is ever open under a key.
 		old, id := open[0], newID("qst")
+		if want.AskAgainAt == nil && old.AskAgainAt != nil && old.AskAgainAt.After(now) && old.State == QuestionOpen {
+			// The time to ask again belongs to the decision, not to one set of options.
+			want.AskAgainAt, want.timer = old.AskAgainAt, old.timer
+		}
 		if err = closeQuestion(ctx, tx, &old, QuestionSuperseded, id, in.By, now); err == nil {
 			err = fresh(id, old.AskedAt, "replaces "+old.ID)
 			out.Closed = append(out.Closed, old)
 		}
+		out.Timers = append(out.Timers, old.timer)
 	default:
 		q := open[0]
 		switch {
@@ -472,6 +516,17 @@ func (s *Store) AskQuestion(ctx context.Context, in questionAsk, now time.Time) 
 			q.Resume, q.Message = want.Resume, want.Message
 			_, err = tx.ExecContext(ctx, `UPDATE inbox_questions SET resume=?, message=? WHERE id=?`, q.Resume, q.Message, q.ID)
 		}
+		if err == nil && want.AskAgainAt != nil && (q.AskAgainAt == nil || !q.AskAgainAt.Equal(*want.AskAgainAt)) {
+			// A new time to ask again. A snoozed question keeps its snooze's timer: the new
+			// time gets one when the snooze ends.
+			q.AskAgainAt = want.AskAgainAt
+			if q.State == QuestionOpen {
+				out.Timers = append(out.Timers, q.timer)
+				q.timer = in.Timer
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE inbox_questions SET ask_again_at=?, timer_token=? WHERE id=?`, ts(*q.AskAgainAt), q.timer, q.ID)
+			out.Updated = true
+		}
 		out.Question = q
 	}
 	if err != nil {
@@ -490,6 +545,7 @@ func (s *Store) AskQuestion(ctx context.Context, in questionAsk, now time.Time) 
 				return questionChange{}, err
 			}
 			out.Closed = append(out.Closed, old)
+			out.Timers = append(out.Timers, old.timer)
 		}
 	}
 	if out.Created {
@@ -803,6 +859,16 @@ func checkQuestion(p *wire.QuestionsAskParams) (InboxQuestion, []string, error) 
 			supersedes = append(supersedes, key)
 		}
 	}
+	if p.AskAgainAfter != nil {
+		at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*p.AskAgainAfter))
+		if err != nil {
+			return q, nil, errf("invalid", "askAgainAfter must be a time, such as 2026-12-20T09:00:00Z")
+		}
+		if !at.After(time.Now()) {
+			return q, nil, errf("invalid", "askAgainAfter must be in the future")
+		}
+		q.AskAgainAt = ptr(at.UTC())
+	}
 	return q, supersedes, nil
 }
 
@@ -903,10 +969,26 @@ func (s *Service) AskQuestion(ctx context.Context, caller rpc.Caller, p *wire.Qu
 	}
 	q.SessionID = sess.ID
 	by := agentActor(sess)
-	change, err := s.store.AskQuestion(ctx, questionAsk{Question: q, Supersedes: supersedes, By: by}, time.Now())
+	// The cloud timer is registered before the question is written, as a reminder's is, and
+	// withdrawn again if nothing ends up holding it.
+	timer := ""
+	if q.AskAgainAt != nil {
+		if s.ChangeWake == nil {
+			return wire.QuestionsAskResult{}, errNoScheduler
+		}
+		s.wakeMu.Lock()
+		defer s.wakeMu.Unlock()
+		timer = wire.NewUUID()
+		if err := s.ChangeWake(ctx, timer, q.AskAgainAt); err != nil {
+			return wire.QuestionsAskResult{}, err
+		}
+	}
+	change, err := s.store.AskQuestion(ctx, questionAsk{Question: q, Supersedes: supersedes, By: by, Timer: timer}, time.Now())
 	if err != nil {
+		s.withdraw(ctx, timer)
 		return wire.QuestionsAskResult{}, err
 	}
+	s.withdrawUnheld(ctx, change.Timers...)
 	var events []InboxEvent
 	switch {
 	case change.Created:
@@ -923,13 +1005,8 @@ func (s *Service) AskQuestion(ctx context.Context, caller rpc.Caller, p *wire.Qu
 	s.dropQuestionNotes(gone...)
 	// Only a question newly opened alerts. One updated in place does not: nothing waits on a
 	// question, so it never nags.
-	if change.Created && alert == "now" && s.NotifyQuestion != nil {
-		filed := change.Question
-		if err := s.NotifyQuestion(ctx, QuestionAlert{SessionID: sess.ID, QuestionID: filed.ID, Message: filed.Message, Title: filed.Title, Body: questionNote(filed)}); err != nil {
-			s.Logf("questions: alerting the owner about %s: %v", filed.ID, err)
-		} else if err := s.store.AddQuestionEvent(ctx, filed.ID, time.Now(), questionAlerted, questionActor{Kind: "host"}, ""); err != nil {
-			s.Logf("questions: recording the alert for %s: %v", filed.ID, err)
-		}
+	if change.Created && alert == "now" {
+		s.alertQuestion(ctx, change.Question)
 	}
 	return askResult(change.Question, change.Created), nil
 }
@@ -954,6 +1031,7 @@ func (s *Service) WithdrawQuestion(ctx context.Context, caller rpc.Caller, p *wi
 	if changed {
 		s.inbox.publish(questionEvent(wire.InboxEventTypeQuestionUpdated, *q))
 		s.dropQuestionNotes(q.ID)
+		s.withdrawUnheld(ctx, q.timer)
 	}
 	return askResult(*q, false), nil
 }

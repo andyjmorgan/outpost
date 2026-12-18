@@ -30,6 +30,7 @@ const question = (over: Partial<InboxQuestion> & Pick<InboxQuestion, 'id' | 'tit
 const first = (): InboxQuestion[] => [
   question({
     id: 'qst_evals', sessionId: 'LLMOps', title: 'Move nightly evals to the 4-bit build?', askedAt: ago(42), recommended: 'switch',
+    askAgainAt: new Date(Date.now() + 5 * 86400000).toISOString(),
     body: 'The 4-bit build of the summariser has run in shadow for three nights. Its scores are within noise of the 8-bit build, and it frees **11 GB** of VRAM.',
     options: [
       { id: 'switch', label: 'Switch tonight', description: 'Keep the 8-bit build on disk until 25 Dec.' },
@@ -66,7 +67,7 @@ const rows = [agent('LLMOps'), agent('SRE')]
 let questions = first()
 let notes = firstNotes()
 let canAnswer = true
-const sent: { op: string; id: string; revision: number; answer?: QuestionAnswer }[] = []
+const sent: { op: string; id: string; revision?: number; answer?: QuestionAnswer; until?: string | null }[] = []
 let refuse: string | undefined
 
 const snapshot = (): Activity => ({
@@ -74,7 +75,7 @@ const snapshot = (): Activity => ({
   notes: notes.map((n) => ({ hostId: 'fixture', machine: 'build-box', note: n })),
   questions: questions.map((q) => ({ hostId: 'fixture', machine: 'build-box', question: q })),
   machines: { total: 1, online: 1, unreachable: 0 },
-  hosts: [{ hostId: 'fixture', machine: 'build-box', inbox: true, answerQuestions: canAnswer } as Activity['hosts'][number]],
+  hosts: [{ hostId: 'fixture', machine: 'build-box', inbox: true, answerQuestions: canAnswer, snoozeQuestions: canAnswer } as Activity['hosts'][number]],
 })
 let activity = snapshot()
 const listeners = new Set<() => void>()
@@ -108,6 +109,12 @@ const close = (q: InboxQuestion, state: 'answered' | 'dropped', answer?: Questio
   publish()
 }
 export const answerQuestion = async (_host: string, q: InboxQuestion, answer: QuestionAnswer) => close(q, 'answered', answer)
+export const snoozeQuestion = async (_host: string, q: InboxQuestion, until: Date | null) => {
+  sent.push({ op: 'question.snooze', id: q.id, until: until ? until.toISOString() : null })
+  questions = questions.map((x) => (x.id === q.id ? ({ ...x, state: until ? 'snoozed' : 'open', snoozedUntil: until?.toISOString(), updatedAt: new Date().toISOString() } as InboxQuestion) : x))
+  notes = until ? notes.filter((n) => n.questionId !== q.id) : notes
+  publish()
+}
 export const dropQuestion = async (_host: string, q: InboxQuestion) => close(q, 'dropped')
 export const updateInboxNote = async (_host: string, id: string, action: string) => {
   notes = action === 'dismiss' ? notes.filter((n) => n.id !== id) : notes.map((n) => (n.id === id ? { ...n, readAt: action === 'read' ? new Date().toISOString() : undefined } : n))
@@ -140,6 +147,7 @@ declare global {
   interface Window {
     inboxFixture: {
       sent: () => typeof sent
+      forget: () => void
       reset: () => void
       readOnly: () => void
       refuseNext: (reason: string) => void
@@ -149,6 +157,7 @@ declare global {
 }
 window.inboxFixture = {
   sent: () => sent,
+  forget: () => { sent.length = 0 },
   reset: () => { questions = first(); notes = firstNotes(); canAnswer = true; sent.length = 0; publish() },
   readOnly: () => { canAnswer = false; publish() },
   refuseNext: (reason) => { refuse = reason },
@@ -165,7 +174,7 @@ const chat: Item[] = [
   item(1, 'command', { command: 'evals compare --nights 3', output: 'ok', exitCode: 0 }),
   item(2, 'tool', {
     name: 'mcp__outpost-local__question_ask', server: 'outpost-local', output: '{"id":"qst_evals","created":true}',
-    input: { key: 'four-bit', title: 'Move nightly evals to the 4-bit build?', recommended: 'switch',
+    input: { key: 'four-bit', title: 'Move nightly evals to the 4-bit build?', recommended: 'switch', askAgainAfter: '2026-12-20T09:00:00',
       options: [{ id: 'switch', label: 'Switch tonight' }, { id: 'shadow', label: 'Shadow for another week' }, { id: 'stay', label: 'Stay on 8-bit' }] },
   }),
   item(3, 'assistant_message', { text: 'I have asked in your Inbox and will carry on with tonight\'s run on the 8-bit build.' }),

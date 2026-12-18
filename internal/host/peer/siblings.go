@@ -70,7 +70,7 @@ var (
 	SiblingTerminalCommands = set("session.archive", "session.delete")
 	// SiblingNeverCommands are refused from another machine at any level: an agent there
 	// never answers a question an agent here filed for the person.
-	SiblingNeverCommands = set("question.answer", "question.drop")
+	SiblingNeverCommands = set("question.answer", "question.drop", "question.snooze")
 )
 
 func set(items ...string) map[string]bool {

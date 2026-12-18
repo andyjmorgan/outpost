@@ -333,7 +333,7 @@ func (s *Service) Execute(ctx context.Context, cmd Command) (int64, error) {
 // that allow some kinds and not others (another machine's level) place each of these.
 var CommandOps = []string{
 	"session.start", "session.import", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
-	questionAnswerOp, questionDropOp, "subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
+	questionAnswerOp, questionDropOp, questionSnoozeOp, "subagent.send", "subagent.stop", "task.stop", "session.rename", "session.configure", "session.fork",
 	ReloadCapability, "session.archive", "session.delete", "worktree.cancel", "worktree.retry", RemindCapability,
 }
 
@@ -369,6 +369,9 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	}
 	if cmd.Op == RemindCapability {
 		return s.remind(ctx, cmd)
+	}
+	if cmd.Op == questionSnoozeOp {
+		return s.snoozeQuestion(ctx, cmd, may)
 	}
 	var withdrawTokens []string
 	defer func() { s.withdraw(ctx, withdrawTokens...) }()
@@ -628,6 +631,7 @@ func (s *Service) ExecuteAs(ctx context.Context, cmd Command, may Allowed) (int6
 	if closed != nil {
 		s.inbox.publish(questionEvent(wire.InboxEventTypeQuestionUpdated, *closed))
 		s.dropQuestionNotes(closed.ID)
+		s.withdrawUnheld(ctx, closed.timer)
 	}
 	if cmd.Op == "session.delete" || cmd.Op == "session.archive" && sess.ArchivedAt != nil {
 		// Release the runtime and withdraw cloud timers only after the record commits. A

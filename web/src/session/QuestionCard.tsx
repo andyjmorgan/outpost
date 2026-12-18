@@ -5,6 +5,7 @@ import { Input } from '../ui/components/input'
 import type { InboxQuestion, InboxQuestionOption, QuestionAnswer } from '../outpost/inbox'
 import { absoluteTime, cn, relativeTime } from '../lib'
 import { short } from './SessionRow'
+import { askAgainLabel, reminderLabel } from './reminders'
 
 // A question a named agent filed, as the person answers it in Inbox. Picking an option only
 // marks it: nothing is sent until Answer, because the agent acts on the answer and it cannot be
@@ -252,7 +253,11 @@ export function QuestionPanel({ question, onSend }: { question: InboxQuestion; o
             onChange={(e) => setNote(e.target.value)}
             className="mt-2"
           />
-          <div className="mt-2 flex items-center justify-end gap-2">
+          <div className="mt-2 flex items-center justify-between gap-2">
+            {/* The agent asked to be reminded of it: the person is alerted once more, never answered for. */}
+            <span data-question-asks-again className="min-w-0 truncate text-xs text-muted-foreground max-md:hidden">
+              {question.askAgainAt ? `Asks again ${askAgainLabel(new Date(question.askAgainAt), new Date())}` : ''}
+            </span>
             <Button type="submit" variant="primary" disabled={!answer || sending} className="max-md:h-11 max-md:flex-1">
               Answer
             </Button>
@@ -270,8 +275,16 @@ const STEPS: Record<string, string> = {
   answered: 'Answered',
   dropped: 'Dropped',
   delivered: 'Told the agent',
+  snoozed: 'Snoozed',
+  resumed: 'Back in Inbox',
   withdrawn: 'Withdrawn by the agent',
   superseded: 'Replaced by a new question',
+}
+
+/** A snooze step's time, from its detail ("until <time>"), as a reminder's reads. */
+function snoozedUntil(detail?: string): string {
+  const at = new Date((detail ?? '').replace(/^until /, ''))
+  return isNaN(at.getTime()) ? '' : reminderLabel(at, new Date())
 }
 
 /** Who did a step: the person's own browser by its name, a delegate, the agent, or nobody. */
@@ -330,6 +343,7 @@ export function QuestionOutcome({ question, history }: { question: InboxQuestion
                 <span className="text-foreground">{STEPS[e.type] ?? e.type}</span>
                 {actor(e) && <span> · {actor(e)}</span>}
                 {e.detail && e.type === 'answered' && <span> · {e.detail}</span>}
+                {e.type === 'snoozed' && snoozedUntil(e.detail) && <span> · until {snoozedUntil(e.detail)}</span>}
               </span>
             </li>
           ))}
