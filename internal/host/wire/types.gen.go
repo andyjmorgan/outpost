@@ -1754,15 +1754,19 @@ type InboxWatchResult struct {
 // A durable notification or review message posted by an agent via notify_operator, stored
 // on the host until dismissed or pruned.
 type InboxNote struct {
-	ID        string        `json:"id"`
-	SessionID *string       `json:"sessionId,omitempty"`
-	Kind      NoticeKind    `json:"kind"`
-	Title     *string       `json:"title,omitempty"`
-	Body      string        `json:"body"`
-	RequestID *string       `json:"requestId,omitempty"`
-	Reason    *NoticeReason `json:"reason,omitempty"`
-	CreatedAt string        `json:"createdAt"`
-	ReadAt    *string       `json:"readAt,omitempty"`
+	ID        string     `json:"id"`
+	SessionID *string    `json:"sessionId,omitempty"`
+	Kind      NoticeKind `json:"kind"`
+	Title     *string    `json:"title,omitempty"`
+	Body      string     `json:"body"`
+	RequestID *string    `json:"requestId,omitempty"`
+	// Set on the note a question's alert leaves: the question it stands for. A client that
+	// draws questions as cards leaves this note out; the machine removes it when the question
+	// closes.
+	QuestionID *string       `json:"questionId,omitempty"`
+	Reason     *NoticeReason `json:"reason,omitempty"`
+	CreatedAt  string        `json:"createdAt"`
+	ReadAt     *string       `json:"readAt,omitempty"`
 }
 
 // A decision a named agent asked the person for, kept on the agent's machine. It is one

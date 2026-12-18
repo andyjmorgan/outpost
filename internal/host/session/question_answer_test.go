@@ -264,9 +264,20 @@ func TestAnswerInWordsAloneOnlyWhereAllowed(t *testing.T) {
 func TestADropTellsTheAgentToStopWaiting(t *testing.T) {
 	r := answerRig(t)
 	filed := r.asks(fullAsk())
+	// The note its alert left stands for the question, and goes when the question closes.
+	note, err := r.svc.RecordInboxNote(r.ctx, InboxNote{ID: filed.ID, SessionID: "navi", Kind: "steer", Title: "Move nightly evals?", Body: "1. Switch"})
+	if err != nil || wire.Val(note.wire().QuestionID, "") != filed.ID {
+		t.Fatalf("the question's note: %+v, %v", note.wire(), err)
+	}
+	if other, _ := r.svc.RecordInboxNote(r.ctx, InboxNote{SessionID: "navi", Kind: "info", Body: "Done"}); other.wire().QuestionID != nil {
+		t.Fatalf("an ordinary note names a question: %+v", other.wire())
+	}
 	// A drop needs no revision.
 	if err := r.question("question.drop", person, map[string]any{"questionId": filed.ID}); err != nil {
 		t.Fatal(err)
+	}
+	if left, _ := r.store.ListInboxNotes(r.ctx); len(left) != 1 || left[0].Body != "Done" {
+		t.Fatalf("notes after the drop: %+v", left)
 	}
 	block := strings.TrimPrefix(r.untilCalls(1).Calls()[0], "start:")
 	for _, want := range []string{`outcome="dropped" by="operator"`, "Dropped: nobody will answer this question.", "Your note to yourself when you asked:", "- stay: Stay on 8-bit"} {

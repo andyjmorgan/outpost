@@ -108,7 +108,12 @@ describe('design rules', () => {
     expect(footer).toContain('{!inboxOn && <SidebarNotes onOpen={onOpen} />}')
     expect(footer).toContain('{inboxOn && <InboxLink onOpen={onOpen} />}')
     expect(navigation).toContain('data-sidebar-inbox')
-    expect(navigation).not.toContain('data-inbox-count')
+    // Inbox carries one blue count, open questions plus unread notes, and no spot.
+    const inbox = navigation.slice(navigation.indexOf('function InboxLink'), navigation.indexOf('export function SidebarFooter'))
+    expect(inbox).toContain('<CountBadge tone="info" ground="sidebar" data-inbox-count')
+    expect(inbox).toContain('{inboxBadge(waiting)}')
+    expect(inbox).not.toContain('data-unread-spot')
+    expect(uses(/<CountBadge[^>]*tone="info"/g).map(use => use.split(':')[0])).toEqual(['./components/AppLayout.tsx'])
     expect(navigation).toContain('data-unread-spot')
     expect(sources['./session/SessionRow.tsx']).toContain('data-unread-spot')
     expect(sources['./session/SessionRow.tsx']).toContain('bg-info')
@@ -325,7 +330,7 @@ describe('design rules', () => {
       './components/SettingsList.tsx', './components/SidebarUsage.tsx', './components/StatusPill.tsx', './fabric/DirectoryTree.tsx',
       './machine/AreaChart.tsx', './machine/Performance.tsx', './pages/ActivityFilters.tsx', './pages/GitHubSource.tsx',
       './pages/InboxPage.tsx', './pages/MachinesPage.tsx', './pages/NewSessionDialog.tsx', './pages/PreferencesPage.tsx', './pages/SessionsPage.tsx',
-      './session/Agents.tsx', './session/SessionRow.tsx', './session/SessionSheet.tsx', './session/SubagentCard.tsx',
+      './session/Agents.tsx', './session/QuestionCard.tsx', './session/SessionRow.tsx', './session/SessionSheet.tsx', './session/SubagentCard.tsx',
       './session/WorktreePreparation.tsx', './session/controls.tsx', './ui/components/dropdown-menu.tsx',
       './ui/components/input.tsx',
     ].sort())
@@ -348,6 +353,15 @@ describe('design rules', () => {
     expect(main).not.toContain('rounded-full')
     expect(css).toContain(":has([data-button]:not([data-cancel])) [data-close-button]")
     expect(css).toContain('margin-left: 0 !important')
+  })
+
+  it('never answers an agent\'s question on a pick', () => {
+    const card = sources['./session/QuestionCard.tsx']
+    // Choosing an option only marks it; the answer goes when Answer is pressed.
+    expect(card).toContain('role="radio"')
+    expect(card.match(/onSend\(/g)).toHaveLength(1)
+    expect(sources['./session/controls.tsx']).toContain('data-shape="asked_question"')
+    expect(sources['./session/controls.tsx']).toContain("What {asker || 'the agent'} received")
   })
 
   it('draws counts on icons with CountBadge only', () => {

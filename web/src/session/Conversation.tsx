@@ -9,6 +9,7 @@ import { SenderMarks } from './senders'
 import { serverIconsOf } from './toolIcons'
 import { LastSeen } from './LastSeen'
 import { operatorNote } from './operatorNote'
+import { askedQuestion } from './questionRows'
 import { readingStamp, unseenOrdinal, type SeenPoint } from './readingPosition'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
@@ -17,8 +18,10 @@ const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_s
 
 /** A run of work is folded unless something in it needs an answer. */
 const isWork = (i: Item, requests: Map<string, Request>) =>
-  // A note the agent sent the person is the message, so it stands outside the run.
+  // A note the agent sent the person is the message, so it stands outside the run. So does a
+  // question it filed for them.
   !operatorNote(i) &&
+  !askedQuestion(i) &&
   (MECHANICS.has(i.type) ||
     // An approval once given is part of the run it belonged to; one still waiting never is.
     (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending'))

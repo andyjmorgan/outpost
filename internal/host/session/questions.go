@@ -914,10 +914,13 @@ func (s *Service) AskQuestion(ctx context.Context, caller rpc.Caller, p *wire.Qu
 	case change.Updated:
 		events = append(events, questionEvent(wire.InboxEventTypeQuestionUpdated, change.Question))
 	}
+	gone := append([]string{}, change.Evicted...)
 	for _, old := range change.Closed {
 		events = append(events, questionEvent(wire.InboxEventTypeQuestionUpdated, old))
+		gone = append(gone, old.ID)
 	}
 	s.inbox.publish(append(events, questionsRemoved(change.Evicted)...)...)
+	s.dropQuestionNotes(gone...)
 	// Only a question newly opened alerts. One updated in place does not: nothing waits on a
 	// question, so it never nags.
 	if change.Created && alert == "now" && s.NotifyQuestion != nil {
@@ -950,6 +953,7 @@ func (s *Service) WithdrawQuestion(ctx context.Context, caller rpc.Caller, p *wi
 	}
 	if changed {
 		s.inbox.publish(questionEvent(wire.InboxEventTypeQuestionUpdated, *q))
+		s.dropQuestionNotes(q.ID)
 	}
 	return askResult(*q, false), nil
 }
@@ -1046,4 +1050,29 @@ func (s *Service) registerQuestions(r *rpc.Router) {
 
 // questionsGone tells subscribers the questions of a session that was deleted are gone. ids
 // is what the session held just before (SessionQuestionIDs).
-func (s *Service) questionsGone(ids []string) { s.inbox.publish(questionsRemoved(ids)...) }
+func (s *Service) questionsGone(ids []string) {
+	s.inbox.publish(questionsRemoved(ids)...)
+	s.dropQuestionNotes(ids...)
+}
+
+// questionIDPrefix starts every question's id. The note a question's alert leaves in Inbox is
+// kept under the same id, which is how the two are told to belong together.
+const questionIDPrefix = "qst_"
+
+// questionOfNote is the question a note stands for, or "".
+func questionOfNote(noteID string) string {
+	if strings.HasPrefix(noteID, questionIDPrefix) {
+		return noteID
+	}
+	return ""
+}
+
+// dropQuestionNotes removes the notes left for questions that have closed or gone: there is
+// nothing left to answer.
+func (s *Service) dropQuestionNotes(ids ...string) {
+	for _, id := range ids {
+		if err := s.UpdateInboxNote(context.Background(), id, wire.InboxNoteActionDismiss); err != nil {
+			s.Logf("questions: removing the note for %s: %v", id, err)
+		}
+	}
+}

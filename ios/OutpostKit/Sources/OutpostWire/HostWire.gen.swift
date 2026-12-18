@@ -7457,6 +7457,8 @@ public struct InboxNote: Codable, Hashable, Sendable {
     public var title: String?
     public var body: String
     public var requestId: String?
+    /// Set on the note a question's alert leaves: the question it stands for. A client that draws questions as cards leaves this note out; the machine removes it when the question closes.
+    public var questionId: String?
     public var reason: NoticeReason?
     public var createdAt: String
     public var readAt: String?
@@ -7468,18 +7470,20 @@ public struct InboxNote: Codable, Hashable, Sendable {
         case title
         case body
         case requestId
+        case questionId
         case reason
         case createdAt
         case readAt
     }
 
-    public init(id: String, sessionId: String? = nil, kind: NoticeKind, title: String? = nil, body: String, requestId: String? = nil, reason: NoticeReason? = nil, createdAt: String, readAt: String? = nil) {
+    public init(id: String, sessionId: String? = nil, kind: NoticeKind, title: String? = nil, body: String, requestId: String? = nil, questionId: String? = nil, reason: NoticeReason? = nil, createdAt: String, readAt: String? = nil) {
         self.id = id
         self.sessionId = sessionId
         self.kind = kind
         self.title = title
         self.body = body
         self.requestId = requestId
+        self.questionId = questionId
         self.reason = reason
         self.createdAt = createdAt
         self.readAt = readAt
@@ -7493,6 +7497,7 @@ public struct InboxNote: Codable, Hashable, Sendable {
         self.title = try c.decodeIfPresent(String.self, forKey: .title)
         self.body = try c.decode(String.self, forKey: .body)
         self.requestId = try c.decodeIfPresent(String.self, forKey: .requestId)
+        self.questionId = try c.decodeIfPresent(String.self, forKey: .questionId)
         self.reason = try c.decodeIfPresent(NoticeReason.self, forKey: .reason)
         self.createdAt = try c.decode(String.self, forKey: .createdAt)
         self.readAt = try c.decodeIfPresent(String.self, forKey: .readAt)
@@ -7506,6 +7511,7 @@ public struct InboxNote: Codable, Hashable, Sendable {
         try c.encodeIfPresent(title, forKey: .title)
         try c.encode(body, forKey: .body)
         try c.encodeIfPresent(requestId, forKey: .requestId)
+        try c.encodeIfPresent(questionId, forKey: .questionId)
         try c.encodeIfPresent(reason, forKey: .reason)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(readAt, forKey: .readAt)

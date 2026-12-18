@@ -2428,15 +2428,21 @@ export interface InboxWatchResult {
  * on the host until dismissed or pruned.
  */
 export interface InboxNote {
-    body:       string;
-    createdAt:  string;
-    id:         string;
-    kind:       NoticeKind;
-    readAt?:    string;
-    reason?:    NoticeReason;
-    requestId?: string;
-    sessionId?: string;
-    title?:     string;
+    body:      string;
+    createdAt: string;
+    id:        string;
+    kind:      NoticeKind;
+    /**
+     * Set on the note a question's alert leaves: the question it stands for. A client that
+     * draws questions as cards leaves this note out; the machine removes it when the question
+     * closes.
+     */
+    questionId?: string;
+    readAt?:     string;
+    reason?:     NoticeReason;
+    requestId?:  string;
+    sessionId?:  string;
+    title?:      string;
 }
 
 /**

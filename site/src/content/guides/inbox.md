@@ -3,7 +3,7 @@ title: Review agent notes in Inbox
 nav: Inbox
 group: Work with agents
 order: 4.35
-description: Read an agent’s report, reply with context and keep track of notes and reminders across devices.
+description: Read an agent’s report, answer a named agent’s question and keep track of notes and reminders across devices.
 ---
 
 Use Inbox to return to an agent’s report after its alert disappears. A release reviewer can leave its findings for you, a builder can send a screenshot for review, and a session reminder can bring you back to unfinished work.
@@ -18,9 +18,9 @@ Keep the hosts online. Inbox reads their saved notes through your encrypted conn
 
 ## Read and reply
 
-Choose **All** to see saved notes or **Unread** to focus on those you have not marked read. A dot on the Inbox icon marks unread notes. In the web console or desktop app, hover over the icon or focus it with the keyboard to see the count. Screen readers announce it with the icon’s name, including in the native app.
+Choose **All** to see what is waiting or **Unread** to focus on notes you have not marked read. In the web console and desktop app, a blue count on the Inbox icon adds open questions to unread notes, and reads **99+** above 99. Hover over the icon or focus it with the keyboard to see how many of each. In the native app a dot marks unread notes. Screen readers announce the count with the icon’s name.
 
-Inbox contains agent notifications, review notes and reminders that have fired. Questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
+Inbox contains agent notifications, review notes, reminders that have fired and [questions from named agents](#answer-a-named-agents-question). A session’s own questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
 
 Select a note from the list to mark it read and open it. In a wide web or desktop window, the note appears beside the list. A narrow window offers **Back to Inbox**. The heading identifies the session unless the agent supplied a title of its own.
 
@@ -39,6 +39,32 @@ An alert’s **Dismiss** button only closes the alert. Its saved Inbox note rema
 The native app opens each note on its own screen. Use Back to return to the list. Swipe right on a list row for **Read** or **Unread**, or left for **Dismiss**. **Read all** clears the list’s unread marks.
 
 In an open note, use **Open session** to reach its conversation, **Keep unread** to save it for later, or **Dismiss** to remove it. Enter a reply and tap the send arrow, labelled **Send reply** for accessibility. As on the web, this quotes the full note and needs an open linked session and steering access.
+
+## Answer a named agent’s question
+
+A named agent that needs a decision can file a question and carry on with other work. A nightly agent might ask whether to switch to a new build, then finish tonight’s run on the old one while it waits for you.
+
+In the web console and desktop app, open questions lead the list under **Questions**, and the **Questions** filter also keeps closed ones for seven days. Select a question to read what the agent wrote, with its images and diagrams.
+
+- Choose an option, or press its number. Choosing sends nothing.
+- Add a note if you want to qualify the choice. Where the agent allows it, you can type your own answer and choose no option.
+- Choose **Answer**, or press Enter, to send it. A card with several questions asks for each in turn, then shows your answers for review before **Answer**.
+- **Drop** closes the question without an answer and tells the agent to stop waiting.
+- **Open** takes you to the agent’s conversation.
+
+Answering and dropping need steering access to the agent’s machine. With view access you can read the question and its options.
+
+Outpost then starts a turn for the agent with the question, the agent’s own reminder of what it was doing, and your answer. In the agent’s conversation the question appears as **Asked you** and your answer as a message from **You**. Open **What … received** under it to see the text the agent was sent.
+
+If the agent changes the question while you are reading it, Outpost refuses the answer and asks you to read it again. An agent can also withdraw a question or replace it with a new one; the closed card says which.
+
+To ask for this, tell a named agent, for example:
+
+> If you are unsure whether to renew the certificate early, file a question in my Inbox with the options and your recommendation, then carry on with the rest of the run.
+
+On supporting hosts the agent uses `question_ask`. The title, body and options stay on the host. Only the optional short lock-screen line leaves it, as with a note. Questions follow the same limits as notes: a closed question stays for seven days, any question expires 30 days after it was asked, and deleting the agent removes its questions.
+
+The native app does not draw question cards yet. There the alert leaves a note with the question and its options, and you answer from the web console or desktop app.
 
 ## Ask for a review note
 

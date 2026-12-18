@@ -3508,6 +3508,7 @@
           "title": { "type": "string" },
           "body": { "type": "string" },
           "requestId": { "type": "string" },
+          "questionId": { "type": "string", "description": "Set on the note a question's alert leaves: the question it stands for. A client that draws questions as cards leaves this note out; the machine removes it when the question closes." },
           "reason": { "$ref": "#/components/schemas/NoticeReason" },
           "createdAt": { "type": "string", "format": "date-time" },
           "readAt": { "type": "string", "format": "date-time" }

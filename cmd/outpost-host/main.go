@@ -849,6 +849,10 @@ func notifyOwnerNote(a *agent.Agent, peers *peer.Table, relay *conn.Client) func
 			kind = *p.Kind
 		}
 		id := wire.NewUUID()
+		if questionID != nil {
+			// The note stands for the question: kept under its id, and removed with it.
+			id = *questionID
+		}
 		now := time.Now().UTC()
 		persisted := false
 		if a.Sessions2 != nil {

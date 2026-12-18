@@ -32,6 +32,12 @@ describe('a notice from a session\'s agent', () => {
     expect(did).toEqual(['toast Fix the build | Nightly job finished. · studio | info | /m/box/s/ses_1', 'seen box ses_1 -'])
   })
 
+  it('opens a question on its card in Inbox, not in the chat', () => {
+    const { env, did } = fake()
+    showOperatorNotice(notice({ id: 'qst_1', questionId: 'qst_1', message: 'Merge the release branch?' }), env)
+    expect(did).toEqual(['toast Fix the build | Merge the release branch? · studio | steer | /inbox?question=box%2Fqst_1', 'seen box ses_1 -'])
+  })
+
   it('words a reminder itself, with the session it is about', () => {
     const { env, did } = fake({ active: () => false, desktop: true })
     showOperatorNotice(notice({ message: undefined, reason: 'reminder' }), env)

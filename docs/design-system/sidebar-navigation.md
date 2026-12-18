@@ -30,16 +30,29 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 
 - With Inbox on in Labs, Inbox is an icon in the footer row (Lucide `inbox`), between Triggers
   and Machines, the same 44px control with a tooltip as its neighbours. It replaces the Notes
-  bell, so the footer is Usage, Triggers, Inbox, Machines and Preferences. Unread notes put a
-  6px `info` spot on the icon's corner, cut out of the `sidebar` ground; the count is in the
-  tooltip and accessible name. There is no Inbox heading at the top of the sidebar.
+  bell, so the footer is Usage, Triggers, Inbox, Machines and Preferences. What is waiting puts
+  one `info` [CountBadge](components/CountBadge.md) on the icon's corner: open questions plus
+  unread notes, `99+` above 99, growing away from the icon. The tooltip and accessible name say
+  how many of each. There is no Inbox heading at the top of the sidebar.
 - Inbox holds durable agent notifications, review notes and fired reminders (read messages stay
   for 7 days unless dismissed). Urgent approvals, questions and plans stay in the global Needs you
   banner, never in Inbox. Settled worker sessions are not listed in Inbox.
 - Idle worker sessions with unseen output (never named agents or completed sessions) show a 6px
   `info` spot beside their title on Activity rows, cards and the sidebar, and keep their harness
   mark un-dimmed. Folded groups roll up unread counts in `info` beside waiting counts.
-- On desktop, Inbox is a split-pane queue (All, Unread) beside the note. The header is the
+- A question a named agent filed is a card in Inbox. The queue is All, Questions and Unread;
+  under All, open questions come first under a "Questions" heading with its count, then
+  "Notes". A question's row is its asker's icon and name, the title, and "3 options" or
+  "2 questions" in `muted-foreground`; a closed one says Answered, Dropped, Withdrawn or
+  Replaced in place of the count.
+- The question card's header is the asker, the title, a status pill and when it was asked, with
+  Open and Drop. Under the writing, the options are radios with their key (1 to 4) in mono at
+  the row's end, the recommended one marked "Recommended" in `muted-foreground`, then a note
+  field and Answer (the primary outline). Nothing is sent on a pick: Answer sends, and so does
+  Enter once something is chosen or typed. Several questions are tabs, each with its options
+  and "Other", ending in a review before Answer. A closed question shows who decided, what
+  they chose, their words and its history, and no controls.
+- On desktop, Inbox is a split-pane queue (All, Questions, Unread) beside the note. The header is the
   session (its mark, name and state) with Open, Mark read and Dismiss. A note that has its own
   title keeps that as the heading and puts the session on the line under it. The card is only
   the writing (inline machine images and diagrams). A reply quotes the note, then what was

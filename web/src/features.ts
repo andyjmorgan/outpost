@@ -31,6 +31,8 @@ export interface FeatureOption {
 
 let flags: Record<string, boolean> = {}
 let loaded = false
+// True once the server answered or could not be asked: until then nothing is known to be off.
+let settled = false
 let loading: Promise<void> | undefined
 const listeners = new Set<() => void>()
 
@@ -44,10 +46,13 @@ function load() {
     .then((f: Record<string, boolean>) => {
       flags = f ?? {}
       loaded = true
+      settled = true
       listeners.forEach((l) => l())
     })
     .catch(() => {
       loading = undefined
+      settled = true
+      listeners.forEach((l) => l())
     }))
 }
 
@@ -71,6 +76,18 @@ export function useFeature(name: FeatureName): boolean {
       return () => listeners.delete(l)
     },
     () => flags[name] === true,
+  )
+}
+
+/** False until the switches were read (or could not be): a page must not turn away before then. */
+export function useFeaturesSettled(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l)
+      void load()
+      return () => listeners.delete(l)
+    },
+    () => settled,
   )
 }
 

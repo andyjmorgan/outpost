@@ -37,6 +37,7 @@ import {
   SquareTerminal,
   Target,
   TriangleAlert,
+  UserRound,
   Wrench,
 } from 'lucide-react'
 import { toolIcon, type IconComponent, type ServerIcon } from './toolIcons'
@@ -51,6 +52,7 @@ import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
+import { askedQuestion, outcomeVerb, questionOutcome, receivedText, type AskedQuestion, type QuestionOutcomeRow } from './questionRows'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
 import { AgentIcon } from '../agents/AgentIcon'
@@ -682,10 +684,76 @@ function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
   )
 }
 
+/** A question_ask call as the question it filed: its title, on its own rule, never the JSON. */
+function AskedQuestionRow({ item, asked }: { item: Item; asked: AskedQuestion }) {
+  return (
+    <div data-shape="asked_question" data-status={item.status} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
+      <div className={cn('flex items-center gap-2 text-xs font-medium', asked.failed ? 'text-danger' : asked.running ? 'text-foreground' : 'text-muted-foreground')}>
+        <MessageCircleQuestion aria-hidden className={cn('size-3.5 shrink-0', asked.running && 'text-faint-foreground')} />
+        <span>{asked.label}</span>
+      </div>
+      {asked.title ? <div className="mt-1 text-[13px] leading-5">{asked.title}</div> : null}
+      {asked.detail && !asked.failed ? <p className="mt-0.5 text-xs leading-4 text-muted-foreground">{asked.detail}</p> : null}
+      {asked.reason ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-danger">{asked.reason}</p> : null}
+    </div>
+  )
+}
+
+/**
+ * What the asker was told when its question was closed: who closed it, the choice and their
+ * words. What the machine wrote for the agent stays folded under it.
+ */
+function QuestionOutcomeBubble({ item, outcome, asker }: { item: Item; outcome: QuestionOutcomeRow; asker?: string }) {
+  const [open, setOpen] = useState(false)
+  const received = receivedText(str(item.body?.text))
+  return (
+    <div data-shape="user_message" data-question-outcome={outcome.dropped ? 'dropped' : 'answered'} data-status={item.status} className="flex flex-col items-end gap-1">
+      <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
+        <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
+          {outcome.via ? <AgentIcon name={outcome.via} iconUrl="" px={16} /> : <UserRound aria-hidden="true" className="size-4 shrink-0" />}
+          <span className="min-w-0 truncate font-medium text-foreground">{outcome.via || 'You'}</span>
+          <span className="shrink-0">{outcomeVerb(outcome)}</span>
+        </div>
+        {outcome.title ? <p className="mt-1 text-xs leading-4 text-muted-foreground wrap-anywhere">{outcome.title}</p> : null}
+        {outcome.option ? (
+          <div className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold leading-5 wrap-anywhere">
+            <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+            {outcome.option}
+          </div>
+        ) : null}
+        {outcome.parts.map((part, n) => (
+          <div key={n} className="mt-1 wrap-anywhere">
+            <p className="text-[11px] font-medium leading-4 text-muted-foreground">{part.header || part.question}</p>
+            <div className={cn('flex items-center gap-1.5 text-[13px] leading-5', part.chosen && 'font-semibold')}>
+              {part.chosen ? <Check aria-hidden="true" className="size-3.5 shrink-0 text-success" /> : null}
+              <span className="whitespace-pre-wrap">{part.answer}</span>
+            </div>
+          </div>
+        ))}
+        {outcome.note ? <div className="mt-0.5 whitespace-pre-wrap wrap-anywhere text-[13px] leading-5"><LinkedText>{outcome.note}</LinkedText></div> : null}
+        {received ? (
+          <div className="mt-1.5 border-t border-border pt-1.5">
+            <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 rounded-md text-xs leading-4 text-muted-foreground hover:text-foreground">
+              <ChevronRight aria-hidden="true" className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')} />
+              What {asker || 'the agent'} received
+            </button>
+            {open ? <div data-question-received className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-xs leading-5 text-muted-foreground">{received}</div> : null}
+          </div>
+        ) : null}
+      </div>
+      <MessageMeta text={received} at={item.startedAt} note={item.body?.intent === 'queued' ? 'Queued' : undefined} end />
+    </div>
+  )
+}
+
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
     case 'user_message': {
+      // Outpost wrote this one, for a question the agent filed. It waits for its turn: there is
+      // nothing to send early or take back.
+      const outcome = questionOutcome(b)
+      if (outcome) return <QuestionOutcomeBubble item={item} outcome={outcome} asker={item.sessionId ? ctx.senders?.get(item.sessionId)?.name : undefined} />
       const agent = parseAgentMessage(str(b.text))
       const wake = parseWakeMessage(str(b.text))
       if (agent || wake) {
@@ -825,6 +893,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
     case 'tool': {
       const note = operatorNote(item)
       if (note) return <OperatorNoteRow item={item} note={note} />
+      const asked = askedQuestion(item)
+      if (asked) return <AskedQuestionRow item={item} asked={asked} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}

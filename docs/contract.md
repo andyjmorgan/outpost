@@ -1566,9 +1566,11 @@ Question {
 - **The alert.** A question newly opened alerts the person as a `steer` note does, unless
   `alert` is `none`: `operator.notice` with `questionId` to their own clients, and
   `host.notifyOperator` to the relay. The relay and Apple receive `message` or the generic
-  line, never the title, body or options. Until the apps draw a question as a card of its own,
-  the alert also leaves a `steer` note in Inbox with the title, the body and the options as a
-  list, and the person answers by replying to it. A question updated in place does not alert.
+  line, never the title, body or options. For an app that does not draw
+  questions as cards, the alert also leaves a `steer` note in Inbox with the title, the body
+  and the options as a list. That note has the question's id as its own and carries
+  `questionId`: an app that draws the card leaves the note out, and the machine removes it
+  when the question closes or goes. A question updated in place does not alert.
 - **Kept as a note is.** A closed question goes 7 days after it closed and any question 30 days
   after it was asked, open or not. An agent keeps at most 20 and a machine 200; one filed
   beyond either removes a closed question first, then the oldest asked. Deleting the agent
