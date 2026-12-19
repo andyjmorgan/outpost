@@ -354,6 +354,7 @@ func (m *mesh) serve(_ any, ss grpc.ServerStream) error {
 		}
 		if err := accept(); err != nil {
 			h.detach(ch, c)
+			c.hold.end()
 			return err
 		}
 		s.carryClient(ss.Context(), h, ch, c, st.next)

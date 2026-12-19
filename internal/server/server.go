@@ -148,6 +148,17 @@ type Server struct {
 	// MemoryShed is the share of the memory limit (0 to 1) from which new machine and client
 	// sockets are refused with 503 (memshed.go). Zero: never. RunMemoryGuard watches it.
 	MemoryShed float64
+	// AccountQueueBytes is how much one account may have waiting in the relay's queues at this
+	// process (budget.go; default DefaultAccountQueueBytes, below zero no limit). Past it the
+	// channel that would go over is closed with backpressure.
+	AccountQueueBytes int64
+	// RefusedDials is how many dials one account may have looked up and refused per minute at
+	// this process (default DefaultRefusedDials, below zero no limit). Past it dials wait.
+	RefusedDials  int
+	queuesOnce    sync.Once
+	accountQueues *accountQueues
+	dialsOnce     sync.Once
+	dialLimits    *dialLimits
 	// readMemory replaces the cgroup and runtime readings (tests).
 	readMemory func() (memoryUse, error)
 	// shedding is set while the process is near its memory limit.
@@ -195,7 +206,10 @@ func (t ticket) client(r *http.Request) string {
 const ticketTTL = 30 * time.Second
 
 type hostConn struct {
-	traffic      *relayTraffic
+	traffic *relayTraffic
+	// queues is the process's account budget: what the machine's channels have waiting
+	// counts against its account.
+	queues       *accountQueues
 	push         chan pushAlert
 	pushEnabled  bool
 	lastPushSeq  int64
@@ -282,8 +296,10 @@ type clientConn struct {
 	traffic    *relayTraffic
 	wire       clientWire
 	out        chan []byte
-	// queued is the bytes waiting in out.
+	// queued is the bytes waiting in out, and hold their part of the account's budget (set by
+	// attach).
 	queued atomic.Int64
+	hold   *queueHold
 	done   chan struct{}
 	// drained is closed once the writer has stopped, after writing whatever was already queued.
 	drained chan struct{}
@@ -409,7 +425,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
-	h := &hostConn{traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
+	h := &hostConn{traffic: s.traffic, queues: s.queues(), id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
 	// A device with a proven key and a live connection, at any process, is only taken over by a
 	// connection that proves the same key: until then the new one waits, unregistered, so
 	// another machine cannot take the device id over. Otherwise the newer connection wins at
@@ -752,15 +768,38 @@ func (c *clientConn) enqueue(b []byte) bool {
 		c.queued.Add(-n)
 		return false
 	}
+	// And the account must have room for it, so one account's slow readers fill only its own
+	// channels.
+	if ok, ended := c.hold.take(len(b)); !ok {
+		c.queued.Add(-n)
+		return ended
+	}
 	select {
 	case c.out <- b:
 		return true
 	case <-c.done:
 		c.queued.Add(-n)
+		c.hold.give(len(b))
 		return true
 	default:
 		c.queued.Add(-n)
+		c.hold.give(len(b))
 		return false
+	}
+}
+
+// evict closes the channel for falling behind and lets go of what waits for the client at
+// once, rather than after writing it: the process needs the memory back.
+func (c *clientConn) evict() {
+	c.close([]byte(sc.ReasonBackpressure))
+	for {
+		select {
+		case b := <-c.out:
+			c.queued.Add(-int64(len(b)))
+			c.hold.give(len(b))
+		default:
+			return
+		}
 	}
 }
 
@@ -793,10 +832,13 @@ func (c *clientConn) write(ctx context.Context, data []byte) error {
 
 func (c *clientConn) writer() {
 	defer close(c.drained)
+	// Whatever is still queued when the writer stops is never written.
+	defer c.hold.end()
 	for {
 		select {
 		case b := <-c.out:
 			c.queued.Add(-int64(len(b)))
+			c.hold.give(len(b))
 			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 			err := c.write(ctx, b)
 			cancel()
@@ -815,6 +857,7 @@ func (c *clientConn) writer() {
 				select {
 				case b := <-c.out:
 					c.queued.Add(-int64(len(b)))
+					c.hold.give(len(b))
 					if c.write(ctx, b) != nil {
 						return
 					}
@@ -865,13 +908,15 @@ func newClientConn(traffic *relayTraffic, clientType string) *clientConn {
 }
 
 // attach gives c a channel on the machine; false when the machine's socket has gone, or it
-// already carries as many channels as one machine may.
+// already carries as many channels as one machine may. What waits for c counts against the
+// machine's account from here until c's writer stops (carryClient).
 func (h *hostConn) attach(c *clientConn) (uint32, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.clients == nil || len(h.clients) >= hostClients {
 		return 0, false
 	}
+	c.hold = h.queues.hold(h.owner, c.evict)
 	h.nextID++
 	h.clients[h.nextID] = c
 	return h.nextID, true

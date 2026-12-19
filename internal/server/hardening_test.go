@@ -196,7 +196,8 @@ func TestAMachineCanOnlyDialSoManyAtOnce(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			store := &heldRoutes{MemoryStore: &MemoryStore{}, target: "elsewhere", hold: make(chan struct{})}
-			s := &Server{Auth: tokenAuth{}, Devices: store, SiblingAccess: true, ProveTimeout: 2 * time.Second}
+			// The account's meter of refused dials is off: this is the bound on dials under way.
+			s := &Server{Auth: tokenAuth{}, Devices: store, SiblingAccess: true, ProveTimeout: 2 * time.Second, RefusedDials: -1}
 			srv := httptest.NewServer(s.Handler())
 			t.Cleanup(srv.Close)
 			r := &dirRig{t, s, store.MemoryStore, &harness{t, srv}}

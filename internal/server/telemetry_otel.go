@@ -145,6 +145,18 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 	if err != nil {
 		return err
 	}
+	queued, err := m.Int64ObservableGauge("outpost.relay.queued.bytes")
+	if err != nil {
+		return err
+	}
+	queueCloses, err := m.Int64ObservableCounter("outpost.relay.queued.closes")
+	if err != nil {
+		return err
+	}
+	dialsWaited, err := m.Int64ObservableCounter("outpost.relay.dials.waited")
+	if err != nil {
+		return err
+	}
 	alertsHeld, err := m.Int64ObservableCounter("outpost.relay.alerts.held")
 	if err != nil {
 		return err
@@ -210,6 +222,11 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 		for i, kind := range shedKindNames {
 			o.ObserveInt64(shedRefusals, st.shed[i].Load(), metric.WithAttributes(attribute.String("kind", kind)))
 		}
+		q := s.queues()
+		o.ObserveInt64(queued, q.total())
+		o.ObserveInt64(queueCloses, q.closed.Load(), metric.WithAttributes(attribute.String("cause", "account")))
+		o.ObserveInt64(queueCloses, q.evicted.Load(), metric.WithAttributes(attribute.String("cause", "memory")))
+		o.ObserveInt64(dialsWaited, s.dials().waited.Load())
 		for i, outcome := range heldOutcomeNames {
 			o.ObserveInt64(alertsHeld, st.alertsHeld[i].Load(), metric.WithAttributes(attribute.String("outcome", outcome)))
 		}
@@ -223,7 +240,7 @@ func (s *Server) registerMetrics(m metric.Meter) error {
 			o.ObserveInt64(signinRefused, st.signinRefused[i].Load(), metric.WithAttributes(attribute.String("kind", kind)))
 		}
 		return nil
-	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, shedding, shedRefusals, muxSockets, muxChannels, muxDials, alertsHeld, alertsKept, signinEnded, signinRefused)
+	}, meshChannels, meshPeers, meshOpens, meshMessages, meshBytes, hostCloses, corrections, listens, drainMachines, drainClients, draining, shedding, shedRefusals, muxSockets, muxChannels, muxDials, queued, queueCloses, dialsWaited, alertsHeld, alertsKept, signinEnded, signinRefused)
 	if err != nil {
 		return err
 	}

@@ -2240,6 +2240,12 @@ any channel.
 Several channels to the same machine are allowed. A socket may have 64 channels open at once
 (`maxChannels` in `relay.hello`). A channel the client has closed no longer counts.
 
+Each dial is looked up before it is answered. Dials whose lookup finds nothing (`host_offline`)
+are metered per account at each process: 60 a minute unless the operator sets another limit,
+with as many at once. Past that, the account's next dials wait for the meter before they are
+looked up; nothing is refused for it, and a dial the client closes meanwhile is dropped. A dial
+that reaches the account's own machine costs nothing against the meter.
+
 A dial refused at once (`too_many_channels`, `protocol_error`) waits for its close frame in a
 queue of 64 per socket. A client that dials faster than it reads those refusals fills the queue,
 and the relay closes the socket with code 1008.
@@ -2254,7 +2260,7 @@ frame is a close frame with a reason.
 | `host_offline` | No such machine, not yours, or not connected. One answer for all three. | Mark it offline. Dial again when `/api/v1/hosts` says it is online. |
 | `host_gone` | The machine's socket went while the channel was open. | Mark it offline, retry with backoff. |
 | `relay_moved` | This path closed and the machine is still online. | Dial again at once, on a new channel or, during a move, on the new socket (below). Show nothing. |
-| `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, or 32 MiB across the socket. | Dial again. |
+| `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, 32 MiB across the socket, or more than the account may have waiting at that process across all its channels (128 MiB unless the operator sets another limit). The process may also close the channels of the account with the most waiting when it is near its memory limit. | Dial again. |
 | `relay_unavailable` | The relay could not look the machine up. | Dial again after a moment. |
 | `too_many_channels` | The socket already has `maxChannels` open. | Close one first. |
 | `protocol_error` | The dial frame could not be read. | A bug: do not retry. |

@@ -26,6 +26,8 @@ type link struct {
 	ch   uint32
 	out  chan []byte // kind + payload, from this machine, for the far end
 	done chan struct{}
+	// hold is the link's part of its machine's account's budget (set by addLink).
+	hold *queueHold
 
 	mu    sync.Mutex
 	ended bool
@@ -53,6 +55,7 @@ func (l *link) writer() {
 	for {
 		select {
 		case b := <-l.out:
+			l.hold.give(len(b))
 			if l.send(b[0], b[1:]) != nil {
 				l.shut([]byte(sc.ReasonHostGone))
 				return
@@ -64,12 +67,18 @@ func (l *link) writer() {
 }
 
 func (l *link) enqueue(kind byte, payload []byte) bool {
+	n := 1 + len(payload)
+	if ok, ended := l.hold.take(n); !ok {
+		return ended
+	}
 	select {
 	case l.out <- append([]byte{kind}, payload...):
 		return true
 	case <-l.done:
+		l.hold.give(n)
 		return true
 	default:
+		l.hold.give(n)
 		return false
 	}
 }
@@ -86,6 +95,8 @@ func (l *link) end(tell bool, reason []byte) (hangup func([]byte), closed bool) 
 	hangup = l.hangup
 	l.mu.Unlock()
 	close(l.done)
+	// What still waits for the far end is never sent.
+	l.hold.end()
 	l.host.mu.Lock()
 	if l.host.links[l.ch] == l {
 		delete(l.host.links, l.ch)
@@ -148,6 +159,7 @@ func (h *hostConn) addLink(l *link, ch uint32) bool {
 		return false
 	}
 	l.ch = ch
+	l.hold = h.queues.hold(h.owner, func() { go l.shut([]byte(sc.ReasonBackpressure)) })
 	h.links[ch] = l
 	return true
 }
@@ -243,7 +255,15 @@ func (s *Server) connectLink(src *link, target string) {
 	h := src.host
 	ctx, cancel := context.WithTimeout(context.Background(), 2*meshDial)
 	defer cancel()
+	// Metered as a client's dials are, against the same account.
+	if s.dials().take(ctx, h.owner) != nil {
+		src.shut([]byte(sc.ReasonTargetOffline))
+		return
+	}
 	route, err := s.Devices.Route(ctx, target)
+	if err == nil && route != nil && route.Owner == h.owner {
+		s.dials().give(h.owner)
+	}
 	if err != nil || route == nil || route.Owner != h.owner {
 		// One answer for "not connected" and "not yours", as for browsers.
 		src.shut([]byte(sc.ReasonTargetOffline))
