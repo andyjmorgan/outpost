@@ -1733,6 +1733,8 @@ a schedule. It alerts again in two cases only, once each (the `questions.snooze`
 - Grok: `_x.ai/models/list` on a short-lived `grok agent stdio` gives `modelId`, `name`,
   `description` and `_meta.reasoningEfforts`. Only xAI's own models are offered (`default`,
   `grok-…`, `composer-…`): the list also names other providers' models that a standard plan cannot use.
+  A running session's `_x.ai/models/update` (the same shape, pushed when the list changes)
+  replaces the cached answer at once, filtered the same way.
 
 ```ts
 ModelsResult { models: Model[], fetchedAt }

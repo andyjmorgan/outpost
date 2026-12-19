@@ -368,6 +368,8 @@ func (a *Agent) startCatalog(dir string, svc *session.Service, claudeAdapter *cl
 	a.Catalog.Add("", openCodeAdapter)
 	svc.AddProfile("", piAdapter)
 	a.Catalog.Add("", piAdapter)
+	// A running Grok pushes its model list when it changes; the picker shows it at once.
+	grokAdapter.OnModels = func(models []catalog.Model) { a.Catalog.SetModels(session.HarnessGrok, "", models) }
 	svc.AddProfile("", grokAdapter)
 	a.Catalog.Add("", grokAdapter)
 	a.Catalog.Register(a.Router)

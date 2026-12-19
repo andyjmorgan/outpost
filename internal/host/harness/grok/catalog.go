@@ -47,12 +47,22 @@ func (a *Adapter) Models(ctx context.Context) ([]catalog.Model, error) {
 	if err := a.ask(ctx, "_x.ai/models/list", &listed); err != nil {
 		return nil, fmt.Errorf("reading Grok models: %w", err)
 	}
+	out := listed.Result.picker()
+	if len(out) == 0 {
+		return nil, errors.New("Grok returned no model catalog")
+	}
+	return out, nil
+}
+
+// picker is the list as the model picker offers it: only what a standard plan runs, with the
+// current model as the default.
+func (l models) picker() []catalog.Model {
 	var out []catalog.Model
-	for _, m := range listed.Result.AvailableModels {
+	for _, m := range l.AvailableModels {
 		if !offered(m.ModelID) {
 			continue
 		}
-		model := catalog.Model{ID: m.ModelID, Label: m.Name, Description: m.Description, Default: m.ModelID == listed.Result.CurrentModelID}
+		model := catalog.Model{ID: m.ModelID, Label: m.Name, Description: m.Description, Default: m.ModelID == l.CurrentModelID}
 		if m.Meta.SupportsReasoningEffort {
 			for _, e := range m.Meta.ReasoningEfforts {
 				model.Efforts = append(model.Efforts, e.Value)
@@ -60,10 +70,7 @@ func (a *Adapter) Models(ctx context.Context) ([]catalog.Model, error) {
 		}
 		out = append(out, model)
 	}
-	if len(out) == 0 {
-		return nil, errors.New("Grok returned no model catalog")
-	}
-	return out, nil
+	return out
 }
 
 func (a *Adapter) Usage(ctx context.Context) (catalog.Usage, error) {

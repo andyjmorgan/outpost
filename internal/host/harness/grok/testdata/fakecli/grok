@@ -772,6 +772,15 @@ for line in sys.stdin:
             update("mystery_update", detail=1)
             send(id=6, method="_x.ai/unasked", params={"n": 2})
             asked[6] = "unasked"
+        elif word == "models-update":
+            # As recorded from Grok: the list pushed when it changes, shaped as models/list's result.
+            send(method="_x.ai/models/update", params={"_meta": {"acceptsUnlistedModelIds": True}, "currentModelId": "grok-5", "availableModels": [
+                {"_meta": {"agentType": "grok-build-plan", "totalContextTokens": 256000}, "description": "Balanced quality and speed", "modelId": "default", "name": "Auto"},
+                {"_meta": {"agentType": "grok-build-plan", "totalContextTokens": 1000000}, "description": "The newest model", "modelId": "grok-5", "name": "Grok 5"},
+                {"_meta": {"agentType": "grok-build-plan", "totalContextTokens": 200000}, "description": "Not on a standard plan", "modelId": "claude-opus-5-5", "name": "Claude Opus 5.5"}]})
+            send(method="_x.ai/models/update", params={"availableModels": []})
+            text("ok")
+            finish(id)
         elif word == "retry-ok":
             note("retry_state", type="retrying", attempt=1, max_retries=10, reason="", error_type="http")
             note("retry_state", type="retrying", attempt=2, max_retries=10, reason="", error_type="http")

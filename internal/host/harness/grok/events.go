@@ -91,6 +91,9 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 	case method == "_x.ai/agent_host/goal":
 		f.goalState(s, params)
 		return true
+	case method == "_x.ai/models/update":
+		f.modelsChanged(params)
+		return true
 	case method != "_x.ai/session_notification":
 		return false
 	}
@@ -114,6 +117,29 @@ func (f *flavour) Notification(s *acp.State, method string, params json.RawMessa
 		s.Unknown("notification "+method+" "+u.SessionUpdate, params)
 	}
 	return true
+}
+
+// modelsChanged takes the model list Grok pushes when it changes, in the shape of the answer to
+// _x.ai/models/list: the context meter and the model picker use it at once, rather than when
+// the session is next opened or the catalog next asks.
+func (f *flavour) modelsChanged(params json.RawMessage) {
+	var l models
+	if json.Unmarshal(params, &l) != nil || len(l.AvailableModels) == 0 {
+		return
+	}
+	f.mu.Lock()
+	if f.windows == nil {
+		f.windows = map[string]int64{} // pushed before the session was opened
+	}
+	for _, m := range l.AvailableModels {
+		if m.Meta.TotalContextTokens > 0 {
+			f.windows[m.ModelID] = m.Meta.TotalContextTokens
+		}
+	}
+	f.mu.Unlock()
+	if picker := l.picker(); len(picker) > 0 && f.a.OnModels != nil {
+		f.a.OnModels(picker)
+	}
 }
 
 // agentNote takes what Grok says of a sub-agent of the session a notification is for.

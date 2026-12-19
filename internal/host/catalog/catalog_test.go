@@ -177,3 +177,25 @@ func TestProfilesHaveIndependentUsageAndUpdates(t *testing.T) {
 		t.Fatalf("unknown profile: %v", err)
 	}
 }
+
+func TestSetModelsReplacesTheCachedListWithoutAskingTheProvider(t *testing.T) {
+	f := &fake{}
+	s := New(f)
+	s.SetModels("claude", "", []Model{{ID: "pushed", Label: "Pushed", Default: true}})
+	res, err := s.Models(context.Background(), "claude", "")
+	if err != nil || len(res.Models) != 1 || res.Models[0].ID != "pushed" || res.FetchedAt == "" {
+		t.Fatalf("models = %+v, %v", res, err)
+	}
+	if n := f.calls.Load(); n != 0 {
+		t.Fatalf("the provider was asked %d times", n)
+	}
+	// An empty push, or one for a harness with no provider, changes nothing.
+	s.SetModels("claude", "", nil)
+	s.SetModels("codex", "", []Model{{ID: "x"}})
+	if res, _ := s.Models(context.Background(), "claude", ""); res.Models[0].ID != "pushed" {
+		t.Fatalf("models = %+v", res)
+	}
+	if _, err := s.Models(context.Background(), "codex", ""); !errors.Is(err, ErrUnknownHarness) {
+		t.Fatalf("codex: %v", err)
+	}
+}

@@ -264,6 +264,27 @@ func (s *Service) Observe(harness, profile, accountKey string, limits []Limit) {
 	e.value = &next
 }
 
+// SetModels replaces the cached model list of a harness with one its CLI pushed by itself, and
+// starts its time to live again. An empty list, or a harness with no provider, is ignored.
+func (s *Service) SetModels(harness, profile string, models []Model) {
+	if len(models) == 0 {
+		return
+	}
+	ref := profiles.Ref{Harness: harness, Name: profile}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.providers[ref] == nil {
+		return
+	}
+	e := s.models[ref]
+	if e == nil {
+		e = &entry[ModelsResult]{}
+		s.models[ref] = e
+	}
+	now := s.now()
+	e.value, e.fetched = &ModelsResult{Models: append([]Model(nil), models...), FetchedAt: stamp(now)}, now
+}
+
 // Register adds models.list and usage.read to a router.
 func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodModelsList, rpc.Typed(func(c *rpc.Call, p *wire.HarnessParams) (any, error) {
