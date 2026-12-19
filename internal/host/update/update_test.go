@@ -116,6 +116,27 @@ type fixture struct {
 	binary   string
 	srv      *httptest.Server
 	download atomic.Int32
+	// mu guards what the server offers, for tests that move the offer while the loop runs.
+	mu sync.Mutex
+	// onDownload, when set, runs before a download is served.
+	onDownload func()
+}
+
+// publish makes the server offer another signed release, as a pin or target change does.
+func (f *fixture) publish(version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.version, f.body = version, []byte("new agent "+version)
+	f.sum = digest(f.body)
+	f.signRelease()
+}
+
+// serve writes one of the fixture's fields under its lock.
+func (f *fixture) serve(w http.ResponseWriter, field func() []byte) {
+	f.mu.Lock()
+	b := field()
+	f.mu.Unlock()
+	w.Write(b)
 }
 
 func testKey(t *testing.T) ed25519.PrivateKey {
@@ -134,20 +155,30 @@ func newFixture(t *testing.T, version string) *fixture {
 	f.sum = digest(f.body)
 	f.signRelease()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /download/SHA256SUMS", func(w http.ResponseWriter, r *http.Request) { w.Write(f.sums) })
+	mux.HandleFunc("GET /download/SHA256SUMS", func(w http.ResponseWriter, r *http.Request) {
+		f.serve(w, func() []byte { return f.sums })
+	})
 	mux.HandleFunc("GET /download/SHA256SUMS.sig", func(w http.ResponseWriter, r *http.Request) {
-		if f.sig == nil {
+		f.mu.Lock()
+		missing := f.sig == nil
+		f.mu.Unlock()
+		if missing {
 			http.NotFound(w, r)
 			return
 		}
-		w.Write(f.sig)
+		f.serve(w, func() []byte { return f.sig })
 	})
 	mux.HandleFunc("GET /api/v1/agent/latest", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(Manifest{Version: f.version, Assets: []ManifestAsset{{Name: "outpost-host-linux-amd64", OS: "linux", Arch: "amd64", SHA256: f.sum}}})
+		f.mu.Lock()
+		m := Manifest{Version: f.version, Assets: []ManifestAsset{{Name: "outpost-host-linux-amd64", OS: "linux", Arch: "amd64", SHA256: f.sum}}}
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(m)
 	})
 	mux.HandleFunc("GET /download/outpost-host-linux-amd64", func(w http.ResponseWriter, r *http.Request) {
-		f.download.Add(1)
-		w.Write(f.body)
+		if f.download.Add(1) == 1 && f.onDownload != nil {
+			f.onDownload()
+		}
+		f.serve(w, func() []byte { return f.body })
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -472,6 +503,193 @@ func TestRunChecksAgainAfterInstalling(t *testing.T) {
 	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: time.Nanosecond, Poll: 2 * time.Millisecond})
 	if rel == nil || after.Load() < 5 {
 		t.Fatalf("Run = %+v after asking %d times once installed", rel, after.Load())
+	}
+}
+
+// logs collects an updater's log lines.
+type logs struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logs) logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fmt.Fprintf(&l.b, format+"\n", args...)
+}
+
+func (l *logs) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// Issue 421: the pin moves on while a background task holds the update back. When the wait
+// reaches its cap, what is offered then is installed, not the release first offered (whose
+// SHA256SUMS the newer binary would fail).
+func TestRunInstallsTheOfferOfTheMomentAfterTheCap(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var log logs
+	u.Logf = log.logf
+	var asked atomic.Int32
+	busy := func() Hold {
+		if asked.Add(1) == 2 {
+			f.publish("v0.1.9")
+		}
+		return Hold{Background: 2}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: 20 * time.Millisecond, Poll: 2 * time.Millisecond})
+	if rel == nil || rel.Version != "v0.1.9" || f.installed() != "new agent v0.1.9" {
+		t.Fatalf("Run = %+v, binary %q\n%s", rel, f.installed(), log.String())
+	}
+	if n := f.download.Load(); n != 1 {
+		t.Errorf("downloaded %d times", n)
+	}
+	got := log.String()
+	if !strings.Contains(got, "the offer changed while waiting: v0.1.8 is now v0.1.9") || strings.Contains(got, "checksum") {
+		t.Errorf("log:\n%s", got)
+	}
+	if st, _ := LoadState(u.StateDir); st.Pending == nil || st.Pending.Version != "v0.1.9" || st.Waiting != "" {
+		t.Errorf("state: %+v", st)
+	}
+}
+
+// The same when the machine goes quiet before the cap.
+func TestRunInstallsTheOfferOfTheMomentWhenQuiet(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var asked atomic.Int32
+	busy := func() Hold {
+		switch n := asked.Add(1); {
+		case n == 2:
+			f.publish("v0.1.9")
+		case n > 4:
+			return Hold{}
+		}
+		return Hold{Turns: 1}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, Poll: 2 * time.Millisecond})
+	if rel == nil || rel.Version != "v0.1.9" || f.installed() != "new agent v0.1.9" {
+		t.Fatalf("Run = %+v, binary %q", rel, f.installed())
+	}
+}
+
+// An offer taken back while the update waits (the pin set back to the running version) is not
+// installed, and nothing is downloaded.
+func TestRunDropsAWithdrawnOffer(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var log logs
+	u.Logf = log.logf
+	var asked atomic.Int32
+	busy := func() Hold {
+		if asked.Add(1) == 2 {
+			f.publish("v0.1.7")
+		}
+		return Hold{Background: 1}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if rel := u.Run(ctx, Loop{Every: time.Hour, Busy: busy, MaxWait: 20 * time.Millisecond, Poll: 2 * time.Millisecond}); rel != nil {
+		t.Fatalf("Run = %+v", rel)
+	}
+	if n := f.download.Load(); n != 0 || f.installed() != "old agent" {
+		t.Fatalf("downloaded %d times, binary %q", n, f.installed())
+	}
+	if got := log.String(); !strings.Contains(got, "v0.1.8 is no longer offered (the server source offers v0.1.7): not installing it") {
+		t.Errorf("log:\n%s", got)
+	}
+	if st, _ := LoadState(u.StateDir); st.Result != ResultCurrent || st.Latest != "v0.1.7" || st.Waiting != "" {
+		t.Errorf("state: %+v", st)
+	}
+}
+
+// While an update waits on the person, the offer is read again every check: update.json names
+// the release waiting now, and one taken back ends the wait.
+func TestRunFollowsTheOfferWhileWaiting(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var asked atomic.Int32
+	var sawNew, sawCleared atomic.Bool
+	busy := func() Hold {
+		st, _ := LoadState(u.StateDir)
+		switch n := asked.Add(1); {
+		case n == 2:
+			f.publish("v0.1.9")
+		case st != nil && st.WaitingFor == "v0.1.9" && !sawNew.Load():
+			sawNew.Store(true)
+			f.publish("v0.1.7")
+		}
+		return Hold{NeedYou: 1}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan *Release, 1)
+	go func() {
+		done <- u.Run(ctx, Loop{Every: 20 * time.Millisecond, Busy: busy, MaxWait: time.Nanosecond, Poll: 2 * time.Millisecond})
+	}()
+	for !sawCleared.Load() && ctx.Err() == nil {
+		if st, _ := LoadState(u.StateDir); sawNew.Load() && st != nil && st.WaitingFor == "" && st.Latest == "v0.1.7" {
+			sawCleared.Store(true)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	if rel := <-done; rel != nil {
+		t.Fatalf("Run = %+v", rel)
+	}
+	if !sawNew.Load() || !sawCleared.Load() {
+		t.Fatalf("followed the new offer: %v, cleared the wait once it was withdrawn: %v", sawNew.Load(), sawCleared.Load())
+	}
+	if n := f.download.Load(); n != 0 || f.installed() != "old agent" {
+		t.Fatalf("downloaded %d times, binary %q", n, f.installed())
+	}
+}
+
+// The offer moves on between the last check and the download: the bytes are the new release's
+// and fail the old SHA256SUMS. The loop reads the offer once more and installs that.
+func TestRunReadsTheOfferAgainAfterAChecksumMismatch(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	u := f.updater("v0.1.7")
+	var log logs
+	u.Logf = log.logf
+	f.onDownload = func() { f.publish("v0.1.9") }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rel := u.Run(ctx, Loop{Every: time.Hour})
+	if rel == nil || rel.Version != "v0.1.9" || f.installed() != "new agent v0.1.9" {
+		t.Fatalf("Run = %+v, binary %q\n%s", rel, f.installed(), log.String())
+	}
+	if n := f.download.Load(); n != 2 {
+		t.Errorf("downloaded %d times", n)
+	}
+	if got := log.String(); !strings.Contains(got, "the offer changed during the download of v0.1.8: installing v0.1.9 instead") {
+		t.Errorf("log:\n%s", got)
+	}
+}
+
+// A download that fails the checksum of an offer that has not moved is not fetched again.
+func TestRunDoesNotRetryARealChecksumMismatch(t *testing.T) {
+	f := newFixture(t, "v0.1.8")
+	f.body = []byte("tampered with")
+	u := f.updater("v0.1.7")
+	var log logs
+	u.Logf = log.logf
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if rel := u.Run(ctx, Loop{Every: time.Hour}); rel != nil {
+		t.Fatalf("Run = %+v", rel)
+	}
+	if n := f.download.Load(); n != 1 || f.installed() != "old agent" {
+		t.Fatalf("downloaded %d times, binary %q", n, f.installed())
+	}
+	if got := log.String(); !strings.Contains(got, "v0.1.8 not installed: checksum mismatch") {
+		t.Errorf("log:\n%s", got)
 	}
 }
 
