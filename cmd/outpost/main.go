@@ -77,6 +77,9 @@ func main() {
 	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
 	maxClientSockets := flag.Int("max-client-sockets", envInt("OUTPOST_MAX_CLIENT_SOCKETS", server.DefaultMaxClientSockets), "how many client sockets one account may have open at this process at once (0: the default; below zero: no limit)")
 	memoryShed := flag.String("memory-shed", env("OUTPOST_MEMORY_SHED", ""), "refuse new machine and client sockets from this percentage of the memory limit (cgroup v2, else GOMEMLIMIT), 1 to 99, or off (default 85)")
+	heldAccount := flag.Int("held-account", envInt("OUTPOST_HELD_ACCOUNT", 0), "how many MiB this process holds in its queues for one account, for clients and machines that have not taken them yet (0: the default, 64; below zero: no limit)")
+	heldProcess := flag.Int("held-process", envInt("OUTPOST_HELD_PROCESS", 0), "how many MiB this process holds in its queues for every account together (0: 40% of the memory limit; below zero: no limit)")
+	heldEnforce := flag.Bool("held-enforce", switchOn("OUTPOST_HELD_ENFORCE"), "past --held-account or --held-process, close the heaviest channel (on unless off); when off that is only counted and logged")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -90,7 +93,8 @@ func main() {
 		// On unless turned off: the rollback levers for the on-device MCP and for machines
 		// reaching each other. Machines learn of a change in their next directory snapshot.
 		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS"),
-		MaxClientSockets: *maxClientSockets, MemoryShed: shedAt}
+		MaxClientSockets: *maxClientSockets, MemoryShed: shedAt,
+		HeldAccount: int64(*heldAccount) << 20, HeldProcess: int64(*heldProcess) << 20, HeldLogOnly: !*heldEnforce}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:

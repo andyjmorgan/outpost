@@ -26,6 +26,9 @@ type link struct {
 	ch   uint32
 	out  chan []byte // kind + payload, from this machine, for the far end
 	done chan struct{}
+	// held counts what waits in out, and the frame being sent, against the machine's account
+	// (held.go).
+	held *heldQueue
 
 	mu    sync.Mutex
 	ended bool
@@ -53,7 +56,9 @@ func (l *link) writer() {
 	for {
 		select {
 		case b := <-l.out:
-			if l.send(b[0], b[1:]) != nil {
+			err := l.send(b[0], b[1:])
+			l.held.sub(len(b))
+			if err != nil {
 				l.shut([]byte(sc.ReasonHostGone))
 				return
 			}
@@ -64,13 +69,40 @@ func (l *link) writer() {
 }
 
 func (l *link) enqueue(kind byte, payload []byte) bool {
+	b := append([]byte{kind}, payload...)
+	if !l.held.add(len(b)) {
+		// The link has ended, or was just closed for what the account or the process holds.
+		return true
+	}
 	select {
-	case l.out <- append([]byte{kind}, payload...):
+	case l.out <- b:
 		return true
 	case <-l.done:
+		l.held.sub(len(b))
 		return true
 	default:
+		l.held.sub(len(b))
 		return false
+	}
+}
+
+// newLink is an end of a machine-to-machine channel on h, not yet given a channel number.
+func (s *Server) newLink(h *hostConn) *link {
+	l := &link{host: h, out: make(chan []byte, linkQueue), done: make(chan struct{})}
+	l.held = s.heldOpen(h.owner, heldLink, l.shed)
+	return l
+}
+
+// shed closes the channel at both ends as one that fell behind and drops what is queued. It
+// is how a limit on what is held closes a link (held.go).
+func (l *link) shed() {
+	l.shut([]byte(sc.ReasonBackpressure))
+	for {
+		select {
+		case <-l.out:
+		default:
+			return
+		}
 	}
 }
 
@@ -86,6 +118,8 @@ func (l *link) end(tell bool, reason []byte) (hangup func([]byte), closed bool) 
 	hangup = l.hangup
 	l.mu.Unlock()
 	close(l.done)
+	// Nothing queued is sent after this.
+	l.held.end()
 	l.host.mu.Lock()
 	if l.host.links[l.ch] == l {
 		delete(l.host.links, l.ch)
@@ -206,7 +240,6 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 		refuse(sc.ReasonNotAllowed)
 		return
 	}
-	src := &link{host: h, out: make(chan []byte, linkQueue), done: make(chan struct{})}
 	h.mu.Lock()
 	old, open := h.links[ch], h.dialled()
 	h.mu.Unlock()
@@ -227,8 +260,10 @@ func (s *Server) dial(h *hostConn, ch uint32, payload []byte) {
 		refuse(sc.ReasonTooManyChannels)
 		return
 	}
+	src := s.newLink(h)
 	if !h.addLink(src, ch) {
 		h.dialing.Add(-1)
+		src.held.end()
 		refuse(sc.ReasonHostGone)
 		return
 	}
@@ -260,8 +295,9 @@ func (s *Server) connectLink(src *link, target string) {
 			src.shut([]byte(sc.ReasonNotAllowed))
 			return
 		}
-		dst := &link{host: t, out: make(chan []byte, linkQueue), done: make(chan struct{})}
+		dst := s.newLink(t)
 		if !t.addLink(dst, 0) {
+			dst.held.end()
 			src.shut([]byte(sc.ReasonTargetOffline))
 			return
 		}

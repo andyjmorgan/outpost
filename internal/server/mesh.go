@@ -354,6 +354,10 @@ func (m *mesh) serve(_ any, ss grpc.ServerStream) error {
 		}
 		if err := accept(); err != nil {
 			h.detach(ch, c)
+			// No writer was started: end the count here, and let a close that a limit on what
+			// is held began (shed) finish.
+			c.held.end()
+			close(c.drained)
 			return err
 		}
 		s.carryClient(ss.Context(), h, ch, c, st.next)
@@ -363,8 +367,9 @@ func (m *mesh) serve(_ any, ss grpc.ServerStream) error {
 		if !validDeviceID(src) || src == h.id || !h.siblingReady() {
 			return status.Error(codes.PermissionDenied, sc.ReasonNotAllowed)
 		}
-		l := &link{host: h, out: make(chan []byte, linkQueue), done: make(chan struct{})}
+		l := s.newLink(h)
 		if !h.addLink(l, 0) {
+			l.held.end()
 			return status.Error(codes.NotFound, "the device's connection is not here")
 		}
 		if err := accept(); err != nil {

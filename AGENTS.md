@@ -238,12 +238,22 @@ The relay runs as several identical processes behind one address.
 | Time machines and clients get to move | `--drain-grace` | `OUTPOST_DRAIN_GRACE` | 30s |
 | Client sockets per account, per process | `--max-client-sockets` | `OUTPOST_MAX_CLIENT_SOCKETS` | 64 (below zero: none) |
 | Refuse new sockets from this % of the memory limit | `--memory-shed` | `OUTPOST_MEMORY_SHED` | 85 (`off` to turn off) |
+| MiB held in queues for one account, per process | `--held-account` | `OUTPOST_HELD_ACCOUNT` | 64 (below zero: none) |
+| MiB held in queues for all accounts, per process | `--held-process` | `OUTPOST_HELD_PROCESS` | 40% of the memory limit (below zero: none) |
+| Close the heaviest channel past either | `--held-enforce` | `OUTPOST_HELD_ENFORCE` | on (`off`: counted and logged only) |
 
 - Advertise the pod IP (`$(POD_IP):9443` from the downward API), not the service name. Keep the
   mesh port inside the cluster with a network policy that admits only relay pods.
 - Near its memory limit (the cgroup v2 limit, else `GOMEMLIMIT`) a process answers new machine
   and client sockets with 503 and `Retry-After`, as a restarting one does, and keeps the ones it
   has, until use is five points under the threshold. It logs when that starts and stops.
+- A process counts every byte it holds for a client or machine that has not taken it yet, in
+  all three queues (for a client, for a machine from a client, and between machines), by
+  account (`internal/server/held.go`). Past `--held-account` or `--held-process` it closes the
+  heaviest channel of the account that is over, or of the heaviest account, with `backpressure`
+  and drops what was queued for it. With `OUTPOST_HELD_ENFORCE=off` nothing is closed: the
+  limits are counted (`held.over{outcome:logged}`) and logged. A stream holds at most 1 MiB at
+  the relay for a client that is only slow.
 - `terminationGracePeriodSeconds` must exceed settle plus grace (45+). `/readyz` must be the
   readiness probe. Roll one pod at a time (`maxUnavailable: 0`, `maxSurge: 1`).
 - `OUTPOST_DATABASE_URL` must reach PostgreSQL directly or through a session-mode pooler:
@@ -292,6 +302,10 @@ dashboard to import is `internal/server/datadog-relay-dashboard.json` (it filter
   `alerts.{held,kept}`, `recheck.corrections` and `events.listens` for several processes.
 - `outpost.relay.memory.shedding` (1 while refusing new sockets near the memory limit) and
   `outpost.relay.memory.refusals` (by `kind` machine/client).
+- `outpost.relay.held.bytes` (what the queues hold now, by `queue` client/machine/link),
+  `outpost.relay.held.peak` (the most held at once since the last export, by `scope`: the
+  `process`, and the one `account` holding most) and `outpost.relay.held.over` (by `limit`
+  account/process and `outcome`: `closed` channels, or `logged` when the limits are not enforced).
 
 A client is counted at the process that holds its machine, so summing over processes counts each
 socket once; user gauges summed across processes can count an account twice. During a restart,
