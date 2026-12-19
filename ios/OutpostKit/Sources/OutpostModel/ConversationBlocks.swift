@@ -51,7 +51,7 @@ public struct Conversation: Equatable, Sendable {
                 continue
             }
             // A note the agent sent the person is the message, so it stands outside the run.
-            let work = OperatorNote.read(item) == nil && (Self.mechanics.contains(item.type) || (item.type == "request" && {
+            let work = OperatorNote.read(item) == nil && AskedQuestion.read(item) == nil && (Self.mechanics.contains(item.type) || (item.type == "request" && {
                 // A request not known yet counts as pending: still waiting, never folded.
                 guard let id = item.body["requestId"]?.stringValue, let r = requests[id] else { return false }
                 return r.status != "pending"

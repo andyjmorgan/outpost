@@ -44,6 +44,12 @@ final class AccountPreferences {
     var mcp: Bool { bool("mcp") == true }
     var mcpSteer: Bool { mcp && bool("mcpSteer") == true }
     var mcpRevision: Int { values["mcpRevision"]?.intValue ?? 0 }
+    /// The named agent that may decide a question once it is handed one: its machine and chat, never its name.
+    var questionDelegate: (hostId: String, sessionId: String)? {
+        guard let hostId = values["questionDelegate"]?["hostId"]?.stringValue,
+              let sessionId = values["questionDelegate"]?["sessionId"]?.stringValue else { return nil }
+        return (hostId, sessionId)
+    }
 
     /// Activity's layout: by status or by the person's groups.
     var activityByGroups: Bool { values["activity"]?["groupBy"]?.stringValue == "groups" }

@@ -1,3 +1,4 @@
+import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -779,5 +780,21 @@ struct UnreadSpot: View {
 
     var body: some View {
         Circle().fill(c.info).frame(width: OPSize.dot, height: OPSize.dot).accessibilityLabel("Unread")
+    }
+}
+
+/// The count on the Inbox tray: open questions and unread notes together, warning while a question is open and info for
+/// notes alone.
+struct InboxCount: View {
+    let count: Int
+    let question: Bool
+    @Environment(\.op) private var c
+
+    var body: some View {
+        Text(Inbox.badge(count)).opFont(.caption2).monospacedDigit()
+            .foregroundStyle(c.onAccent)
+            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
+            .background(question ? c.warning : c.info, in: Capsule())
+            .accessibilityHidden(true)
     }
 }

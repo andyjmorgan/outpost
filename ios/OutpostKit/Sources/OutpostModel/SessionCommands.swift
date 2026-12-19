@@ -43,6 +43,34 @@ public struct SessionCommands: Sendable {
         return try await run("request.answer", args)
     }
 
+    /// Answers a question this session filed, at the revision the person read.
+    public func answerQuestion(_ question: Question, _ answer: InboxAnswer) async throws -> Int {
+        try await run("question.answer", answer.args.merging([
+            "questionId": .string(question.id), "revision": .number(Double(question.revision)),
+        ]) { $1 })
+    }
+
+    /// Puts an open question aside until then, or with nil brings a snoozed one back now.
+    public func snoozeQuestion(_ id: String, until: Date?) async throws -> Int {
+        var args: [String: JSONValue] = ["questionId": .string(id)]
+        if let until { args["until"] = .string(Schedules.isoString(until)) }
+        return try await run("question.snooze", args)
+    }
+
+    /// Hands an open question to another named agent, or with nil takes it back.
+    public func delegateQuestion(_ id: String, to: QuestionDelegates.Agent?) async throws -> Int {
+        var args: [String: JSONValue] = ["questionId": .string(id)]
+        if let to {
+            args["to"] = .object(["hostId": .string(to.hostId), "sessionId": .string(to.sessionId), "name": .string(to.name)])
+        }
+        return try await run("question.delegate", args)
+    }
+
+    /// Closes a question unanswered. The agent is told to stop waiting for it.
+    public func dropQuestion(_ id: String) async throws -> Int {
+        try await run("question.drop", ["questionId": .string(id)])
+    }
+
     public func archive(_ archived: Bool) async throws -> Int {
         try await run("session.archive", ["archived": .bool(archived)])
     }

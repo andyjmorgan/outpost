@@ -251,14 +251,22 @@ extension SessionRowMenu {
 /// A day and time for a reminder about a session.
 struct ReminderSheet: View {
     let title: String
+    var heading = "Remind me"
+    var outcome = "Your devices are notified; the agent is not woken."
+    var action = "Set"
     let set: (Date) -> Void
     @State private var at: Date
     @State private var now = Date()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
 
-    init(title: String, initial: Date?, set: @escaping (Date) -> Void) {
+    init(title: String, initial: Date?, heading: String = "Remind me",
+         outcome: String = "Your devices are notified; the agent is not woken.", action: String = "Set",
+         set: @escaping (Date) -> Void) {
         self.title = title
+        self.heading = heading
+        self.outcome = outcome
+        self.action = action
         self.set = set
         let now = Date()
         _at = State(initialValue: initial.flatMap { $0 > now ? $0 : nil } ?? Reminders.tomorrowMorning(now))
@@ -280,24 +288,24 @@ struct ReminderSheet: View {
                     DatePicker("Date", selection: $at, in: now..., displayedComponents: [.date, .hourAndMinute])
                         .listRowBackground(c.card)
                 } footer: {
-                    Text(valid ? "Your devices are notified; the agent is not woken." : "Choose a time in the future.")
+                    Text(valid ? outcome : "Choose a time in the future.")
                         .foregroundStyle(valid ? c.mutedForeground : c.danger)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(c.background)
-            .navigationTitle("Remind me")
+            .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Remind me").opFont(.bodyStrong)
+                        Text(heading).opFont(.bodyStrong)
                         Text(title).opFont(.caption).foregroundStyle(c.mutedForeground).lineLimit(1)
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Set") { set(at); dismiss() }.disabled(!valid)
+                    Button(action) { set(at); dismiss() }.disabled(!valid)
                 }
             }
         }

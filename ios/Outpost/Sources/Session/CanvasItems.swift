@@ -92,6 +92,8 @@ struct CanvasItemView: View {
         case "tool":
             if let note = OperatorNote.read(item) {
                 OperatorNoteView(note: note)
+            } else if let asked = AskedQuestion.read(item) {
+                AskedQuestionView(asked: asked)
             } else {
                 ToolStepView(item: item, serverIcons: serverIcons, open: $open)
             }
@@ -199,6 +201,110 @@ struct FileChangeStepView: View {
             if let error = step.error {
                 Text(verbatim: error).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
             }
+        }
+    }
+}
+
+/// A question_ask call as the question it filed: its title on its own rule, never the JSON.
+struct AskedQuestionView: View {
+    let asked: AskedQuestion
+    @Environment(\.op) private var c
+
+    var body: some View {
+        let tone = asked.failed ? c.danger : asked.running ? c.foreground : c.mutedForeground
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                OPIcon.symbol("questionmark.bubble").view(size: 14).foregroundStyle(asked.running ? c.faintForeground : tone)
+                Text(asked.label).opFont(.footnoteMedium).foregroundStyle(tone)
+            }
+            if !asked.title.isEmpty {
+                Text(verbatim: asked.title).opFont(.prose).foregroundStyle(c.foreground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !asked.detail.isEmpty, !asked.failed {
+                Text(verbatim: asked.detail).opFont(.footnote).foregroundStyle(c.mutedForeground)
+            }
+            if !asked.reason.isEmpty {
+                Text(verbatim: asked.reason).opFont(.footnote).foregroundStyle(c.danger).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+        .padding(.leading, 5)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What a question's asker was told when it was closed: who closed it, the choice and the person's words. What the
+/// machine wrote for the agent stays folded under it.
+struct QuestionOutcomeBubble: View {
+    let outcome: QuestionOutcome
+    let item: SessionItem
+    let model: SessionScreenModel
+    @State private var open = false
+    @Environment(\.op) private var c
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if outcome.via.isEmpty {
+                        Image(systemName: "person").font(.system(size: 12)).foregroundStyle(c.mutedForeground)
+                    } else {
+                        OPIcon.symbol("sparkles").view(size: 12).foregroundStyle(c.mutedForeground)
+                    }
+                    Text(outcome.via.isEmpty ? "You" : outcome.via).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+                    Text(outcome.verb).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                }
+                if !outcome.title.isEmpty {
+                    Text(verbatim: outcome.title).opFont(.footnote).foregroundStyle(c.mutedForeground)
+                }
+                if !outcome.option.isEmpty { chosen(outcome.option) }
+                ForEach(Array(outcome.parts.enumerated()), id: \.offset) { _, part in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: part.header).opFont(.caption).foregroundStyle(c.mutedForeground)
+                        if part.chosen { chosen(part.answer) } else {
+                            Text(verbatim: part.answer).opFont(.callout).foregroundStyle(c.foreground)
+                        }
+                    }
+                }
+                if !outcome.note.isEmpty {
+                    Text(verbatim: outcome.note).opFont(.prose).foregroundStyle(c.foreground).textSelection(.enabled)
+                }
+                if !outcome.received.isEmpty {
+                    Button { withAnimation(.snappy) { open.toggle() } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                                .rotationEffect(.degrees(open ? 90 : 0))
+                            Text("What the agent received").opFont(.caption)
+                        }
+                        .foregroundStyle(c.mutedForeground)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(open ? [.isSelected] : [])
+                    if open {
+                        Text(verbatim: outcome.received).opFont(.caption).foregroundStyle(c.mutedForeground).textSelection(.enabled)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(c.elevated, in: RoundedRectangle(cornerRadius: OPRadius.md))
+            .opBorder(c.border, radius: OPRadius.md)
+            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.85 }
+            MessageMeta(item: item, model: model, copyText: outcome.received)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func chosen(_ label: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(c.success)
+            Text(verbatim: label).opFont(.calloutMedium).foregroundStyle(c.foreground)
         }
     }
 }
@@ -354,7 +460,9 @@ struct UserMessageView: View {
     }
 
     var body: some View {
-        if let agent = AgentMessage.parse(item.text("text") ?? "") {
+        if let outcome = QuestionOutcome.read(item.body) {
+            QuestionOutcomeBubble(outcome: outcome, item: item, model: model)
+        } else if let agent = AgentMessage.parse(item.text("text") ?? "") {
             agentRow(agent)
         } else if let wake = WakeMessage.parse(item.text("text") ?? "") {
             incomingRow(text: wake.body, spoken: "Wake from Outpost: \(wake.body)") {

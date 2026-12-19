@@ -621,6 +621,30 @@ private struct StepGallery: View {
             "input": ["kind": "info", "message": "Backup finished."],
             "output": "nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost",
             "isError": true], status: "failed")),
+        ("question · asked", false, CanvasGallery.item(411, "tool", [
+            "name": "mcp__outpost-local__question_ask", "server": "outpost-local",
+            "input": ["title": "Switch the relay to the new pool tonight?", "recommended": "tonight", "askAgainAfter": "2026-12-20T09:00:00Z",
+                      "options": [["id": "tonight", "label": "Switch tonight"], ["id": "wait", "label": "Wait for Monday"]]],
+            "output": "Filed.", "isError": false])),
+        ("question · asking", false, CanvasGallery.item(412, "tool", [
+            "name": "question_ask", "input": ["title": "Which region first?",
+                                              "questions": [["id": "a", "header": "Region"], ["id": "b", "header": "When"]]]],
+            status: "running")),
+        ("question · not asked", false, CanvasGallery.item(413, "tool", [
+            "name": "question_ask", "input": ["title": "Ship it?"],
+            "output": "only a named agent's permanent chat can file a question", "isError": true], status: "failed")),
+        ("question · answered", false, CanvasGallery.item(414, "user_message", [
+            "text": "<outpost-answer question=\"q1\">\nThe person chose Switch tonight.\n</outpost-answer>",
+            "origin": ["kind": "question", "questionId": "q1", "title": "Switch the relay to the new pool tonight?",
+                       "outcome": "answered", "by": "user", "option": ["id": "tonight", "label": "Switch tonight"],
+                       "text": "Keep the old pool for a day."]])),
+        ("question · answered for you, several", false, CanvasGallery.item(415, "user_message", [
+            "text": "Answers recorded.",
+            "origin": ["kind": "question", "questionId": "q2", "title": "Rollout plan", "outcome": "answered", "by": "delegate",
+                       "via": "Reviewer", "answers": [["header": "Region", "option": ["id": "eu", "label": "Europe"]],
+                                                      ["header": "When", "text": "After the freeze"]]]])),
+        ("question · dropped", false, CanvasGallery.item(416, "user_message", [
+            "text": "Dropped.", "origin": ["kind": "question", "questionId": "q3", "title": "Rename the repo?", "outcome": "dropped", "by": "user"]])),
         ("image generation · completed, not on this machine", false, CanvasGallery.item(382, "image_generation", [
             "path": nil, "revisedPrompt": "A flywheel logo.", "failure": nil])),
         ("image generation · failed", false, CanvasGallery.item(383, "image_generation", [

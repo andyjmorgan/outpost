@@ -34,6 +34,7 @@ enum Route: Hashable, Codable {
     case machine(hostId: String)
     case terminal(hostId: String)
     case inboxNote(hostId: String, noteId: String)
+    case inboxQuestion(hostId: String, questionId: String)
     case canvasGallery
     case machinesGallery
 }

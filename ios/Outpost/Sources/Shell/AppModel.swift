@@ -176,6 +176,49 @@ final class AppModel {
         }
     }
 
+    func questionCommands(_ entry: InboxQuestionEntry) -> SessionCommands {
+        let manager = transport.manager, hostId = entry.hostId
+        return SessionCommands(sessionId: entry.question.sessionId) { try await manager.connect(hostId) }
+    }
+
+    /// Runs a question command; a refusal is shown, in the words the web uses for a changed or closed question.
+    func question(_ entry: InboxQuestionEntry, _ run: (SessionCommands) async throws -> Void) async -> Bool {
+        do {
+            try await run(questionCommands(entry))
+            return true
+        } catch {
+            let reason = (error as? OutpostTransport.RpcError)?.data?["reason"]?.stringValue
+            let title = reason == "revision" ? "The agent changed this question. Read it again before answering."
+                : reason == "closed" ? "This question is already closed." : AgentsBackend.refusal(error)
+            toasts.show(OPToast(id: "question-\(entry.id)", kind: .error, title: title))
+            return false
+        }
+    }
+
+    /// The named agent chosen in Preferences to decide handed-over questions, while it is online.
+    var questionDelegate: QuestionDelegates.Agent? {
+        guard let saved = preferences.questionDelegate else { return nil }
+        return QuestionDelegates.chosen(saved, rows: activity.rows)
+    }
+
+    /// Hands a question to the chosen agent, then tells that agent in its chat. If it cannot be told, the question is
+    /// taken back, so nothing waits on an agent that was never told.
+    func handOver(_ entry: InboxQuestionEntry, to agent: QuestionDelegates.Agent, asker: String) async -> Bool {
+        guard await question(entry, { _ = try await $0.delegateQuestion(entry.question.id, to: agent) }) else { return false }
+        let manager = transport.manager
+        let chat = SessionCommands(sessionId: agent.sessionId) { try await manager.connect(agent.hostId) }
+        do {
+            _ = try await chat.send(QuestionDelegates.handover(entry.question, asker: asker, machine: entry.machine, hostId: entry.hostId),
+                                    delivery: .queue)
+            toasts.show(OPToast(id: "question-\(entry.id)", kind: .success, title: "Handed to \(agent.name)"))
+            return true
+        } catch {
+            _ = try? await questionCommands(entry).delegateQuestion(entry.question.id, to: nil)
+            toasts.show(OPToast(id: "question-\(entry.id)", kind: .error, title: "\(agent.name) could not be told: \(AgentsBackend.refusal(error))"))
+            return false
+        }
+    }
+
     func readAllNotes() {
         let activity = activity, hosts = activity.hosts.filter(\.inbox).map(\.hostId)
         Task {

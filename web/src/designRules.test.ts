@@ -6,6 +6,7 @@ const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default
 // The guide itself, to check it against the code it describes.
 const guide = import.meta.glob('../../docs/design-system/{README.md,tokens.json,components/*.md}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const iosInbox = (import.meta.glob('../../ios/Outpost/Sources/Inbox/InboxScreen.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Inbox/InboxScreen.swift']
+const iosQuestion = (import.meta.glob('../../ios/Outpost/Sources/Inbox/InboxQuestion.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Inbox/InboxQuestion.swift']
 const iosSurfaces = (import.meta.glob('../../ios/Outpost/Sources/Design/Components/Surfaces.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Design/Components/Surfaces.swift']
 const iosColors = (import.meta.glob('../../ios/Outpost/Sources/Design/Colors.swift', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../../ios/Outpost/Sources/Design/Colors.swift']
 const css = (import.meta.glob('./index.css', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./index.css']
@@ -56,6 +57,13 @@ describe('design rules', () => {
     expect(iosInbox.match(/\.tint\(c\.foreground\)/g)).toHaveLength(2)
     expect(iosInbox).not.toContain('c.accent)')
     expect(iosSurfaces).toContain('Circle().fill(c.info).frame(width: OPSize.dot, height: OPSize.dot)')
+  })
+
+  it('draws iOS question options as outlines, answers with an outline button and counts the tray warning or info', () => {
+    expect(iosQuestion).toContain('.opBorder(on ? c.accent : c.border, radius: OPRadius.md)')
+    expect(iosQuestion).toContain('.opStyle(.accentOutline)')
+    expect(iosQuestion).not.toMatch(/\.background\(c\.accent/)
+    expect(iosSurfaces).toContain('.background(question ? c.warning : c.info, in: Capsule())')
   })
 
   it('marks the last seen boundary with a neutral hairline and a caption', () => {
