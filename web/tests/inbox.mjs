@@ -72,6 +72,7 @@ export async function checkInbox(browser, ok, shots) {
     // The icon: one count, open questions plus unread notes; the note standing for a card is not counted.
     assert.equal((await badge.innerText()).trim(), '3')
     assert.match(await page.getByRole('link', { name: /^Inbox/ }).getAttribute('aria-label'), /2 questions, 1 unread/)
+    assert.match(await badge.getAttribute('class'), /\bbg-warning\b/, 'yellow while a question is open')
     ok('the Inbox icon counts open questions and unread notes together', true)
 
     // The queue: open questions first, then notes; no note for a card, and closed questions
@@ -244,6 +245,14 @@ export async function checkInbox(browser, ok, shots) {
     assert.ok(count.x + count.width > icon.x + icon.width, 'and grows past its edge')
     ok('above 99 the count reads 99+ and grows away from the icon', true)
     if (shots) await page.locator('#app-navigation nav').screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-count.png`) })
+
+    // With no question open the count is the unread notes alone, and blue.
+    await page.evaluate(() => window.inboxFixture.many(0))
+    await page.waitForFunction(() => document.querySelector('[data-inbox-count]')?.textContent === '1')
+    assert.match(await badge.getAttribute('class'), /\bbg-info\b/)
+    assert.doesNotMatch(await badge.getAttribute('class'), /\bbg-warning\b/)
+    ok('the count is yellow while a question is open and blue for unread notes alone', true)
+    if (shots) await page.locator('#app-navigation nav').screenshot({ path: join(shots, `${browser.browserType().name()}-inbox-count-notes.png`) })
 
     // Preferences: the agent is chosen from the named agents, starting with nobody.
     await page.goto('http://inbox-fixture.test/?at=/preferences')

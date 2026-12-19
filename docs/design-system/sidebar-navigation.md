@@ -31,9 +31,11 @@ Read/unread results are not tracked by the current client unless the Inbox Labs 
 - With Inbox on in Labs, Inbox is an icon in the footer row (Lucide `inbox`), between Triggers
   and Machines, the same 44px control with a tooltip as its neighbours. It replaces the Notes
   bell, so the footer is Usage, Triggers, Inbox, Machines and Preferences. What is waiting puts
-  one `info` [CountBadge](components/CountBadge.md) on the icon's corner: open questions plus
-  unread notes, `99+` above 99, growing away from the icon. The tooltip and accessible name say
-  how many of each. There is no Inbox heading at the top of the sidebar.
+  one [CountBadge](components/CountBadge.md) on the icon's corner: open questions plus unread
+  notes, `99+` above 99, growing away from the icon. The count is `warning` while a question is
+  open, the colour of a question's Open status, and `info` when only unread notes are waiting.
+  The tooltip and accessible name say how many of each. There is no Inbox heading at the top of
+  the sidebar.
 - Inbox holds durable agent notifications, review notes and fired reminders (read messages stay
   for 7 days unless dismissed). Urgent approvals, questions and plans stay in the global Needs you
   banner, never in Inbox. Settled worker sessions are not listed in Inbox.
