@@ -2274,7 +2274,7 @@ frame is a close frame with a reason.
 | `host_offline` | No such machine, not yours, or not connected. One answer for all three. | Mark it offline. Dial again when `/api/v1/hosts` says it is online. |
 | `host_gone` | The machine's socket went while the channel was open. | Mark it offline, retry with backoff. |
 | `relay_moved` | This path closed and the machine is still online. | Dial again at once, on a new channel or, during a move, on the new socket (below). Show nothing. |
-| `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, or 32 MiB across the socket. | Dial again. |
+| `backpressure` | The channel fell too far behind, in either direction: more than 4 MiB or 256 frames waiting for the machine, or 32 MiB across the socket. A relay that limits what it holds for one account, and for all of them, also closes the channel holding the most with this reason when a limit is passed; what was waiting on it is dropped. | Dial again. |
 | `relay_unavailable` | The relay could not look the machine up. | Dial again after a moment. |
 | `too_many_channels` | The socket already has `maxChannels` open. | Close one first. |
 | `protocol_error` | The dial frame could not be read. | A bug: do not retry. |

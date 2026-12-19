@@ -148,6 +148,14 @@ type Server struct {
 	// MemoryShed is the share of the memory limit (0 to 1) from which new machine and client
 	// sockets are refused with 503 (memshed.go). Zero: never. RunMemoryGuard watches it.
 	MemoryShed float64
+	// HeldAccount and HeldProcess are how many bytes this process holds in its queues, for a
+	// client or a machine that has not taken them yet, for one account and for every account
+	// together (held.go). Zero: DefaultHeldAccount, and heldProcessShare of the memory limit
+	// (no limit without one). Below zero: no limit.
+	HeldAccount, HeldProcess int64
+	// HeldLogOnly closes nothing when a limit is passed: it is only counted and logged.
+	HeldLogOnly bool
+	held        heldBook
 	// readMemory replaces the cgroup and runtime readings (tests).
 	readMemory func() (memoryUse, error)
 	// shedding is set while the process is near its memory limit.
@@ -195,6 +203,8 @@ func (t ticket) client(r *http.Request) string {
 const ticketTTL = 30 * time.Second
 
 type hostConn struct {
+	// s counts what the machine's channels hold (held.go); nil counts nothing.
+	s            *Server
 	traffic      *relayTraffic
 	push         chan pushAlert
 	pushEnabled  bool
@@ -284,7 +294,13 @@ type clientConn struct {
 	out        chan []byte
 	// queued is the bytes waiting in out.
 	queued atomic.Int64
-	done   chan struct{}
+	// held counts the same bytes, and the frame being written, against the machine's account
+	// (held.go). Set by attach.
+	held *heldQueue
+	// dropped is set when the channel is closed to keep a limit on what is held: what is
+	// queued is then dropped, not written.
+	dropped atomic.Bool
+	done    chan struct{}
 	// drained is closed once the writer has stopped, after writing whatever was already queued.
 	drained chan struct{}
 	// told is closed once the reason frame has been written (or there was none to write).
@@ -409,7 +425,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
-	h := &hostConn{traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
+	h := &hostConn{s: s, traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
 	// A device with a proven key and a live connection, at any process, is only taken over by a
 	// connection that proves the same key: until then the new one waits, unregistered, so
 	// another machine cannot take the device id over. Otherwise the newer connection wins at
@@ -752,15 +768,48 @@ func (c *clientConn) enqueue(b []byte) bool {
 		c.queued.Add(-n)
 		return false
 	}
+	if !c.held.add(len(b)) {
+		// The channel has ended, or was just closed for what the account or the process
+		// holds (shed): whoever closed it has told the client.
+		c.queued.Add(-n)
+		return true
+	}
 	select {
 	case c.out <- b:
 		return true
 	case <-c.done:
-		c.queued.Add(-n)
+		c.let(b)
 		return true
 	default:
-		c.queued.Add(-n)
+		c.let(b)
 		return false
+	}
+}
+
+// let counts a frame that was not queued after all.
+func (c *clientConn) let(b []byte) {
+	c.queued.Add(-int64(len(b)))
+	c.held.sub(len(b))
+}
+
+// shed closes the channel as one that fell behind and drops what is queued for it, where
+// close would first write it: the point is to let the memory go now. It is how a limit on
+// what is held closes a client's channel (held.go).
+func (c *clientConn) shed() {
+	c.dropped.Store(true)
+	c.close([]byte(sc.ReasonBackpressure))
+	c.drop()
+}
+
+// drop lets go of whatever is queued.
+func (c *clientConn) drop() {
+	for {
+		select {
+		case b := <-c.out:
+			c.let(b)
+		default:
+			return
+		}
 	}
 }
 
@@ -793,6 +842,9 @@ func (c *clientConn) write(ctx context.Context, data []byte) error {
 
 func (c *clientConn) writer() {
 	defer close(c.drained)
+	// Nothing is written after this, so nothing queued is held for long: the channel is
+	// forgotten once the reason has been written.
+	defer c.held.end()
 	for {
 		select {
 		case b := <-c.out:
@@ -800,6 +852,8 @@ func (c *clientConn) writer() {
 			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 			err := c.write(ctx, b)
 			cancel()
+			// Held until written: a client that takes nothing keeps this frame in memory too.
+			c.held.sub(len(b))
 			if err != nil {
 				c.close(nil)
 				return
@@ -809,13 +863,19 @@ func (c *clientConn) writer() {
 			// answer just before the close; write what is queued so it is not lost. The whole
 			// drain shares one write timeout, so a slow client closed for falling behind still
 			// goes promptly.
+			if c.dropped.Load() {
+				c.drop()
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 			defer cancel()
 			for {
 				select {
 				case b := <-c.out:
 					c.queued.Add(-int64(len(b)))
-					if c.write(ctx, b) != nil {
+					err := c.write(ctx, b)
+					c.held.sub(len(b))
+					if err != nil {
 						return
 					}
 				default:
@@ -874,6 +934,8 @@ func (h *hostConn) attach(c *clientConn) (uint32, bool) {
 	}
 	h.nextID++
 	h.clients[h.nextID] = c
+	// Before the machine's read loop can find the channel: it reads h.clients with h.mu held.
+	c.held = h.s.heldOpen(h.owner, heldClient, c.shed)
 	return h.nextID, true
 }
 

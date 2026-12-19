@@ -126,6 +126,11 @@ type muxChan struct {
 	kicked atomic.Bool
 	// queued is the bytes waiting in in, with m.mu held.
 	queued int
+	// held counts the same bytes, and the frame being written to the machine, against the
+	// account (held.go). lent is that frame's size: only the goroutine serving the channel
+	// uses it.
+	held *heldQueue
+	lent int
 
 	mu sync.Mutex
 	cc *clientConn // set once attached to a machine held by this process
@@ -218,6 +223,9 @@ func (c *muxChan) kick(reason string) <-chan struct{} {
 // next is the client's next frame on the channel. A channel the relay ended gives up what is
 // still waiting; one the client ended is read to its close frame.
 func (c *muxChan) next(ctx context.Context) ([]byte, error) {
+	// The frame handed out last has been written by now: it was held until then.
+	c.held.sub(c.lent)
+	c.lent = 0
 	if ctx.Err() != nil || (c.ctx.Err() != nil && !c.fromClient.Load()) {
 		return nil, io.EOF
 	}
@@ -241,7 +249,30 @@ func (c *muxChan) took(b []byte) []byte {
 	c.queued -= len(b)
 	c.m.queued -= len(b)
 	c.m.mu.Unlock()
+	c.lent = len(b)
 	return b
+}
+
+// shed closes the channel as one that fell behind and drops what the client queued for its
+// machine. It is how a limit on what is held closes a channel from this side (held.go).
+func (c *muxChan) shed() {
+	// Nothing more is queued: the count is closed already, so the read loop adds nothing.
+	c.m.mu.Lock()
+	for more := true; more; {
+		select {
+		case b := <-c.in:
+			// No more than is still counted: a channel that has since ended gave it all back.
+			n := min(len(b), c.queued)
+			c.queued -= n
+			c.m.queued -= n
+		default:
+			more = false
+		}
+	}
+	c.m.mu.Unlock()
+	if c.kicked.CompareAndSwap(false, true) {
+		c.kick(sc.ReasonBackpressure)
+	}
 }
 
 func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
@@ -344,12 +375,15 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 			delete(m.chans, ch)
 		}
 		ok := c.queued+len(frame) <= muxChanBytes && m.queued+len(frame) <= muxSocketBytes
-		if ok {
+		// A channel that has ended, or was just closed for what the account or the process
+		// holds (shed), keeps nothing more; whoever closed it tells the client.
+		if ok && c.held.add(len(frame)) {
 			select {
 			case c.in <- frame:
 				c.queued += len(frame)
 				m.queued += len(frame)
 			default:
+				c.held.sub(len(frame))
 				ok = false
 			}
 		}
@@ -527,6 +561,7 @@ func (m *muxSocket) dial(ch uint32, payload []byte) bool {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	c := &muxChan{m: m, id: ch, in: make(chan []byte, muxQueue), ctx: ctx, cancel: cancel}
+	c.held = m.s.heldOpen(m.owner, heldMachine, c.shed)
 	m.chans[ch] = c
 	m.active++
 	m.mu.Unlock()
@@ -546,6 +581,7 @@ func (m *muxSocket) serve(c *muxChan, host string) {
 		c.queued = 0
 		m.active--
 		m.mu.Unlock()
+		c.held.end()
 	}()
 	refuse := func(reason string) {
 		s.stats.muxDials[1].Add(1)
