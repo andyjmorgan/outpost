@@ -32,6 +32,22 @@ type APNS struct {
 	issued time.Time
 }
 
+// APNSFromEnv builds Apple push from the relay's settings (getenv is os.Getenv): on when any of
+// OUTPOST_APNS_TEAM_ID, OUTPOST_APNS_KEY_ID or OUTPOST_APNS_KEY_FILE is set, and an error when
+// they are not all set or the key cannot be read. With none of them it is off, and nil. There is
+// no switch: OUTPOST_FEATURE_APNS changes nothing.
+func APNSFromEnv(getenv func(string) string) (*APNS, error) {
+	team, keyID, keyFile := getenv("OUTPOST_APNS_TEAM_ID"), getenv("OUTPOST_APNS_KEY_ID"), getenv("OUTPOST_APNS_KEY_FILE")
+	if team == "" && keyID == "" && keyFile == "" {
+		return nil, nil
+	}
+	topic := getenv("OUTPOST_APNS_TOPIC")
+	if topic == "" {
+		topic = "com.andyjmorgan.outpost"
+	}
+	return NewAPNS(team, keyID, topic, keyFile)
+}
+
 // NewAPNS loads Apple's PKCS#8 .p8 signing key at relay startup.
 func NewAPNS(team, keyID, topic, keyFile string) (*APNS, error) {
 	if team == "" || keyID == "" || topic == "" || keyFile == "" {
