@@ -15,6 +15,9 @@ func withFeatureDefs(t *testing.T, defs map[string]FeatureDef) {
 }
 
 func TestPerUserFeatures(t *testing.T) {
+	if raceDetector {
+		t.Skip("races with servers earlier tests left running: https://github.com/andyjmorgan/outpost/issues/542")
+	}
 	withFeatureDefs(t, map[string]FeatureDef{
 		"optin":  {PerUser: true, Label: "Opt in"},
 		"optout": {PerUser: true, EnabledByDefault: true, Label: "Opt out"},
