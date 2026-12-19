@@ -61,6 +61,7 @@ import { JsonBlock, parseJson } from '../components/JsonTree'
 import { StatusPill, type Tone } from '../components/StatusPill'
 import { parseAgentMessage, type AgentMessage } from './agentMessage'
 import { parseWakeMessage } from './wakeMessage'
+import { parseHandover, type Handover } from './questionDelegate'
 import { McpMark } from './McpMark'
 import type { SenderMark } from './senders'
 import type { Answer, Failure, Item, ItemStatus, Question, Request, Turn } from '../outpost/sessions'
@@ -746,6 +747,46 @@ function QuestionOutcomeBubble({ item, outcome, asker }: { item: Item; outcome: 
   )
 }
 
+/**
+ * A question the person handed this agent: their own words, then what the asking agent wrote,
+ * quoted under its name and machine so it never reads as the person's (#512).
+ */
+function HandoverBubble({ item, handover, ctx }: { item: Item; handover: Handover; ctx: Ctx }) {
+  const b = item.body ?? {}
+  return (
+    <div data-shape="user_message" data-handover data-status={item.status} data-intent={b.intent || undefined} className="flex flex-col items-end gap-1">
+      <div className="max-w-[85%] rounded-lg border border-border bg-elevated px-3 py-1.5">
+        <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
+          <UserRound aria-hidden="true" className="size-4 shrink-0" />
+          <span className="min-w-0 truncate font-medium text-foreground">You</span>
+          <span className="shrink-0">handed over a question</span>
+        </div>
+        <div data-handover-note className="mt-1 whitespace-pre-wrap wrap-anywhere text-[13px] leading-5">{handover.note}</div>
+        <div data-handover-quote className="mt-1.5 border-l border-border pl-3">
+          <div className="flex min-w-0 items-center gap-2 text-xs leading-4 text-muted-foreground">
+            <AgentIcon name={handover.from || 'Agent'} iconUrl="" px={16} />
+            <span className="min-w-0 truncate font-medium text-foreground">{handover.from || 'Agent'}</span>
+            {handover.machine ? <span className="shrink-0 font-mono">{handover.machine}</span> : null}
+            <span className="shrink-0">asked</span>
+          </div>
+          <p className="mt-0.5 wrap-anywhere text-[13px] leading-5 text-muted-foreground">{handover.title}</p>
+        </div>
+      </div>
+      <MessageMeta
+        text={str(b.text)}
+        at={item.startedAt}
+        note={b.intent === 'queued' ? 'Queued' : undefined}
+        queued={
+          ctx.canSteer && ctx.onQueued && ctx.queued?.(item)
+            ? { sendNow: () => ctx.onQueued?.(item.id, 'message.send_now'), remove: () => ctx.onQueued?.(item.id, 'message.remove') }
+            : undefined
+        }
+        end
+      />
+    </div>
+  )
+}
+
 export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item; ctx: Ctx }) {
   const b = item.body ?? {}
   switch (item.type) {
@@ -754,6 +795,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       // nothing to send early or take back.
       const outcome = questionOutcome(b)
       if (outcome) return <QuestionOutcomeBubble item={item} outcome={outcome} asker={item.sessionId ? ctx.senders?.get(item.sessionId)?.name : undefined} />
+      const handover = parseHandover(str(b.text))
+      if (handover) return <HandoverBubble item={item} handover={handover} ctx={ctx} />
       const agent = parseAgentMessage(str(b.text))
       const wake = parseWakeMessage(str(b.text))
       if (agent || wake) {

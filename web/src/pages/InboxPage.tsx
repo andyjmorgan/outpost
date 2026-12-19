@@ -653,13 +653,19 @@ function QuestionDetail({ item, canAnswer, canSnooze, delegate, onBack, onSettle
   // waits on an agent that was never told.
   const handOver = async (to: DelegateAgent) => {
     if (handing) return
+    // The person's words carry only ids the app can check; refuse rather than send odd ones.
+    const text = handoverMessage(q, askerName(item), item.machine, item.hostId)
+    if (!text) {
+      toast.error('This question cannot be handed over: its machine sent an id Outpost does not accept.')
+      return
+    }
     setHanding(true)
     try {
       await delegateQuestion(item.hostId, q, to)
       try {
         await command(to.hostId, 'turn.send', to.sessionId, {
           messageId: 'msg_' + crypto.randomUUID(),
-          text: handoverMessage(q, askerName(item), item.machine, item.hostId),
+          text,
           images: [],
           delivery: 'queue',
         })

@@ -87,6 +87,22 @@ func TestEachLevelIsAFixedCaller(t *testing.T) {
 		peer.SiblingAllows("view", wire.MethodCommand, "turn.send") || peer.SiblingAllows("steer", wire.MethodCommand, "made.up") {
 		t.Fatal("command kinds")
 	}
+	// At view, a machine may send only answering and dropping a question, which the machine
+	// that keeps it refuses unless the person handed that question to the caller's agent
+	// (#503). Snoozing, handing over and everything else still need steer or are refused.
+	for _, op := range []string{"question.answer", "question.drop"} {
+		if !peer.SiblingAllows("view", wire.MethodCommand, op) || !peer.SiblingAllows("steer", wire.MethodCommand, op) {
+			t.Errorf("%s: view and steer may send it", op)
+		}
+	}
+	for _, op := range session.CommandOps {
+		if op != "question.answer" && op != "question.drop" && peer.SiblingAllows("view", wire.MethodCommand, op) {
+			t.Errorf("view may send %s", op)
+		}
+	}
+	if peer.SiblingAllows("view", wire.MethodCommand, "question.snooze") || peer.SiblingAllows("steer", wire.MethodCommand, "question.delegate") {
+		t.Fatal("snooze needs steer, and no machine hands a question over")
+	}
 	// There are two levels: steer reaches terminals and files, and view neither.
 	for _, m := range []string{wire.MethodTerminalOpen, wire.MethodFilesWrite, wire.MethodGitDiff} {
 		if !peer.SiblingAllows("steer", m, "") || !peer.SiblingAllows("terminal", m, "") || peer.SiblingAllows("view", m, "") {
