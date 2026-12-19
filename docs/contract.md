@@ -1852,11 +1852,11 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok`, `opencode` and `pi` each require their corresponding switch unless the
-value is already saved. Clients offer the enabled harnesses they can start.
+anything else (422). `opencode` and `pi` require their corresponding switch unless the value is
+already saved. Grok needs no server switch. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
-not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the
+not (Gemini on a machine without it, OpenCode with its switch off, or one the client cannot start), the
 dialog behaves as for `lowest-usage` among the agents the machine has. An agent picked in the
 dialog falls back the same way when another machine is chosen.
 
