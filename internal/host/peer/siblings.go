@@ -60,15 +60,19 @@ var SiblingNever = set(
 	wire.MethodQuestionsAsk, wire.MethodQuestionsWithdraw,
 )
 
-// Session command kinds (wire.MethodCommand's op). All of them need steer.
+// Session command kinds (wire.MethodCommand's op).
 var (
+	// SiblingViewCommands reach the machine from one at view: answering or dropping a question.
+	// The machine then refuses every caller but the agent the person handed that one question
+	// to (session.questionDecider), so the hand-over is the grant and nothing else is.
+	SiblingViewCommands  = set("question.answer", "question.drop")
 	SiblingSteerCommands = set(
 		"session.start", "turn.send", "message.send_now", "message.remove", "turn.interrupt", "request.answer",
 		"subagent.send", "subagent.stop", "task.stop", "session.configure", "session.fork", "session.import", "session.rename",
 		"session.reload", "worktree.cancel", "worktree.retry", "session.remind",
-		// A question's commands reach the machine, which then refuses every agent but the
-		// one the person handed that question to (session.questionDecider).
-		"question.answer", "question.drop", "question.snooze",
+		// Putting a handed-over question aside is still steering: the hand-over grants only
+		// deciding it.
+		"question.snooze",
 	)
 	SiblingTerminalCommands = set("session.archive", "session.delete")
 	// SiblingNeverCommands are refused from another machine at any level: only the person's
@@ -120,6 +124,9 @@ func SiblingMethodLevel(method string) string {
 
 // SiblingCommandLevel is the lowest level that may send a session command of kind op.
 func SiblingCommandLevel(op string) string {
+	if SiblingViewCommands[op] {
+		return string(wire.MachineLevelView)
+	}
 	if SiblingSteerCommands[op] || SiblingTerminalCommands[op] {
 		return string(wire.MachineLevelSteer)
 	}

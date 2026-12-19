@@ -204,12 +204,17 @@ final class AppModel {
     /// Hands a question to the chosen agent, then tells that agent in its chat. If it cannot be told, the question is
     /// taken back, so nothing waits on an agent that was never told.
     func handOver(_ entry: InboxQuestionEntry, to agent: QuestionDelegates.Agent, asker: String) async -> Bool {
+        // The person's words carry only ids the app can check; refuse rather than send odd ones.
+        guard let text = QuestionDelegates.handover(entry.question, asker: asker, machine: entry.machine, hostId: entry.hostId) else {
+            toasts.show(OPToast(id: "question-\(entry.id)", kind: .error,
+                                title: "This question cannot be handed over: its machine sent an id Outpost does not accept."))
+            return false
+        }
         guard await question(entry, { _ = try await $0.delegateQuestion(entry.question.id, to: agent) }) else { return false }
         let manager = transport.manager
         let chat = SessionCommands(sessionId: agent.sessionId) { try await manager.connect(agent.hostId) }
         do {
-            _ = try await chat.send(QuestionDelegates.handover(entry.question, asker: asker, machine: entry.machine, hostId: entry.hostId),
-                                    delivery: .queue)
+            _ = try await chat.send(text, delivery: .queue)
             toasts.show(OPToast(id: "question-\(entry.id)", kind: .success, title: "Handed to \(agent.name)"))
             return true
         } catch {

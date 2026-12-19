@@ -462,6 +462,8 @@ struct UserMessageView: View {
     var body: some View {
         if let outcome = QuestionOutcome.read(item.body) {
             QuestionOutcomeBubble(outcome: outcome, item: item, model: model)
+        } else if let handover = Handover.parse(item.text("text") ?? "") {
+            handoverRow(handover)
         } else if let agent = AgentMessage.parse(item.text("text") ?? "") {
             agentRow(agent)
         } else if let wake = WakeMessage.parse(item.text("text") ?? "") {
@@ -494,8 +496,40 @@ struct UserMessageView: View {
         }
     }
 
+    /// A question the person handed this agent: their own words, then what the asking agent wrote, quoted under its name
+    /// and machine so it never reads as the person's (#512).
+    @ViewBuilder private func handoverRow(_ h: Handover) -> some View {
+        incomingRow(text: h.note, spoken: "You handed over a question. \(h.from) on \(h.machine) asked: \(h.title)") {
+            Image(systemName: "person").font(.system(size: 12)).foregroundStyle(c.mutedForeground).accessibilityHidden(true)
+            Text("You").opFont(.footnoteMedium).foregroundStyle(c.foreground)
+            Text("handed over a question").opFont(.footnote).foregroundStyle(c.mutedForeground).lineLimit(1)
+        } footer: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    OPAgentIcon(name: h.from.isEmpty ? "Agent" : h.from, url: nil, side: 16)
+                    Text(verbatim: h.from.isEmpty ? "Agent" : h.from).opFont(.footnoteMedium).foregroundStyle(c.foreground).lineLimit(1)
+                    if !h.machine.isEmpty {
+                        Text(verbatim: h.machine).opFont(.mono).foregroundStyle(c.mutedForeground).lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    Text("asked").opFont(.footnote).foregroundStyle(c.mutedForeground)
+                }
+                Text(verbatim: h.title).opFont(.prose).foregroundStyle(c.mutedForeground).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) { Rectangle().fill(c.border).frame(width: 1) }
+            .padding(.top, 6)
+        }
+    }
+
     /// Agent messages and Outpost wakes share their layout and message actions.
     @ViewBuilder private func incomingRow<Header: View>(text: String, spoken: String, @ViewBuilder header: () -> Header) -> some View {
+        incomingRow(text: text, spoken: spoken, header: header) { EmptyView() }
+    }
+
+    @ViewBuilder private func incomingRow<Header: View, Footer: View>(text: String, spoken: String, @ViewBuilder header: () -> Header,
+                                                                     @ViewBuilder footer: () -> Footer) -> some View {
         let queued = model.view.state.turns[item.turnId]?.status == "queued"
         VStack(alignment: .trailing, spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
@@ -510,6 +544,7 @@ struct UserMessageView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 2)
                 }
+                footer()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

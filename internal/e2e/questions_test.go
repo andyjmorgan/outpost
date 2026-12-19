@@ -502,7 +502,37 @@ func TestAnAnswerAfterCompactingCarriesTheResumeNote(t *testing.T) {
 // A question handed to an agent on another machine is that agent's to decide at the level
 // machines start at (view): the person's hand-over is what lets it answer.
 func TestAHandedOverQuestionIsAnsweredAtViewLevel(t *testing.T) {
-	t.Skip("https://github.com/andyjmorgan/outpost/issues/503: at view, the sibling channel refuses the delegate's question.answer with 403")
+	p := startInboxPair(t)
+	p.namedAgent(p.b, askerID, "LLMOps")
+	p.namedAgent(p.a, scoutID, "Scout")
+	asker, scout := p.mcpFor(p.b, askerID), p.mcpFor(p.a, scoutID)
+	filed := asker.ask(evalsQuestion())
+	answer := map[string]any{"machine": "box-b", "id": filed.ID, "revision": filed.Revision, "option": "stay"}
+	// Before the hand-over, view lets Scout's machine through and the asker's machine refuses.
+	if err := scout.try("question_answer", answer, nil); err == nil || !strings.Contains(err.Error(), "only the person") {
+		t.Fatalf("Scout before the hand-over: %v", err)
+	}
+	must(t, p.person(p.b, askerID, "question.delegate", map[string]any{"questionId": filed.ID,
+		"to": map[string]string{"hostId": "box-a", "sessionId": scoutID, "name": "Scout"}}))
+	if q := find(scout.list(), filed.ID); q == nil || q.HandedTo == nil || !q.HandedTo.You {
+		t.Fatalf("Scout's list: %+v", q)
+	}
+	// The hand-over grants deciding this question, not snoozing it.
+	if err := scout.try("question_answer", map[string]any{"machine": "box-b", "id": filed.ID, "action": "snooze", "until": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}, nil); err == nil {
+		t.Fatal("Scout snoozed at view")
+	}
+	var done mcptools.Question
+	scout.call("question_answer", answer, &done)
+	if done.State != "answered" || done.Resolution == nil || done.Resolution.Via != "Scout" {
+		t.Fatalf("after Scout's answer: %+v", done)
+	}
+	if block := p.answerBlock(p.b, askerID, filed.ID); !strings.Contains(block, `via="Scout"`) {
+		t.Fatalf("the asker was told:\n%s", block)
+	}
+}
+
+// #503: a handed-over question can be dropped at view too.
+func TestAHandedOverQuestionIsDroppedAtViewLevel(t *testing.T) {
 	p := startInboxPair(t)
 	p.namedAgent(p.b, askerID, "LLMOps")
 	p.namedAgent(p.a, scoutID, "Scout")
@@ -510,15 +540,9 @@ func TestAHandedOverQuestionIsAnsweredAtViewLevel(t *testing.T) {
 	filed := asker.ask(evalsQuestion())
 	must(t, p.person(p.b, askerID, "question.delegate", map[string]any{"questionId": filed.ID,
 		"to": map[string]string{"hostId": "box-a", "sessionId": scoutID, "name": "Scout"}}))
-	if q := find(scout.list(), filed.ID); q == nil || q.HandedTo == nil || !q.HandedTo.You {
-		t.Fatalf("Scout's list: %+v", q)
-	}
 	var done mcptools.Question
-	scout.call("question_answer", map[string]any{"machine": "box-b", "id": filed.ID, "revision": filed.Revision, "option": "stay"}, &done)
-	if done.State != "answered" || done.Resolution == nil || done.Resolution.Via != "Scout" {
-		t.Fatalf("after Scout's answer: %+v", done)
-	}
-	if block := p.answerBlock(p.b, askerID, filed.ID); !strings.Contains(block, `via="Scout"`) {
-		t.Fatalf("the asker was told:\n%s", block)
+	scout.call("question_answer", map[string]any{"machine": "box-b", "id": filed.ID, "action": "drop"}, &done)
+	if done.State != "dropped" {
+		t.Fatalf("after Scout's drop: %+v", done)
 	}
 }

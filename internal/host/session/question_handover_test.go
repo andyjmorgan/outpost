@@ -225,7 +225,14 @@ func TestWhoAsksIsTheMachinesWord(t *testing.T) {
 	if q := r.kept(filed.ID); q.State != QuestionOpen {
 		t.Fatalf("state after refusals: %s", q.State)
 	}
-	if err := send(peer.SiblingCaller("studio-mac", "steer"), "question.answer", scoutSession); err != nil {
+	// At view (#503) the hand-over is the grant: the same refusals hold for every other caller.
+	forbidden(t, "another session on that machine at view", send(peer.SiblingCaller("studio-mac", "view"), "question.answer", otherSession))
+	forbidden(t, "that machine at view for no session", send(peer.SiblingCaller("studio-mac", "view"), "question.drop", ""))
+	forbidden(t, "that session from a third machine at view", send(peer.SiblingCaller("attic-box", "view"), "question.drop", scoutSession))
+	if q := r.kept(filed.ID); q.State != QuestionOpen {
+		t.Fatalf("state after refusals at view: %s", q.State)
+	}
+	if err := send(peer.SiblingCaller("studio-mac", "view"), "question.answer", scoutSession); err != nil {
 		t.Fatal(err)
 	}
 	q := r.kept(filed.ID)
