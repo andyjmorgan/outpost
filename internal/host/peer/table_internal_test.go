@@ -225,3 +225,18 @@ func TestARelaySocketHoldsABoundedNumberOfChannels(t *testing.T) {
 		t.Fatalf("held %d channels and refused %d, want %d and 3", held, len(refused), maxPeers)
 	}
 }
+
+// A channel told to close does not read on: with a frame and the close both waiting, recv
+// returns the close every time, rather than whichever select happens to pick.
+func TestRecvPrefersCloseOverWaitingFrames(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		p := &Peer{in: make(chan frame, 1), kill: make(chan string, 1), ctx: ctx, cancel: cancel}
+		p.in <- frame{kind: sc.KindTransport}
+		p.close(sc.ReasonLevelChanged)
+		if _, why := p.recv(0); why != sc.ReasonLevelChanged {
+			t.Fatalf("recv with a close waiting: got %q", why)
+		}
+		cancel()
+	}
+}

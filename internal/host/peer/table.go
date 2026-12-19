@@ -327,6 +327,16 @@ func (p *Peer) close(reason string) {
 }
 
 func (p *Peer) recv(d time.Duration) (frame, string) {
+	// A channel told to close stays closed, even with frames still waiting: select picks at
+	// random among ready cases, so without this a call sent after a level change could still
+	// be answered on the channel the change closed.
+	select {
+	case r := <-p.kill:
+		return frame{}, r
+	case <-p.ctx.Done():
+		return frame{}, "gone"
+	default:
+	}
 	var timeout <-chan time.Time
 	if d > 0 {
 		timer := time.NewTimer(d)
