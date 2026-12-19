@@ -130,7 +130,7 @@ type QuestionOutcome struct {
 	Option  *ChosenOption         `json:"option,omitempty" jsonschema:"the option chosen; absent when dropped or answered in words alone"`
 	Answers []QuestionPartOutcome `json:"answers,omitempty" jsonschema:"one per question, for a card of several"`
 	Text    string                `json:"text,omitempty" jsonschema:"the note with the answer, or the answer itself where no option was chosen"`
-	By      string                `json:"by" jsonschema:"user: the person themselves. delegate: an agent or MCP client acting for them, named in via"`
+	By      string                `json:"by" jsonschema:"user: the person themselves, which the answer sent to the asking agent writes as by=operator. delegate: an agent or MCP client acting for them, named in via"`
 	Via     string                `json:"via,omitempty"`
 	At      time.Time             `json:"at"`
 }
@@ -300,7 +300,7 @@ func (s *Tools) questionAsk(ctx context.Context, req *mcp.CallToolRequest, in Qu
 	if err := c.Call(ctx, wire.MethodQuestionsAsk, p, &res); err != nil {
 		return nil, QuestionFiled{}, err
 	}
-	note := "A question is already open under this key. It stands, with any change you sent; no second one was filed."
+	note := "A question is already open under this key, so no second one was filed. It was updated with what you sent; its revision rises when what the person sees changed."
 	if res.Created {
 		note = "Filed in the person's Outpost Inbox. Do not wait for it: end your turn or carry on with other work. Their answer arrives later as a message in this chat."
 	}
