@@ -708,11 +708,25 @@ func (u *Updater) Run(ctx context.Context, l Loop) *Release {
 		}
 		u.logf("update: %s is available (running %s)", rel.Version, u.Current)
 		deadline := time.Now().Add(l.MaxWait)
-		if !u.waitQuiet(ctx, l, rel.Version, deadline) {
+		rel, stop := u.holdFor(ctx, l, rel, deadline)
+		if stop {
 			return nil
+		}
+		if rel == nil {
+			continue
 		}
 		actx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		err = u.Apply(actx, rel)
+		if errors.Is(err, ErrChecksum) && ctx.Err() == nil {
+			// The download serves whatever is offered now. If the offer moved on between the
+			// check and the download, the bytes are another release's: read the offer once more
+			// and install that, rather than wait hours for the next check.
+			if fresh, _ := u.reread(actx, rel); fresh != nil && (fresh.Version != rel.Version || fresh.SHA256 != rel.SHA256) {
+				u.logf("update: the offer changed during the download of %s: installing %s instead", rel.Version, fresh.Version)
+				rel = fresh
+				err = u.Apply(actx, rel)
+			}
+		}
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil {
@@ -723,11 +737,66 @@ func (u *Updater) Run(ctx context.Context, l Loop) *Release {
 		u.logf("update: installed %s over %s", rel.Version, u.Current)
 		// Something may have started while the release downloaded. The new binary is in place
 		// either way; this process restarts into it once nothing is held up.
-		if !u.waitQuiet(ctx, l, rel.Version, deadline) {
+		if u.waitQuiet(ctx, l, rel.Version, deadline, time.Time{}) != waitDone {
 			return nil
 		}
 		return rel
 	}
+}
+
+// holdFor waits for a moment to install rel, then reads the offer again and returns what is
+// offered now: the pin or the target can move on, or be withdrawn, during a wait of hours, and
+// the download always serves the current offer. While it waits it also reads the offer every
+// l.Every, so update.json names the release actually waiting and a withdrawn one stops the
+// wait. It returns nil when nothing newer is offered any more or the offer cannot be read before
+// installing, and stop when ctx ends.
+func (u *Updater) holdFor(ctx context.Context, l Loop, rel *Release, deadline time.Time) (_ *Release, stop bool) {
+	for {
+		w := u.waitQuiet(ctx, l, rel.Version, deadline, time.Now().Add(jitter(l.Every)))
+		if w == waitCancelled {
+			return nil, true
+		}
+		cctx, cancel := context.WithTimeout(ctx, time.Minute)
+		fresh, gone := u.reread(cctx, rel)
+		cancel()
+		if ctx.Err() != nil {
+			return nil, true
+		}
+		switch {
+		case w == waitRecheck && fresh == nil && !gone:
+			// The source could not be reached: keep waiting with what was offered; it is read
+			// again before anything is installed.
+			continue
+		case w == waitRecheck && fresh != nil:
+			rel = fresh
+			continue
+		}
+		if w == waitRecheck {
+			// Withdrawn while waiting: nothing is held up any more.
+			u.setWaiting("", "")
+		}
+		return fresh, false
+	}
+}
+
+// reread checks the offer again after rel was offered. It returns the release to install now:
+// rel itself, or what replaced it. It returns nil when the check failed, or when nothing newer
+// is offered any more (gone).
+func (u *Updater) reread(ctx context.Context, rel *Release) (fresh *Release, gone bool) {
+	fresh, newer, err := u.Check(ctx)
+	switch {
+	case err != nil:
+		if ctx.Err() == nil {
+			u.logf("update: checking the %s source again for %s: %v", u.Source.Name(), rel.Version, err)
+		}
+		return nil, false
+	case !newer:
+		u.logf("update: %s is no longer offered (the %s source offers %s): not installing it", rel.Version, u.Source.Name(), fresh.Version)
+		return nil, true
+	case fresh.Version != rel.Version:
+		u.logf("update: the offer changed while waiting: %s is now %s", rel.Version, fresh.Version)
+	}
+	return fresh, false
 }
 
 // setWaiting records what an update waits for, leaving the rest of update.json as it was.
@@ -737,16 +806,25 @@ func (u *Updater) setWaiting(what, version string) {
 	}
 }
 
+type waitResult int
+
+const (
+	waitDone      waitResult = iota // nothing would be cut short, or the cap was reached
+	waitRecheck                     // still waiting, and the offer is due to be read again
+	waitCancelled                   // ctx ended
+)
+
 // waitQuiet waits until nothing would be cut short by a restart, recording what it waits for
 // in update.json for `outpost-host status`. Sessions that need the person hold it back for as
-// long as they do; running turns and background tasks only until deadline. It returns false when ctx ends first.
-func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadline time.Time) bool {
+// long as they do; running turns and background tasks only until deadline. When recheck is
+// set and passes first, it returns waitRecheck and leaves the wait recorded.
+func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadline, recheck time.Time) waitResult {
 	if l.Busy == nil {
-		return true
+		return waitDone
 	}
-	shown := ""
+	shown, result := "", waitDone
 	defer func() {
-		if shown != "" {
+		if shown != "" && result != waitRecheck {
 			u.setWaiting("", "")
 		}
 	}()
@@ -754,18 +832,23 @@ func (u *Updater) waitQuiet(ctx context.Context, l Loop, version string, deadlin
 		h := l.Busy()
 		if h.NeedYou == 0 && !h.Quiet() && !time.Now().Before(deadline) {
 			u.logf("update: installing %s although %s: waited %s", version, h, l.MaxWait)
-			return true
+			return waitDone
 		}
 		if h.Quiet() {
-			return true
+			return waitDone
 		}
 		if s := h.String(); s != shown {
 			u.logf("update: %s waits: %s", version, s)
 			shown = s
 			u.setWaiting(s, version)
 		}
+		if !recheck.IsZero() && !time.Now().Before(recheck) {
+			result = waitRecheck
+			return result
+		}
 		if !sleep(ctx, l.Poll) {
-			return false
+			result = waitCancelled
+			return result
 		}
 	}
 }
