@@ -157,13 +157,14 @@ func main() {
 		}
 		s.Auth, s.Devices, ready = auth, store, store.Ping
 	}
-	if s.Features.On(server.FeatureAPNS) {
-		apns, err := server.NewAPNS(os.Getenv("OUTPOST_APNS_TEAM_ID"), os.Getenv("OUTPOST_APNS_KEY_ID"),
-			env("OUTPOST_APNS_TOPIC", "com.andyjmorgan.outpost"), os.Getenv("OUTPOST_APNS_KEY_FILE"))
-		if err != nil {
-			log.Fatal(err)
-		}
+	// Apple push follows its settings; OUTPOST_FEATURE_APNS is not a switch any more.
+	apns, err := server.APNSFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if apns != nil {
 		s.APNS = apns
+		log.Print("Apple push on")
 	}
 	if *githubClient != "" {
 		secret := os.Getenv("OUTPOST_GITHUB_CLIENT_SECRET")
