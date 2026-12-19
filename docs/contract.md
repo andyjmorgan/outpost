@@ -1252,7 +1252,9 @@ What the server keeps in PostgreSQL for an account: its machines (id, OS, archit
 version, both names, Noise public key, level and connection state), its GitHub link (login,
 tokens, scope), its registered app installations (APNs device token and which alerts),
 preferences, wake timers, shared shape outlines and short-lived tickets, leases and seen
-alerts. Machine names, the GitHub login and tokens, APNs device tokens and each relay
+alerts. With the server's `remove_ends_signin` switch on ([Removing a machine](#removing-a-machine))
+it also keeps, in the clear, the identity provider's session id (`sid`) each machine signs in
+with, and the session ids of removed machines, with when each was removed and ended. Machine names, the GitHub login and tokens, APNs device tokens and each relay
 process's mesh token are sealed at rest with `OUTPOST_DATA_KEY` (AES-256-GCM, bound to their
 column and row); a device token is found by a keyed hash derived from the same key. A dump of
 the database without the key shows none of them. The server itself opens them to serve
@@ -1890,6 +1892,48 @@ can be retried while the user can still sign in. A Keycloak failure returns 502.
 finishes deletion. Clients treat 404 or 405 as an older server without account deletion
 and surface other failures.
 
+### Removing a machine
+
+`DELETE /api/v1/devices/{id}` removes one machine: its row, its wake timers and group
+memberships go, its socket is closed with 4403, and the owner's other machines drop it from
+their next directory snapshot. Sessions and files stay on the machine.
+
+Removing does not by itself end the machine's sign-in: its `outpost-host` offline token stays
+valid in Keycloak. With the server's `remove_ends_signin` switch on
+(`OUTPOST_FEATURE_REMOVE_ENDS_SIGNIN=true`, off by default, server-wide), it does:
+
+- The relay records the Keycloak session (`sid` of the host token) each machine signs in with:
+  a new machine at enrolment, and any machine once its connection has proved its key, on
+  connect and at each `host.auth`.
+- Removal lists that session as ended, in the same transaction. A listed session cannot enrol a
+  machine id the account does not have (`POST /api/v1/devices/enrol` answers 403 with a plain
+  message), and a connection from it that proves a key other than the machine's recorded one is
+  closed with 4403.
+- The relay then ends the session through Keycloak's admin API
+  (`DELETE /admin/realms/{realm}/sessions/{sid}?isOffline=true`), unless another of the account's
+  machines is recorded on it or another client is in it (read from
+  `GET /admin/realms/{realm}/users/{sub}/offline-sessions/{host client id}`). A shared session is
+  left alone and stays listed, so the machine sharing it keeps working and nothing from it can
+  add a machine. It is ended when the last machine on it is removed, or when its other client
+  leaves. A failed or skipped attempt is tried again every 10 minutes. A session Keycloak no
+  longer has counts as ended. A listing is dropped 10 hours 15 minutes after Keycloak confirmed
+  the end, longer than a browser sitting that approved it can last.
+- The removed machine is told whether its sign-in was ended or kept (the 4403 reason and the
+  `Outpost-Removed` header of a 403 on connect, [section 14](#14-the-client-socket-api-v2)). A
+  current agent then revokes its refresh token when it was ended and in either case deletes its
+  saved sign-in and enrolment, as `outpost-host unenrol` does, keeping its key (`noise.json`).
+  `outpost-host enrol` then signs in in the browser again.
+
+Ending sessions needs the account deletion service account above, allowed to read users and
+delete sessions (`realm-management/manage-users`), and Keycloak's internal id for the host
+client: set `OUTPOST_KEYCLOAK_HOST_CLIENT_UUID`, or let the service account list clients
+(`realm-management/view-clients`) for the server to look it up. Without the service account the
+relay only lists sessions.
+
+A session approved in the same browser sitting as a removed machine's is the removed machine's
+session: enrolling another machine with it is refused until the person signs out of Outpost in
+the browser and enrols with `outpost-host enrol --force`.
+
 ## 10b. Groups on Activity
 
 Groups arrange Activity: a named set of sessions that can span machines. They are on for every
@@ -2338,7 +2382,7 @@ it. An agent from before this message is closed with 4411 when the time is up.
 | Machine socket close code | Meaning | Agent |
 |---|---|---|
 | 4401 | Not authorised. | Refresh the token, retry. |
-| 4403 | The machine was removed. | Stop for good. |
+| 4403 | The machine was removed. | Stop for good. With reason `device removed; sign-in ended`, also revoke the refresh token and forget the sign-in; with `device removed; sign-in kept`, forget it without revoking it. Any other reason: keep it. |
 | 4409 | Replaced. No longer sent. | (Stopped for good.) |
 | 4410 | A newer connection of this machine took over. | Retry. |
 | 4411 | This process is restarting. | Retry. |
@@ -2346,3 +2390,8 @@ it. An agent from before this message is closed with 4411 when the time is up.
 
 Two copies of one enrolment that share a key take the machine from each other in turn; a copy
 with a different key is refused (1013).
+
+A removed machine that connects is answered 403. With the server's `remove_ends_signin` switch on
+and the sign-in it presents listed by the removal ([Removing a machine](#removing-a-machine)), the
+answer carries `Outpost-Removed: ended` or `Outpost-Removed: kept`, read as the 4403 reasons
+above. A 403 without it, which may come from something in front of the relay, deletes nothing.

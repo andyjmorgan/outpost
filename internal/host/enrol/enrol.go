@@ -258,6 +258,13 @@ type Registered struct {
 // ErrNotSupported means the control plane has no enrol endpoint (yet).
 var ErrNotSupported = errors.New("the control plane does not accept device enrolment yet")
 
+// RefusedError: the control plane will not add this machine with this sign-in (403), and says
+// why. Trying again with the same sign-in gets the same answer. It is the sign-in of a machine
+// removed from the account (docs/contract.md, section 10a).
+type RefusedError struct{ Message string }
+
+func (e *RefusedError) Error() string { return "the control plane refused this machine: " + e.Message }
+
 // Register posts the device to the control plane. Idempotent on deviceId.
 func Register(ctx context.Context, client *http.Client, controlPlane, accessToken string, body Registration) (*Registered, error) {
 	data, _ := json.Marshal(body)
@@ -277,6 +284,8 @@ func Register(ctx context.Context, client *http.Client, controlPlane, accessToke
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented:
 		return nil, ErrNotSupported
+	case resp.StatusCode == http.StatusForbidden:
+		return nil, &RefusedError{Message: strings.TrimSpace(string(raw[:min(len(raw), 500)]))}
 	case resp.StatusCode >= 300:
 		return nil, fmt.Errorf("device enrolment: %s: %s", resp.Status, strings.TrimSpace(string(raw[:min(len(raw), 300)])))
 	}

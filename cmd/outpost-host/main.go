@@ -275,7 +275,11 @@ func cmdEnrol(args []string) error {
 	reg, err := enrol.Register(ctx, httpClient, dev.ControlPlane, tokens.AccessToken, enrol.Registration{
 		DeviceID: dev.DeviceID, Name: label, OS: runtime.GOOS, Arch: runtime.GOARCH, AgentVersion: version,
 	})
+	var refused *enrol.RefusedError
 	switch {
+	case errors.As(err, &refused):
+		fmt.Printf("Outpost did not add this machine: %s\n", refused.Message)
+		return errors.New("registration with the control plane was refused")
 	case errors.Is(err, enrol.ErrNotSupported):
 		fmt.Printf("warning: %s (%s); the local enrolment is kept and the agent can still connect.\n", err, dev.ControlPlane)
 	case err != nil:
@@ -703,9 +707,50 @@ func cmdRun(args []string) error {
 	case errors.Is(err, conn.ErrRevoked), errors.Is(err, conn.ErrReplaced), errors.Is(err, enrol.ErrRevoked), errors.Is(err, config.ErrNoToken):
 		// A deliberate stop: exit 0 so the service manager does not restart into the same answer.
 		log.Printf("stopped: %v", err)
+		if tokens != nil {
+			forgetRemovedSignIn(dir, dev, conn.RemovedSignIn(err), revokeSignIn)
+		}
 		return nil
 	}
 	return err
+}
+
+// forgetRemovedSignIn acts on what the control plane said of a removed machine's sign-in, as
+// `outpost-host unenrol` does: revoke it when it was this machine's alone, then forget it and
+// the enrolment, keeping the machine's own key. When it is shared with another of the account's
+// machines it is forgotten without being revoked, which would sign that machine out too. When
+// the control plane said nothing of it (an older server, or a 403 from something in front of
+// it), nothing is touched.
+func forgetRemovedSignIn(dir string, dev *config.Device, signIn conn.SignIn, revoke func(*config.Device, string) error) {
+	if signIn == conn.SignInUnsaid || dev == nil {
+		return
+	}
+	if signIn == conn.SignInEnded {
+		if st, err := config.OpenStore(dir, dev.CredentialStore, dev.DeviceID); err == nil {
+			if refresh, err := st.Get(); err == nil {
+				if err := revoke(dev, refresh); err != nil {
+					// The relay ends the session too; this is the machine's own half.
+					log.Printf("removed from the account: revoking the sign-in failed: %v", err)
+				}
+			}
+		}
+	}
+	if err := forgetLocalSignIn(dir, dev); err != nil {
+		log.Printf("removed from the account: forgetting the sign-in failed: %v", err)
+		return
+	}
+	if signIn == conn.SignInEnded {
+		log.Printf("removed from the account: signed out; run `outpost-host enrol` to add this machine again")
+	} else {
+		log.Printf("removed from the account: forgot the sign-in, which another machine shares; run `outpost-host enrol` to add this machine again")
+	}
+}
+
+// revokeSignIn revokes a refresh token at the identity provider (Keycloak's offline session).
+func revokeSignIn(dev *config.Device, refresh string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return enrol.Revoke(ctx, httpClient, enrol.Discover(ctx, httpClient, dev.Issuer), dev.ClientID, refresh)
 }
 
 // localMCP is outpost-local, the on-device MCP server for this machine's sessions (nil when

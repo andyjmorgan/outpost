@@ -91,6 +91,8 @@ func (s *Server) housekeeping(ctx context.Context) {
 	}()
 	defer func() { <-beating }()
 	beat, check, present, kept := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery), time.NewTicker(keptEvery)
+	sessions := time.NewTicker(sessionSweepEvery)
+	defer sessions.Stop()
 	defer beat.Stop()
 	defer check.Stop()
 	defer present.Stop()
@@ -108,6 +110,10 @@ func (s *Server) housekeeping(ctx context.Context) {
 		case <-kept.C:
 			c, cancel := context.WithTimeout(ctx, 15*time.Second)
 			s.pushDue(c)
+			cancel()
+		case <-sessions.C:
+			c, cancel := context.WithTimeout(ctx, sessionSweepEvery/2)
+			s.sweepSessions(c)
 			cancel()
 		case <-present.C:
 			owners := s.appOwners()

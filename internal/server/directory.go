@@ -156,6 +156,7 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 			dev, derr := s.Devices.Get(ctx, h.id)
 			h.keyless.Store(derr == nil && dev != nil && dev.Owner == h.owner && dev.NoisePub == nil)
 			h.proof.Store(proofUnsupported)
+			s.recordSession(ctx, h)
 			s.note(h, ConnNote{Proof: ProofStateUnsupported})
 			s.logf("host %s cannot prove its key: its agent predates host.prove", h.id)
 			// Wakes it asked for before it said so.
@@ -179,6 +180,21 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTimeout)
 	defer cancel()
 	if sock.Err() != nil {
+		return
+	}
+	if refuse, err := s.fencedKeyChange(ctx, h, pub); err != nil {
+		h.proof.Store(proofFailed)
+		s.logf("host %s: checking its sign-in: %v", h.id, err)
+		h.ws.Close(websocket.StatusTryAgainLater, "storage error")
+		return
+	} else if refuse {
+		// The sign-in of a removed machine, proving a key other than this device's: the removed
+		// machine's token taking a sibling's id. A sibling sharing the sign-in proves its own
+		// key and is let through.
+		h.proof.Store(proofFailed)
+		s.stats.signinRefused[refusedKey].Add(1)
+		s.logf("host %s: refused another key from the sign-in of a removed machine", h.id)
+		s.revoke(h)
 		return
 	}
 	outcome, gen, err := s.Devices.ProveConn(ctx, h.owner, h.id, s.pod.ID, h.gen.Load(), pub)
@@ -210,6 +226,7 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	if waiting && !s.admit(ctx, h, gen) {
 		return
 	}
+	s.recordSession(ctx, h)
 	// The machine is sent its directory before anything may route machine-to-machine traffic
 	// to or from it (siblingReady). A changed key has already been told to every process.
 	s.directoryChanged(h.owner)

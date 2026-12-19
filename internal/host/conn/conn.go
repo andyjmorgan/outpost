@@ -46,6 +46,63 @@ const (
 // ErrRevoked: the control plane revoked this device (4403, or 403 on connect). Stop.
 var ErrRevoked = errors.New("this device was revoked by the control plane: run `outpost-host enrol` to enrol it again")
 
+// What the control plane says of a removed machine's sign-in: the reason of close code 4403,
+// or RemovedHeader on a 403 answer to connect (docs/contract.md section 14). Neither is sent
+// unless the server's remove_ends_signin switch is on.
+const (
+	ReasonRemovedEnded = "device removed; sign-in ended"
+	ReasonRemovedKept  = "device removed; sign-in kept"
+	RemovedHeader      = "Outpost-Removed"
+)
+
+// SignIn says what a removed machine should do with its saved sign-in.
+type SignIn int
+
+const (
+	// SignInUnsaid: the control plane said nothing of it (an older server, the switch off, or
+	// a 403 from something in front of it). Keep it.
+	SignInUnsaid SignIn = iota
+	// SignInEnded: it was this machine's alone. Revoke it and forget it.
+	SignInEnded
+	// SignInKept: another of the account's machines shares it. Forget it, without revoking it.
+	SignInKept
+)
+
+// Removed is ErrRevoked with what the control plane said of the machine's sign-in.
+type Removed struct{ SignIn SignIn }
+
+func (r *Removed) Error() string        { return ErrRevoked.Error() }
+func (r *Removed) Is(target error) bool { return target == ErrRevoked }
+
+// RemovedSignIn is what err, from Run, says of the machine's sign-in.
+func RemovedSignIn(err error) SignIn {
+	var r *Removed
+	if errors.As(err, &r) {
+		return r.SignIn
+	}
+	return SignInUnsaid
+}
+
+func removedFromReason(reason string) error {
+	switch reason {
+	case ReasonRemovedEnded:
+		return &Removed{SignInEnded}
+	case ReasonRemovedKept:
+		return &Removed{SignInKept}
+	}
+	return ErrRevoked
+}
+
+func removedFromHeader(v string) error {
+	switch v {
+	case "ended":
+		return &Removed{SignInEnded}
+	case "kept":
+		return &Removed{SignInKept}
+	}
+	return ErrRevoked
+}
+
 // ErrReplaced: another connection with this device id replaced this one (4409). Stop.
 var ErrReplaced = errors.New("another outpost-host connected with this device id and replaced this one")
 
@@ -410,7 +467,7 @@ func (c *Client) dial(ctx context.Context) (*session, error) {
 				}
 				return nil, fmt.Errorf("connect: 401 unauthorized")
 			case http.StatusForbidden:
-				return nil, ErrRevoked
+				return nil, removedFromHeader(resp.Header.Get(RemovedHeader))
 			}
 			return nil, fmt.Errorf("connect: %s", resp.Status)
 		}
@@ -688,6 +745,10 @@ func (s *session) result() error {
 	}
 	switch websocket.CloseStatus(s.err) {
 	case CloseRevoked:
+		var ce websocket.CloseError
+		if errors.As(s.err, &ce) {
+			return removedFromReason(ce.Reason)
+		}
 		return ErrRevoked
 	case CloseReplaced:
 		return ErrReplaced

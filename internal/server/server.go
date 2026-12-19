@@ -203,7 +203,12 @@ type hostConn struct {
 	wmu          sync.Mutex
 	hello        atomic.Pointer[safeHello]
 	key          atomic.Pointer[string] // the machine's Noise public key (hex), as it announced it
-	connectedAt  time.Time
+	// sid is the identity provider's session the machine signs in with, while
+	// FeatureRemoveEndsSignIn is on (signin.go).
+	sid atomic.Pointer[string]
+	// sidRecorded is set once sid is written to the device (recordSession).
+	sidRecorded atomic.Bool
+	connectedAt time.Time
 	// gen is the connection's generation in the store: 0 until it has been claimed.
 	gen atomic.Int64
 	// moved is set when a newer connection took the device over: the machine is still online,
@@ -362,7 +367,7 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad device id", http.StatusBadRequest)
 		return
 	}
-	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
+	owner, sid, err := s.hostToken(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -388,7 +393,10 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
-	case dev == nil || dev.Owner != owner:
+	case dev == nil:
+		s.refuseRemovedConnect(w, r, owner, sid)
+		return
+	case dev.Owner != owner:
 		// 403 tells the agent to stop and ask for `outpost-host enrol`, not to retry.
 		http.Error(w, "this device is not enrolled to this account", http.StatusForbidden)
 		return
@@ -415,6 +423,10 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.gen.Store(gen)
+	if sid != "" {
+		// Recorded once the connection has proved it speaks for the device (proveHost).
+		h.sid.Store(&sid)
+	}
 	if !waiting {
 		s.register(h)
 	}
@@ -568,7 +580,13 @@ func (s *Server) revoke(h *hostConn) {
 	s.mu.Unlock()
 	s.stats.closes[closedRevoked].Add(1)
 	// Not waited for: this is called from the goroutine every cluster event comes through.
-	go h.ws.Close(closeRevoked, "device removed")
+	go func() {
+		// The reason tells the agent whether its sign-in was ended (signin.go).
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		reason := s.removedMarker(ctx, h.owner, h.sessionID())
+		cancel()
+		h.ws.Close(closeRevoked, reason)
+	}()
 }
 
 // fence drops a socket a newer connection of its device has replaced, here or at another
@@ -707,11 +725,13 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostAuth:
 		var p wire.HostAuthParams
 		_ = json.Unmarshal(msg.Params, &p)
-		if owner, err := s.Auth.HostToken(context.Background(), p.Token); err != nil || owner != h.owner {
+		owner, sid, err := s.hostToken(context.Background(), p.Token)
+		if err != nil || owner != h.owner {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(401, "token refused")))
 			h.ws.Close(closeUnauthorized, "token refused")
 			return false
 		}
+		s.noteSession(context.Background(), h, sid)
 		res, _ := wire.NewResult(msg.ID, wire.HostAuthResult{Ok: true})
 		h.reply(res)
 	default:

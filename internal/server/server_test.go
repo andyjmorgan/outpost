@@ -34,7 +34,17 @@ func (tokenAuth) split(token, kind string) (string, error) {
 	}
 	return owner, nil
 }
-func (a tokenAuth) HostToken(_ context.Context, t string) (string, error)   { return a.split(t, "host") }
+func (a tokenAuth) HostToken(ctx context.Context, t string) (string, error) {
+	owner, _, err := a.HostSession(ctx, t)
+	return owner, err
+}
+
+// HostSession reads "host:alice#s1" as alice's host token in session s1.
+func (a tokenAuth) HostSession(_ context.Context, t string) (string, string, error) {
+	owner, err := a.split(t, "host")
+	owner, sid, _ := strings.Cut(owner, "#")
+	return owner, sid, err
+}
 func (a tokenAuth) ClientToken(_ context.Context, t string) (string, error) { return a.split(t, "web") }
 func (a tokenAuth) RelayToken(_ context.Context, t string) (string, error)  { return a.split(t, "web") }
 func (tokenAuth) Public() PublicConfig {
@@ -299,7 +309,7 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 		claims := map[string]any{"iss": iss, "aud": []string{aud, "account"}, "azp": azp, "sub": sub,
-			"exp": exp.Unix(), "iat": time.Now().Unix()}
+			"exp": exp.Unix(), "iat": time.Now().Unix(), "sid": "session-of-" + sub}
 		if typ != "" {
 			claims["typ"] = typ
 		}
@@ -324,6 +334,12 @@ func TestOIDCAuthChecksIssuerAudienceClientAndExpiry(t *testing.T) {
 	}
 	if owner, err := auth.HostToken(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err != nil || owner != "alice" {
 		t.Fatalf("a good host token: %q %v", owner, err)
+	}
+	if owner, sid, err := auth.HostSession(ctx, mint(key, issuer, "outpost", "outpost-host", "alice", soon)); err != nil || owner != "alice" || sid != "session-of-alice" {
+		t.Fatalf("a host token's session: %q %q %v", owner, sid, err)
+	}
+	if _, _, err := auth.HostSession(ctx, mint(key, issuer, "outpost", "outpost", "alice", soon)); err == nil {
+		t.Fatal("a browser token was taken for a host's")
 	}
 	bad := map[string]string{
 		"a host token used as a browser": mint(key, issuer, "outpost", "outpost-host", "alice", soon),
