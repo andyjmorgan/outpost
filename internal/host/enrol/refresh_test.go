@@ -186,17 +186,24 @@ func TestEnrolmentPollingEndsOnEveryFinalAnswer(t *testing.T) {
 }
 
 // Registration failures say what the control plane answered, and are not taken for a control
-// plane without enrolment.
+// plane without enrolment. A 403 is the control plane refusing this sign-in: a RefusedError
+// carrying its reason, which the CLI prints as it is.
 func TestRegistrationFailuresAreReported(t *testing.T) {
 	ctx := context.Background()
-	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict, http.StatusInternalServerError} {
+	srv, _ := answer(t, http.StatusForbidden, `{"error":"no"}`)
+	_, err := Register(ctx, srv.Client(), srv.URL, "at", Registration{DeviceID: "d1"})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Message != `{"error":"no"}` {
+		t.Errorf("403: %v", err)
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusConflict, http.StatusInternalServerError} {
 		srv, _ := answer(t, status, `{"error":"no"}`)
 		_, err := Register(ctx, srv.Client(), srv.URL, "at", Registration{DeviceID: "d1"})
 		if err == nil || errors.Is(err, ErrNotSupported) || !strings.Contains(err.Error(), http.StatusText(status)) {
 			t.Errorf("%d: %v", status, err)
 		}
 	}
-	srv, _ := answer(t, http.StatusOK, `not json`)
+	srv, _ = answer(t, http.StatusOK, `not json`)
 	if _, err := Register(ctx, srv.Client(), srv.URL, "at", Registration{DeviceID: "d1"}); err == nil {
 		t.Error("an unreadable answer was taken as registered")
 	}
