@@ -161,6 +161,8 @@ type Server struct {
 	// dirDirty and dirPushing are each account's pending directory push (directoryChanged).
 	dirDirty   map[string]bool
 	dirPushing map[string]bool
+	// groupsDue is each account's relay.groups notice waiting to be sent (groupsNotice).
+	groupsDue map[string]*groupsDue
 }
 
 // A ticket lets a browser open its socket without putting a bearer token in a URL:

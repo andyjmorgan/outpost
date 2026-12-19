@@ -1,6 +1,12 @@
 import Foundation
 import os
 
+public extension Notification.Name {
+    /// The relay said the account's groups changed (relay.groups), or a socket opened after an earlier one and may have
+    /// missed that. Whoever shows the groups reads them again.
+    static let outpostGroupsChanged = Notification.Name("OutpostGroupsChanged")
+}
+
 // The client socket (API v2, docs/contract.md section 14): one WebSocket to the relay, one channel on
 // it per machine. A channel is a FrameSocket, which is what HostChannel speaks to.
 
@@ -291,6 +297,10 @@ actor RelayMux {
             await fail(moved: true)
             return
         }
+        if envelope["method"]?.stringValue == "relay.groups" {
+            NotificationCenter.default.post(name: .outpostGroupsChanged, object: nil)
+            return
+        }
         if let id = envelope["id"]?.intValue { settlePing(id, envelope["error"] == nil) }
     }
 
@@ -327,6 +337,8 @@ actor RelayMuxPool: MuxDialer {
     private let makeSocket: @Sendable (URL) -> MuxSocket
     private var current: RelayMux?
     private var opening: Task<RelayMux?, Never>?
+    /// Sockets opened so far, so a reconnect can be told from the first.
+    private var opened = 0
 
     init(server: URL, ticket: @escaping @Sendable () async throws -> String,
          makeSocket: @escaping @Sendable (URL) -> MuxSocket = { URLSessionMuxSocket(url: $0) }) {
@@ -372,6 +384,8 @@ actor RelayMuxPool: MuxDialer {
             do {
                 try await mux.start { [weak self] ended in await self?.ended(ended) }
                 Self.log.info("relay socket open")
+                opened += 1
+                if opened > 1 { NotificationCenter.default.post(name: .outpostGroupsChanged, object: nil) }
                 return mux
             } catch let ended as SocketEnded {
                 if ended.httpStatus == 503 { reuse = ticketValue }

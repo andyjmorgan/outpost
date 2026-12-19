@@ -77,7 +77,7 @@ func (s *Server) setGroupOrderFor(ctx context.Context, owner string, ids []strin
 		}
 		seen[id] = true
 	}
-	return store.SetGroupOrder(ctx, owner, ids)
+	return s.changedGroups(owner, store.SetGroupOrder(ctx, owner, ids))
 }
 
 func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded *bool) error {
@@ -88,7 +88,7 @@ func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded
 	if !groupIDForm.MatchString(id) {
 		return errNoGroup
 	}
-	return store.SetGroupFolded(ctx, owner, id, folded)
+	return s.changedGroups(owner, store.SetGroupFolded(ctx, owner, id, folded))
 }
 
 // groups is the account's group store, or errGroupsOff when this process keeps none. The HTTP
@@ -121,8 +121,12 @@ func (s *Server) createGroupFor(ctx context.Context, owner, requestKey, rawName 
 		return Group{}, false, errGroupCreate
 	}
 	now := time.Now().UTC()
-	return store.CreateGroup(ctx, owner, requestKey, Group{
+	g, created, err := store.CreateGroup(ctx, owner, requestKey, Group{
 		ID: "grp_" + randomHex(16), Name: name, Revision: "rev_" + randomHex(16), CreatedAt: now, UpdatedAt: now})
+	if created {
+		s.changedGroups(owner, err)
+	}
+	return g, created, err
 }
 
 func (s *Server) renameGroupFor(ctx context.Context, owner, id, rawName, revision string) (Group, error) {
@@ -137,7 +141,8 @@ func (s *Server) renameGroupFor(ctx context.Context, owner, id, rawName, revisio
 	if !valid || revision == "" {
 		return Group{}, errGroupRename
 	}
-	return store.RenameGroup(ctx, owner, id, revision, name, "rev_"+randomHex(16), time.Now().UTC())
+	g, err := store.RenameGroup(ctx, owner, id, revision, name, "rev_"+randomHex(16), time.Now().UTC())
+	return g, s.changedGroups(owner, err)
 }
 
 func (s *Server) deleteGroupFor(ctx context.Context, owner, id, revision string) error {
@@ -148,7 +153,7 @@ func (s *Server) deleteGroupFor(ctx context.Context, owner, id, revision string)
 	if !groupIDForm.MatchString(id) {
 		return errNoGroup
 	}
-	return store.DeleteGroup(ctx, owner, id, revision)
+	return s.changedGroups(owner, store.DeleteGroup(ctx, owner, id, revision))
 }
 
 // setGroupMemberFor puts a session in a group, or with groupID "" takes it out of its group.
@@ -161,9 +166,18 @@ func (s *Server) setGroupMemberFor(ctx context.Context, owner, host, session, gr
 		return errNoMember
 	}
 	if groupID == "" {
-		return store.RemoveGroupMember(ctx, owner, host, session)
+		return s.changedGroups(owner, store.RemoveGroupMember(ctx, owner, host, session))
 	}
-	return store.SetGroupMember(ctx, owner, GroupMember{GroupID: groupID, HostID: host, SessionID: session})
+	return s.changedGroups(owner, store.SetGroupMember(ctx, owner, GroupMember{GroupID: groupID, HostID: host, SessionID: session}))
+}
+
+// changedGroups passes err on and, when there is none, has the account's open apps told that
+// its groups changed (groupsChanged), whoever changed them: an app, Outpost MCP or a machine.
+func (s *Server) changedGroups(owner string, err error) error {
+	if err == nil {
+		s.groupsChanged(owner)
+	}
+	return err
 }
 
 // groupRefusal is how a groups call failed: an HTTP status (the socket's JSON-RPC code too),

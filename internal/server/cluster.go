@@ -193,6 +193,8 @@ func (s *Server) onEvent(e Event) {
 		if held {
 			s.directoryChanged(e.Owner)
 		}
+	case EventGroups:
+		s.groupsNotice(e.Owner)
 	case EventSeen:
 		s.mu.Lock()
 		h := s.hosts[e.ID]
