@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os/exec"
 
+	"github.com/andyjmorgan/outpost/internal/host/catalog"
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 	"golang.org/x/mod/semver"
@@ -19,8 +20,11 @@ type Adapter struct {
 	OnWire func(sessionID, direction string, line []byte)
 	// OnUnknown is told about a message from the CLI that has no mapping (the shape flywheel).
 	OnUnknown func(where string, raw json.RawMessage)
-	Env       func() []string
-	Spawn     func(sessionID string) (env []string, started func(int), done func())
+	// OnModels is given the model list a running Grok pushes when it changes
+	// (_x.ai/models/update), as Models would answer it. It is not called with an empty list.
+	OnModels func([]catalog.Model)
+	Env      func() []string
+	Spawn    func(sessionID string) (env []string, started func(int), done func())
 }
 
 // MinVersion is the oldest Grok CLI this adapter drives: the only one its shapes were

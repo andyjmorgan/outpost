@@ -453,6 +453,27 @@ func TestUnknownShapesReported(t *testing.T) {
 	}
 }
 
+func TestModelsUpdateRefreshesThePicker(t *testing.T) {
+	a := fixture(t)              // fails on any unknown shape
+	var pushed [][]catalog.Model // written on the reader's goroutine before the turn's end is sent
+	a.OnModels = func(m []catalog.Model) { pushed = append(pushed, m) }
+	rt := connect(t, a, session.Session{Mode: session.ModeAsk})
+	if e := end(t, harnesstest.Turn(t, rt, "models-update")); e.Status != session.TurnCompleted {
+		t.Fatal(e)
+	}
+	// The empty push is not passed on; the other provider's model is left out, as in Models.
+	if len(pushed) != 1 {
+		t.Fatalf("pushed %d lists", len(pushed))
+	}
+	var got []string
+	for _, m := range pushed[0] {
+		got = append(got, m.ID+" "+m.Label+map[bool]string{true: " default"}[m.Default])
+	}
+	if !slices.Equal(got, []string{"default Auto", "grok-5 Grok 5 default"}) {
+		t.Fatalf("models: %q", got)
+	}
+}
+
 func TestCatalog(t *testing.T) {
 	a := fixture(t)
 	models, err := a.Models(t.Context())
