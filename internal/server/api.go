@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -227,7 +228,7 @@ func validDeviceID(id string) bool {
 // enrolDevice is what `outpost-host enrol` calls after the device sign-in: it ties the machine's
 // id to the signed-in account, with the name the owner will see it under.
 func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
-	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
+	owner, sid, err := s.hostToken(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -249,6 +250,28 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	var known *Device
+	if sid != "" {
+		if known, err = s.Devices.Get(r.Context(), body.DeviceID); err != nil {
+			http.Error(w, "storage error", http.StatusInternalServerError)
+			return
+		}
+	}
+	fenced, err := s.fencedSession(r.Context(), owner, sid)
+	if err != nil {
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	}
+	if fenced {
+		// A sign-in listed by a removal may enrol only a machine the account still has: a
+		// sibling sharing it, enrolling again.
+		if known == nil || known.Owner != owner {
+			s.stats.signinRefused[refusedEnrol].Add(1)
+			s.logf("refused an enrolment with the sign-in of a removed machine")
+			http.Error(w, fencedEnrolMessage, http.StatusForbidden)
+			return
+		}
+	}
 	clip := func(v string) string { return v[:min(len(v), 64)] }
 	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, Name: clip(strings.TrimSpace(body.Name)),
 		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
@@ -263,6 +286,14 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 		s.logf("enrolling a device: %v", err)
 		http.Error(w, "storage error", http.StatusInternalServerError)
 	default:
+		// A new machine is recorded on the session that enrolled it. One the account already has
+		// keeps what it was recorded on until it connects and proves its key: enrolling an id
+		// needs no key, so it must not move a sibling onto another session.
+		if sid != "" && (known == nil || known.SessionID == "") {
+			if err := s.Devices.NoteSession(r.Context(), owner, body.DeviceID, sid); err != nil {
+				s.logf("recording an enrolment's sign-in: %v", err)
+			}
+		}
 		s.directoryChanged(owner)
 		name := clip(strings.TrimSpace(body.Name))
 		if name == "" {
@@ -272,14 +303,22 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// removeDevice forgets a machine and drops its socket. The agent stops for good on 4403.
+// removeDevice forgets a machine and drops its socket. The agent stops for good on 4403. With
+// FeatureRemoveEndsSignIn on it also lists and ends the machine's sign-in (signin.go).
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	owner, ok := s.client(w, r)
 	if !ok {
 		return
 	}
 	id := r.PathValue("id")
-	found, err := s.Devices.Remove(r.Context(), owner, id)
+	var found bool
+	var sid string
+	var err error
+	if s.endsSignIn() {
+		found, sid, err = s.Devices.RemoveFencing(r.Context(), owner, id)
+	} else {
+		found, err = s.Devices.Remove(r.Context(), owner, id)
+	}
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
@@ -299,6 +338,15 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 	// The removal reaches the owner's other machines in the same step: their next snapshot
 	// leaves this one out.
 	s.directoryChanged(owner)
+	if sid != "" {
+		// Off the request: Keycloak may be slow, and the listing already refuses the session.
+		// The sweep tries again whatever this does not finish.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			s.endSession(ctx, owner, sid)
+		}()
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

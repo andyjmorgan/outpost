@@ -106,19 +106,26 @@ func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, er
 }
 
 func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp string) bool, client string) (string, error) {
+	sub, _, err := a.verifySession(ctx, token, ok, client)
+	return sub, err
+}
+
+// verifySession checks a token as verifyAny does, and returns its session (sid) as well.
+func (a *OIDCAuth) verifySession(ctx context.Context, token string, ok func(azp string) bool, client string) (string, string, error) {
 	if token == "" {
-		return "", errors.New("no token")
+		return "", "", errors.New("no token")
 	}
 	t, err := a.verifier.Verify(ctx, token)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var claims struct {
 		Azp string `json:"azp"`
 		Typ string `json:"typ"`
+		Sid string `json:"sid"`
 	}
 	if err := t.Claims(&claims); err != nil {
-		return "", err
+		return "", "", err
 	}
 	// Every caller here presents an access token. The browser hands its identity token to a
 	// machine when pairing, and that token carries the web client's id as both audience and
@@ -128,19 +135,25 @@ func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp stri
 	// refresh token always says what it is, while some Keycloak settings trim typ from access
 	// tokens, and refusing those would lock every browser and machine out at once.
 	if claims.Typ != "" && claims.Typ != accessTokenType {
-		return "", fmt.Errorf("token is of type %q, not an access token", claims.Typ)
+		return "", "", fmt.Errorf("token is of type %q, not an access token", claims.Typ)
 	}
 	if !ok(claims.Azp) {
-		return "", fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)
+		return "", "", fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)
 	}
 	if t.Subject == "" {
-		return "", errors.New("token has no subject")
+		return "", "", errors.New("token has no subject")
 	}
-	return t.Subject, nil
+	return t.Subject, claims.Sid, nil
 }
 
 func (a *OIDCAuth) HostToken(ctx context.Context, token string) (string, error) {
 	return a.verify(ctx, token, a.HostClientID)
+}
+
+// HostSession checks a host token as HostToken does and names its Keycloak session: the
+// offline session its refresh token renews in. "" when the token carries no sid.
+func (a *OIDCAuth) HostSession(ctx context.Context, token string) (string, string, error) {
+	return a.verifySession(ctx, token, func(azp string) bool { return azp == a.HostClientID }, a.HostClientID)
 }
 
 func (a *OIDCAuth) ClientToken(ctx context.Context, token string) (string, error) {

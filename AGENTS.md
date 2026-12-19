@@ -257,6 +257,15 @@ The relay runs as several identical processes behind one address.
   then seals the rows stored before.
 - Schema changes apply at start under an advisory lock and are additive.
 
+### Removing a machine's sign-in
+
+`OUTPOST_FEATURE_REMOVE_ENDS_SIGNIN=true` (server-wide, off by default) makes removing a machine
+end its Keycloak sign-in as well as its enrolment, and refuses that sign-in for new machines
+(`internal/server/signin.go`, [contract.md, Removing a machine](docs/contract.md#removing-a-machine)).
+It needs the account-deletion service account and either `OUTPOST_KEYCLOAK_HOST_CLIENT_UUID` or
+`view-clients`. After turning it on, wait five minutes before removing a machine: until a machine's
+next `host.auth` its sign-in is not recorded, and a sibling sharing it would not be seen.
+
 ### The web client's socket
 
 `web/src/outpost/relay.ts` opens one socket, on first need, with a channel per machine. On

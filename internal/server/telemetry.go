@@ -149,4 +149,8 @@ type relayStats struct {
 	alertsKept [keptOutcomes]atomic.Int64
 	// shed are the new sockets refused near the memory limit, by kind (machine, client).
 	shed [shedKinds]atomic.Int64
+	// signinEnded are the attempts to end a removed machine's sign-in, by outcome, and
+	// signinRefused the enrolments and key changes refused for a listed sign-in (signin.go).
+	signinEnded   [signinOutcomes]atomic.Int64
+	signinRefused [refusedKinds]atomic.Int64
 }

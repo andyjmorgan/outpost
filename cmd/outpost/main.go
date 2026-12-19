@@ -143,6 +143,9 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
+			// Ending a removed machine's sign-in (remove_ends_signin) reads the host client's
+			// offline sessions, by Keycloak's internal id for it: set here, or looked up.
+			s.Keycloak.HostClientID, s.Keycloak.HostClientUUID = *hostClient, os.Getenv("OUTPOST_KEYCLOAK_HOST_CLIENT_UUID")
 		} else {
 			log.Print("account deletion unavailable: configure OUTPOST_KEYCLOAK_ADMIN_CLIENT_ID and OUTPOST_KEYCLOAK_ADMIN_CLIENT_SECRET")
 		}

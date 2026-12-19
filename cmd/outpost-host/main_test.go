@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/config"
+	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 )
 
@@ -256,5 +257,64 @@ func TestPrintInstallNotesSendsWarningsToStderr(t *testing.T) {
 	printInstallNotes(&out, &errOut, []string{"wrote unit", "warning: no systemd", "  - option"})
 	if out.String() != "wrote unit\n" || errOut.String() != "warning: no systemd\n  - option\n" {
 		t.Fatalf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+}
+
+// A removed machine whose relay said its sign-in was its own revokes it and forgets it, as
+// unenrol does; one whose sign-in is shared forgets it without revoking it; one the relay said
+// nothing to keeps everything. All keep the machine's own key.
+func TestARemovedMachineForgetsItsSignInAsTheRelaySays(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		signIn  conn.SignIn
+		revoked bool
+		forgot  bool
+	}{
+		{"ended", conn.SignInEnded, true, true},
+		{"kept", conn.SignInKept, false, true},
+		{"unsaid", conn.SignInUnsaid, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			dev := &config.Device{DeviceID: "box", Issuer: "https://id.example", ControlPlane: "https://cp.example",
+				ClientID: "outpost-host", CredentialStore: "file", Registered: true}
+			if err := config.SaveDevice(dir, dev); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "noise.json"), []byte("{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			st, _ := config.OpenStore(dir, "file", dev.DeviceID)
+			if err := st.Set("refresh-token"); err != nil {
+				t.Fatal(err)
+			}
+			var revoked []string
+			forgetRemovedSignIn(dir, dev, tc.signIn, func(_ *config.Device, refresh string) error {
+				revoked = append(revoked, refresh)
+				return nil
+			})
+			if got := len(revoked) == 1 && revoked[0] == "refresh-token"; got != tc.revoked {
+				t.Fatalf("revoked %v", revoked)
+			}
+			_, devErr := config.LoadDevice(dir)
+			_, tokErr := st.Get()
+			forgot := errors.Is(devErr, config.ErrNotEnrolled) && errors.Is(tokErr, config.ErrNoToken)
+			if forgot != tc.forgot {
+				t.Fatalf("forgot %v: device %v, token %v", forgot, devErr, tokErr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "noise.json")); err != nil {
+				t.Fatalf("noise.json: %v", err)
+			}
+		})
+	}
+	// A failed revoke still forgets the sign-in: the relay ends the session too.
+	dir := t.TempDir()
+	dev := &config.Device{DeviceID: "box", CredentialStore: "file"}
+	config.SaveDevice(dir, dev)
+	st, _ := config.OpenStore(dir, "file", dev.DeviceID)
+	st.Set("refresh-token")
+	forgetRemovedSignIn(dir, dev, conn.SignInEnded, func(*config.Device, string) error { return errors.New("offline") })
+	if _, err := st.Get(); !errors.Is(err, config.ErrNoToken) {
+		t.Fatalf("after a failed revoke: %v", err)
 	}
 }

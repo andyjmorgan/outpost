@@ -187,3 +187,71 @@ func TestPostgresUpgradeErasesMachineAccessHistory(t *testing.T) {
 		t.Fatal("the legacy access history table survived the upgrade")
 	}
 }
+
+func TestPostgresListsTheSignInsOfRemovedMachines(t *testing.T) {
+	p := openTestPostgres(t)
+	ctx := context.Background()
+	if _, err := p.pool.Exec(ctx, `TRUNCATE ended_sessions`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"box1", "box2", "box3"} {
+		if err := p.Enrol(ctx, Device{ID: id, Owner: "alice", Name: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.NoteSession(ctx, "alice", "box1", "s1")
+	p.NoteSession(ctx, "alice", "box2", "s1")
+	p.NoteSession(ctx, "bob", "box3", "s9") // not bob's: left alone
+	if d, _ := p.Get(ctx, "box3"); d.SessionID != "" {
+		t.Fatalf("another account recorded a session on alice's machine: %+v", d)
+	}
+	if n, err := p.SessionDevices(ctx, "alice", "s1"); err != nil || n != 2 {
+		t.Fatalf("machines on s1: %d %v", n, err)
+	}
+	// Enrolling again keeps the recorded session.
+	if err := p.Enrol(ctx, Device{ID: "box1", Owner: "alice", Name: "box1"}); err != nil {
+		t.Fatal(err)
+	}
+	if found, sid, err := p.RemoveFencing(ctx, "alice", "box1"); !found || sid != "s1" || err != nil {
+		t.Fatalf("remove box1: %v %q %v", found, sid, err)
+	}
+	if fenced, _ := p.Fenced(ctx, "alice", "s1"); !fenced {
+		t.Fatal("s1 is not listed")
+	}
+	if fenced, _ := p.Fenced(ctx, "bob", "s1"); fenced {
+		t.Fatal("s1 is listed for another account")
+	}
+	if n, _ := p.SessionDevices(ctx, "alice", "s1"); n != 1 {
+		t.Fatalf("machines left on s1: %d", n)
+	}
+	// A machine with no recorded session lists nothing; a plain Remove lists nothing.
+	if found, sid, err := p.RemoveFencing(ctx, "alice", "box3"); !found || sid != "" || err != nil {
+		t.Fatalf("remove box3: %v %q %v", found, sid, err)
+	}
+	if found, sid, _ := p.RemoveFencing(ctx, "alice", "box3"); found || sid != "" {
+		t.Fatal("removed twice")
+	}
+	if _, err := p.Remove(ctx, "alice", "box2"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := p.PendingSessions(ctx, 10)
+	if err != nil || len(pending) != 1 || pending[0].SessionID != "s1" || pending[0].Owner != "alice" {
+		t.Fatalf("pending: %+v %v", pending, err)
+	}
+	ended := time.Now().UTC()
+	if err := p.SessionEnded(ctx, "alice", "s1", ended); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := p.PendingSessions(ctx, 10); len(pending) != 0 {
+		t.Fatalf("still pending: %+v", pending)
+	}
+	if n, _ := p.DropEndedSessions(ctx, ended.Add(-time.Minute)); n != 0 {
+		t.Fatalf("dropped %d too soon", n)
+	}
+	if n, _ := p.DropEndedSessions(ctx, ended.Add(time.Minute)); n != 1 {
+		t.Fatalf("dropped %d", n)
+	}
+	if fenced, _ := p.Fenced(ctx, "alice", "s1"); fenced {
+		t.Fatal("still listed")
+	}
+}

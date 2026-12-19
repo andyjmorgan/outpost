@@ -180,3 +180,16 @@ func TestPollDenied(t *testing.T) {
 		t.Fatalf("denied: %v", err)
 	}
 }
+
+// A 403 from enrolment is the control plane refusing this sign-in, with its reason.
+func TestRegisterRefusedCarriesTheReason(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "this sign-in belonged to a machine that was removed", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	_, err := Register(context.Background(), srv.Client(), srv.URL, "at", Registration{DeviceID: "d1"})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Message != "this sign-in belonged to a machine that was removed" {
+		t.Fatalf("register: %v", err)
+	}
+}
