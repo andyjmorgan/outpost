@@ -108,12 +108,13 @@ describe('design rules', () => {
     expect(footer).toContain('{!inboxOn && <SidebarNotes onOpen={onOpen} />}')
     expect(footer).toContain('{inboxOn && <InboxLink onOpen={onOpen} />}')
     expect(navigation).toContain('data-sidebar-inbox')
-    // Inbox carries one blue count, open questions plus unread notes, and no spot.
+    // Inbox carries one count, open questions plus unread notes, and no spot. It is yellow while a
+    // question is open and blue for unread notes alone.
     const inbox = navigation.slice(navigation.indexOf('function InboxLink'), navigation.indexOf('export function SidebarFooter'))
-    expect(inbox).toContain('<CountBadge tone="info" ground="sidebar" data-inbox-count')
+    expect(inbox).toContain(`<CountBadge tone={asked > 0 ? 'warning' : 'info'} ground="sidebar" data-inbox-count`)
     expect(inbox).toContain('{inboxBadge(waiting)}')
     expect(inbox).not.toContain('data-unread-spot')
-    expect(uses(/<CountBadge[^>]*tone="info"/g).map(use => use.split(':')[0])).toEqual(['./components/AppLayout.tsx'])
+    expect(uses(/<CountBadge[^>]*tone=(?:"|\{[^}]*')(?:info|warning)/g).map(use => use.split(':')[0])).toEqual(['./components/AppLayout.tsx'])
     expect(navigation).toContain('data-unread-spot')
     expect(sources['./session/SessionRow.tsx']).toContain('data-unread-spot')
     expect(sources['./session/SessionRow.tsx']).toContain('bg-info')

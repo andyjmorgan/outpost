@@ -278,8 +278,9 @@ function MachinesLink({ fill, onOpen }: { fill: boolean; onOpen: () => void }) {
 }
 
 /**
- * Inbox footer link. One blue count on the icon: open questions plus unread notes. It is held by
- * its left edge, so a wide count grows away from the icon and never covers it.
+ * Inbox footer link. One count on the icon: open questions plus unread notes, yellow while a
+ * question is open and blue for unread notes alone. It is held by its left edge, so a wide count
+ * grows away from the icon and never covers it.
  */
 function InboxLink({ onOpen }: { onOpen: () => void }) {
   const { notes, questions } = useActivity()
@@ -296,7 +297,7 @@ function InboxLink({ onOpen }: { onOpen: () => void }) {
         <span data-sidebar-inbox className="relative shrink-0">
           <Inbox aria-hidden="true" className="size-4" />
           {waiting > 0 && (
-            <CountBadge tone="info" ground="sidebar" data-inbox-count aria-hidden className="-top-1.5 left-2 right-auto">{inboxBadge(waiting)}</CountBadge>
+            <CountBadge tone={asked > 0 ? 'warning' : 'info'} ground="sidebar" data-inbox-count aria-hidden className="-top-1.5 left-2 right-auto">{inboxBadge(waiting)}</CountBadge>
           )}
         </span>
       } />

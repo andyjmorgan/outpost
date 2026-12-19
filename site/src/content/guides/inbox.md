@@ -18,7 +18,7 @@ Keep the hosts online. Inbox reads their saved notes and questions through your 
 
 ## Read and reply
 
-Choose **All** to see what is waiting or **Unread** to focus on notes you have not marked read. In the web console and desktop app, a blue count on the Inbox icon adds open questions to unread notes, and reads **99+** above 99. Hover over the icon or focus it with the keyboard to see how many of each. In the native app a dot marks unread notes. Screen readers announce the count with the icon’s name.
+Choose **All** to see what is waiting or **Unread** to focus on notes you have not marked read. In the web console and desktop app, a count on the Inbox icon adds open questions to unread notes, and reads **99+** above 99. It is yellow while a question is open and blue when only unread notes are waiting. Hover over the icon or focus it with the keyboard to see how many of each. In the native app a dot marks unread notes. Screen readers announce the count with the icon’s name.
 
 Inbox contains agent notifications, review notes, reminders that have fired and [questions from named agents](#answer-a-named-agents-question). A session’s own questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
 
