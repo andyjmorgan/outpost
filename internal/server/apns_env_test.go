@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +51,22 @@ func TestAPNSFollowsItsSettings(t *testing.T) {
 		if !s.applePushOn() {
 			t.Fatalf("push off with the switch %q", extra)
 		}
+	}
+	// End to end, with no OUTPOST_FEATURE_APNS anywhere: the apps are told push is on, and a phone
+	// registers.
+	a, err := from(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, APNS: a, Features: FeaturesFromEnv(nil)}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(func() { ts.Close(); srv.Close() })
+	h := &harness{t, ts}
+	if code, body := h.do("GET", "/api/v1/features", "web:alice", ""); code != 200 || !strings.Contains(body, `"apns":true`) {
+		t.Fatalf("features without the switch: %d %s", code, body)
+	}
+	if code, body := h.do("PUT", "/api/v1/push/installations/"+installID, "web:alice", `{"token":"aabb","environment":"sandbox"}`); code != 204 {
+		t.Fatalf("registration without the switch: %d %s", code, body)
 	}
 	// A topic of its own.
 	full["OUTPOST_APNS_TOPIC"] = "com.example.app"
