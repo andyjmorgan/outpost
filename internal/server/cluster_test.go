@@ -739,30 +739,6 @@ func TestEveryProcessListsTheSameMachines(t *testing.T) {
 	}
 }
 
-// An alert is held back while the account has an app open, even on another of its machines at
-// another process, and goes out once that app has closed.
-func TestAnAppOpenAtAnotherProcessHoldsBackAnAlert(t *testing.T) {
-	tune(t, &presenceEvery, 50*time.Millisecond)
-	c := newCluster(t, 2)
-	c.enrol("alice", "box1", "box2")
-	c.machine(0, "alice", "box1", newKey(t))
-	b := c.machine(1, "alice", "box2", newKey(t))
-	alert := pushAlert{attention: wire.AttentionApproval}
-	if c.s[0].routePush(c.conn(0, "box1"), alert) != pushNow {
-		t.Fatal("with no app open the alert was held back")
-	}
-	cli, _ := c.browser(1, 1, "alice", "box2")
-	clientSend(t, cli, sc.KindOpen, `{}`)
-	b.frame(t)
-	waitFor(t, "the alert to be held back", func() bool { return c.s[0].routePush(c.conn(0, "box1"), alert) == pushNo })
-	// An operator's own alert always goes out.
-	if c.s[0].routePush(c.conn(0, "box1"), pushAlert{}) != pushNow {
-		t.Fatal("an explicit alert was held back")
-	}
-	cli.Close(websocket.StatusNormalClosure, "")
-	waitFor(t, "the alert to go out again", func() bool { return c.s[0].routePush(c.conn(0, "box1"), alert) == pushNow })
-}
-
 // Changes to one account's preferences arriving at two processes at once each get their own
 // revision, and none is lost.
 func TestPreferenceChangesAtTwoProcessesDoNotCollide(t *testing.T) {

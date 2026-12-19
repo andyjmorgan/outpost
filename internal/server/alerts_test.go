@@ -43,7 +43,7 @@ func newAlertRig(t *testing.T, store DeviceStore) *alertRig {
 		sent <- string(b)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
-	s := &Server{Auth: tokenAuth{}, Devices: store, APNS: a, Features: Features{FeatureAPNS: true, FeaturePresenceOnly: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: store, APNS: a}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); s.Close() })
 	r := &alertRig{t: t, s: s, h: &harness{t, srv}, sent: sent}

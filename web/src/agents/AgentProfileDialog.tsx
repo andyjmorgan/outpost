@@ -86,10 +86,9 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   const machine = machines.find((m) => m.id === draft.machine)
   // Optional harnesses require a compatible machine and their server switch, where applicable.
   const migration = useFeature('agent_migration')
-  const grokOn = useFeature('grok')
   const openCodeOn = useFeature('opencode')
   const piOn = useFeature('pi')
-  const offers = (m: typeof machine, harness: Harness) => harness === 'pi' ? piOn && !!m?.piModes?.length : harness === 'opencode' ? openCodeOn && !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? grokOn && !!m?.grok : true
+  const offers = (m: typeof machine, harness: Harness) => harness === 'pi' ? piOn && !!m?.piModes?.length : harness === 'opencode' ? openCodeOn && !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? !!m?.grok : true
   const hostModes = (harness: Harness) => harness === 'pi' ? machine?.piModes : harness === 'opencode' ? machine?.openCodeModes : harness === 'antigravity' ? machine?.geminiModes : harness === 'grok' ? machine?.grokModes : undefined
   const harnesses = (['codex', 'claude', 'antigravity', 'grok', 'opencode', 'pi'] as const).filter((h) => offers(machine, h))
   const chooseHarness = (harness: Harness) => {

@@ -105,7 +105,7 @@ Outpost stores your GitHub token encrypted with a server-held key. The server ca
 
 **Disconnect** removes the stored token and asks GitHub to revoke the grant. If GitHub cannot confirm revocation, remove the grant under **GitHub Settings → Applications** too.
 
-On your own server, set `OUTPOST_FEATURE_GITHUB=true`. Create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot determine its public address from the request. The app requests the `repo` scope to clone private repositories.
+On your own server, create a GitHub OAuth app with the callback URL `https://<your server>/api/v1/github/callback`. Set `OUTPOST_GITHUB_CLIENT_ID` and `OUTPOST_GITHUB_CLIENT_SECRET`. Set `OUTPOST_GITHUB_CALLBACK_URL` only if the server cannot determine its public address from the request. The app requests the `repo` scope to clone private repositories.
 
 </details>
 
@@ -228,13 +228,12 @@ Two extensions shape the Go types only. `"x-go-ordered": true` on a schema keeps
 
 ## Configure Apple push on the relay
 
-On your own relay, Apple push is off by default. Enable Push Notifications for the Apple App ID,
-mount an APNs token-signing key as a read-only secret file, and set these relay environment
-variables before restarting the relay.
+On your own relay, Apple push is off until it has an APNs key. Enable Push Notifications for the
+Apple App ID, mount an APNs token-signing key as a read-only secret file, and set these relay
+environment variables before restarting the relay.
 
 | Variable | Value |
 | --- | --- |
-| `OUTPOST_FEATURE_APNS` | `true` |
 | `OUTPOST_APNS_TEAM_ID` | Apple Developer Team ID. The iOS project uses `NYG9V7955H`. |
 | `OUTPOST_APNS_KEY_ID` | Key ID shown for the APNs signing key in Apple Developer. |
 | `OUTPOST_APNS_KEY_FILE` | Path to the mounted `.p8` private key, readable by the relay. |
@@ -262,12 +261,11 @@ Use `sandbox` for a development entitlement and `production` for a production en
 Omitting `kinds` selects approval, question and failure alerts. Include `completed` to opt
 into completion alerts. Repeat the PUT to replace this installation's token or choices.
 Before sign-out, or when notifications are disabled, send an authenticated
-`DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works while the feature flag is off.
+`DELETE /api/v1/push/installations/{installation-uuid}`. Both operations return 204. Unregistration also works on a relay without an APNs key.
 
 The relay holds an alert back while someone is using an app on the account, which each client
-(web, desktop and iOS) reports as a [presence lease](docs/contract.md#presence-leases). Set
-`OUTPOST_FEATURE_PRESENCE_ONLY=true` once all your clients report leases. Until then, an open
-connection also holds alerts back, even when nobody is using the app.
+(web, desktop and iOS) reports as a [presence lease](docs/contract.md#presence-leases). An open
+connection alone holds nothing back, so a client from before leases is sent every alert.
 
 While someone is using an app, an approval or question waits 10 seconds for the app to say it
 showed them the request ([contract](docs/contract.md#alerts-seen-in-an-app)). If no app does,

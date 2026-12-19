@@ -181,14 +181,6 @@ function useMachineTrust(hosts: RelayHost[] | null, label: (h: RelayHost) => str
 }
 
 /**
- * The machines waiting to be told of each other, where there is no Device security to hold
- * them: a server without machine levels. Each is at the level the server reports, as there.
- */
-export function MachinesWaiting({ hosts, label }: { hosts: RelayHost[] | null; label: (h: RelayHost) => string }) {
-  return useMachineTrust(hosts, label, 'Between machines').waiting
-}
-
-/**
  * Device security, on Preferences: each machine's level, and whether the machines have been
  * told. Choosing a level here is a person saying so, and goes to every machine that can be
  * reached.

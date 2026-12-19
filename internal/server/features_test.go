@@ -27,7 +27,7 @@ func TestPerUserFeatures(t *testing.T) {
 	h := &harness{t, srv}
 
 	// Defaults, for someone signed out and someone who has chosen nothing.
-	want := `{"client_mux":true,"global":true,"optout":true,"presence":true}`
+	want := `{"client_mux":true,"global":true,"grok":true,"machine_levels":true,"optout":true,"presence":true}`
 	for _, token := range []string{"", "web:alice", "nonsense"} {
 		if code, body := h.do("GET", "/api/v1/features", token, ""); code != 200 || strings.TrimSpace(body) != want {
 			t.Fatalf("features as %q: %d %s", token, code, body)
@@ -50,7 +50,7 @@ func TestPerUserFeatures(t *testing.T) {
 	if code, _ := h.do("PUT", "/api/v1/features/options/optout", "web:alice", `{"on":false}`); code != 200 {
 		t.Fatalf("opt out: %d", code)
 	}
-	if _, body := h.do("GET", "/api/v1/features", "web:alice", ""); strings.TrimSpace(body) != `{"client_mux":true,"global":true,"optin":true,"presence":true}` {
+	if _, body := h.do("GET", "/api/v1/features", "web:alice", ""); strings.TrimSpace(body) != `{"client_mux":true,"global":true,"grok":true,"machine_levels":true,"optin":true,"presence":true}` {
 		t.Fatalf("alice: %s", body)
 	}
 	if _, body := h.do("GET", "/api/v1/features", "web:bob", ""); strings.TrimSpace(body) != want {

@@ -173,7 +173,7 @@ type ticket struct {
 	clientType string
 	// app is whether it was bought with the account's own app's token (the web client's: a
 	// browser, the desktop app, the iOS app), not one another client was issued, which the MCP
-	// service forwards. Only an app's socket says a person may be looking (hasApp).
+	// service forwards. Only an app's socket is counted as that app in telemetry.
 	app bool
 }
 

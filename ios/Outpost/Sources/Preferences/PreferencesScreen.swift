@@ -117,7 +117,7 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
             if let delegates { delegatePicker(delegates) }
             integrations
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
-            if mcp.levelsOn { DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts) }
+            DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts)
             Section("Help improve Outpost") {
                 Toggle(isOn: binding(\.shapeTelemetry, key: "shapeTelemetry") { .bool($0) }) {
                     Text("Report messages Outpost cannot show")
@@ -339,42 +339,13 @@ private struct MCPSection: View {
                 Text("MCP clients can then run commands on your machines.")
             }
         } footer: {
-            if mcp.levelsOn {
-                let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
-                    let status = mcp.shown(host.hostId)
-                    return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
-                }
-                if !unapplied.isEmpty {
-                    Text(unapplied.joined(separator: " · ")).foregroundStyle(c.danger)
-                }
+            let unapplied = (mcp.hosts ?? []).compactMap { host -> String? in
+                let status = mcp.shown(host.hostId)
+                return status.tone == .danger ? "\(machineName(host)): \(status.text)" : nil
             }
-        }
-        if !mcp.levelsOn {
-            Section {
-                machines
-            } footer: {
-                Text("Applies to all your machines, including ones you add later.")
+            if !unapplied.isEmpty {
+                Text(unapplied.joined(separator: " · ")).foregroundStyle(c.danger)
             }
-        }
-    }
-
-    @ViewBuilder private var machines: some View {
-        if let error = mcp.loadError {
-            Text("Your machines could not be loaded: \(error)").foregroundStyle(c.danger)
-        } else if let hosts = mcp.hosts {
-            if hosts.isEmpty {
-                Text("No machines yet.").foregroundStyle(.secondary)
-            } else {
-                ForEach(hosts, id: \.hostId) { host in
-                    let status = mcp.shown(host.hostId)
-                    LabeledContent(machineName(host)) {
-                        Text(status.text).foregroundStyle(status.tone.color(c)).lineLimit(1).truncationMode(.tail)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        } else {
-            Text("Loading machines…").foregroundStyle(.secondary)
         }
     }
 

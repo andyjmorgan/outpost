@@ -216,7 +216,6 @@ func TestMCPSessionStartInvalidOptions(t *testing.T) {
 		// The optional harnesses are disabled.
 		{"opencode switched off", func(i *mcptools.SessionStartInput) { i.Agent = "opencode" }, "OpenCode is not turned on"},
 		{"pi switched off", func(i *mcptools.SessionStartInput) { i.Agent = "pi" }, "Pi is not turned on"},
-		{"grok switched off", func(i *mcptools.SessionStartInput) { i.Agent = "grok" }, "Grok is not turned on"},
 		{"unsupported host", func(i *mcptools.SessionStartInput) {
 			i.Folder, i.GitHub, i.From, i.Branch = "", "acme/widget", "main", "topic"
 		}, "update Outpost"},

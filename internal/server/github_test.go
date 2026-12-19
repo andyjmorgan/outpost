@@ -50,7 +50,7 @@ func TestGitHubDiscoveryStaysWithinAccountRepositories(t *testing.T) {
 	if err := store.SetGitHubAccount(context.Background(), "alice", &GitHubAccount{Token: "alice-github-token"}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{API: gh.URL}}).Handler())
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, GitHub: &GitHub{API: gh.URL}}).Handler())
 	defer srv.Close()
 	h := &harness{t, srv}
 	for _, query := range []string{"ALICE/WID", "widget"} {
@@ -136,7 +136,7 @@ func noRedirect(t *testing.T, req *http.Request) *http.Response {
 func TestGitHubConnection(t *testing.T) {
 	var revoked atomic.Int32
 	gh := fakeGitHub(t, &revoked)
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	h := &harness{t, srv}
@@ -263,7 +263,7 @@ func TestGitHubConnection(t *testing.T) {
 
 // Without an OAuth app the server says so and serves nothing.
 func TestGitHubUnavailable(t *testing.T) {
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureGitHub: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	h := &harness{t, srv}
@@ -278,25 +278,21 @@ func TestGitHubUnavailable(t *testing.T) {
 	}
 }
 
-// With the github feature off, none of it is served, even with an OAuth app set up.
-func TestGitHubBehindItsFeature(t *testing.T) {
-	// Features are set before the server starts: its housekeeping reads them.
-	serve := func(f Features) *harness {
-		s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, GitHub: &GitHub{ClientID: "cid", ClientSecret: "shh"}, Features: f}
+// GitHub is listed, and served, wherever the server has an OAuth app; the old switch changes
+// nothing.
+func TestGitHubFollowsItsOAuthApp(t *testing.T) {
+	// Everything is set before the server starts: its housekeeping reads it.
+	serve := func(g *GitHub) *harness {
+		s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, GitHub: g, Features: Features{FeatureGitHub: false}}
 		srv := httptest.NewServer(s.Handler())
 		t.Cleanup(func() { srv.Close(); s.Close() })
 		return &harness{t, srv}
 	}
-	h := serve(nil)
-	if code, body := h.do("GET", "/api/v1/features", "", ""); code != 200 || strings.TrimSpace(body) != `{"client_mux":true,"presence":true}` {
-		t.Fatalf("features: %d %s", code, body)
+	if _, body := serve(nil).do("GET", "/api/v1/features", "", ""); strings.Contains(body, `"github"`) {
+		t.Fatalf("features without an OAuth app: %s", body)
 	}
-	if code, _ := h.do("POST", "/api/v1/github/authorize", "web:alice", ""); code == 200 {
-		t.Fatal("authorize served with the feature off")
-	}
-	h = serve(Features{FeatureGitHub: true})
-	if _, body := h.do("GET", "/api/v1/features", "", ""); !strings.Contains(body, `"github":true`) {
-		t.Fatalf("features: %s", body)
+	if _, body := serve(&GitHub{ClientID: "cid", ClientSecret: "shh"}).do("GET", "/api/v1/features", "", ""); !strings.Contains(body, `"github":true`) {
+		t.Fatalf("features with an OAuth app and the switch set off: %s", body)
 	}
 }
 
@@ -349,7 +345,7 @@ func TestGitHubRenewal(t *testing.T) {
 		t.Run(fmt.Sprintf("expired=%t", expired), func(t *testing.T) {
 			ctx := context.Background()
 			store := &MemoryStore{}
-			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: g}).Handler())
+			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, GitHub: g}).Handler())
 			defer srv.Close()
 			h := &harness{t, srv}
 			state := g.state("alice", "nonce", time.Now().Add(time.Minute))
@@ -431,7 +427,7 @@ func TestGitHubReconnectStatus(t *testing.T) {
 			if err := store.SetGitHubAccount(context.Background(), "alice", a); err != nil {
 				t.Fatal(err)
 			}
-			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{Web: gh.URL, API: gh.URL}}).Handler())
+			srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: store, GitHub: &GitHub{Web: gh.URL, API: gh.URL}}).Handler())
 			defer srv.Close()
 			h := &harness{t, srv}
 			_, checked := h.do("GET", "/api/v1/github?verify=1", "web:alice", "")

@@ -427,23 +427,28 @@ for (engine of engines) {
     await settle(page)
     ok('a newly trusted browser gives a machine nothing on the server’s word', w.sets().length === 0 && w.sent.some(([, m]) => m === 'open:IK') && w.sent.some(([, m]) => m === 'grants.list'), JSON.stringify(w.sets()))
     await page.goto(base + '/preferences')
-    const rows = page.getByTestId('mcp-machines').locator('[data-machine]')
-    const studio = rows.filter({ hasText: 'studio' })
-    const laptop = rows.filter({ hasText: 'laptop' })
-    await studio.getByRole('button', { name: 'Apply' }).waitFor()
+    // Machines are listed under Device security; Outpost MCP names only the ones waiting, behind
+    // one Apply.
+    const waiting = page.getByTestId('mcp-waiting')
+    const apply = waiting.getByRole('button', { name: 'Apply' })
+    // What the stood-in machines were sent is on this side, so it is polled.
+    const until = async (what, test) => {
+      for (let i = 0; i < 50 && !test(); i++) await page.waitForTimeout(100)
+      if (!test()) throw new Error('timed out waiting for ' + what)
+    }
+    await apply.waitFor()
     await settle(page)
-    ok('nor does opening Preferences: each machine shows what it holds, with Apply', w.sets().length === 0 && (await studio.getByText('Off', { exact: true }).isVisible()) && (await laptop.getByText('Read only', { exact: true }).isVisible()) && (await rows.getByRole('button', { name: 'Apply' }).count()) === 2, JSON.stringify(w.sets()))
-    ok('there are two switches, and no full access one', (await page.getByRole('switch').filter({ hasText: /./ }).count()) >= 0 && (await page.getByRole('switch', { name: 'Allow MCP' }).count()) === 1 && (await page.getByRole('switch', { name: 'Allow steering' }).count()) === 1 && (await page.getByRole('switch', { name: 'Allow full access' }).count()) === 0 && (await page.getByText('Danger zone').count()) === 0)
+    const said = await waiting.innerText()
+    ok('nor does opening Preferences: each machine waits, named with what it holds, behind one Apply', w.sets().length === 0 && said.includes('studio: Off') && said.includes('laptop: Read only') && (await page.getByRole('button', { name: 'Apply' }).count()) === 1, said + ' ' + JSON.stringify(w.sets()))
+    ok('there are two switches, and no full access one', (await page.getByRole('switch', { name: 'Allow MCP' }).count()) === 1 && (await page.getByRole('switch', { name: 'Allow steering' }).count()) === 1 && (await page.getByRole('switch', { name: 'Allow full access' }).count()) === 0 && (await page.getByText('Danger zone').count()) === 0)
     ok('the settings fit a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
-    // Found by test id: with a dialog open the rest of the page has no roles to find it by.
-    const section = page.getByTestId('mcp-machines')
     const shoot = async (name) => {
       if (!shots || engine !== engines[0]) return
       for (const [size, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
         await page.setViewportSize(viewport)
         for (const theme of ['dark', 'light']) {
           await page.evaluate((t) => document.documentElement.classList.toggle('dark', t === 'dark'), theme)
-          await section.scrollIntoViewIfNeeded()
+          await page.locator('#outpost-mcp').scrollIntoViewIfNeeded()
           await page.waitForTimeout(350)
           await page.screenshot({ path: join(shots, `2-${name}-${size}-${theme}.png`) })
         }
@@ -453,7 +458,7 @@ for (engine of engines) {
     }
     await shoot('mcp-not-taken')
     // Applying it is the person saying so: it asks first, because it widens to steering.
-    await studio.getByRole('button', { name: 'Apply' }).click()
+    await apply.click()
     const confirm = page.getByRole('dialog', { name: 'Allow steering?' })
     await confirm.waitFor()
     ok('applying a setting that steers asks first', (await confirm.innerText()).includes('run commands on your machines') && w.sets().length === 0)
@@ -462,11 +467,11 @@ for (engine of engines) {
     await confirm.waitFor({ state: 'hidden' })
     await settle(page)
     ok('cancelling applies nothing', w.sets().length === 0)
-    await studio.getByRole('button', { name: 'Apply' }).click()
+    await apply.click()
     await confirm.getByRole('button', { name: 'Allow', exact: true }).click()
-    await studio.getByText('Read and steer', { exact: true }).waitFor()
-    await laptop.getByText('Read and steer', { exact: true }).waitFor()
-    ok('confirmed, it goes to the machines, with full access sent exactly as steering is', JSON.stringify(w.sets().sort()) === JSON.stringify([['laptop', true, true, true], ['studio', true, true, true]]) && (await rows.getByRole('button', { name: 'Apply' }).count()) === 0, JSON.stringify(w.sets()))
+    await waiting.waitFor({ state: 'hidden' })
+    await settle(page)
+    ok('confirmed, it goes to the machines, with full access sent exactly as steering is', JSON.stringify(w.sets().sort()) === JSON.stringify([['laptop', true, true, true], ['studio', true, true, true]]) && (await page.getByRole('button', { name: 'Apply' }).count()) === 0, JSON.stringify(w.sets()))
     await shoot('mcp-two-switches')
 
     // Chosen here now: a machine enrolled later is covered without asking again.
@@ -480,13 +485,13 @@ for (engine of engines) {
     w.sent.length = 0
     const steer = page.getByRole('switch', { name: 'Allow steering' })
     await page.reload()
-    await studio.getByText('Read and steer', { exact: true }).waitFor()
+    await until('the setting sent again', () => w.sets().length === 3)
     await settle(page)
     // Opening the page sent the same setting again, as chosen here: a machine fetches the key anew.
     ok('opening Preferences where the setting was chosen sends it again, no wider', w.sets().length === 3 && w.sets().every(([, on, s]) => on && s), JSON.stringify(w.sets()))
     w.sent.length = 0
     await steer.click()
-    await studio.getByText('Read only', { exact: true }).waitFor()
+    await until('steering off to reach every machine', () => w.sets().length === 3)
     await settle(page)
     ok('turning steering off does not ask', !(await confirm.isVisible()) && w.sets().length === 3 && w.sets().every(([, on, s, full]) => on && !s && !full), JSON.stringify(w.sets()))
     await steer.click()
@@ -494,7 +499,8 @@ for (engine of engines) {
     const allowButton = confirm.getByRole('button', { name: 'Allow', exact: true })
     ok('turning it on asks, and the confirm button is not live at once', await allowButton.isDisabled())
     await allowButton.click()
-    await studio.getByText('Read and steer', { exact: true }).waitFor()
+    await confirm.waitFor({ state: 'hidden' })
+    await until('steering back on', () => prefs.mcpSteer === true)
     ok('confirmed, steering is on again', (await steer.getAttribute('aria-checked')) === 'true' && prefs.mcpSteer === true && !('mcpFullAccess' in prefs && prefs.mcpFullAccess !== true))
 
     // Off, while a machine is not there to hear it: the server's word is enough to take
@@ -519,21 +525,22 @@ for (engine of engines) {
     const w2 = await world(second, { prefs, machines })
     const page2 = await second.newPage()
     await page2.goto(base + '/preferences')
-    await page2.getByTestId('mcp-machines').locator('[data-machine]').filter({ hasText: 'studio' }).getByRole('button', { name: 'Apply' }).waitFor()
+    const waiting2 = page2.getByTestId('mcp-waiting')
+    await waiting2.getByRole('button', { name: 'Apply' }).waitFor()
     await settle(page2)
     ok('a second browser does not widen to read-only by itself either', w2.sets().length === 0)
-    await page2.getByTestId('mcp-machines').locator('[data-machine]').filter({ hasText: 'studio' }).getByRole('button', { name: 'Apply' }).click()
-    await page2.getByTestId('mcp-machines').locator('[data-machine]').filter({ hasText: 'studio' }).getByText('Read only', { exact: true }).waitFor()
+    await waiting2.getByRole('button', { name: 'Apply' }).click()
+    await waiting2.waitFor({ state: 'hidden' })
+    await settle(page2)
     ok('one click applies a read-only setting, with no dialog', w2.sets().length > 0 && w2.sets().every(([, on, s]) => on && !s) && (await page2.getByRole('dialog').count()) === 0, JSON.stringify(w2.sets()))
     await second.close()
 
-    // With machine levels the machines are listed under Device security, and Outpost MCP shows
-    // only the ones waiting: they wait there just the same, behind one Apply.
+    // A server that gives full steering with nobody's word for it: they wait there just the same.
     {
       const prefs = { mcp: true, mcpSteer: true, mcpRevision: 2000000 }
       const machines = { studio: { name: 'studio', mcp: state('off') }, laptop: { name: 'laptop', mcp: state('view') } }
       const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
-      const w = await world(context, { prefs, machines, features: { machine_levels: true } })
+      const w = await world(context, { prefs, machines })
       const page = await context.newPage()
       await page.goto(base + '/preferences')
       const waiting = page.getByTestId('mcp-waiting')
@@ -584,27 +591,27 @@ for (engine of engines) {
     }
 
     // ---- MCP turned off is not lost to a stale count, and a machine that keeps more is flagged ----
-    for (const levelsOn of [false, true]) {
+    {
       const prefs = { mcp: false, mcpSteer: false, mcpRevision: 3 }
       const machines = { studio: { name: 'studio', mcp: { ...state('steer'), revision: 50 } }, laptop: { name: 'laptop', mcp: { ...state('view'), revision: 50 }, stuck: true } }
       const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
-      const w = await world(context, { prefs, machines, features: { machine_levels: levelsOn } })
+      const w = await world(context, { prefs, machines })
       const page = await context.newPage()
       await page.goto(base + '/preferences')
       await page.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
       await settle(page)
       await settle(page)
-      const layout = levelsOn ? 'with machine levels' : 'machine rows'
+      const layout = 'Outpost MCP'
       const off = w.sent.filter(([h, m]) => h === 'studio' && m === 'mcp.set').map(([, , p]) => [p.enabled, p.revision])
       ok(`${layout}: off reaches a machine that took a later count than the server gives`, machines.studio.mcp.enabled === false && JSON.stringify(off) === JSON.stringify([[false, 50]]), JSON.stringify(off))
-      const flagged = levelsOn ? await page.getByTestId('mcp-unapplied').innerText() : await page.getByTestId('mcp-machines').locator('[data-machine]').filter({ hasText: 'laptop' }).innerText()
-      ok(`${layout}: a machine that keeps more than the setting is flagged`, flagged.includes('Still read only') && (levelsOn ? flagged.includes('laptop') && !flagged.includes('studio') : true), flagged)
+      const flagged = await page.getByTestId('mcp-unapplied').innerText()
+      ok(`${layout}: a machine that keeps more than the setting is flagged`, flagged.includes('Still read only') && flagged.includes('laptop') && !flagged.includes('studio'), flagged)
       if (shots && engine === engines[0]) {
         await page.locator('#outpost-mcp').scrollIntoViewIfNeeded()
-        await page.screenshot({ path: join(shots, `7-mcp-still-on-${levelsOn ? 'levels' : 'rows'}-phone-dark.png`) })
+        await page.screenshot({ path: join(shots, `7-mcp-still-on-levels-phone-dark.png`) })
         await page.setViewportSize({ width: 1280, height: 800 })
         await page.locator('#outpost-mcp').scrollIntoViewIfNeeded()
-        await page.screenshot({ path: join(shots, `7-mcp-still-on-${levelsOn ? 'levels' : 'rows'}-desktop-dark.png`) })
+        await page.screenshot({ path: join(shots, `7-mcp-still-on-levels-desktop-dark.png`) })
       }
       await context.close()
     }
@@ -621,7 +628,7 @@ for (engine of engines) {
         ghost: { name: 'ghost', key: KEY.ghost, level: 'terminal', online: false, mcp: state('off'), machines: [] },
       }
       const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
-      const w = await world(context, { prefs: {}, machines, features: { machine_levels: true } })
+      const w = await world(context, { prefs: {}, machines })
       const page = await context.newPage()
       const open = async () => {
         await page.goto(base + '/preferences')
@@ -722,7 +729,7 @@ for (engine of engines) {
       // A second browser on the account: nothing chosen there, so nothing added there, and
       // what the machines hold is left as it is.
       const second = await browser.newContext({ viewport: { width: 390, height: 844 } })
-      const w2 = await world(second, { prefs: {}, machines, features: { machine_levels: true } })
+      const w2 = await world(second, { prefs: {}, machines })
       const page2 = await second.newPage()
       await page2.goto(base + '/preferences')
       await page2.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
@@ -740,7 +747,7 @@ for (engine of engines) {
       }
       const third = await browser.newContext({ viewport: { width: 390, height: 844 } })
       await third.addInitScript((kept) => localStorage.setItem('outpost-machines-confirmed:dev', kept), JSON.stringify({ attic: { level: 'terminal', key: KEY.attic }, studio: { level: 'view', key: KEY.studio } }))
-      const w3 = await world(third, { prefs: {}, machines: old, features: { machine_levels: true } })
+      const w3 = await world(third, { prefs: {}, machines: old })
       const page3 = await third.newPage()
       await page3.goto(base + '/preferences')
       await page3.getByTestId('mcp-machines').locator('[data-machine]').first().waitFor()
@@ -750,48 +757,6 @@ for (engine of engines) {
       ok('machines: terminal from before is shown as Steer, and nobody is asked again', (await page3.getByRole('button', { name: 'Access for attic: Steer' }).count()) === 1 && !security.includes('Terminal') && !(await page3.getByTestId('machines-waiting').innerText()).includes('attic'), security)
       ok('machines: and is sent as steer, never terminal, to a machine that takes it from the record', JSON.stringify(w3.vouched()) === JSON.stringify(['barn <- attic:steer:a7 studio:view:51']), JSON.stringify(w3.vouched()))
       await third.close()
-    }
-
-    // ---- between machines, on a server without machine levels: confirmed from the MCP section ----
-    {
-      const machines = {
-        studio: { name: 'studio', key: '51'.repeat(32), mcp: state('off'), machines: [] },
-        laptop: { name: 'laptop', key: '1a'.repeat(32), mcp: state('off'), machines: [] },
-      }
-      const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
-      const w = await world(context, { prefs: {}, machines })
-      const page = await context.newPage()
-      await page.goto(base + '/preferences')
-      const waiting = page.getByTestId('machines-waiting')
-      await waiting.getByRole('button', { name: 'Apply' }).waitFor()
-      await settle(page)
-      ok('no levels: machines wait to be confirmed to each other all the same', w.vouched().length === 0 && (await waiting.innerText()).replace(/\s+/g, ' ').startsWith('Between machines · studio: View · laptop: View'), await waiting.innerText())
-      ok('no levels: there is no Device security, and no level to pick', (await page.locator('#device-security').count()) === 0 && (await page.getByRole('button', { name: /^Access for/ }).count()) === 0)
-      ok('no levels: the line fits a phone', await page.evaluate(() => [...document.querySelectorAll('main, html')].every((e) => e.scrollWidth <= e.clientWidth + 1)))
-      if (shots && engine === engines[0]) {
-        for (const [size, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
-          await page.setViewportSize(viewport)
-          await waiting.scrollIntoViewIfNeeded()
-          await page.waitForTimeout(350)
-          await page.screenshot({ path: join(shots, `5-machines-waiting-no-levels-${size}-dark.png`) })
-        }
-        await page.setViewportSize({ width: 390, height: 844 })
-      }
-      await waiting.getByRole('button', { name: 'Apply' }).click()
-      await waiting.waitFor({ state: 'hidden' })
-      await settle(page)
-      ok('no levels: one press confirms them at view, with no dialog', JSON.stringify(w.vouched()) === JSON.stringify(['laptop <- studio:view:51', 'studio <- laptop:view:1a']) && (await page.getByRole('dialog').count()) === 0, JSON.stringify(w.vouched()))
-      // A server that reports steer for one, with levels off: that still asks first.
-      machines.barn = { name: 'barn', key: '0b'.repeat(32), level: 'steer', mcp: state('off'), machines: [] }
-      w.sent.length = 0
-      await page.reload()
-      await waiting.getByRole('button', { name: 'Apply' }).waitFor()
-      await settle(page)
-      await waiting.getByRole('button', { name: 'Apply' }).click()
-      const confirm = page.getByRole('dialog', { name: 'Apply machine access?' })
-      await confirm.waitFor()
-      ok('no levels: steer asks first there too', (await confirm.innerText()).includes('barn: Steer') && !w.vouched().some((l) => l.includes('barn:')), JSON.stringify(w.vouched()))
-      await context.close()
     }
 
     // ---- sharing outlines: on only where someone turned it on in this browser ----

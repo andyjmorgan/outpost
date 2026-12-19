@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"maps"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -25,10 +24,6 @@ var (
 	// bounds how long a removed machine can stay connected, and a replaced socket stay open,
 	// when the event that should have closed it was lost.
 	recheckEvery = 15 * time.Second
-	// presenceEvery is how often a process looks at which accounts have an app open on it,
-	// and presenceTTL how long it vouches for them without looking again.
-	presenceEvery = 2 * time.Second
-	presenceTTL   = 30 * time.Second
 )
 
 func randomHex(n int) string {
@@ -68,7 +63,7 @@ func (s *Server) Ready() bool { return !s.notReady.Load() }
 
 func (s *Server) housekeeping(ctx context.Context) {
 	// Read once: a process keeps the timings it started with.
-	beatEvery, checkEvery, presentEvery, presentFor := podHeartbeat, recheckEvery, presenceEvery, presenceTTL
+	beatEvery, checkEvery := podHeartbeat, recheckEvery
 	// The heartbeat has a goroutine to itself: a slow check or presence write must not make a
 	// healthy process look dead to the others.
 	beating := make(chan struct{})
@@ -90,15 +85,12 @@ func (s *Server) housekeeping(ctx context.Context) {
 		}
 	}()
 	defer func() { <-beating }()
-	beat, check, present, kept := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(presentEvery), time.NewTicker(keptEvery)
+	beat, check, kept := time.NewTicker(beatEvery), time.NewTicker(checkEvery), time.NewTicker(keptEvery)
 	sessions := time.NewTicker(sessionSweepEvery)
 	defer sessions.Stop()
 	defer beat.Stop()
 	defer check.Stop()
-	defer present.Stop()
 	defer kept.Stop()
-	var vouched []string
-	var vouchedAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -115,56 +107,8 @@ func (s *Server) housekeeping(ctx context.Context) {
 			c, cancel := context.WithTimeout(ctx, sessionSweepEvery/2)
 			s.sweepSessions(c)
 			cancel()
-		case <-present.C:
-			owners := s.appOwners()
-			if slices.Equal(owners, vouched) && (len(owners) == 0 || time.Since(vouchedAt) < presentFor/3) {
-				continue
-			}
-			c, cancel := context.WithTimeout(ctx, presentEvery)
-			if err := s.Devices.SetPresence(c, s.pod.ID, owners, presentFor); err == nil {
-				vouched, vouchedAt = owners, time.Now()
-			}
-			cancel()
 		}
 	}
-}
-
-// appOwners are the accounts with an app's socket attached to a machine held here (hasApp).
-// With FeaturePresenceOnly no socket counts, so there are none.
-func (s *Server) appOwners() []string {
-	if s.Features.On(FeaturePresenceOnly) {
-		return []string{}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	seen := map[string]bool{}
-	for _, h := range s.hosts {
-		if !seen[h.owner] && h.hasApp() {
-			seen[h.owner] = true
-		}
-	}
-	out := make([]string, 0, len(seen))
-	for o := range seen {
-		out = append(out, o)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// hasApp reports whether an app has a socket open to this machine: the iOS app, a browser tab
-// or the desktop app. It is how the relay took someone to be using an app before clients said
-// so themselves, and counts for nothing once FeaturePresenceOnly is on. An open socket shows
-// little: a tab keeps one in the background, the desktop app in the tray, and the iOS app for
-// as long as the system lets it after it leaves the screen.
-func (h *hostConn) hasApp() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, c := range h.clients {
-		if c.clientType == "ios" || c.clientType == "browser" {
-			return true
-		}
-	}
-	return false
 }
 
 // onEvent acts on word from another process (or this one) that something changed.

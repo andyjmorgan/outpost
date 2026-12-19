@@ -23,10 +23,13 @@ type Features map[string]bool
 
 const featurePrefix = "OUTPOST_FEATURE_"
 
-// FeatureGitHub starts sessions from GitHub repositories (Preferences → Integrations).
+// FeatureGitHub is announced while the server has a GitHub OAuth app (OUTPOST_GITHUB_CLIENT_ID):
+// the apps offer GitHub repositories (Preferences → Integrations) only where it is listed. It is
+// not a switch any more, and OUTPOST_FEATURE_GITHUB changes nothing.
 const FeatureGitHub = "github"
 
-// FeatureAPNS enables Apple push for registered app installations.
+// FeatureAPNS is announced while the server has an APNs key: the iOS app registers for push only
+// where it is listed. It is not a switch any more, and OUTPOST_FEATURE_APNS changes nothing.
 const FeatureAPNS = "apns"
 
 // FeatureClientMux is announced by every server: it serves API v2, one socket per client with
@@ -45,19 +48,13 @@ const FeaturePasswordSignIn = "password_signin"
 // is not a switch. A client reports its presence only where it is listed.
 const FeaturePresence = "presence"
 
-// FeaturePresenceOnly stops an app's open socket from holding a phone alert back: only a
-// client's active lease does. Turn it on once the web and desktop clients that report leases
-// are out. A client from before then holds nothing back, so the phone gets every alert until
-// it reloads or updates. That goes for the iOS app too: one from before leases is sent every
-// alert, and shows none over itself while it is on screen.
-const FeaturePresenceOnly = "presence_only"
-
-// FeatureGrok offers the Grok harness: the web client shows it where a machine has the Grok CLI,
-// and the MCP tools list and start it (/api/v1/mcp-access carries the switch to the MCP
-// service). A machine advertises Grok in host.info whenever the CLI is installed, whatever this
-// says, so a client from before Grok must already ignore it; this hides it from the rest until
-// they can draw a Grok session.
+// FeatureGrok is announced by every server: Grok is offered wherever a machine has the CLI.
+// It is not a switch any more; web and iOS builds from before still check for it.
 const FeatureGrok = "grok"
+
+// FeatureMachineLevels is announced by every server: Preferences → MCP sets a level for each
+// machine. It is not a switch any more; web and iOS builds from before still check for it.
+const FeatureMachineLevels = "machine_levels"
 
 // FeatureOpenCode offers OpenCode in clients and MCP when the machine has a compatible CLI.
 const FeatureOpenCode = "opencode"
@@ -84,12 +81,15 @@ func inDirectory(name string) bool {
 		name == FeatureSessionReply || name == FeatureInbox
 }
 
-// notAFlag are names that used to be switches. The behaviour is on. The name is not announced,
-// and an environment setting cannot put it back on the list.
+// notAFlag are names that used to be switches. The behaviour is on, and an environment setting
+// changes nothing: listFeatures announces the few that clients from before still check, and
+// no other.
 var notAFlag = map[string]bool{
 	"file_actions": true, "session_import": true, "warm_compaction": true,
 	"mcp_usage": true, "agent_push_identity": true,
 	"activity_groups": true, "new_session_ui": true,
+	FeatureClientMux: true, FeatureGitHub: true, FeatureAPNS: true, FeatureGrok: true,
+	FeatureMachineLevels: true, "presence_only": true,
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -211,7 +211,13 @@ func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Vary", "Authorization")
-	out := Features{FeaturePresence: true, FeatureClientMux: true}
+	out := Features{FeaturePresence: true, FeatureClientMux: true, FeatureGrok: true, FeatureMachineLevels: true}
+	if s.GitHub != nil && s.githubStore() != nil {
+		out[FeatureGitHub] = true
+	}
+	if s.applePushOn() {
+		out[FeatureAPNS] = true
+	}
 	// What the environment said holds whatever anyone chose.
 	for k, on := range s.Features {
 		if on && !notAFlag[k] {

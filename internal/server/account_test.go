@@ -222,7 +222,6 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		check(store.NewTicket(ctx, []byte(o), o, "web", time.Minute))
 		check(store.SetLease(ctx, Lease{Owner: o, Client: "client", Kind: "web", State: PresenceActive}, time.Minute))
 	}
-	check(store.SetPresence(ctx, "account-test", []string{owner, other}, time.Minute))
 	// A browser can have a preference write in flight when deletion takes the
 	// grant lock. It must either finish before erasure or be refused afterwards.
 	startWrite := make(chan struct{})
@@ -264,8 +263,6 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		check(err)
 		push, err := store.hasPush(ctx, o, "topic")
 		check(err)
-		present, err := store.Present(ctx, o)
-		check(err)
 		_, _, ticket, err := store.SpendTicket(ctx, []byte(o))
 		check(err)
 		leased, err := store.LeaseHeld(ctx, o, PresenceActive)
@@ -273,7 +270,7 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 		for name, got := range map[string]bool{
 			"device": d != nil, "pin": pin != "", "wakes": len(wakes) > 0,
 			"preferences": len(prefs) > 0, "shapes": len(shapes) > 0, "github": a != nil,
-			"push": push, "presence": present, "ticket": ticket, "lease": leased.Held,
+			"push": push, "ticket": ticket, "lease": leased.Held,
 		} {
 			if got != exists {
 				t.Errorf("%s for %s: got %t, want %t", name, o, got, exists)
@@ -289,10 +286,6 @@ func testDeleteAccountStore(t *testing.T, store accountTestStore) {
 	}
 	if err := store.SetPreferences(ctx, owner, json.RawMessage(`{}`)); !errors.Is(err, errAccountDeleted) {
 		t.Fatalf("late preference write: %v", err)
-	}
-	check(store.SetPresence(ctx, "account-test", []string{owner, other}, time.Minute))
-	if active, err := store.Present(ctx, owner); err != nil || active {
-		t.Fatalf("stale presence: %t %v", active, err)
 	}
 	if err := store.SetLease(ctx, Lease{Owner: owner, Client: "client", Kind: "web", State: PresenceActive}, time.Minute); !errors.Is(err, errAccountDeleted) {
 		t.Fatalf("late lease: %v", err)

@@ -230,124 +230,110 @@ func waiting(s *Server, h *hostConn) bool {
 
 func TestPresenceDecidesThePush(t *testing.T) {
 	ctx := t.Context()
-	for _, only := range []bool{false, true} {
-		name := "sockets and leases"
-		if only {
-			name = "presence_only"
+	store := &MemoryStore{}
+	s := &Server{Auth: tokenAuth{}, Devices: store}
+	_ = s.Handler()
+	t.Cleanup(s.Close)
+	h := machineAt(s, "alice")
+	sockets := func(types ...string) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.clients = map[uint32]*clientConn{}
+		for i, typ := range types {
+			h.clients[uint32(i)] = &clientConn{clientType: typ}
 		}
-		t.Run(name, func(t *testing.T) {
-			store := &MemoryStore{}
-			s := &Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeaturePresenceOnly: only}}
-			_ = s.Handler()
-			t.Cleanup(s.Close)
-			h := machineAt(s, "alice")
-			sockets := func(types ...string) {
-				h.mu.Lock()
-				defer h.mu.Unlock()
-				h.clients = map[uint32]*clientConn{}
-				for i, typ := range types {
-					h.clients[uint32(i)] = &clientConn{clientType: typ}
-				}
-			}
-			set := func(owner, client, kind, state string) {
-				t.Helper()
-				if err := store.SetLease(ctx, Lease{Owner: owner, Client: client, Kind: kind, State: state, Seen: true}, time.Minute); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if !pushing(s, h) {
-				t.Fatal("nobody there, and no push")
-			}
-			// A client from before leases, with only its socket: the tab in the background, the
-			// desktop app in the tray, the iOS app the system has not closed yet. It holds the
-			// push back until the flag, and never after.
-			for _, app := range []string{"browser", "ios"} {
-				sockets(app)
-				if got := pushing(s, h); got != only {
-					t.Fatalf("an open %s socket: push %v", app, got)
-				}
-			}
-			// The MCP service's socket never counted.
-			sockets("other")
-			if !pushing(s, h) {
-				t.Fatal("a socket that is no app held the push back")
-			}
-			// The iOS app in use says so itself, as any client does. It does not say what it
-			// shows, so it is taken at its word that the person sees everything there.
-			sockets("ios")
-			if err := store.SetLease(ctx, Lease{Owner: "alice", Client: otherClient, Kind: "ios", State: PresenceActive}, time.Minute); err != nil {
-				t.Fatal(err)
-			}
-			for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionCompleted} {
-				if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
-					t.Fatalf("the iOS app on screen: %s routed %d", kind, route)
-				}
-			}
-			if err := store.DropLease(ctx, "alice", otherClient); err != nil {
-				t.Fatal(err)
-			}
-			// Someone using an app, whatever sockets it has (the desktop app reaching only the
-			// agent beside it has none here): a question waits to be seen, and a session that
-			// finished is theirs to find.
-			sockets()
-			set("alice", leaseClient, "desktop", PresenceActive)
-			if !waiting(s, h) {
-				t.Fatal("someone is using an app, and a question did not wait for them")
-			}
-			// At the computer but not in Outpost is not in Outpost: nothing is kept from the
-			// phone. A question only waits a while for the desktop app's notification to be
-			// opened (alerts.go), and a session that finished shows none.
-			set("alice", leaseClient, "desktop", PresenceNearby)
-			if got := s.routePush(h, pushAlert{attention: wire.AttentionQuestion}); got != pushHoldNearby {
-				t.Fatalf("a question with someone at the computer: %v", got)
-			}
-			if got := s.routePush(h, pushAlert{attention: wire.AttentionCompleted}); got != pushNow {
-				t.Fatalf("a finished session with someone at the computer: %v", got)
-			}
-			// Another account's lease is not this one's.
-			if err := store.DropLease(ctx, "alice", leaseClient); err != nil {
-				t.Fatal(err)
-			}
-			set("bob", otherClient, "web", PresenceActive)
-			if !pushing(s, h) {
-				t.Fatal("another account's lease held the push back")
-			}
-			// One client away and another in use: in use.
-			set("alice", otherClient, "web", PresenceActive)
-			if !waiting(s, h) {
-				t.Fatal("a second client is in use, and a question did not wait for it")
-			}
-			// A client from before it could say what it shows (a desktop build not yet updated)
-			// is taken at its word that the person sees everything there: nothing waits, and
-			// nothing is pushed, as before. One such client in use is enough.
-			if err := store.SetLease(ctx, Lease{Owner: "alice", Client: leaseClient, Kind: "desktop", State: PresenceActive}, time.Minute); err != nil {
-				t.Fatal(err)
-			}
-			for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionApproval, wire.AttentionCompleted} {
-				if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
-					t.Fatalf("an older client in use: %s routed %d", kind, route)
-				}
-			}
-			for _, client := range []string{leaseClient, otherClient} {
-				if err := store.DropLease(ctx, "alice", client); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if !pushing(s, h) {
-				t.Fatal("no push after the clients said away")
-			}
-			// An operator's alert has no kind and always goes to the phone.
-			set("alice", leaseClient, "web", PresenceActive)
-			if s.routePush(h, pushAlert{}) != pushNow {
-				t.Fatal("an operator alert was held back")
-			}
-		})
+	}
+	set := func(owner, client, kind, state string) {
+		t.Helper()
+		if err := store.SetLease(ctx, Lease{Owner: owner, Client: client, Kind: kind, State: state, Seen: true}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !pushing(s, h) {
+		t.Fatal("nobody there, and no push")
+	}
+	// A socket alone holds nothing back: the tab in the background, the desktop app in the
+	// tray, the iOS app the system has not closed yet, the MCP service.
+	for _, app := range []string{"browser", "ios", "other"} {
+		sockets(app)
+		if !pushing(s, h) {
+			t.Fatalf("an open %s socket held the push back", app)
+		}
+	}
+	// The iOS app in use says so itself, as any client does. It does not say what it
+	// shows, so it is taken at its word that the person sees everything there.
+	sockets("ios")
+	if err := store.SetLease(ctx, Lease{Owner: "alice", Client: otherClient, Kind: "ios", State: PresenceActive}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionCompleted} {
+		if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
+			t.Fatalf("the iOS app on screen: %s routed %d", kind, route)
+		}
+	}
+	if err := store.DropLease(ctx, "alice", otherClient); err != nil {
+		t.Fatal(err)
+	}
+	// Someone using an app, whatever sockets it has (the desktop app reaching only the
+	// agent beside it has none here): a question waits to be seen, and a session that
+	// finished is theirs to find.
+	sockets()
+	set("alice", leaseClient, "desktop", PresenceActive)
+	if !waiting(s, h) {
+		t.Fatal("someone is using an app, and a question did not wait for them")
+	}
+	// At the computer but not in Outpost is not in Outpost: nothing is kept from the
+	// phone. A question only waits a while for the desktop app's notification to be
+	// opened (alerts.go), and a session that finished shows none.
+	set("alice", leaseClient, "desktop", PresenceNearby)
+	if got := s.routePush(h, pushAlert{attention: wire.AttentionQuestion}); got != pushHoldNearby {
+		t.Fatalf("a question with someone at the computer: %v", got)
+	}
+	if got := s.routePush(h, pushAlert{attention: wire.AttentionCompleted}); got != pushNow {
+		t.Fatalf("a finished session with someone at the computer: %v", got)
+	}
+	// Another account's lease is not this one's.
+	if err := store.DropLease(ctx, "alice", leaseClient); err != nil {
+		t.Fatal(err)
+	}
+	set("bob", otherClient, "web", PresenceActive)
+	if !pushing(s, h) {
+		t.Fatal("another account's lease held the push back")
+	}
+	// One client away and another in use: in use.
+	set("alice", otherClient, "web", PresenceActive)
+	if !waiting(s, h) {
+		t.Fatal("a second client is in use, and a question did not wait for it")
+	}
+	// A client from before it could say what it shows (a desktop build not yet updated)
+	// is taken at its word that the person sees everything there: nothing waits, and
+	// nothing is pushed, as before. One such client in use is enough.
+	if err := store.SetLease(ctx, Lease{Owner: "alice", Client: leaseClient, Kind: "desktop", State: PresenceActive}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []wire.Attention{wire.AttentionQuestion, wire.AttentionApproval, wire.AttentionCompleted} {
+		if route := s.routePush(h, pushAlert{attention: kind}); route != pushNo {
+			t.Fatalf("an older client in use: %s routed %d", kind, route)
+		}
+	}
+	for _, client := range []string{leaseClient, otherClient} {
+		if err := store.DropLease(ctx, "alice", client); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !pushing(s, h) {
+		t.Fatal("no push after the clients said away")
+	}
+	// An operator's alert has no kind and always goes to the phone.
+	set("alice", leaseClient, "web", PresenceActive)
+	if s.routePush(h, pushAlert{}) != pushNow {
+		t.Fatal("an operator alert was held back")
 	}
 }
 
 func TestExpiredLeasePushes(t *testing.T) {
 	store := &MemoryStore{}
-	s := &Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeaturePresenceOnly: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: store}
 	_ = s.Handler()
 	t.Cleanup(s.Close)
 	h := machineAt(s, "alice", "browser")
@@ -383,7 +369,7 @@ func (brokenLeases) LeaseHeld(context.Context, string, string) (Leased, error) {
 }
 
 func TestPushWhenTheStoreCannotSay(t *testing.T) {
-	s := &Server{Auth: tokenAuth{}, Devices: brokenLeases{&MemoryStore{}}, Features: Features{FeaturePresenceOnly: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: brokenLeases{&MemoryStore{}}}
 	_ = s.Handler()
 	t.Cleanup(s.Close)
 	h := machineAt(s, "alice")
@@ -395,9 +381,6 @@ func TestPushWhenTheStoreCannotSay(t *testing.T) {
 // The lease arrives at one process and the machine's alert at another.
 func TestLeaseHoldsThePushAtAnotherProcess(t *testing.T) {
 	c := newCluster(t, 2)
-	for _, s := range c.s {
-		s.Features[FeaturePresenceOnly] = true
-	}
 	c.enrol("alice", "box")
 	ws, _ := c.h[0].host("host:alice", "box")
 	defer ws.CloseNow()
@@ -421,7 +404,7 @@ func TestLeaseHoldsThePushAtAnotherProcess(t *testing.T) {
 }
 
 // The live fault this fixes, end to end: the desktop app in the tray keeps its socket open and
-// every alert stayed off the phone. With presence_only, the alert goes to the phone unless a
+// every alert stayed off the phone. Now the alert goes to the phone unless a
 // client says someone is using it.
 func TestAnIdleSocketNoLongerHoldsAlertsBack(t *testing.T) {
 	a, _ := testAPNS(t)
@@ -431,7 +414,7 @@ func TestAnIdleSocketNoLongerHoldsAlertsBack(t *testing.T) {
 		sent <- string(b)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, APNS: a, Features: Features{FeatureAPNS: true, FeaturePresenceOnly: true}}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, APNS: a}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); s.Close() })
 	h := &harness{t, srv}

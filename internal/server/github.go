@@ -626,7 +626,7 @@ func (s *Server) githubToken(h *hostConn, msg *wire.Message) {
 		return
 	}
 	store := s.githubStore()
-	if !s.Features.On(FeatureGitHub) || s.GitHub == nil || store == nil {
+	if s.GitHub == nil || store == nil {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
 		return
 	}
@@ -671,7 +671,7 @@ func (s *Server) githubList(h *hostConn, msg *wire.Message) {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(wire.CodeBadParams, "kind is repos or branches")))
 		return
 	}
-	if !s.Features.On(FeatureGitHub) || s.GitHub == nil || s.githubStore() == nil {
+	if s.GitHub == nil || s.githubStore() == nil {
 		h.reply(wire.NewError(msg.ID, wire.Errorf(404, "GitHub is not set up on this server")))
 		return
 	}

@@ -159,9 +159,8 @@ type MemoryStore struct {
 	claims  map[string]memClaim
 	gens    map[string]int64
 	tickets map[string]memTicket
-	present map[string]map[string]time.Time // pod, owner, until
-	leases  map[string]map[string]memLease  // owner, client
-	kept    map[KeptAlert]time.Time         // seen alerts not yet answered, and when they were seen
+	leases  map[string]map[string]memLease // owner, client
+	kept    map[KeptAlert]time.Time        // seen alerts not yet answered, and when they were seen
 	subs    []chan Event
 	// fences are the sessions listed by removals (signin_store.go).
 	fences map[fenceKey]FencedSession

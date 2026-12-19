@@ -68,9 +68,7 @@ func (s *Server) Handler() http.Handler {
 	// socket per machine of API v1 (POST /api/v1/ws-ticket, GET /api/v1/clients/connect) is gone.
 	mux.HandleFunc("POST "+sc.TicketPath, s.newTicket)
 	mux.HandleFunc("GET "+sc.ConnectPath, s.muxSocket)
-	if s.Features.On(FeatureGitHub) {
-		s.registerGitHub(mux)
-	}
+	s.registerGitHub(mux)
 	if s.Auth.Public().Dev {
 		return sameOrigin(mux)
 	}

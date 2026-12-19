@@ -13,7 +13,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-func (s *Server) applePushOn() bool { return s.APNS != nil && s.Features.On(FeatureAPNS) }
+func (s *Server) applePushOn() bool { return s.APNS != nil }
 
 func (s *Server) pushInstallation(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut && !s.applePushOn() {
@@ -115,24 +115,16 @@ const (
 // A person using an app sees lifecycle events there, so the phone is left alone. Explicit
 // operator alerts always go to the phone.
 //
-// Someone is using an app when a client of the account holds an active lease (presence.go).
-// Until FeaturePresenceOnly an app's open socket counts too. The socket may be to a machine
-// held by another process, so when none is open here the store is asked whether any process
-// vouches for one.
+// Someone is using an app when a client of the account holds an active lease (presence.go). An
+// open socket alone holds nothing back.
 //
 // A lease says someone is there, not that they saw this alert. A request that needs a decision
 // is therefore held until an app says it was seen, when every client in use is one that says
-// (Lease.Seen). A socket, or a lease from a client that does not say, is taken at its word as
+// (Lease.Seen). A lease from a client that does not say is taken at its word as
 // before: someone is using that app, and it holds the alert back.
 func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	s.mu.Lock()
 	current := s.hosts[host.id] == host
-	var mine []*hostConn
-	for _, h := range s.hosts {
-		if h.owner == host.owner {
-			mine = append(mine, h)
-		}
-	}
 	s.mu.Unlock()
 	if !current {
 		return pushNo
@@ -142,23 +134,6 @@ func (s *Server) routePush(host *hostConn, alert pushAlert) pushRoute {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	// Until leases decide alone, an app's open socket counts as someone using it, here or at
-	// another process.
-	if !s.Features.On(FeaturePresenceOnly) {
-		for _, h := range mine {
-			if h.hasApp() {
-				return pushNo
-			}
-		}
-		// When the store cannot say, send: an extra notification is better than a missed one.
-		present, err := s.Devices.Present(ctx, host.owner)
-		if err != nil {
-			return pushNow
-		}
-		if present {
-			return pushNo
-		}
-	}
 	active, err := s.Devices.LeaseHeld(ctx, host.owner, PresenceActive)
 	switch {
 	case err != nil:

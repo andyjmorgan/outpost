@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Check, Copy, Server } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormSection } from '../components/FormField'
 import { Row, Switch } from '../components/SettingsList'
@@ -9,11 +9,10 @@ import { pinnedHosts } from '../outpost/keystore'
 import { applyMcp, confirmedMcp, confirmMcp, decide, describeState, rank, readMcp, settingOf, type McpSetting, type McpState } from '../outpost/mcp'
 import { RpcError } from '../outpost/connection'
 import { refusal } from '../outpost/sessions'
-import { useFeature } from '../features'
 import { freshPreferences, getPreferences, savePreferences, usePreferences } from '../preferences'
 import { Button } from '../ui/components/button'
 import { cn, useCopy } from '../lib'
-import { DeviceSecurity, MachinesWaiting } from './MachineAccess'
+import { DeviceSecurity } from './MachineAccess'
 
 // Outpost MCP, on Preferences: one setting for the account. MCP clients the person signs in to
 // Outpost with (claude.ai, Claude Code, Codex, named agents) share one key; this says whether it
@@ -58,8 +57,7 @@ function describe(s: Status | undefined, want: McpSetting): { text: string; tone
 }
 
 export function McpAccess() {
-  // With machine levels, these switches are for apps outside your machines only.
-  const outside = useFeature('machine_levels')
+  // These switches are for apps outside your machines only; Device security sets each machine's level.
   const prefs = usePreferences()
   const setting = settingOf(prefs)
   const [hosts, setHosts] = useState<RelayHost[] | null>(null)
@@ -181,45 +179,17 @@ export function McpAccess() {
             </Row>
           )}
         </div>
-        {outside ? (
-          <>
-            {/* Only what needs attention: a machine that has not taken the setting above. */}
-            {unapplied.length > 0 && (
-              <p data-testid="mcp-unapplied" className="text-xs text-danger">
-                {unapplied.map(({ h, text }) => `${label(h)}: ${text}`).join(' · ')}
-              </p>
-            )}
-            {waiting.length > 0 && (
-              <div data-testid="mcp-waiting" className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span className="min-w-0 flex-1">{waiting.map((h) => `${label(h)}: ${describe(status[h.hostId], setting).text}`).join(' · ')}</span>
-                {applyButton}
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <div data-testid="mcp-machines" className="divide-y divide-border rounded-xl border border-border bg-card">
-              {loadError && <p className="px-4 py-3 text-sm text-danger">Your machines could not be loaded: {loadError}</p>}
-              {!hosts && !loadError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading machines…</p>}
-              {hosts?.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">No machines yet.</p>}
-              {hosts?.map((h) => {
-                const d = describe(status[h.hostId], setting)
-                return (
-                  <div key={h.hostId} data-machine={h.hostId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                    <Server className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{label(h)}</span>
-                    <span className={cn('min-w-0 max-w-[55%] truncate text-right text-xs', d.tone === 'ok' ? 'text-success' : d.tone === 'bad' ? 'text-danger' : 'text-muted-foreground')} title={d.text}>
-                      {d.text}
-                    </span>
-                    {waiting.includes(h) && applyButton}
-                  </div>
-                )
-              })}
-            </div>
-            <p className="text-xs text-muted-foreground">Applies to all your machines, including ones you add later. A machine that is offline now takes it the next time you open this page.</p>
-            {/* Without machine levels there is no Device security: machines are confirmed to each other here. */}
-            <MachinesWaiting hosts={hosts} label={label} />
-          </>
+        {/* Only what needs attention: a machine that has not taken the setting above. */}
+        {unapplied.length > 0 && (
+          <p data-testid="mcp-unapplied" className="text-xs text-danger">
+            {unapplied.map(({ h, text }) => `${label(h)}: ${text}`).join(' · ')}
+          </p>
+        )}
+        {waiting.length > 0 && (
+          <div data-testid="mcp-waiting" className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1">{waiting.map((h) => `${label(h)}: ${describe(status[h.hostId], setting).text}`).join(' · ')}</span>
+            {applyButton}
+          </div>
         )}
       </FormSection>
       <ConfirmDialog
@@ -234,14 +204,12 @@ export function McpAccess() {
           if (a) void (a.save ? change(a.want) : apply(a.want))
         }}
       />
-      {outside && (
-        <DeviceSecurity
-          hosts={hosts}
-          loadError={loadError}
-          label={label}
-          onLevel={(hostId, next) => setHosts((all) => all?.map((x) => (x.hostId === hostId ? { ...x, level: next, access: x.access === 'changed' ? 'applied' : x.access } : x)) ?? null)}
-        />
-      )}
+      <DeviceSecurity
+        hosts={hosts}
+        loadError={loadError}
+        label={label}
+        onLevel={(hostId, next) => setHosts((all) => all?.map((x) => (x.hostId === hostId ? { ...x, level: next, access: x.access === 'changed' ? 'applied' : x.access } : x)) ?? null)}
+      />
     </>
   )
 }
