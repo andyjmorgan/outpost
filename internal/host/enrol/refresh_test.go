@@ -192,6 +192,14 @@ func TestRegistrationFailuresAreReported(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict, http.StatusInternalServerError} {
 		srv, _ := answer(t, status, `{"error":"no"}`)
 		_, err := Register(ctx, srv.Client(), srv.URL, "at", Registration{DeviceID: "d1"})
+		if status == http.StatusForbidden {
+			// A 403 is the control plane refusing this sign-in, and says why (RefusedError).
+			var refused *RefusedError
+			if !errors.As(err, &refused) || refused.Message != `{"error":"no"}` {
+				t.Errorf("%d: %v", status, err)
+			}
+			continue
+		}
 		if err == nil || errors.Is(err, ErrNotSupported) || !strings.Contains(err.Error(), http.StatusText(status)) {
 			t.Errorf("%d: %v", status, err)
 		}
