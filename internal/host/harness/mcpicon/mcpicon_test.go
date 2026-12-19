@@ -45,6 +45,9 @@ func TestPickKeepsEachTheme(t *testing.T) {
 }
 
 func TestFetchKeepsSmallImagesOnly(t *testing.T) {
+	if raceDetector {
+		t.Skip("races in the test itself: https://github.com/andyjmorgan/outpost/issues/533")
+	}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok.svg":
