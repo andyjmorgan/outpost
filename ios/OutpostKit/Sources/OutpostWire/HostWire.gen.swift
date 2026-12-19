@@ -5238,7 +5238,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var owner: String
     /// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
     public var revision: Int
-    /// Allow new named schedule configuration. Absent is off; existing schedules continue.
+    /// Always true: named schedules are on for everyone. Kept for agents from before, which allow new named schedule configuration only while it is true. Current agents ignore it.
     public var multipleAgentSchedules: Bool?
     /// Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off.
     public var agentMigration: Bool?

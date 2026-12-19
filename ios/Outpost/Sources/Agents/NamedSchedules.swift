@@ -35,7 +35,6 @@ struct NamedSchedulesSection: View {
     let backend: NamedSchedulesBackend
     let host: String
     let session: String
-    let enabled: Bool
     let compact: Bool
     @State private var rows: [NamedSchedule] = []
     @State private var error: String?
@@ -45,7 +44,7 @@ struct NamedSchedulesSection: View {
         Section("Schedules") {
             ForEach(rows, id: \.id) { row in
                 NavigationLink {
-                    NamedScheduleForm(backend: backend, host: host, session: session, saved: row, enabled: enabled, compact: compact) { Task { await load() } }
+                    NamedScheduleForm(backend: backend, host: host, session: session, saved: row, compact: compact) { Task { await load() } }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.spec.name)
@@ -54,16 +53,13 @@ struct NamedSchedulesSection: View {
                 }
             }
             if rows.isEmpty { Text("No schedules").foregroundStyle(c.mutedForeground) }
-            if enabled {
-                NavigationLink("Add schedule") {
-                    NamedScheduleForm(backend: backend, host: host, session: session, saved: nil, enabled: enabled, compact: compact) { Task { await load() } }
-                }
+            NavigationLink("Add schedule") {
+                NamedScheduleForm(backend: backend, host: host, session: session, saved: nil, compact: compact) { Task { await load() } }
             }
             NavigationLink("Recent runs") { NamedScheduleHistory(backend: backend, host: host, session: session, scheduleID: nil) }
         }
         .task { await load() }
         if let error { Section { Text(error).foregroundStyle(c.danger) } }
-        if !enabled { Section { Text("Enable Named schedules in Preferences → Labs to add or edit. Existing schedules continue.").foregroundStyle(c.mutedForeground) } }
 
     }
     private func load() async {
@@ -77,7 +73,6 @@ struct NamedScheduleForm: View {
     let host: String
     let session: String
     let saved: NamedSchedule?
-    let enabled: Bool
     let compact: Bool
     let onSaved: () -> Void
     @State private var spec: NamedScheduleSpec
@@ -91,8 +86,8 @@ struct NamedScheduleForm: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.op) private var c
 
-    init(backend: NamedSchedulesBackend, host: String, session: String, saved: NamedSchedule?, enabled: Bool, compact: Bool, onSaved: @escaping () -> Void) {
-        self.backend = backend; self.host = host; self.session = session; self.saved = saved; self.enabled = enabled; self.compact = compact; self.onSaved = onSaved
+    init(backend: NamedSchedulesBackend, host: String, session: String, saved: NamedSchedule?, compact: Bool, onSaved: @escaping () -> Void) {
+        self.backend = backend; self.host = host; self.session = session; self.saved = saved; self.compact = compact; self.onSaved = onSaved
         _spec = State(initialValue: saved?.spec ?? NamedScheduleSpec(kind: "daily", time: "09:00", zone: TimeZone.current.identifier, name: "Schedule", whenDue: "wait"))
         _first = State(initialValue: saved?.spec.at.flatMap(Schedules.instant) ?? .now.addingTimeInterval(600))
     }
@@ -132,8 +127,8 @@ struct NamedScheduleForm: View {
                 Picker("When due", selection: $spec.whenDue) { Text("Wait").tag("wait"); Text("Skip if busy").tag("skip") }
                 Toggle("Enabled", isOn: Binding(get: { spec.paused != true }, set: { spec.paused = !$0 }))
                 if compact { Toggle("Compact after run", isOn: flag(\.compactAfter)) }
-            }.disabled(!enabled || !known)
-            Section("Assignment") { TextField("Use standing instructions", text: text(\.task), axis: .vertical).lineLimit(4...12).disabled(!enabled || !known) }
+            }.disabled(!known)
+            Section("Assignment") { TextField("Use standing instructions", text: text(\.task), axis: .vertical).lineLimit(4...12).disabled(!known) }
             if let saved {
                 Section {
                     if let next = saved.nextAt.flatMap(Schedules.instant) { LabeledContent("Next run", value: ScheduleCalendar.moment(next)) }
@@ -149,7 +144,7 @@ struct NamedScheduleForm: View {
         .navigationBarBackButtonHidden().interactiveDismissDisabled(dirty || busy)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dirty ? (discard = true) : dismiss() }.disabled(busy) }
-            ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(busy || !dirty || !enabled || !known || spec.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+            ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(busy || !dirty || !known || spec.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
         }
         .confirmationDialog("Discard schedule changes?", isPresented: $discard, titleVisibility: .visible) { Button("Discard", role: .destructive) { dismiss() }; Button("Keep editing", role: .cancel) {} }
         .confirmationDialog("Remove this schedule?", isPresented: $remove, titleVisibility: .visible) {

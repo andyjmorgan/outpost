@@ -1401,7 +1401,8 @@ export interface DirectorySnapshotParams {
      */
     mcpUsage?: boolean;
     /**
-     * Allow new named schedule configuration. Absent is off; existing schedules continue.
+     * Always true: named schedules are on for everyone. Kept for agents from before, which
+     * allow new named schedule configuration only while it is true. Current agents ignore it.
      */
     multipleAgentSchedules?: boolean;
     /**

@@ -34,7 +34,7 @@ export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'rev
 export function AgentProfileDialog({ profile, schedule, machines, loadModels = listModels, onSave, onDelete, onClose, initialTab, offerCompact, offerPause, onSaveSchedule, namedSchedules }: {
   profile?: AgentProfile
   schedule?: ScheduleState
- namedSchedules?: { initial: NamedSchedule[]; client: NamedScheduleClient; selectedId?: string; configure?: boolean }
+ namedSchedules?: { initial: NamedSchedule[]; client: NamedScheduleClient; selectedId?: string }
   machines: { id: string; home?: string; name: string; gemini?: boolean; geminiModes?: SessionMode[]; grok?: boolean; grokModes?: SessionMode[]; openCodeModes?: SessionMode[]; piModes?: SessionMode[] }[]
   loadModels?: (machine: string, harness: Harness) => Promise<Models>
   onSave: (profile: AgentProfile) => void | Promise<void>
@@ -48,7 +48,6 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
   /** Offer Compact after run on the schedule. */
   offerCompact?: boolean
 }) {
-  const allowConfigure = useFeature('multiple_agent_schedules')
   const scheduleOnly = !!schedule && !profile
   const editing = !!(profile || schedule)
   const [tab, setTab] = useState<'Profile' | 'Triggers'>(scheduleOnly || initialTab === 'Schedule' || initialTab === 'Triggers' ? 'Triggers' : 'Profile')
@@ -260,7 +259,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
         </form>}
         {schedule && (onSaveSchedule || namedSchedules) && <div hidden={tab !== 'Triggers'} id={tabsId + 'Triggerspanel'} role={profile ? 'tabpanel' : undefined} aria-labelledby={profile ? tabsId + 'Triggers' : undefined}
           className={cn('min-h-0 flex-1 flex-col', tab === 'Triggers' && 'flex')}>
-          <>{namedSchedules ? <NamedScheduleEditor {...namedSchedules} allowConfigure={namedSchedules.configure ?? allowConfigure} offerCompact={offerCompact} onDirty={setScheduleDirty} onSaving={setScheduleSaving} /> : <AgentScheduleEditor state={schedule} offerCompact={offerCompact} offerPause={offerPause} onSave={onSaveSchedule!} onDirty={setScheduleDirty} onSaving={setScheduleSaving} />}</>
+          <>{namedSchedules ? <NamedScheduleEditor {...namedSchedules} offerCompact={offerCompact} onDirty={setScheduleDirty} onSaving={setScheduleSaving} /> : <AgentScheduleEditor state={schedule} offerCompact={offerCompact} offerPause={offerPause} onSave={onSaveSchedule!} onDirty={setScheduleDirty} onSaving={setScheduleSaving} />}</>
         </div>}
       </DialogContent>
     </Dialog>

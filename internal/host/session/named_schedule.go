@@ -345,12 +345,6 @@ func (s *Service) mutateSchedule(ctx context.Context, action string, p scheduleM
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if s.MultipleAgentSchedules != nil && !s.MultipleAgentSchedules() && action != "delete" {
-		var patch map[string]any
-		if action != "update" || json.Unmarshal(p.Patch, &patch) != nil || len(patch) != 1 || patch["paused"] != true {
-			return nil, errf("forbidden", "enable Named schedules in Preferences → Labs to configure schedules")
-		}
-	}
 	l := s.session(p.SessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()

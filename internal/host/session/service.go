@@ -40,16 +40,15 @@ func errf(code, format string, args ...any) *Error {
 // Service owns sessions: it decides commands, records them, drives the harness adapters and
 // turns what they report into events.
 type Service struct {
-	HomeMachine            string
-	MCPURL                 string
-	wakeMu                 sync.Mutex
-	ChangeWake             func(context.Context, string, *time.Time) error
-	CanWake                func(string) bool
-	ScheduleAuthority      func(string) (allowed, known bool)
-	ScheduleMigrationSafe  func() error
-	MultipleAgentSchedules func() bool
-	scheduleTimersOnce     sync.Once
-	scheduleTimerMu        sync.Mutex
+	HomeMachine           string
+	MCPURL                string
+	wakeMu                sync.Mutex
+	ChangeWake            func(context.Context, string, *time.Time) error
+	CanWake               func(string) bool
+	ScheduleAuthority     func(string) (allowed, known bool)
+	ScheduleMigrationSafe func() error
+	scheduleTimersOnce    sync.Once
+	scheduleTimerMu       sync.Mutex
 	// Notify sends the owner's devices a notification about a session (a reminder going off).
 	Notify func(context.Context, wire.HostNotifyOperatorParams) error
 	// NotifyQuestion tells the owner's devices a named agent filed a question (nil: no alert).

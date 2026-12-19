@@ -87,14 +87,13 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 Give a release reviewer a daily check and a weekly summary, each with its own assignment and timing. Both use the same agent and permanent conversation.
 
-**Named schedules** starts off. It needs a supporting host, service and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
+Named schedules need a supporting host, service and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
 
 In the updated web console or desktop app:
 
-1. Enable **Preferences → Labs → Named schedules**.
-2. Open **Edit agent → Triggers**, choose **Add** and give the schedule a distinct name.
-3. Choose **Every day**, **Every week** or **Every X hours**. Check the time zone; weekly schedules also need a weekday.
-4. Enter the assignment, choose **When due** and select **Save**. Leave the assignment empty to use the standing prompt.
+1. Open **Edit agent → Triggers**, choose **Add** and give the schedule a distinct name.
+2. Choose **Every day**, **Every week** or **Every X hours**. Check the time zone; weekly schedules also need a weekday.
+3. Enter the assignment, choose **When due** and select **Save**. Leave the assignment empty to use the standing prompt.
 
 Each schedule saves separately from the **Profile** tab. **Cancel** discards that schedule's unsaved edits.
 
@@ -185,7 +184,7 @@ A folder change requires an idle agent with no pending requests, queued messages
 
 ## Manage schedules through MCP
 
-With supporting host and service versions, `agent_schedules` lists, creates, updates, pauses, resumes or removes individual schedules. New configuration needs **Named schedules** in Labs. Both local and hosted MCP require steering access, including for reading schedules and run history.
+With supporting host and service versions, `agent_schedules` lists, creates, updates, pauses, resumes or removes individual schedules. Both local and hosted MCP require steering access, including for reading schedules and run history.
 
 Call `agent_schedules` with `action: "list"` first. Every edit to an existing schedule needs its `schedule_id` and current `revision`. Creation and edits also need a unique `request_id`; retry the same request unchanged after a lost response. For `action: "update"`, put only the fields to change in `patch`. If the revision conflicts, read again before applying the change.
 

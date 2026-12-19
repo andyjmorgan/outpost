@@ -64,6 +64,10 @@ const FeaturePi = "pi"
 
 // FeatureAgentMigration offers working folders, agent backups and moves, and coding session handoff.
 const FeatureAgentMigration = "agent_migration"
+
+// FeatureMultipleAgentSchedules is announced by every server: named schedules are on for
+// everyone. It is not a switch any more. Web and iOS builds from before still check for it, and
+// agents from before read directory.snapshot's multipleAgentSchedules, so both still say true.
 const FeatureMultipleAgentSchedules = "multiple_agent_schedules"
 
 // FeatureSessionReply offers reply on outpost-local's session_start: the calling session hears
@@ -77,7 +81,7 @@ const FeatureInbox = "inbox"
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration || name == FeatureMultipleAgentSchedules ||
+	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration ||
 		name == FeatureSessionReply || name == FeatureInbox
 }
 
@@ -90,6 +94,7 @@ var notAFlag = map[string]bool{
 	"activity_groups": true, "new_session_ui": true,
 	FeatureClientMux: true, FeatureGitHub: true, FeatureAPNS: true, FeatureGrok: true,
 	FeatureMachineLevels: true, "presence_only": true,
+	FeatureMultipleAgentSchedules: true,
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -112,11 +117,10 @@ type FeatureDef struct {
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
-	FeatureMultipleAgentSchedules: {PerUser: true, Label: "Named schedules", Description: "Give an agent several named schedules, with history and Wait or Skip when busy."},
-	FeatureAgentMigration:         {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
-	FeatureSessionReply:           {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
-	FeatureOpenCode:               {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
-	FeaturePi:                     {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureAgentMigration: {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
+	FeatureSessionReply:   {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
+	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
+	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 }
@@ -211,7 +215,7 @@ func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Vary", "Authorization")
-	out := Features{FeaturePresence: true, FeatureClientMux: true, FeatureGrok: true, FeatureMachineLevels: true}
+	out := Features{FeaturePresence: true, FeatureClientMux: true, FeatureGrok: true, FeatureMachineLevels: true, FeatureMultipleAgentSchedules: true}
 	if s.GitHub != nil && s.githubStore() != nil {
 		out[FeatureGitHub] = true
 	}

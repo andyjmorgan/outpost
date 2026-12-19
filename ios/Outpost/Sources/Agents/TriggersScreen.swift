@@ -123,7 +123,7 @@ struct TriggersScreen: View {
         .sheet(item: $namedEditor) { target in
             if let backend = agents.backend.named {
                 NavigationStack {
-                    if target.history { NamedScheduleHistory(backend: backend, host: target.row.hostId, session: target.row.session.id, scheduleID: target.schedule.id) } else { NamedScheduleForm(backend: backend, host: target.row.hostId, session: target.row.session.id, saved: target.schedule, enabled: app.multipleAgentSchedulesOn, compact: hosts[target.row.hostId]?.compactSchedules == true) { Task { await load() } } }
+                    if target.history { NamedScheduleHistory(backend: backend, host: target.row.hostId, session: target.row.session.id, scheduleID: target.schedule.id) } else { NamedScheduleForm(backend: backend, host: target.row.hostId, session: target.row.session.id, saved: target.schedule, compact: hosts[target.row.hostId]?.compactSchedules == true) { Task { await load() } } }
                 }
             }
         }
@@ -242,7 +242,7 @@ struct TriggersScreen: View {
                     _ = try await backend.update(row.hostId, ScheduleMutationParams(sessionId: row.session.id, id: schedule.id, revision: schedule.revision, requestId: UUID().uuidString, patch: NamedSchedulePatch(paused: !paused)))
                 }
             } label: { OutlineSwitch(isOn: !paused).frame(width: 44, height: 44) }
-            .buttonStyle(.plain).disabled(busy != nil || (paused && !app.multipleAgentSchedulesOn))
+            .buttonStyle(.plain).disabled(busy != nil)
             .accessibilityLabel("\(schedule.spec.name) enabled")
             .accessibilityValue(paused ? "Paused" : "Active")
         } menu: {
@@ -293,7 +293,7 @@ struct TriggersScreen: View {
     }
 
     private func edit(_ row: ActivityRow) {
-        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row), migration: app.agentMigrationOn, namedSchedules: app.multipleAgentSchedulesOn)
+        let item = AgentListItem(row: row, host: hosts[row.hostId], favorite: app.favorites.contains(row), migration: app.agentMigrationOn)
         Task {
             if let refusal = await agents.edit(item, session: row.session, tab: .schedule) {
                 app.toasts.show(OPToast(id: "triggers-error", kind: .error, title: refusal))

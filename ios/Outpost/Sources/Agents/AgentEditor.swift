@@ -31,7 +31,7 @@ struct AgentEditorSheet: View {
                 if model.tab == .profile, model.hasProfile {
                     AgentProfileFields(model: model, expanded: $expanded, browsing: $browsing, nameFocused: $nameFocused)
                 } else if let backend = model.namedBackend {
-                    NamedSchedulesSection(backend: backend, host: model.hostId, session: model.id, enabled: model.namedSchedulesEnabled, compact: model.offerCompact)
+                    NamedSchedulesSection(backend: backend, host: model.hostId, session: model.id, compact: model.offerCompact)
                 } else if let state = model.schedule {
                     ScheduleFields(draft: $model.timing, state: state, saved: model.savedSchedule, offerCompact: model.offerCompact,
                                    removedWakes: model.removedWakes) {

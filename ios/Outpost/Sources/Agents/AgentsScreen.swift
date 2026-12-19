@@ -20,7 +20,7 @@ struct AgentsScreen: View {
     private var items: [AgentListItem] {
         let hosts = hosts
         return app.activity.rows.filter { $0.session.agent != nil }
-            .map { AgentListItem(row: $0, host: hosts[$0.hostId], favorite: app.favorites.contains($0), migration: app.agentMigrationOn, namedSchedules: app.multipleAgentSchedulesOn) }
+            .map { AgentListItem(row: $0, host: hosts[$0.hostId], favorite: app.favorites.contains($0), migration: app.agentMigrationOn) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
