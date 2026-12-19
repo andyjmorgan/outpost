@@ -361,3 +361,22 @@ it('ends a stream only after the data held back by the window has gone', () => {
   conn.endStream(6, 0)
   expect(sent.at(-1)).toEqual({ method: 'stream.eof', offset: 0 })
 })
+
+it('passes relay.groups on, and says a reconnect may have missed one', async () => {
+  const { relayWire, onGroupsChanged } = await import('./relay')
+  const heard = vi.fn()
+  const stop = onGroupsChanged(heard)
+  await dial(relayWire, 'alpha')
+  // The first socket is no news: the page reads its groups as it opens.
+  expect(heard).not.toHaveBeenCalled()
+  const ws = FakeSocket.all[0]
+  ws.text({ jsonrpc: '2.0', method: 'relay.groups', params: {} })
+  expect(heard).toHaveBeenCalledTimes(1)
+  ws.close()
+  await dial(relayWire, 'alpha')
+  expect(FakeSocket.all).toHaveLength(2)
+  expect(heard).toHaveBeenCalledTimes(2)
+  stop()
+  FakeSocket.all[1].text({ jsonrpc: '2.0', method: 'relay.groups', params: {} })
+  expect(heard).toHaveBeenCalledTimes(2)
+})

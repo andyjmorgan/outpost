@@ -43,7 +43,8 @@ type Claim struct {
 type Event struct {
 	// Kind is EventClaim (a newer connection of device ID, at Gen), EventGone (device ID was
 	// removed), EventAccountGone (Owner was deleted), EventDirectory (Owner's directory changed),
-	// EventSeen (an app showed Owner an alert from device ID) or EventResync (events may have
+	// EventSeen (an app showed Owner an alert from device ID), EventGroups (Owner's groups
+	// changed) or EventResync (events may have
 	// been missed: check everything).
 	Kind  string `json:"k"`
 	ID    string `json:"id,omitempty"`
@@ -59,6 +60,7 @@ const (
 	EventClaim       = "claim"
 	EventGone        = "gone"
 	EventDirectory   = "dir"
+	EventGroups      = "groups"
 	EventResync      = "resync"
 	EventSeen        = "seen"
 )

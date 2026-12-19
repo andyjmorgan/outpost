@@ -53,6 +53,23 @@ interface Socket {
 }
 
 let current: Promise<Socket> | undefined
+/** Sockets opened so far, so a reconnect can be told from the first. */
+let opened = 0
+
+const groupWatchers = new Set<() => void>()
+
+/**
+ * Calls fn when the relay says the account's groups changed somewhere (relay.groups), and when
+ * a socket opens after an earlier one: a notice may have been missed while there was none.
+ */
+export function onGroupsChanged(fn: () => void): () => void {
+  groupWatchers.add(fn)
+  return () => groupWatchers.delete(fn)
+}
+
+function groupsChanged() {
+  groupWatchers.forEach((fn) => fn())
+}
 
 const closeFrame = (reason: string) => {
   const r = enc.encode(reason)
@@ -134,6 +151,7 @@ function onText(s: Socket, text: string) {
   // The process behind this socket is about to stop. Each machine is dialled again on a new
   // socket, which lands at a process that is staying; the pages keep what they show meanwhile.
   if (m.method === 'relay.relocate') return retire(s, MOVED)
+  if (m.method === 'relay.groups') return groupsChanged()
   if (m.method === undefined && typeof m.id === 'number') {
     s.pings.get(m.id)?.()
     s.pings.delete(m.id)
@@ -201,6 +219,7 @@ function socket(): Promise<Socket> {
   const opening: Promise<Socket> = openSocket().then(
     (s) => {
       promises.set(s, opening)
+      if (opened++ > 0) groupsChanged()
       // It can have been retired already: relay.relocate straight after relay.hello.
       if (s.retired && current === opening) current = undefined
       return s

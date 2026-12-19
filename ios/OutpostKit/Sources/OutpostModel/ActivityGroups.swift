@@ -141,9 +141,36 @@ public final class GroupsStore {
     /// Group id by row id (`host/session`).
     public private(set) var members: [String: String] = [:]
     @ObservationIgnored private let backend: Backend
+    /// A read is on its way, edits made here are, or the server's groups changed meanwhile.
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var writes = 0
+    @ObservationIgnored private var stale = false
+    @ObservationIgnored private var observer: (any NSObjectProtocol)?
 
-    public init(backend: Backend) {
+    /// `changes` carries the relay's word that the groups changed elsewhere (`outpostGroupsChanged`).
+    public init(backend: Backend, changes: NotificationCenter? = .default) {
         self.backend = backend
+        observer = changes?.addObserver(forName: .outpostGroupsChanged, object: nil, queue: nil) { [weak self] _ in
+            Task { @MainActor in self?.changedElsewhere() }
+        }
+    }
+
+    /// The groups changed elsewhere: MCP, a machine, another device or this one. Read them again once nothing is on its
+    /// way, so a burst of changes is one read and an edit made here isn't undone by an answer older than it. Nothing is
+    /// read until something has shown them.
+    public func changedElsewhere() {
+        guard loaded else { return }
+        if reading || writes > 0 {
+            stale = true
+            return
+        }
+        Task { await reload() }
+    }
+
+    private func settled() {
+        guard stale, !reading, writes == 0 else { return }
+        stale = false
+        Task { await reload() }
     }
 
     public var byName: [ActivityGroup] { groups.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
@@ -152,6 +179,12 @@ public final class GroupsStore {
 
     /// Off, offline or refused: what is shown stays.
     public func reload() async {
+        reading = true
+        stale = false
+        defer {
+            reading = false
+            settled()
+        }
         guard let body = try? await backend.list() else { return }
         groups = body.groups
         members = Dictionary(body.members.map { ("\($0.hostId)/\($0.sessionId)", $0.groupId) }) { _, last in last }
@@ -234,6 +267,11 @@ public final class GroupsStore {
 
     /// The server's codes, as the web words them.
     private func guarded<T>(_ call: @escaping () async throws -> T) async throws -> T {
+        writes += 1
+        defer {
+            writes -= 1
+            settled()
+        }
         do { return try await call() } catch let error as RelayStatusError {
             switch error.status {
             case 409:

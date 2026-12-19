@@ -1949,6 +1949,12 @@ Member { groupId: string, hostId: string, sessionId: string }
 - **Named agents** are not put in groups. The server can't tell a named agent's chat from another
   session, so the apps and the MCP tools refuse it before they call.
 - An account has at most 500 groups and 10,000 memberships; past that, a write is 422.
+- **Open apps are told.** After any write that changes something (create, rename, delete,
+  order, fold, membership), from any caller (an app, Outpost MCP or a machine's `groups.*`), every
+  relay process sends `relay.groups` on the account's app sockets it holds (section 14). Changes
+  within 300 ms of each other, up to 1.5 s, are one notice. The apps read `GET /api/v1/groups`
+  again, after their own edits in flight have an answer, and on any socket they open after an
+  earlier one, since a notice may have been missed meanwhile. A refused write sends nothing.
 
 ## 11. SQLite schema
 
@@ -2259,6 +2265,17 @@ code 4411. A client too slow to take those frames may see only the socket close.
 
 Rarely a socket is opened at a process in the instant it starts to stop. The relay sends
 `relay.relocate` on it straight after `relay.hello`.
+
+#### `relay.groups` (relay to client, notification)
+
+```json
+{"jsonrpc": "2.0", "method": "relay.groups", "params": {}}
+```
+
+The account's groups on Activity changed (section 10b), here or elsewhere. Read
+`GET /api/v1/groups` again if they are shown. It says nothing about the change, and a burst of
+changes is one notice. Sent only on the account's own apps' sockets (`browser`, `ios`), not on the
+sockets the MCP service opens. A client may ignore it.
 
 #### `relay.ping` (client to relay, request)
 

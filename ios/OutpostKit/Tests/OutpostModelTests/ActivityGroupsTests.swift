@@ -98,6 +98,31 @@ struct ActivityGroupsTests {
         #expect(s.groups.first?.id == "grp_new")
     }
 
+    final class Reads: @unchecked Sendable { var count = 0 }
+
+    @Test func aChangeElsewhereIsReadAgainOnceTheGroupsAreShown() async throws {
+        let reads = Reads()
+        let center = NotificationCenter()
+        let groups = groups
+        let s = GroupsStore(backend: .init(
+            list: { reads.count += 1; return ActivityGroups(groups: groups, members: []) },
+            create: { name, _ in ActivityGroup(id: "grp_new", name: name) },
+            rename: { g, _ in g },
+            delete: { _ in },
+            order: { _ in },
+            fold: { _, _ in },
+            member: { _, _, _ in }), changes: center)
+        // Nothing shows them yet: nothing is read.
+        center.post(name: .outpostGroupsChanged, object: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(reads.count == 0)
+        await s.reload()
+        #expect(reads.count == 1)
+        center.post(name: .outpostGroupsChanged, object: nil)
+        for _ in 0..<200 where reads.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(reads.count == 2)
+    }
+
     @Test func aForkJoinsItsSourcesGroup() async {
         let calls = Calls()
         let s = await store(calls)
