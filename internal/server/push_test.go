@@ -41,11 +41,10 @@ func TestPushRegistration(t *testing.T) {
 			t.Fatalf("%s: %d %q", method, code, got)
 		}
 	}
-	off := httptest.NewServer(s.Handler())
+	off := httptest.NewServer((&Server{Auth: s.Auth, Devices: store}).Handler())
 	defer off.Close()
 	check(&harness{t, off}, "PUT", "web:alice", body, 404)
-	enabled := &Server{Auth: s.Auth, Devices: store, APNS: s.APNS, Features: Features{FeatureAPNS: true}}
-	on := httptest.NewServer(enabled.Handler())
+	on := httptest.NewServer(s.Handler())
 	defer on.Close()
 	h := &harness{t, on}
 	check(h, "PUT", "host:alice", body, 401)
@@ -196,7 +195,7 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 		sent <- r.URL.Path + " " + string(b)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureAPNS: true}, APNS: a, LocalMCP: true}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, APNS: a, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	h := &harness{t, srv}
@@ -246,13 +245,21 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("missing push")
 	}
-	// A browser on another machine from the same account receives in-app alerts.
+	// A browser's open socket on another machine of the account holds nothing back: only a
+	// client's lease says someone is using an app.
 	other := &hostConn{owner: "alice", clients: map[uint32]*clientConn{1: {clientType: "browser"}}}
 	s.mu.Lock()
 	s.hosts["second"] = other
 	s.mu.Unlock()
 	notify(5, "question", id)
-	ping() // the host read loop has now processed the suppressed signal
+	select {
+	case got := <-sent:
+		if !strings.Contains(got, `"attention":"question"`) {
+			t.Fatalf("unexpected push with a browser socket open: %s", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("a browser's socket held a question back")
+	}
 	write(`{"jsonrpc":"2.0","id":7,"method":"host.notifyOperator","params":{"owner":"bob","message":"private"}}`)
 	if _, b, err := readHost(ctx, ws); err != nil || !strings.Contains(string(b), "invalid operator notification") {
 		t.Fatalf("unexpected operator arguments: %s %v", b, err)
@@ -347,7 +354,7 @@ func TestLifecyclePushFromHostSocket(t *testing.T) {
 
 func TestHostWatchesOnlyWithRegisteredInstallation(t *testing.T) {
 	a, _ := testAPNS(t)
-	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, Features: Features{FeatureAPNS: true}, APNS: a, LocalMCP: true}
+	s := &Server{Auth: DevAuth{}, Devices: &MemoryStore{}, AutoEnrol: true, APNS: a, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

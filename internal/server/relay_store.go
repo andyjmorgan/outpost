@@ -131,11 +131,6 @@ type relayStore interface {
 	NewTicket(ctx context.Context, hash []byte, owner, clientType string, ttl time.Duration) error
 	SpendTicket(ctx context.Context, hash []byte) (owner, clientType string, ok bool, err error)
 
-	// SetPresence replaces the accounts pod says have an app open; each lasts ttl unless it is
-	// set again. Present reports whether any process says owner has one.
-	SetPresence(ctx context.Context, pod string, owners []string, ttl time.Duration) error
-	Present(ctx context.Context, owner string) (bool, error)
-
 	// SetLease records what one of owner's clients says of the person at it, for ttl from now
 	// by the store's clock; DropLease forgets it. LeaseHeld reports whether any of owner's
 	// clients holds an unexpired lease in state (presence.go), and what every client that
@@ -241,7 +236,6 @@ func (m *MemoryStore) RemovePod(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.pods, id)
-	delete(m.present, id)
 	return nil
 }
 
@@ -409,37 +403,6 @@ func (m *MemoryStore) SpendTicket(_ context.Context, hash []byte) (string, strin
 		return "", "", false, nil
 	}
 	return t.owner, t.clientType, true, nil
-}
-
-func (m *MemoryStore) SetPresence(_ context.Context, pod string, owners []string, ttl time.Duration) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.present == nil {
-		m.present = map[string]map[string]time.Time{}
-	}
-	set := map[string]time.Time{}
-	for _, o := range owners {
-		if !m.accountDeleted(o) {
-			set[o] = time.Now().Add(ttl)
-		}
-	}
-	m.present[pod] = set
-	return nil
-}
-
-func (m *MemoryStore) Present(_ context.Context, owner string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for pod, set := range m.present {
-		// Only a process that is still running is believed: one that crashed left its word behind.
-		if p, ok := m.pods[pod]; !ok || time.Since(p.seen) >= podStale {
-			continue
-		}
-		if until, ok := set[owner]; ok && time.Now().Before(until) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 type memLease struct {

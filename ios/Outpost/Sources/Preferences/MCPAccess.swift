@@ -43,7 +43,6 @@ final class MCPAccess {
         var hosts: @Sendable () async throws -> [RelayHost]
         /// Applies `plan` (or only reads, when nil) and answers what the machine holds; nil when it predates the setting.
         var apply: @Sendable (_ hostId: String, _ plan: Plan?) async throws -> McpState?
-        var levelsOn: @Sendable () async -> Bool = { false }
         var setLevel: @Sendable (_ hostId: String, _ level: String) async throws -> Void = { _, _ in }
     }
 
@@ -51,8 +50,6 @@ final class MCPAccess {
     private(set) var loadError: String?
     private(set) var status: [String: MachineMCPStatus] = [:]
     private(set) var busy = false
-    /// Machine levels: the per-machine list moves to Device security, and only what failed to apply stays here.
-    private(set) var levelsOn = false
     @ObservationIgnored private var version = 0
     @ObservationIgnored private let backend: Backend
     @ObservationIgnored private let preferences: AccountPreferences
@@ -77,7 +74,6 @@ final class MCPAccess {
                     try await Self.within(.seconds(20)) { try await Self.apply(plan, on: try await manager.connect(hostId)) }
                 }
             },
-            levelsOn: { await relay.feature("machine_levels") },
             setLevel: { try await relay.setLevel($0, to: $1) }),
             account: app.account)
     }
@@ -104,7 +100,6 @@ final class MCPAccess {
     /// Re-reads the account's setting first, so a change made on another device is what reaches the machines.
     /// If that read fails, the machines are only read: the defaults must never be applied in its place.
     func open() async {
-        levelsOn = await backend.levelsOn()
         let before = version
         let fresh = await preferences.refresh()
         guard version == before else { return }

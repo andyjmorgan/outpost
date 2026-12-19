@@ -195,8 +195,6 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	requested, _ := patch["defaultHarness"].(string)
 	var gatedName string
 	switch requested {
-	case FeatureGrok:
-		gatedName = "Grok"
 	case FeatureOpenCode:
 		gatedName = "OpenCode"
 	case FeaturePi:
@@ -358,10 +356,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 		out["defaultMode"] = mode
 	}
 	// The MCP service is another process and reads no switches of its own: this tells it
-	// which optional harnesses its tools may list and start.
-	if s.Features.On(FeatureGrok) {
-		out["grok"] = true
-	}
+	// which optional harnesses its tools may list and start. Grok is not a switch any more; an
+	// MCP service from before still refuses it without this.
+	out["grok"] = true
 	if resolveFeature(s.Features, featureChoices(saved), FeatureOpenCode) {
 		out["opencode"] = true
 	}

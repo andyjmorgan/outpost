@@ -45,13 +45,11 @@ export function groupUsage(readings: Reading[]): Account[] {
 /** Each signed-in account's limits, or null until the machines have answered once. */
 export function useAccounts(): Account[] | null {
   const [accounts, setAccounts] = useState<Account[] | null>(null)
-  // Off until the server has said otherwise: a Grok subscription is not read, so not shown.
-  const grok = useFeature('grok')
   const openCode = useFeature('opencode')
   const pi = useFeature('pi')
   useEffect(() => {
     let live = true
-    const providers = offeredHarnesses(grok, openCode, pi)
+    const providers = offeredHarnesses(openCode, pi)
     const load = async () => {
       try {
         const hosts = (await listRelayHosts()).filter((h) => h.online)
@@ -96,7 +94,7 @@ export function useAccounts(): Account[] | null {
       live = false
       stop()
     }
-  }, [grok, openCode, pi])
+  }, [openCode, pi])
   // A reading taken while the switch was on is not shown once it is off.
-  return useMemo(() => accounts?.filter(a => offeredHarnesses(grok, openCode, pi).includes(a.harness)) ?? null, [accounts, grok, openCode, pi])
+  return useMemo(() => accounts?.filter(a => offeredHarnesses(openCode, pi).includes(a.harness)) ?? null, [accounts, openCode, pi])
 }

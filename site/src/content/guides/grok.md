@@ -19,7 +19,7 @@ For example, ask Grok to review a proposed database change, then have a Codex ag
 
 Use host v0.1.438 or later for the background-task and fork support described here. Keep the desktop app updated too. If Grok is missing, check its installed version, the host’s sign-in and the [host update status](/docs/updates/).
 
-The hosted service enables Grok. A self-hosted server must enable `OUTPOST_FEATURE_GROK`; a supporting MCP service reads that setting from the server. Use the web console, desktop app or a native iOS build that offers Grok. On an older iOS build, use the web console instead.
+Grok needs no server setting. Use the web console, desktop app or a native iOS build that offers Grok. On an older iOS build, use the web console instead.
 
 ## Choose a model and permissions
 

@@ -1112,9 +1112,9 @@ session on it.
   been 0 even when a note was folded in.
 - A fork is `_x.ai/session/fork {sourceSessionId, sourceCwd, newCwd}`, then `session/resume` of the
   session it names. It copies the whole conversation, so only the latest turn can be forked.
-- Grok is behind the server's `OUTPOST_FEATURE_GROK` switch (`"grok": true` in
-  `GET /api/v1/features`). With it off the MCP tools neither list nor start Grok. A host's local MCP
-  server reads the same variable from the host agent's environment.
+- Grok is not behind a server switch: `GET /api/v1/features` always lists `"grok": true`, for
+  clients from before, and the hosted MCP tools list and start it. A host's local MCP server
+  still reads `OUTPOST_FEATURE_GROK` from the host agent's environment.
 
 ## 7. Permission modes
 
@@ -1329,22 +1329,18 @@ away, so a client that crashes, sleeps or goes offline stops counting within 45 
   none of it to its log. It never receives idle times, input events or which session is on
   screen. Leases are deleted with the account.
 
-A lifecycle alert goes to the phone unless one of these holds:
-
-- a client of the account holds an `active` lease. A request that needs a decision then
-  waits to be seen, as described next. A client that doesn't say what it shows (no `seen`,
-  as the iOS app) is taken at its word that the person sees everything there;
-- an app (the iOS app, a browser or the desktop app) has a channel open through the relay,
-  and the relay doesn't have `OUTPOST_FEATURE_PRESENCE_ONLY=true`.
+A lifecycle alert goes to the phone unless a client of the account holds an `active` lease.
+A request that needs a decision then waits to be seen, as described next. A client that
+doesn't say what it shows (no `seen`, as the iOS app) is taken at its word that the person
+sees everything there. An open channel through the relay holds nothing back by itself.
 
 With no `active` lease, a desktop app's `nearby` lease does not keep an alert from the phone.
 It delays one: a request that needs a decision waits 20 seconds for the person to open the
 system notification the app shows ([below](#alerts-seen-in-an-app)). A session that
 finished or failed shows no notification, and goes to the phone at once.
 
-The second one is how the relay decided before leases, and it stays until the clients that
-report leases are out. With `presence_only` on, a client from before leases holds nothing
-back, so the phone gets every alert until that tab reloads or that app updates. An iOS app
+An open channel is how the relay decided before leases. A client from before leases holds
+nothing back, so the phone gets every alert until that tab reloads or that app updates. An iOS app
 from before leases shows no banner over itself while it is in front, so there the alert is
 sent and not seen twice. When the
 relay can't read the leases, it sends the alert. A note an agent sends itself

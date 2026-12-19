@@ -325,32 +325,6 @@ func (p *PostgresStore) SpendTicket(ctx context.Context, hash []byte) (owner, cl
 	return owner, clientType, ok, err
 }
 
-func (p *PostgresStore) SetPresence(ctx context.Context, pod string, owners []string, ttl time.Duration) error {
-	if owners == nil {
-		owners = []string{}
-	}
-	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
-		// A heartbeat computed before deletion must not recreate presence after it.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended(o, 7411002)) FROM unnest($1::text[]) o ORDER BY o`, owners); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM relay_presence WHERE pod = $1 AND NOT (owner = ANY($2))`, pod, owners); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `INSERT INTO relay_presence (owner, pod, expires) SELECT o, $1, now() + make_interval(secs => $3) FROM unnest($2::text[]) o
-			WHERE NOT EXISTS (SELECT 1 FROM revoked_accounts WHERE subject_hash = sha256(convert_to(o, 'UTF8')) AND expires > now())
-			ON CONFLICT (owner, pod) DO UPDATE SET expires = EXCLUDED.expires`, pod, owners, ttl.Seconds())
-		return err
-	})
-}
-
-func (p *PostgresStore) Present(ctx context.Context, owner string) (bool, error) {
-	var ok bool
-	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM relay_presence r JOIN relay_pods p ON p.id = r.pod
-		WHERE r.owner = $1 AND r.expires > now() AND p.heartbeat > now() - make_interval(secs => $2))`, owner, podStale.Seconds()).Scan(&ok)
-	return ok, err
-}
-
 func (p *PostgresStore) SetLease(ctx context.Context, l Lease, ttl time.Duration) error {
 	return p.withActiveAccount(ctx, l.Owner, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO relay_leases (owner, client, kind, state, seen, notices, expires) VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))

@@ -277,7 +277,7 @@ func TestAMachinesGitHubListingsAreBounded(t *testing.T) {
 	if err := store.SetGitHubAccount(context.Background(), "alice", &GitHubAccount{Token: "t"}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{API: gh.URL}}
+	s := &Server{Auth: tokenAuth{}, Devices: store, GitHub: &GitHub{API: gh.URL}}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	r := &dirRig{t, s, store, &harness{t, srv}}
@@ -318,7 +318,7 @@ func TestOnlyAProvenConnectionIsServed(t *testing.T) {
 	if err := store.SetGitHubAccount(context.Background(), "alice", &GitHubAccount{Token: "gho_alice", ExpiresAt: &expires}); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Auth: tokenAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{API: gh.URL}, ProveTimeout: time.Second}
+	s := &Server{Auth: tokenAuth{}, Devices: store, GitHub: &GitHub{API: gh.URL}, ProveTimeout: time.Second}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	r := &dirRig{t, s, store, &harness{t, srv}}
@@ -500,7 +500,7 @@ func TestGitHubListingsNeedMCPFromAnotherClient(t *testing.T) {
 	if err := store.SetGitHubAccount(context.Background(), "alice", &GitHubAccount{Token: "t"}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer((&Server{Auth: appAuth{}, Devices: store, Features: Features{FeatureGitHub: true}, GitHub: &GitHub{API: gh.URL}}).Handler())
+	srv := httptest.NewServer((&Server{Auth: appAuth{}, Devices: store, GitHub: &GitHub{API: gh.URL}}).Handler())
 	t.Cleanup(srv.Close)
 	h := &harness{t, srv}
 	paths := []string{"/api/v1/github/repos", "/api/v1/github/branches?repo=alice/secret"}
@@ -585,8 +585,8 @@ func TestOnlyTheAccountsAppHoldsAlertsBack(t *testing.T) {
 		want         string
 		holds        bool
 	}{
-		{"web:alice", "ios", "ios", true},
-		{"web:alice", "browser", "browser", true},
+		{"web:alice", "ios", "ios", false},
+		{"web:alice", "browser", "browser", false},
 		{"app:alice", "ios", "other", false},
 		{"app:alice", "browser", "other", false},
 	} {
@@ -598,9 +598,6 @@ func TestOnlyTheAccountsAppHoldsAlertsBack(t *testing.T) {
 		}
 		if held := !pushing(s, machine); held != c.holds {
 			t.Errorf("%s: alert held back %t, want %t", what, held, c.holds)
-		}
-		if owners := s.appOwners(); (len(owners) == 1) != c.holds {
-			t.Errorf("%s: the processes are told an app is open for %v", what, owners)
 		}
 		shut()
 		eventually(t, what+" detached", func() bool { return len(kinds()) == 0 })

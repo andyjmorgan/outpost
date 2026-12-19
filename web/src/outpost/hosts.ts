@@ -62,8 +62,8 @@ const listsEvery: Exclude<Harness, (typeof HARNESSES)[number]> extends never ? t
 void listsEvery
 
 /** The harnesses offered for new work. Grok, OpenCode and Pi each require their server switch. */
-export function offeredHarnesses(grok: boolean, openCode: boolean, pi: boolean): Harness[] {
-  return HARNESSES.filter((h) => (grok || h !== 'grok') && (openCode || h !== 'opencode') && (pi || h !== 'pi'))
+export function offeredHarnesses(openCode: boolean, pi: boolean): Harness[] {
+  return HARNESSES.filter((h) => (openCode || h !== 'opencode') && (pi || h !== 'pi'))
 }
 
 /**

@@ -64,9 +64,6 @@ func (m *MemoryStore) DeleteAccount(_ context.Context, owner string, until time.
 	delete(m.sighted, owner)
 	delete(m.revisions, owner)
 	maps.DeleteFunc(m.tickets, func(_ string, t memTicket) bool { return t.owner == owner })
-	for _, owners := range m.present {
-		delete(owners, owner)
-	}
 	delete(m.leases, owner)
 	maps.DeleteFunc(m.kept, func(k KeptAlert, _ time.Time) bool { return k.Owner == owner })
 	m.publish(Event{Kind: EventAccountGone, Owner: owner})

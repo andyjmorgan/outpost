@@ -74,8 +74,8 @@ interface Harness {
   modes: Mode[];
 }
 
-/** The agents the picker lists for a machine. Grok, OpenCode and Pi each require their server switch. */
-export function harnessesOf(info: HostInfo | null, grok: boolean, openCodeOn = false, piOn = false): Harness[] {
+/** The agents the picker lists for a machine. OpenCode and Pi each require their Labs switch. */
+export function harnessesOf(info: HostInfo | null, openCodeOn = false, piOn = false): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   const agents: Harness[] = [
     {
@@ -118,7 +118,7 @@ export function harnessesOf(info: HostInfo | null, grok: boolean, openCodeOn = f
     });
   }
   const xai = info?.host.grok;
-  if (grok && supportsGrok(info?.host)) {
+  if (supportsGrok(info?.host)) {
     agents.push({
       id: "grok", name: "Grok", version: clean(xai?.version),
       installed: true, supported: true, modes: modesForHarness("grok", xai?.permissionModes),
@@ -485,10 +485,9 @@ export function NewSessionDialog({
   const conn = here?.conn;
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
-  const grokOffered = useFeature("grok");
   const openCodeOn = useFeature("opencode");
   const piOn = useFeature("pi");
-  const harnesses = useMemo(() => harnessesOf(info, grokOffered, openCodeOn, piOn), [info, grokOffered, openCodeOn, piOn]);
+  const harnesses = useMemo(() => harnessesOf(info, openCodeOn, piOn), [info, openCodeOn, piOn]);
   const offered = harnesses.filter((h) => h.installed && h.supported);
   const preferred = preferencesReady || pickedHarness
     ? agentFor(pickedHarness, defaultHarness, offered.map((h) => h.id))

@@ -25,13 +25,6 @@ final class AppModel {
     private(set) var multipleAgentSchedulesOn = false
     /// Labs: Inbox for agent notes and unread worker sessions, in place of the Notes bell.
     private(set) var inboxOn = false
-    /// The server's grok switch: Grok is offered for new work only while it is on.
-    private(set) var grok = false {
-        didSet {
-            usage.grok = grok
-            if grok, !oldValue { Task { await usage.load() } }
-        }
-    }
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
@@ -138,7 +131,6 @@ final class AppModel {
     func refreshFeatures() async {
         await transport.refreshHarnessFeatures()
         if let features = try? await transport.relay.features() {
-            grok = features["grok"] == true
             agentMigrationOn = features["agent_migration"] == true
             multipleAgentSchedulesOn = features["multiple_agent_schedules"] == true
             inboxOn = features["inbox"] == true

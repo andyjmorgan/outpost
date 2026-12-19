@@ -57,7 +57,6 @@ export function Software(props: SoftwareProps) {
 }
 
 function SoftwareList({ conn, info }: SoftwareProps) {
-  const grok = useFeature('grok')
   const openCode = useFeature('opencode')
   const pi = useFeature('pi')
   const [busy, setBusy] = useState<string | null>(null)
@@ -130,7 +129,7 @@ function SoftwareList({ conn, info }: SoftwareProps) {
     }
     setBusy(null)
   }
-  const tools = offeredHarnesses(grok, openCode, pi).map(tool => {
+  const tools = offeredHarnesses(openCode, pi).map(tool => {
     const status = versions[tool]
     return { tool, current: clean(status?.current || info.host[tool]?.version), newer: status?.available ? status.latest : undefined }
   }).filter(row => row.current)

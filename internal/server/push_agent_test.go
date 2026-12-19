@@ -60,7 +60,7 @@ func TestNotifyOperatorSender(t *testing.T) {
 		sent <- string(b)
 		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
 	})
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, Features: Features{FeatureAPNS: true}, APNS: a, LocalMCP: true}
+	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, APNS: a, LocalMCP: true}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	h := &harness{t, srv}

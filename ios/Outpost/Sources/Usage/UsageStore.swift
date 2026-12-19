@@ -19,9 +19,8 @@ final class UsageStore {
 
     /// Nil until the machines have answered once.
     private var all: [Account]?
-    var accounts: [Account]? { all.map { $0.filter { grok || $0.harness != .grok } } }
+    var accounts: [Account]? { all }
     @ObservationIgnored var names: [String: String] = [:]
-    var grok = false
     @ObservationIgnored private let transport: Transport
     @ObservationIgnored private var loadedAt: Date?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -101,7 +100,7 @@ final class UsageStore {
             case .claude: info.host?.claude
             case .codex: info.host?.codex
             case .gemini: info.host?.antigravity
-            case .grok: grok ? info.host?.grok : nil
+            case .grok: info.host?.grok
             case .opencode: info.host?.opencode
             case .pi: info.host?.pi
             }

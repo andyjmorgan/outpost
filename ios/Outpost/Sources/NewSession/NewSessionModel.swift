@@ -310,7 +310,7 @@ final class NewSessionModel {
         case .claude: info?.claude
         case .codex: info?.codex
         case .gemini: info?.antigravity
-        case .grok: app.grok ? info?.grok : nil
+        case .grok: info?.grok
         case .opencode: info?.opencode
         case .pi: info?.pi
         }
