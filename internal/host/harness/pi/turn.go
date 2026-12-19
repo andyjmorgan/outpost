@@ -5,11 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/harness/acp"
@@ -50,7 +46,7 @@ func (rt *runtime) StartTurn(in session.TurnInput) error {
 // apply selects the session's model and thinking level, where they differ from Pi's.
 func (rt *runtime) apply(ctx context.Context, c session.Config) error {
 	rt.mu.Lock()
-	current, effort := rt.model, rt.effort
+	current := rt.model
 	rt.mu.Unlock()
 	if c.Model != nil && *c.Model != "" && *c.Model != current {
 		provider, id, ok := strings.Cut(*c.Model, "/")
@@ -66,7 +62,7 @@ func (rt *runtime) apply(ctx context.Context, c session.Config) error {
 		rt.mu.Unlock()
 	}
 	rt.mu.Lock()
-	effort = rt.effort
+	effort := rt.effort
 	rt.mu.Unlock()
 	if c.Effort != nil && *c.Effort != "" && *c.Effort != effort {
 		if err := rt.call(ctx, acp.Object{"type": "set_thinking_level", "level": *c.Effort}, nil); err != nil {
@@ -418,55 +414,15 @@ func classify(msg string) *session.Failure {
 	return &session.Failure{Class: class, Message: msg}
 }
 
-// maxImageBytes is the most the images of one message may add up to.
-const maxImageBytes = 32 << 20
-
-// readImages reads the files a message names as Pi's image content. Each must be a regular
-// file of a kind models take, and together they must fit maxImageBytes.
+// readImages reads the files a message names as Pi's image content.
 func readImages(paths []string) ([]acp.Object, error) {
+	imgs, err := session.ReadImages(paths)
+	if err != nil {
+		return nil, err
+	}
 	var blocks []acp.Object
-	remaining := int64(maxImageBytes)
-	for _, path := range paths {
-		data, err := readImage(path, remaining)
-		if err != nil {
-			return nil, err
-		}
-		mime := http.DetectContentType(data)
-		switch mime {
-		case "image/jpeg", "image/png", "image/webp", "image/gif":
-		default:
-			return nil, fmt.Errorf("cannot attach %q: it is not a JPEG, PNG, WebP or GIF image (%s)", path, mime)
-		}
-		remaining -= int64(len(data))
-		blocks = append(blocks, acp.Object{"type": "image", "data": base64.StdEncoding.EncodeToString(data), "mimeType": mime})
+	for _, img := range imgs {
+		blocks = append(blocks, acp.Object{"type": "image", "data": base64.StdEncoding.EncodeToString(img.Data), "mimeType": img.MIME})
 	}
 	return blocks, nil
-}
-
-func readImage(path string, limit int64) ([]byte, error) {
-	// Not blocking: opening a pipe nobody writes to would otherwise wait for good.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, fmt.Errorf("reading an attached image: %w", err)
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("reading an attached image: %w", err)
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("cannot attach %q: it is not a regular file", path)
-	}
-	tooBig := errors.New("image attachments exceed 32 MiB")
-	if st.Size() > limit {
-		return nil, tooBig
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading an attached image: %w", err)
-	}
-	if int64(len(data)) > limit {
-		return nil, tooBig
-	}
-	return data, nil
 }

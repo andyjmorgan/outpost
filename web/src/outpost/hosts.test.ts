@@ -25,7 +25,7 @@ it('gives a relay outage one toast and marks unreachable machines once retries f
   const { recover, listRelayHosts, unreachableHosts } = await import('./hosts')
   let gatewayDown = false
   let alphaOnline = false
-  vi.mocked(api).mockImplementation(async (path) => {
+  vi.mocked(api).mockImplementation(async () => {
     if (gatewayDown) return new Response(null, { status: 502 })
     return Response.json({ hosts: [
       { hostId: 'alpha', name: 'Alpha', online: alphaOnline, hostKey: 'aa' },
@@ -64,7 +64,7 @@ it('clears the unreachable mark once a machine comes back online or is removed',
   const { HostConnection: Conn } = await import('./connection')
   let alphaOnline = false
   let alphaListed = true
-  vi.mocked(api).mockImplementation(async (path) => {
+  vi.mocked(api).mockImplementation(async () => {
     return Response.json({
       hosts: alphaListed ? [{ hostId: 'alpha', name: 'Alpha', online: alphaOnline, hostKey: 'aa' }] : [],
     })
@@ -101,7 +101,7 @@ it('reopens a path the relay moved without a word, and speaks up only if that do
   vi.resetModules()
   const { connect, MOVED } = await import('./hosts')
   const { HostConnection: Conn, ChannelClosed } = await import('./connection')
-  vi.mocked(api).mockImplementation(async (path) => {
+  vi.mocked(api).mockImplementation(async () => {
     return Response.json({ hosts: [{ hostId: 'alpha', name: 'Alpha', online: true, hostKey: 'aa' }] })
   })
   const closers: ((reason: string) => void)[] = []

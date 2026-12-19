@@ -781,8 +781,8 @@ func TestASteerTheTurnMissedIsReported(t *testing.T) {
 		}
 		return
 	}
-	say := func(tr *Translator, id string) Result {
-		return tr.Line([]byte(`{"type":"assistant","message":{"id":"` + id + `","content":[{"type":"text","text":"ok"}]}}`))
+	say := func(tr *Translator, id string) {
+		tr.Line([]byte(`{"type":"assistant","message":{"id":"` + id + `","content":[{"type":"text","text":"ok"}]}}`))
 	}
 	echo := func(tr *Translator, uuid string) {
 		tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"` + uuid + `","message":{"role":"user","content":"x"}}`))
@@ -833,8 +833,8 @@ func TestASteerTheTurnMissedIsReported(t *testing.T) {
 func TestSteersSpreadOverTwoTurnsAreEachReported(t *testing.T) {
 	tr := NewTranslator()
 	result := []byte(`{"type":"result","subtype":"success","is_error":false}`)
-	echo := func(uuid string) Result {
-		return tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"` + uuid + `","message":{"role":"user","content":"x"}}`))
+	echo := func(uuid string) {
+		tr.Line([]byte(`{"type":"user","isReplay":true,"uuid":"` + uuid + `","message":{"role":"user","content":"x"}}`))
 	}
 	missed := func(res Result) []string {
 		for _, e := range res.Events {

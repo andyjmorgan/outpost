@@ -461,7 +461,7 @@ function pending(call: Call): GitActivity {
     case 'pull':
       return { ...base, from: pos[0] && pos[1] ? `${pos[0]}/${pos[1]}` : pos[0] }
     case 'switch': {
-      const created = call.args.find((a, i) => ['-b', '-B', '-c', '-C'].includes(call.args[i - 1]))
+      const created = call.args.find((_, i) => ['-b', '-B', '-c', '-C'].includes(call.args[i - 1]))
       return { ...base, to: created ?? pos[0], fresh: !!created }
     }
     case 'merge':

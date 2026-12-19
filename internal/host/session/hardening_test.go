@@ -495,7 +495,7 @@ func TestAnAnswerLostInARestartIsNotTakenAsGiven(t *testing.T) {
 }
 
 // openRequests plays a turn that asks n approvals, each with a detail of size bytes, and ends.
-func openRequests(r *rig, n, size int) (string, *fakeRuntime) {
+func openRequests(r *rig, n, size int) string {
 	r.t.Helper()
 	id := r.start("ask a lot")
 	rt := r.runtimeOf(r.fake, id)
@@ -507,7 +507,7 @@ func openRequests(r *rig, n, size int) (string, *fakeRuntime) {
 	}
 	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
 	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
-	return id, rt
+	return id
 }
 
 // A request's detail counts against every byte budget a request travels under.
@@ -516,14 +516,14 @@ func TestRequestsCountAgainstTheByteBudgets(t *testing.T) {
 	r.fake.fork = ForkLatest
 
 	// A detail too large for any message is not stored whole.
-	id, _ := openRequests(r, 1, 2<<20)
+	id := openRequests(r, 1, 2<<20)
 	reqs, _ := r.store.Requests(r.ctx, id, false)
 	if len(reqs) != 1 || len(reqs[0].Detail) > 1024 {
 		t.Fatalf("an oversized request detail was stored whole: %d bytes", len(reqs[0].Detail))
 	}
 
 	// A snapshot stays within its estimate.
-	id, _ = openRequests(r, 10, 200<<10)
+	id = openRequests(r, 10, 200<<10)
 	sub, snap, _, err := r.svc.Subscribe(r.ctx, id, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -535,7 +535,7 @@ func TestRequestsCountAgainstTheByteBudgets(t *testing.T) {
 	}
 
 	// A fork's copy stays within its cap.
-	id, _ = openRequests(r, 70, 250<<10)
+	id = openRequests(r, 70, 250<<10)
 	r.must(r.cmd(id, "session.fork", map[string]any{"sessionId": "ses-fork"}))
 	copied, _ := r.store.Requests(r.ctx, "ses-fork", false)
 	total := 0

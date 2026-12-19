@@ -33,7 +33,7 @@ export interface WakeTrigger<R = unknown> {
   message: string
 }
 
-export function repeats(s: AgentSchedule): string {
+function repeats(s: AgentSchedule): string {
   if (s.kind === 'daily') return `Daily ${s.time} ${s.zone}`
   return s.hours === 1 ? 'Every hour' : `Every ${s.hours} hours`
 }

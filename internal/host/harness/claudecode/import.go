@@ -40,7 +40,7 @@ const (
 // configDir is the CLI's config directory for this adapter's profile.
 func (a *Adapter) configDir() string {
 	env := a.environment()
-	return cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
+	return cmp.Or(hostenv.Get(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 }
 
 // Importable lists the transcripts newest first. Only the newest are read, until the limit is

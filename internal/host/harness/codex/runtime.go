@@ -63,15 +63,6 @@ func (a *Adapter) environment() []string {
 	return hostenv.Harness(os.Environ())
 }
 
-func lookup(env []string, name string) string {
-	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && hostenv.SameName(k, name) {
-			return v
-		}
-	}
-	return ""
-}
-
 // Policy is how a permission mode is asked of Codex (docs/contract.md, section 7): who approves
 // what, and the sandbox it runs in.
 type Policy struct {
@@ -901,11 +892,9 @@ func (rt *runtime) Close() error {
 // imageDir is where Codex keeps the images it generates: generated images it did not save
 // are written beside them.
 func imageDir(env []string) string {
-	home := lookup(env, "CODEX_HOME")
+	home := hostenv.Get(env, "CODEX_HOME")
 	if home == "" {
-		if h := hostenv.HomeOf(env); h != "" {
-			home = filepath.Join(h, ".codex")
-		} else if h, err := os.UserHomeDir(); err == nil {
+		if h := hostHome(env); h != "" {
 			home = filepath.Join(h, ".codex")
 		}
 	}

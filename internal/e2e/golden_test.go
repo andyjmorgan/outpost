@@ -341,7 +341,7 @@ func TestWireGolden(t *testing.T) {
 	g.call(c, "request.answer", wire.MethodCommand, map[string]any{"id": "golden-answer", "sessionId": sid, "op": "request.answer",
 		"args": map[string]any{"requestId": sub.Snapshot.Requests[0].ID, "decision": "accept"}})
 	// The context measured after the turn is the last thing it changes.
-	from = g.waitFor(from, "the turn ends", sessionAt(sid, "idle", true))
+	g.waitFor(from, "the turn ends", sessionAt(sid, "idle", true))
 	g.call(c, "answered twice", wire.MethodCommand, map[string]any{"id": "golden-answer-2", "sessionId": sid, "op": "request.answer",
 		"args": map[string]any{"requestId": sub.Snapshot.Requests[0].ID, "decision": "decline"}})
 	g.call(c, "replay", wire.MethodSessionSubscribe, map[string]any{"sessionId": sid, "after": sub.Snapshot.Seq})

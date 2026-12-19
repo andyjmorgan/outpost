@@ -202,6 +202,13 @@ export function useMedia(query: string): boolean {
 /** Tailwind's md breakpoint: from here up the layout is the desktop one. */
 export const DESKTOP = '(min-width: 48rem)'
 
+/** Whether a keypress belongs to something being typed in or to a layer open over the page. */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target instanceof HTMLElement ? e.target : null
+  if (t && (t.isContentEditable || t.closest('input, textarea, select'))) return true
+  return !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+}
+
 /** Keep the app shell or a full-screen dialog inside the visible part of the window as
  * the keyboard opens and the browser pans to the focused field. */
 export function trackKeyboardViewport(root: HTMLElement | null) {

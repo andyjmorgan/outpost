@@ -123,17 +123,6 @@ export function markSessionUnread(hostId: string, sessionId: string): Promise<vo
   })
 }
 
-/** Marks every unread worker session read on the given hosts. */
-export async function markAllSessionsRead(hostIds: string[]): Promise<void> {
-  await Promise.allSettled(
-    hostIds.map((hostId) =>
-      callWithRetry(hostId, async (conn) => {
-        await conn.call('inbox.markSession', { unread: false })
-      }),
-    ),
-  )
-}
-
 /** Marks one durable note read, unread, or dismissed (deleted). Omit id to apply read/dismiss to all notes on hostId. */
 export function updateInboxNote(hostId: string, id: string | undefined, action: InboxNoteAction): Promise<void> {
   return callWithRetry(hostId, async (conn) => {

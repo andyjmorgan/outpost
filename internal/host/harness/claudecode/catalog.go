@@ -81,7 +81,7 @@ func (a initAccount) identity(env []string) (key, tier string) {
 	if a.Email == "" || a.Organization == "" {
 		return "", ""
 	}
-	dir := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), hostenv.HomeOf(env))
+	dir := cmp.Or(hostenv.Get(env, "CLAUDE_CONFIG_DIR"), hostenv.HomeOf(env))
 	if dir == "" {
 		return "", ""
 	}

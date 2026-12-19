@@ -7,7 +7,7 @@ import { HarnessGlyph, type Harness } from './HarnessIcon'
 export type AgentChoice = Harness | 'lowest-usage'
 
 /** An agent's own mark, or a gauge for the most headroom: grey, as a mark that is simply there. */
-export function AgentMark({ agent, px = 16 }: { agent: AgentChoice; px?: number }) {
+function AgentMark({ agent, px = 16 }: { agent: AgentChoice; px?: number }) {
   if (agent === 'lowest-usage') return <Gauge aria-hidden className="shrink-0 text-muted-foreground" style={{ width: px, height: px }} />
   return <HarnessGlyph harness={agent} px={px} />
 }

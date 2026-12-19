@@ -16,7 +16,7 @@ const empty = new Map<string, SenderMark>()
 export const SenderMarks = createContext<ReadonlyMap<string, SenderMark>>(empty)
 
 /** One mark per session id. Session ids are unique per machine; the first row wins a clash. */
-export function senderMarks(rows: ActivityRow[]): Map<string, SenderMark> {
+function senderMarks(rows: ActivityRow[]): Map<string, SenderMark> {
   const out = new Map<string, SenderMark>()
   for (const row of rows) {
     if (out.has(row.session.id)) continue

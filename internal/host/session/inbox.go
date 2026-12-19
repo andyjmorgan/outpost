@@ -13,10 +13,6 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 )
 
-// InboxCapability is advertised by hosts that persist durable agent notes and track unread
-// worker sessions (inbox.watch, inbox.markSession, inbox.updateNote).
-const InboxCapability = "inbox.watch"
-
 // Retention and size bounds for durable agent notes.
 const (
 	InboxReadTTL           = 7 * 24 * time.Hour

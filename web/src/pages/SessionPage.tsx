@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Mail, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bug, ChevronLeft, CircleCheck, CornerDownLeft, Ellipsis, FilePen, FolderGit2, FolderOpen, GitBranch, GitFork, Info, ListCollapse, ListTree, LoaderCircle, Mail, Pencil, Plus, RefreshCw, RotateCcw, Square, Star, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../ui/components/button'
 import { MobileMenuContext } from '../components/PageHeader'
@@ -111,17 +111,11 @@ function lastContext(sessionId: string, now: ContextUsage | null | undefined): C
   return was && was.window > 0 ? { used: was.used, window: was.window } : undefined
 }
 
-export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embedded = false, onCompleted }: {
-  hostId?: string
-  sessionId?: string
-  /** Rendered inside the Inbox split-pane instead of as a full-screen route. */
-  embedded?: boolean
-  onCompleted?: () => void
-} = {}) {
+function SessionPage() {
   const mobileMenu = useContext(MobileMenuContext)
   const params = useParams() as { hostId?: string; sessionId?: string }
-  const hostId = propHostId ?? params.hostId ?? ''
-  const sessionId = propSessionId ?? params.sessionId ?? ''
+  const hostId = params.hostId ?? ''
+  const sessionId = params.sessionId ?? ''
   const inboxOn = useFeature('inbox')
   const location = useLocation()
   const [search, setSearch] = useSearchParams()
@@ -570,12 +564,10 @@ export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embe
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-border" data-session-status={session?.status}>
         <div className={cn(WIDTH, 'flex items-center gap-2.5 py-2')}>
-          {!embedded && mobileMenu}
-          {!embedded && (
-            <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 hidden size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground md:grid">
-              <ChevronLeft className="size-4" />
-            </Link>
-          )}
+          {mobileMenu}
+          <Link to={session?.agent ? '/agents' : '/activity'} aria-label={session?.agent ? 'Back to agents' : 'Activity'} className="-ml-1.5 hidden size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-elevated hover:text-foreground md:grid">
+            <ChevronLeft className="size-4" />
+          </Link>
           {session?.agent && <SessionIcon session={session} size="inline" working={session.status === 'starting' || session.status === 'running'} />}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-sm font-semibold leading-5">{session ? sessionTitle(session) : 'Session'}</h1>
@@ -611,49 +603,6 @@ export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embe
             )}
           </div>
           {!online && <StatusPill tone="muted">{host.status === 'connecting' ? (signingIn ? 'Signing in' : 'Connecting') : 'Offline'}</StatusPill>}
-          {embedded && session && !preparing && !session.agent && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              {canInbox && !session.archivedAt && session.status === 'idle' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={isUnreadWorker(session) ? 'Keep unread' : 'Mark as unread'}
-                  onClick={() => {
-                    setKeptUnread(true)
-                    if (!isUnreadWorker(session)) {
-                      void markSessionUnread(hostId, sessionId).catch((e) => toast.error(refusal(e)))
-                    }
-                  }}
-                >
-                  <Mail />
-                  <span>{isUnreadWorker(session) ? 'Keep unread' : 'Mark unread'}</span>
-                </Button>
-              )}
-              {canSteer && !session.archivedAt && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  aria-label="Mark session complete"
-                  onClick={() => {
-                    run('session.archive', { archived: true })
-                    onCompleted?.()
-                  }}
-                >
-                  <CircleCheck />
-                  <span>Complete</span>
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="iconSm"
-                aria-label="Open full session"
-                title="Open full session"
-                onClick={() => navigate(chatPath(hostId, session, session.pendingRequest?.id))}
-              >
-                <Maximize2 />
-              </Button>
-            </div>
-          )}
           {session && !preparing && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -706,7 +655,7 @@ export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embe
                           setKeptUnread(true)
                           void markSessionUnread(hostId, sessionId)
                             .then(() => {
-                              if (!embedded) navigate('/inbox')
+                              navigate('/inbox')
                             })
                             .catch((e) => toast.error(refusal(e)))
                         }}
@@ -721,8 +670,7 @@ export function SessionPage({ hostId: propHostId, sessionId: propSessionId, embe
                       onSelect={() => {
                         run('session.archive', { archived: !session.archivedAt })
                         if (!session.archivedAt) {
-                          if (embedded) onCompleted?.()
-                          else navigate('/activity')
+                          navigate('/activity')
                         }
                       }}
                     >

@@ -13,7 +13,7 @@ import { setGroupFolded } from './groups'
 export const GROUP_BYS = ['status', 'groups'] as const
 export type GroupBy = (typeof GROUP_BYS)[number]
 
-export const VIEWS = ['rows', 'cards'] as const
+const VIEWS = ['rows', 'cards'] as const
 export type View = (typeof VIEWS)[number]
 
 /** The sections the preference may fold: not groups, which keep their own. */

@@ -25,7 +25,7 @@ export function namesTool(name: unknown, tool: string): boolean {
 }
 
 /** True for this tool, whether the name is plain or mcp__server__notify_operator. */
-export const isNotifyOperator = (name: unknown): boolean => namesTool(name, 'notify_operator')
+const isNotifyOperator = (name: unknown): boolean => namesTool(name, 'notify_operator')
 
 /** The note a tool item sent, or null when the item is some other tool. */
 export function operatorNote(item: Pick<Item, 'type' | 'status' | 'body'>): OperatorNote | null {

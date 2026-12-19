@@ -13,7 +13,7 @@ import (
 func code(err error) int {
 	var we *wire.Error
 	if errors.As(err, &we) {
-		return int(we.Code)
+		return we.Code
 	}
 	return 0
 }

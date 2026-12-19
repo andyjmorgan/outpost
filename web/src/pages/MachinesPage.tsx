@@ -13,7 +13,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdo
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/components/dialog'
 import { listRelayHosts, machineLabel, removeMachine, renameMachine, type RelayHost } from '../outpost/hosts'
 import { pinnedHosts } from '../outpost/keystore'
-import { cn, relativeTime, absoluteTime, useCopy } from '../lib'
+import { relativeTime, absoluteTime, useCopy } from '../lib'
 import { askLocalHost, controlPlane, isDesktop, localMachine } from '../desktop'
 
 interface Row extends RelayHost {

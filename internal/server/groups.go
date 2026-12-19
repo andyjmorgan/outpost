@@ -63,7 +63,7 @@ var (
 // setGroupOrderFor puts the account's groups in the order of ids. Ids of groups deleted
 // meanwhile are ignored; groups the list leaves out go first, as they were.
 func (s *Server) setGroupOrderFor(ctx context.Context, owner string, ids []string) error {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func (s *Server) setGroupOrderFor(ctx context.Context, owner string, ids []strin
 }
 
 func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded *bool) error {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (s *Server) setGroupFoldedFor(ctx context.Context, owner, id string, folded
 // groups is the account's group store, or errGroupsOff when this process keeps none. The HTTP
 // API and a machine's socket (groups.*) both go through it and the calls below, so the two keep
 // the same rules.
-func (s *Server) groups(ctx context.Context, owner string) (GroupStore, error) {
+func (s *Server) groups() (GroupStore, error) {
 	store, ok := s.Devices.(GroupStore)
 	if !ok {
 		return nil, errGroupsOff
@@ -103,7 +103,7 @@ func (s *Server) groups(ctx context.Context, owner string) (GroupStore, error) {
 }
 
 func (s *Server) listGroupsFor(ctx context.Context, owner string) ([]Group, []GroupMember, error) {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,7 +112,7 @@ func (s *Server) listGroupsFor(ctx context.Context, owner string) ([]Group, []Gr
 
 // createGroupFor makes a group from a request key and a name as given; created says it is new.
 func (s *Server) createGroupFor(ctx context.Context, owner, requestKey, rawName string) (Group, bool, error) {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return Group{}, false, err
 	}
@@ -130,7 +130,7 @@ func (s *Server) createGroupFor(ctx context.Context, owner, requestKey, rawName 
 }
 
 func (s *Server) renameGroupFor(ctx context.Context, owner, id, rawName, revision string) (Group, error) {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return Group{}, err
 	}
@@ -146,7 +146,7 @@ func (s *Server) renameGroupFor(ctx context.Context, owner, id, rawName, revisio
 }
 
 func (s *Server) deleteGroupFor(ctx context.Context, owner, id, revision string) error {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return err
 	}
@@ -158,7 +158,7 @@ func (s *Server) deleteGroupFor(ctx context.Context, owner, id, revision string)
 
 // setGroupMemberFor puts a session in a group, or with groupID "" takes it out of its group.
 func (s *Server) setGroupMemberFor(ctx context.Context, owner, host, session, groupID string) error {
-	store, err := s.groups(ctx, owner)
+	store, err := s.groups()
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (s *Server) groupCaller(w http.ResponseWriter, r *http.Request, write bool)
 			return "", false
 		}
 	}
-	if _, err := s.groups(r.Context(), owner); err != nil {
+	if _, err := s.groups(); err != nil {
 		s.groupFailed(w, err)
 		return "", false
 	}

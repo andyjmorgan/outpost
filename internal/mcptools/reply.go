@@ -282,9 +282,7 @@ func prLinks(linked []wire.SessionPullRequest, text string) []string {
 			out = append(out, fmt.Sprintf("https://github.com/%s/pull/%d", p.Repo, p.Number))
 		}
 	}
-	for _, u := range prURL.FindAllString(text, -1) {
-		out = append(out, u)
-	}
+	out = append(out, prURL.FindAllString(text, -1)...)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
