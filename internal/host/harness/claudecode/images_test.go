@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
 // png is the start of a PNG file, which is all its type is told by.
@@ -53,7 +55,7 @@ func TestImagesAreRegularBoundedImageFiles(t *testing.T) {
 	if _, err := f.Write(png); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Truncate(maxImageBytes + 1); err != nil {
+	if err := f.Truncate(session.MaxImageBytes + 1); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
@@ -62,7 +64,7 @@ func TestImagesAreRegularBoundedImageFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Write(png)
-	if err := f.Truncate(maxImageBytes/2 + 1); err != nil {
+	if err := f.Truncate(session.MaxImageBytes/2 + 1); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()

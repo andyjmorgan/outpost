@@ -16,7 +16,7 @@ import { SessionCard, SessionCards } from "../session/SessionCard";
 import { useActivity, type ActivityRow } from "../session/activity";
 import { ActivityFilters } from './ActivityFilters';
 import { emptyActivityFilter, filterActivity, hasActivityFilter } from '../session/activityFilters';
-import { rankFirst, setSessionMark, useSessionMarks } from '../session/sessionMarks';
+import { setSessionMark, useSessionMarks } from '../session/sessionMarks';
 import { rowKey } from '../session/rowKey';
 import { FlagMark, PinnedMark, ReminderMark, SessionRowMenu } from '../session/SessionRowMenu';
 import { ReminderDialog } from '../session/ReminderDialog';

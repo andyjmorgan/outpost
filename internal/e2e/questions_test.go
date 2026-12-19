@@ -448,7 +448,7 @@ func TestAskingEdgesThroughTheTools(t *testing.T) {
 	}
 	var steps []string
 	for _, h := range q.History {
-		steps = append(steps, string(h.Type))
+		steps = append(steps, h.Type)
 	}
 	if got := strings.Join(steps, ","); strings.Count(got, "alerted") != 2 {
 		t.Fatalf("history: %s", got)

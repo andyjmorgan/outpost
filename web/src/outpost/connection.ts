@@ -41,7 +41,7 @@ interface Outbound {
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 export const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16))
 
 function toBase64(b: Uint8Array): string {

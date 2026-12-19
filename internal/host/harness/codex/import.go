@@ -205,7 +205,7 @@ func live(home, id string) bool {
 // codexHome is the CODEX_HOME the adapter's processes run with (the profile's, when it has one).
 func (a *Adapter) codexHome() string {
 	env := a.environment()
-	home := lookup(env, "CODEX_HOME")
+	home := hostenv.Get(env, "CODEX_HOME")
 	if home == "" {
 		if h := hostHome(env); h != "" {
 			home = filepath.Join(h, ".codex")

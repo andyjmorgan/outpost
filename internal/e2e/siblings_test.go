@@ -43,7 +43,7 @@ func startNode(t *testing.T, ctx context.Context, url, id string) *node {
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a := newAgent(t, home, url+"/api/v1/agents/stable-prompt")
+	a := newAgent(t, home)
 	store := &peer.Store{Dir: filepath.Join(home, ".config", "outpost-host")}
 	static, err := store.Identity()
 	must(t, err)

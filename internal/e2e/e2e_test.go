@@ -45,7 +45,7 @@ type rig struct {
 // the session contract's tests point it at the stand-in that speaks Claude's stream-json.
 var fakeBin = "../host/agent/testdata/fakebin"
 
-func newAgent(t *testing.T, home, promptURL string) *agent.Agent {
+func newAgent(t *testing.T, home string) *agent.Agent {
 	fakes, err := filepath.Abs(fakeBin)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func start(t *testing.T, configure ...func(*agent.Agent, *conn.Client, *server.S
 	if err := os.Mkdir(filepath.Join(home, "work"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a := newAgent(t, home, hs.URL+"/api/v1/agents/stable-prompt")
+	a := newAgent(t, home)
 	store := &peer.Store{Dir: filepath.Join(home, ".config", "outpost-host")}
 	static, err := store.Identity()
 	if err != nil {
@@ -418,7 +418,7 @@ func TestTheControlPlaneCannotCallTheHost(t *testing.T) {
 	hub := hubtest.New()
 	defer hub.Close()
 	home := testdir.New(t)
-	a := newAgent(t, home, "")
+	a := newAgent(t, home)
 	store := &peer.Store{}
 	static, _ := store.Identity()
 	table := &peer.Table{HostID: "host-e2e", Static: static, Store: store, Router: a.Router}

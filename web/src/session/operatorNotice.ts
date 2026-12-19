@@ -34,7 +34,7 @@ const REASONS: Record<NoticeReason, string> = {
 }
 
 /** Where an agent's question opens: its card in Inbox. */
-export const questionPath = (hostId: string, questionId: string) =>
+const questionPath = (hostId: string, questionId: string) =>
   `/inbox?question=${encodeURIComponent(`${hostId}/${questionId}`)}`
 
 /** The words a notice shows: the body on its own, and the line a toast uses. */

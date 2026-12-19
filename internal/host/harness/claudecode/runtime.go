@@ -99,19 +99,10 @@ func (a *Adapter) environment() []string {
 	return hostenv.Harness(append(out, "CLAUDE_CODE_ENTRYPOINT=sdk-py"))
 }
 
-func lookup(env []string, name string) string {
-	for _, kv := range env {
-		if k, v, ok := strings.Cut(kv, "="); ok && hostenv.SameName(k, name) {
-			return v
-		}
-	}
-	return ""
-}
-
 // hasTranscript reports whether the CLI has written this session down. It writes the
 // transcript on the first prompt, and --resume fails without one.
 func (a *Adapter) hasTranscript(env []string, id string) bool {
-	home := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
+	home := cmp.Or(hostenv.Get(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	return len(matches) > 0
 }
@@ -120,7 +111,7 @@ func (a *Adapter) hasTranscript(env []string, id string) bool {
 // session and writes it in the transcript (an "ai-title" line), not on the stream, so it is
 // read from there. "" when there is none yet.
 func (a *Adapter) transcriptTitle(env []string, id string) string {
-	home := cmp.Or(lookup(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
+	home := cmp.Or(hostenv.Get(env, "CLAUDE_CONFIG_DIR"), filepath.Join(hostenv.HomeOf(env), ".claude"))
 	matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", id+".jsonl"))
 	if len(matches) == 0 {
 		return ""

@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import type { InboxQuestion, InboxQuestionOption, QuestionAnswer } from '../outpost/inbox'
-import { absoluteTime, cn, relativeTime } from '../lib'
+import { absoluteTime, cn, relativeTime, typing } from '../lib'
 import { short } from './SessionRow'
 import { askAgainLabel, reminderLabel } from './reminders'
 
@@ -55,13 +55,6 @@ export function buildAnswer(parts: Part[], picked: Record<string, string>, typed
 /** A key's hint on an option, from its data-key, for a keyboard and a pointer that can aim. */
 const KEY_HINT =
   'after:hidden after:h-4 after:min-w-4 after:shrink-0 after:place-items-center after:rounded-md after:border after:border-current/25 after:px-1 after:font-mono after:text-[10px] after:font-medium after:leading-none after:opacity-60 after:content-[attr(data-key)_/_""] pointer-fine:after:inline-grid'
-
-/** Whether a keypress belongs to something being typed in or to a layer open over the page. */
-const typing = (e: KeyboardEvent) => {
-  const t = e.target instanceof HTMLElement ? e.target : null
-  if (t && (t.isContentEditable || t.closest('input, textarea, select'))) return true
-  return !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
-}
 
 /** Whether Enter belongs to a control of its own: any button but an option, which Enter sends from. */
 const onOtherButton = (e: KeyboardEvent) => {

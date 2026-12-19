@@ -4,6 +4,7 @@
 // back to a raw key and says so.
 
 import { x25519 } from '@noble/curves/ed25519.js'
+import { hex } from './connection'
 import type { StaticKey } from './noise'
 
 const DB = 'outpost'
@@ -120,8 +121,6 @@ async function persist(st: Stored): Promise<boolean> {
     return false
   }
 }
-
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
 // How many times the stored key is asked for before giving up, and the wait between.
 const READS = 3

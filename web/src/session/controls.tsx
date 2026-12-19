@@ -48,7 +48,7 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, contentLink, linkTarget, useArmed, useCopy, webUrl } from '../lib'
+import { cn, contentLink, linkTarget, typing, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
@@ -475,7 +475,7 @@ const worded = (word: string) => {
  * A goal's state as a dot and a word. The word is the agent's own: its status, or while the goal
  * is active the phase of the work. Every kind of pause reads "Paused".
  */
-export function goalState(b: { status?: unknown; phase?: unknown; verifying?: unknown }): { tone: Tone; label: string } {
+function goalState(b: { status?: unknown; phase?: unknown; verifying?: unknown }): { tone: Tone; label: string } {
   const status = str(b.status)
   const phase = str(b.phase)
   if (status === 'active') {
@@ -1141,13 +1141,6 @@ const KEY_HINT =
 /** What a question's state holds for an id: never something every object inherits (a form field
  *  may be called toString). */
 const own = <T,>(state: Record<string, T>, id: string): T | undefined => (Object.hasOwn(state, id) ? state[id] : undefined)
-
-/** Whether a keypress belongs to something being typed in or to a layer open over the page. */
-const typing = (e: KeyboardEvent) => {
-  const t = e.target instanceof HTMLElement ? e.target : null
-  if (t && (t.isContentEditable || t.closest('input, textarea, select'))) return true
-  return !!document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
-}
 
 // How close to its end a scrolled area counts as at it.
 const END_SLACK = 8

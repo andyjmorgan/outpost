@@ -85,7 +85,7 @@ function windowRate(limit: Limit, now: number): number {
  * that window. The longest window sets the pace; any shorter window (such as 5h) throttles
  * the score smoothly whenever it is running behind pace or below reserve.
  */
-export function headroomScore(windows: Limit[], now = Date.now()): number | undefined {
+function headroomScore(windows: Limit[], now = Date.now()): number | undefined {
   if (!windows.length) return undefined
   const maxWindow = Math.max(...windows.map(w => (w.windowSeconds && w.windowSeconds > 0 ? w.windowSeconds : 0)))
   const primary = maxWindow > 0

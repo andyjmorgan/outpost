@@ -1,7 +1,7 @@
 // Moving whole files between the browser and a machine: files.push to upload, files.pull to
 // download. Both stream over a channel within the 1 MiB window and check size and sha256 at the
 // far end. The whole file is held in memory here, so files are capped at MAX_TRANSFER.
-import type { HostConnection } from './connection'
+import { hex, type HostConnection } from './connection'
 import { isDesktop, saveFile } from '../desktop'
 
 /** The largest file the apps upload or download (64 MiB). */
@@ -18,7 +18,7 @@ function tooBig(size: number) {
 /** Lower-case hex sha256 of bytes. */
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource))
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')
+  return hex(digest)
 }
 
 /**

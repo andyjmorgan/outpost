@@ -39,7 +39,7 @@ export interface InboxQuestionItem extends ItemBase {
 
 export type InboxItem = InboxNoteItem | InboxQuestionItem
 
-export const noteItemKey = (hostId: string, id: string) => `note:${hostId}\n${id}`
+const noteItemKey = (hostId: string, id: string) => `note:${hostId}\n${id}`
 export const questionItemKey = (hostId: string, id: string) => `question:${hostId}\n${id}`
 
 /** Strips basic markdown syntax so a note's body reads cleanly as a two-line preview in the queue. */
