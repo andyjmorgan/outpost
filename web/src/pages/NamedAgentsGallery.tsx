@@ -154,7 +154,7 @@ export function NamedAgentsGallery() {
         </section>
       </div>
       {dialog && <AgentProfileDialog loadModels={galleryModels} profile={editingProfile}
-        namedSchedules={editing?.id === 'report' ? { initial: named.current, client: namedClient.current, configure: true } : undefined}
+        namedSchedules={editing?.id === 'report' ? { initial: named.current, client: namedClient.current } : undefined}
         schedule={editing ? { schedule: editing.wake, revision: '', wakes: editing.wakes ?? [] } : undefined}
         machines={machines.map((name) => ({ id: name, name }))} offerPause offerCompact onClose={close} onSave={profile => {
           if (editing) {

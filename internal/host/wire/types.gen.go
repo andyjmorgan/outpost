@@ -1043,7 +1043,8 @@ type DirectorySnapshotParams struct {
 	Owner string `json:"owner"`
 	// Bumped on every key, level or membership change. Not a floor: a lower one is applied.
 	Revision int64 `json:"revision"`
-	// Allow new named schedule configuration. Absent is off; existing schedules continue.
+	// Always true: named schedules are on for everyone. Kept for agents from before, which
+	// allow new named schedule configuration only while it is true. Current agents ignore it.
 	MultipleAgentSchedules *bool `json:"multipleAgentSchedules,omitempty"`
 	// Enable named agent working folders, backups and moves, and local session handoff for this
 	// account. Absent is off.

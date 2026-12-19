@@ -269,7 +269,60 @@ func TestNamedPauseRollsBackOnStorageFailure(t *testing.T) {
 	}
 }
 
-func TestNamedRetryAfterFeatureDisabled(t *testing.T) {
+// An agent with the single schedule from before named schedules is shown it as one schedule,
+// unchanged, and nothing is rewritten until someone edits it. The first edit carries the whole
+// definition, its next run, its token and who set it into the named store; the legacy wakes
+// stay as they were.
+func TestLegacyScheduleCarriesOverUnchanged(t *testing.T) {
+	r := namedAgent(t)
+	old, err := r.svc.schedule(r.ctx, "named", &scheduleEdit{Schedule: &AgentSchedule{Kind: "daily", Time: "06:30", Zone: "Europe/London", Task: "morning brief", CompactAfter: true}}, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, _ := r.store.loadSchedule(r.ctx, scheduleBySession, "named")
+	wake, err := r.svc.AddWake(r.ctx, "named", time.Now().Add(time.Hour), "kept", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Read: one schedule, as it was, and nothing migrated.
+	list, err := r.store.namedSchedules(r.ctx, "named")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list=%+v %v", list, err)
+	}
+	shown := list[0]
+	if shown.Spec.Name != "Schedule" || shown.Spec.WhenDue != "wait" || shown.Spec.Kind != "daily" || shown.Spec.Time != "06:30" || shown.Spec.Zone != "Europe/London" ||
+		shown.Spec.Task != "morning brief" || !shown.Spec.CompactAfter || !shown.NextAt.Equal(*old.NextAt) || shown.token != original.token {
+		t.Fatalf("legacy schedule shown changed: %+v", shown)
+	}
+	if migrated, err := r.store.usesNamedSchedules(r.ctx, "named"); err != nil || migrated {
+		t.Fatalf("reading migrated the schedule: %v %v", migrated, err)
+	}
+	if again, err := r.svc.schedule(r.ctx, "named", nil, ""); err != nil || again.Schedule == nil || again.Schedule.Task != "morning brief" {
+		t.Fatalf("legacy read after listing: %+v %v", again, err)
+	}
+	// The first edit, with no switch to allow it, migrates and keeps everything it did not change.
+	req := scheduleMutation{SessionID: "named", ID: shown.ID, Revision: shown.Revision, RequestID: "rename", Patch: body(map[string]any{"name": "Morning"})}
+	if _, err := r.svc.mutateSchedule(r.ctx, "update", req, ""); err != nil {
+		t.Fatal(err)
+	}
+	if migrated, err := r.store.usesNamedSchedules(r.ctx, "named"); err != nil || !migrated {
+		t.Fatalf("edit did not migrate: %v %v", migrated, err)
+	}
+	list, err = r.store.namedSchedules(r.ctx, "named")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("after edit list=%+v %v", list, err)
+	}
+	got := list[0]
+	if got.ID != shown.ID || got.Spec.Name != "Morning" || got.Spec.Task != "morning brief" || !got.Spec.CompactAfter || got.Spec.Zone != "Europe/London" ||
+		!got.NextAt.Equal(*old.NextAt) || got.token != original.token || got.caller != "owner" {
+		t.Fatalf("migration changed the schedule: %+v", got)
+	}
+	if wakes, _ := r.store.wakes(r.ctx, "named"); len(wakes) != 1 || wakes[0].ID != wake.ID {
+		t.Fatal("migration changed wakes")
+	}
+}
+
+func TestNamedRetryReturnsTheSameReceipt(t *testing.T) {
 	r := namedAgent(t)
 	a := createNamed(t, r, "Retry", "wait")
 	req := scheduleMutation{SessionID: "named", ID: a.ID, Revision: a.Revision, RequestID: "rename", Patch: body(map[string]any{"name": "Renamed"})}
@@ -277,14 +330,9 @@ func TestNamedRetryAfterFeatureDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.svc.MultipleAgentSchedules = func() bool { return false }
 	again, err := r.svc.mutateSchedule(r.ctx, "update", req, "")
 	if err != nil || string(first) != string(again) {
-		t.Fatalf("lost receipt after feature disabled: %s %v", again, err)
-	}
-	req.RequestID = "new-change"
-	if _, err := r.svc.mutateSchedule(r.ctx, "update", req, ""); err == nil {
-		t.Fatal("allowed new configuration while disabled")
+		t.Fatalf("lost receipt: %s %v", again, err)
 	}
 }
 

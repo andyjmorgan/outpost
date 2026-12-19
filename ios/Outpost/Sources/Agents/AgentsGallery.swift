@@ -116,7 +116,7 @@ private struct AgentsGalleryCase: View {
                 AgentEditorSheet(model: model, onDeleted: {}, onCreated: { _, _ in })
             }
         case .named:
-            Form { NamedSchedulesSection(backend: .gallery, host: "gallery", session: "briefing", enabled: true, compact: true) }.outpostForm(c)
+            Form { NamedSchedulesSection(backend: .gallery, host: "gallery", session: "briefing", compact: true) }.outpostForm(c)
         case .zones:
             TimeZoneList(zone: $zone, local: TimeZone.current.identifier)
         case .chat:

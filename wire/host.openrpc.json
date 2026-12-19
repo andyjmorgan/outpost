@@ -2955,7 +2955,7 @@
         "properties": {
           "owner": { "type": "string", "description": "The account; an agent enrolled to another refuses the snapshot." },
           "revision": { "type": "integer", "description": "Bumped on every key, level or membership change. Not a floor: a lower one is applied." },
-          "multipleAgentSchedules": { "type": "boolean", "description": "Allow new named schedule configuration. Absent is off; existing schedules continue." },
+          "multipleAgentSchedules": { "type": "boolean", "description": "Always true: named schedules are on for everyone. Kept for agents from before, which allow new named schedule configuration only while it is true. Current agents ignore it." },
           "agentMigration": { "type": "boolean", "description": "Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off." },
           "openCode": { "type": "boolean", "description": "Offer OpenCode for new work in local MCP for this account. Absent is off." },
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },

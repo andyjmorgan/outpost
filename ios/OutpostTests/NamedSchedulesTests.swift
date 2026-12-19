@@ -14,9 +14,9 @@ final class NamedSchedulesTests: XCTestCase {
                 let root = ThemedRoot {
                     NavigationStack {
                         if editing {
-                            NamedScheduleForm(backend: backend, host: "gallery", session: "briefing", saved: rows[0], enabled: true, compact: true) {}
+                            NamedScheduleForm(backend: backend, host: "gallery", session: "briefing", saved: rows[0], compact: true) {}
                         } else {
-                            Form { NamedSchedulesSection(backend: backend, host: "gallery", session: "briefing", enabled: true, compact: true) }
+                            Form { NamedSchedulesSection(backend: backend, host: "gallery", session: "briefing", compact: true) }
                                 .navigationTitle("Triggers")
                         }
                     }

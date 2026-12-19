@@ -236,19 +236,44 @@ func (r *dirRig) conn(id string) *hostConn {
 
 func TestSnapshotCarriesMCPUsage(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false)
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false)
 	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
 		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
+	}
+}
+
+// Named schedules are on for everyone: agents from before read the snapshot's field, so it is
+// always true, and the Labs option and anyone's earlier choice are gone.
+func TestNamedSchedulesAreOnForEveryone(t *testing.T) {
+	store := &MemoryStore{}
+	s := &Server{LocalMCP: true, Auth: tokenAuth{}, Devices: store, Features: Features{FeatureMultipleAgentSchedules: false}}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false); snap.MultipleAgentSchedules == nil || !*snap.MultipleAgentSchedules {
+		t.Fatalf("snapshot: %v", snap.MultipleAgentSchedules)
+	}
+	if err := store.SetPreferences(t.Context(), "alice", json.RawMessage(`{"features":{"multiple_agent_schedules":false}}`)); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, body := h.do("GET", "/api/v1/features", "web:alice", ""); code != 200 || !strings.Contains(body, `"multiple_agent_schedules":true`) {
+		t.Fatalf("features for someone who had chosen off: %d %s", code, body)
+	}
+	if code, body := h.do("GET", "/api/v1/features/options", "web:alice", ""); code != 200 || strings.Contains(body, "multiple_agent_schedules") {
+		t.Fatalf("still offered in Labs: %d %s", code, body)
+	}
+	if code, _ := h.do("PUT", "/api/v1/features/options/multiple_agent_schedules", "web:alice", `{"on":false}`); code != 404 {
+		t.Fatalf("choice still taken: %d", code)
 	}
 }
 
 // The Inbox switch reaches machines, which offer named agents the question tools by it.
 func TestSnapshotCarriesInbox(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
 		t.Fatalf("inbox off: %v", snap.Inbox)
 	}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, true); snap.Inbox == nil || !*snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, true); snap.Inbox == nil || !*snap.Inbox {
 		t.Fatalf("inbox on: %v", snap.Inbox)
 	}
 	if !inDirectory(FeatureInbox) {

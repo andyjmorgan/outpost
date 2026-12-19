@@ -22,7 +22,6 @@ final class AppModel {
     /// The prompt-first New session layout is on for every account.
     let newSessionOn = true
     private(set) var agentMigrationOn = false
-    private(set) var multipleAgentSchedulesOn = false
     /// Labs: Inbox for agent notes and unread worker sessions, in place of the Notes bell.
     private(set) var inboxOn = false
     /// Renames made here that the server doesn't have yet.
@@ -132,7 +131,6 @@ final class AppModel {
         await transport.refreshHarnessFeatures()
         if let features = try? await transport.relay.features() {
             agentMigrationOn = features["agent_migration"] == true
-            multipleAgentSchedulesOn = features["multiple_agent_schedules"] == true
             inboxOn = features["inbox"] == true
         }
         await groups.reload()
