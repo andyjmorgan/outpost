@@ -16,7 +16,7 @@ On your computer, install the [desktop app](/docs/desktop/) and allow notificati
 
 On iPhone or iPad, [install Agent Outpost from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701), sign in with the same account as your other devices and allow notifications when prompted. Signing out unregisters that installation. Safari alone does not provide these native push notifications.
 
-Use desktop v0.1.384 or later for the behavior below. Reload the web console when it offers an update. Some rules also need host agent v0.1.382 or later on the machine running the session; those say so. These rules describe the hosted Outpost service; other servers need the corresponding notification and presence support enabled.
+Use desktop v0.1.384 or later for the behavior below. Reload the web console when it offers an update. Some rules also need host agent v0.1.382 or later on the machine running the session; those say so. These rules describe the hosted Outpost service. A self-hosted server needs the corresponding release and [Apple push configuration](https://github.com/andyjmorgan/outpost#configure-apple-push-on-the-relay).
 
 ## While you use Outpost
 
@@ -84,7 +84,9 @@ The short alert message can include up to 200 characters. Without a message, the
 
 ## Return to an Inbox decision
 
-A [question filed by a named agent](/docs/inbox/#answer-a-named-agents-question) uses the routing for a note that needs you. In supporting web and desktop apps, its in-app alert opens the Inbox card. Native iOS currently shows a fallback note; answer the card in the web console or desktop app.
+A [question filed by a named agent](/docs/inbox/#answer-a-named-agents-question) uses the routing for a note that needs you. In supporting web and desktop apps, its in-app alert opens the Inbox card.
+
+Native builds with [Inbox question support](/docs/inbox/#answer-on-iphone-and-ipad) let you open and answer the card too. Older native builds show a fallback note. Answer that card in the web console or desktop app; replying to the fallback note does not record a decision.
 
 These questions do not use the later unanswered-approval reminder. They alert again when a snooze ends or at a time the asking agent set. See [putting a decision aside](/docs/inbox/#put-a-decision-aside). Opening the alert or selecting a recommended option does not send an answer.
 

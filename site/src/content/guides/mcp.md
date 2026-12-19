@@ -21,6 +21,8 @@ To reach your other machines, set the source machine’s level under **Preferenc
 | View | Read sessions, folders and status |
 | Steer | Also start and steer sessions, including full-access sessions, manage agents, and use terminals, processes, files and Git |
 
+A question you explicitly [hand to a named agent](/docs/inbox/#let-another-agent-decide) is a separate grant. With updated hosts, that agent can answer or drop that question at **View**. Snoozing it across machines still needs **Steer**.
+
 A machine has no access to your other machines until you confirm it in a browser under **Device security**. Lowering a level or removing a machine needs no confirmation.
 
 After updating older hosts, cross-machine calls may stop until you review the machines and choose **Apply** there. This is a security check: each host needs confirmation from your trusted browser, not just a list supplied by the relay. See [confirming access between machines](/docs/security/#confirm-access-between-machines).
@@ -118,7 +120,7 @@ For example, ask: “Read my open Inbox questions and summarize the choices. Wai
 
 Reading needs view access. A hosted MCP client with **Allow steering** can answer for you; Outpost records its answer as coming from a delegate. Read the question first and pass its current `revision` when answering. If the card changed or closed, read its current state before trying again.
 
-Agents using `outpost-local` can answer, drop or snooze only a question you explicitly [handed to that agent](/docs/inbox/#let-another-agent-decide). Steering access alone does not let a local agent decide other questions. Only your own Outpost apps can hand a question over.
+Agents using `outpost-local` can decide only a question you explicitly [handed to that agent](/docs/inbox/#let-another-agent-decide). On updated hosts, that agent can answer or drop it across machines at **View**; snoozing still needs **Steer**. Steering access alone does not let a local agent decide other questions. Only your own Outpost apps can hand a question over.
 
 Only a named agent’s permanent conversation can file or withdraw its own question, using `question_ask` or `question_withdraw` through `outpost-local`. Hosted MCP clients and ordinary sessions cannot file these cards. The hosted MCP service can read the question content it returns to your assistant; see [connection privacy](#choose-what-external-agents-can-do).
 

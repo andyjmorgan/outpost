@@ -1852,11 +1852,11 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `grok`, `opencode` and `pi` each require their corresponding switch unless the
-value is already saved. Clients offer the enabled harnesses they can start.
+anything else (422). `opencode` and `pi` require their corresponding switch unless the value is
+already saved. Grok needs no server switch. Clients offer the enabled harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
-not (Gemini on a machine without it, Grok with the switch off, or one the client cannot start), the
+not (Gemini on a machine without it, OpenCode with its switch off, or one the client cannot start), the
 dialog behaves as for `lowest-usage` among the agents the machine has. An agent picked in the
 dialog falls back the same way when another machine is chosen.
 
@@ -2052,9 +2052,11 @@ one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer toke
 schedule's task becomes the wake's message.
 
 Hosts advertise `agents.multiSchedules`, `agents.scheduleHistory` and `agents.weeklySchedule`.
-The `multiple_agent_schedules` account switch allows new configuration. Existing schedules
-continue when it is off; reads, pause and removal remain available. Schedule assignments and
-history require steer access on the web, iOS, hosted MCP and local MCP.
+Named schedules are no longer gated by an account switch. The server always announces
+`multiple_agent_schedules: true` and sends `directory.snapshot.multipleAgentSchedules: true`
+for older hosts and clients; an environment override cannot turn it off. Clients use the legacy
+single-schedule editor when a host lacks `agents.multiSchedules`. Schedule assignments
+and history require steer access on the web, iOS, hosted MCP and local MCP.
 
 `agents.listSchedules` returns every schedule with stable ID, spec, definition revision, next due
 and latest run summary. `agents.createSchedule`, `agents.updateSchedule` and `agents.deleteSchedule`

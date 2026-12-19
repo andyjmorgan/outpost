@@ -29,7 +29,7 @@ To use Gemini, install and sign in to a [compatible Antigravity CLI](/docs/#prep
 
 Use **Agents → Add** to create a Gemini agent. Creating one through MCP also needs a service or local bridge that supports `harness: "antigravity"`; older versions accept only Claude Code and Codex.
 
-For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use the web console, desktop app or a native iOS build that offers Grok. It needs a supporting host and an enabled server.
+For a Grok agent, first [connect Grok CLI on its home machine](/docs/grok/). Use a supporting host and a web, desktop or native iOS build that offers Grok. Updated services need no Grok switch; the Grok guide explains the separate requirement for local MCP tools.
 
 ## Change how an agent runs
 
@@ -87,7 +87,7 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 Give a release reviewer a daily check and a weekly summary, each with its own assignment and timing. Both use the same agent and permanent conversation.
 
-Named schedules need a supporting host, service and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
+Named schedules no longer need a Labs switch on updated services. They still need a supporting host and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
 
 In the updated web console or desktop app:
 
@@ -104,7 +104,7 @@ Choose what happens when the agent is busy:
 
 Schedules share the agent's saved permissions and run one turn at a time. A schedule cannot check or recover the same agent while it is stuck. Use a separate agent for a watcher that must inspect busy work.
 
-Turning off the Labs option leaves existing schedules running and available to inspect, pause or remove. Enable it again to add, edit or resume a schedule. One-off wakes stay on the global **Triggers** page and are independent of recurring schedules.
+One-off wakes stay on the global **Triggers** page and are independent of recurring schedules.
 
 ## Review scheduled runs
 

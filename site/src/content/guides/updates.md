@@ -15,7 +15,7 @@ Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Gr
 
 The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update`, `opencode upgrade` or `pi update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) or [Pi](/docs/pi/) in **Preferences → Labs**. [Grok](/docs/grok/) needs its server switch enabled. The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) or [Pi](/docs/pi/) in **Preferences → Labs**. [Grok](/docs/grok/) needs no server switch on updated services. The installed version remains visible when the release service cannot be reached.
 
 For OpenCode, the available update comes from npm's `opencode-ai` package. It can lag behind other release channels. See [checking OpenCode 2.x updates](/docs/opencode/#update-opencode) if **Machines** offers no newer version.
 
@@ -39,6 +39,8 @@ A pending approval or other request for your input holds the restart until you a
 
 The server operator chooses the host release offered to machines and can pin a machine to a specific release. A newer GitHub release may therefore differ from the version your host is offered. Hosts do not automatically install an older or equal version. Operators can follow the repository’s [host release procedure](https://github.com/andyjmorgan/outpost/blob/main/AGENTS.md#shipping-an-agent).
 
+Updated hosts recheck the offered release during a long wait and immediately before installing it. A changed offer replaces the waiting version; a withdrawn offer is not installed. If the final check cannot reach the source, installation waits for a later update check.
+
 ## Update the desktop app
 
 The desktop app checks for newer releases and asks before installing one. These updates are separate from host updates. Follow the [desktop update instructions](/docs/desktop/#update-the-app) for your operating system.
@@ -46,6 +48,8 @@ The desktop app checks for newer releases and asks before installing one. These 
 ## Prepare a host for named schedules
 
 [Named schedules](/docs/agents/#give-one-agent-several-schedules) need a supporting host, service and app. Host v0.1.596 adds the compatibility safeguard; it does not add named schedules itself. Install it before upgrading to a host with named schedules. This leaves a rollback copy that understands storage compatibility.
+
+Updated services no longer require **Named schedules** in Labs. An existing single schedule appears as **Schedule**, with **When due** set to **Wait**. Reading it does not change its storage or next run.
 
 The first named-schedule change updates the agent's schedule storage. An older client can no longer edit that agent's schedules, even after you remove them all. The host checks its saved rollback binary before allowing this change.
 

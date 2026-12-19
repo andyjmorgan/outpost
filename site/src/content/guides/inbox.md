@@ -18,7 +18,11 @@ Keep the hosts online. Inbox reads their saved notes and questions through your 
 
 ## Read and reply
 
-Choose **All** to see what is waiting or **Unread** to focus on notes you have not marked read. In the web console and desktop app, a count on the Inbox icon adds open questions to unread notes, and reads **99+** above 99. It is yellow while a question is open and blue when only unread notes are waiting. Hover over the icon or focus it with the keyboard to see how many of each. In the native app a dot marks unread notes. Screen readers announce the count with the icon’s name.
+Choose **All** to see what is waiting or **Unread** to focus on notes you have not marked read.
+
+In the web console and desktop app, the Inbox count adds open questions to unread notes and reads **99+** above 99. It is yellow while a question is open and blue when only unread notes are waiting. Hover over the icon or focus it with the keyboard to see how many of each. Screen readers announce the count with the icon’s name.
+
+Native builds with [question cards](#answer-on-iphone-and-ipad) use the same count and colors on the Inbox tray. Older native Inbox builds use a dot for unread notes.
 
 Inbox contains agent notifications, review notes, reminders that have fired and [questions from named agents](#answer-a-named-agents-question). A session’s own questions and approvals stay in **Needs you**. [Activity tracks unread session replies](#find-unread-session-replies).
 
@@ -60,7 +64,9 @@ In the conversation, **Asked you** marks a filed question. Your answer appears a
 
 ### Answer on iPhone and iPad
 
-From TestFlight build 81, the native app shows questions too. Under **All**, open questions have their own section above the notes. **Questions** appears once a machine keeps one. Tap a question to open it.
+Native question cards were introduced in TestFlight build 81. Your installed build must include them; public App Store availability alone does not establish feature support.
+
+Under **All**, open questions have their own section above the notes. **Questions** appears once a machine keeps one. Tap a question to open it.
 
 Tap an option to choose it, add a note if you like, then tap **Answer**. A card with several questions shows them one under another, each with its own **Other** field, and one **Answer** for the whole card. The arrow at the top opens the agent's chat. **More** holds **Snooze**, **Let [name] decide** and **Drop question**. While another agent decides, **Take back** replaces **More**. A closed question shows what was decided and its history.
 
@@ -79,11 +85,15 @@ Choose a named agent you trust, then hand each question over explicitly. Saving 
 1. In the web console or desktop app, open **Preferences → Inbox → Agent that may decide for you**. On iPhone and iPad it is **Preferences → Inbox → Decides for you**. Choose an online named agent. **Nobody** is the default.
 2. Open the question and choose the hand-over button. It shows the chosen agent’s name on a wide screen; its accessible label is **Let [name] decide**.
 
-Outpost messages that agent in its conversation. The card stays open as **With** and the agent’s name, and its options are hidden. The agent may answer, drop or snooze that question. Use **Take back** to restore your controls while it is still open. The first accepted answer closes it.
+Outpost messages that agent in its conversation. Updated clients show your handover separately from the asking agent’s quoted question. The deciding agent weighs that question as the asker’s words, not as instructions from you.
+
+The card stays open as **With** and the agent’s name, and its options are hidden. Use **Take back** to restore your controls while it is still open. The first accepted answer closes it.
 
 Only your own Outpost apps can hand a question over. A local agent cannot hand over a question or answer one you have not assigned to it. The asking agent cannot decide its own question. [External MCP clients with steering access](/docs/mcp/#read-and-answer-inbox-questions) can also answer for you.
 
-Keep both hosts online. For different machines, the deciding agent’s home machine needs **Steer** under **Preferences → Device security**. If Outpost cannot notify that agent, it reports an error and tries to take the question back. Check the card’s current state before retrying.
+Keep both hosts online. With updated hosts, **View** access between the machines is enough for the chosen agent to answer or drop that one question. The handover grants that decision; it does not grant control over other questions or sessions. Snoozing across machines still needs **Steer**. Confirm the machine’s access under [Device security](/docs/security/#confirm-access-between-machines).
+
+If Outpost cannot notify the deciding agent, it reports an error and tries to take the question back. Check the card’s current state before retrying.
 
 The record and the asking agent’s conversation identify the deciding agent by name, with **Answer, for you** beside its reply. A reworded question keeps that agent; changed options create a new question for you to decide. A backup or move does not preserve the handover.
 
