@@ -33,6 +33,8 @@ type node struct {
 	table *peer.Table
 	dir   *peer.Directory
 	stop  context.CancelFunc
+	// alerts are the push alerts the machine sent for questions filed or asked again.
+	alerts chan session.QuestionAlert
 }
 
 func startNode(t *testing.T, ctx context.Context, url, id string) *node {
@@ -49,13 +51,22 @@ func startNode(t *testing.T, ctx context.Context, url, id string) *node {
 	table := &peer.Table{HostID: id, Static: static, Store: store, Router: a.Router, Info: a.Hello, Logf: t.Logf,
 		Owner: "dev", Verifier: peer.DevVerifier{}, Directory: dir}
 	dir.Changed = table.SiblingsChanged
-	c := conn.New(conn.Config{URL: "ws" + strings.TrimPrefix(url, "http") + "/api/v1/hosts/connect", DeviceID: id, Peers: table, Directory: dir,
+	alerts := make(chan session.QuestionAlert, 32)
+	a.Sessions2.NotifyQuestion = func(_ context.Context, al session.QuestionAlert) error {
+		select {
+		case alerts <- al:
+		default:
+		}
+		return nil
+	}
+	c := conn.New(conn.Config{Wake: a.Sessions2.DeliverWake, URL: "ws" + strings.TrimPrefix(url, "http") + "/api/v1/hosts/connect", DeviceID: id, Peers: table, Directory: dir,
 		Hello: a.SafeHello, Backoff: []time.Duration{50 * time.Millisecond}, PingEvery: 200 * time.Millisecond, Logf: t.Logf,
 		Prove: func(p wire.HostProveParams) (*wire.HostProveResult, error) { return peer.Prove(static, id, "dev", p) }})
+	a.Sessions2.ChangeWake = c.ChangeWake
 	cctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { c.Run(cctx); close(done) }()
-	n := &node{id: id, home: home, a: a, table: table, dir: dir, stop: func() { cancel(); <-done }}
+	n := &node{id: id, home: home, a: a, table: table, dir: dir, stop: func() { cancel(); <-done }, alerts: alerts}
 	t.Cleanup(n.stop)
 	return n
 }
@@ -68,7 +79,7 @@ type pair struct {
 	a, b *node
 }
 
-func startPair(t *testing.T, siblingAccess bool) *pair {
+func startPair(t *testing.T, siblingAccess bool, configure ...func(*server.Server)) *pair {
 	t.Helper()
 	// A stand-in Claude CLI that answers, so started sessions open and shut down promptly.
 	fakeBin = "../host/harness/claudecode/testdata/fakecli"
@@ -76,6 +87,9 @@ func startPair(t *testing.T, siblingAccess bool) *pair {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
 	srv := &server.Server{Auth: server.DevAuth{}, Devices: &server.MemoryStore{}, AutoEnrol: true, LocalMCP: true, SiblingAccess: siblingAccess}
+	for _, f := range configure {
+		f(srv)
+	}
 	hs := httptest.NewServer(srv.Handler())
 	t.Cleanup(hs.Close)
 	p := &pair{t: t, ctx: ctx, srv: srv, url: hs.URL}
