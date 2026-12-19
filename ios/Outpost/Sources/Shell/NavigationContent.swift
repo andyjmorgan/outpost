@@ -295,20 +295,19 @@ struct NavigationContent: View {
             .contentShape(Capsule())
     }
 
-    /// A 6 pt info spot on the tray while notes are unread.
     private var inboxButton: some View {
-        let unread = Inbox.unreadCount(app.activity.notes)
+        let (asked, unread) = Inbox.waiting(notes: app.activity.notes, questions: app.activity.questions)
         let active = navigation.selection == .inbox && litSession == nil && !terminalShown
+        let parts = [asked > 0 ? "\(asked) \(asked == 1 ? "question" : "questions")" : nil, unread > 0 ? "\(unread) unread" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
         return Button { go(.inbox) } label: {
             footIcon(.symbol("tray"), active: active) {
-                if unread > 0 {
-                    Circle().fill(c.info).frame(width: 6, height: 6).offset(x: 4, y: -3)
-                }
+                if asked + unread > 0 { InboxCount(count: asked + unread, question: asked > 0).offset(x: 8, y: -7) }
             }
         }
         .buttonStyle(.plain)
         .help("Inbox")
-        .accessibilityLabel(unread > 0 ? "Inbox, \(unread) unread" : "Inbox")
+        .accessibilityLabel(parts.isEmpty ? "Inbox" : "Inbox, \(parts)")
     }
 
     private var notesMenu: some View {

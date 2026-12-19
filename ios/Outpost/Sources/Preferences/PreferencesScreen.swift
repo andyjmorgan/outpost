@@ -1,3 +1,4 @@
+import OutpostModel
 import OutpostTransport
 import SwiftUI
 
@@ -19,6 +20,8 @@ struct PreferencesScreen: View {
 
     var body: some View {
         PreferencesContent(preferences: app.preferences, mcp: mcp, toasts: app.toasts, openCodeOn: app.transport.openCodeOn, piOn: app.transport.piOn,
+                           delegates: app.inboxOn ? QuestionDelegates.choices(app.activity.rows) : nil,
+                           delegatesLoaded: app.activity.loaded,
                            machineName: { host in
                                app.activity.hosts.first { $0.hostId == host.hostId }?.machine ?? host.name ?? host.hostId
                            },
@@ -60,6 +63,9 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
     let toasts: ToastCenter
     var openCodeOn = false
     var piOn = false
+    /// The named agents that may decide a question handed to them; nil while Inbox is off.
+    var delegates: [QuestionDelegates.Agent]? = nil
+    var delegatesLoaded = true
     var machineName: (RelayHost) -> String = { $0.name ?? $0.hostId }
     @ViewBuilder var account: Account
     @ViewBuilder var integrations: Integrations
@@ -108,6 +114,7 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
                 }
                 .sensoryFeedback(.selection, trigger: preferences.followUp)
             }
+            if let delegates { delegatePicker(delegates) }
             integrations
             MCPSection(mcp: mcp, machineName: machineName, refused: refuse)
             if mcp.levelsOn { DeviceSecuritySection(mcp: mcp, machineName: machineName, toasts: toasts) }
@@ -143,6 +150,39 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
             if shown == "lowest-usage" { Text("Optimize subscription usage.") }
         }
         .sensoryFeedback(.selection, trigger: shown)
+    }
+
+    /// The one named agent that may decide a question once it is handed one from Inbox. A saved agent whose machine is
+    /// away stays in the menu, so opening Preferences never changes the choice by itself.
+    private func delegatePicker(_ agents: [QuestionDelegates.Agent]) -> some View {
+        let key = { (hostId: String, sessionId: String) in "\(hostId)\n\(sessionId)" }
+        let saved = preferences.questionDelegate.map { key($0.hostId, $0.sessionId) } ?? ""
+        let shared = { (name: String) in agents.filter { $0.name == name }.count > 1 }
+        let choice = Binding(get: { saved }, set: { value in
+            guard value != saved else { return }
+            let parts = value.split(separator: "\n", maxSplits: 1).map(String.init)
+            let next: JSONValue = parts.count == 2 ? .object(["hostId": .string(parts[0]), "sessionId": .string(parts[1])]) : .null
+            Task {
+                do { try await preferences.save(["questionDelegate": next]) } catch { refuse() }
+            }
+        })
+        return Section {
+            Picker(selection: choice) {
+                Text("Nobody").tag("")
+                ForEach(agents, id: \.sessionId) { agent in
+                    Text(shared(agent.name) ? "\(agent.name) on \(agent.machine)" : agent.name).tag(key(agent.hostId, agent.sessionId))
+                }
+                if !saved.isEmpty, !agents.contains(where: { key($0.hostId, $0.sessionId) == saved }) {
+                    Text(delegatesLoaded ? "An agent that is not online" : "Loading…").tag(saved)
+                }
+            } label: {
+                Text("Decides for you")
+                Text("Decides only the questions you hand it. Its answers are marked as its own.")
+            }
+            .sensoryFeedback(.selection, trigger: saved)
+        } header: {
+            Text("Inbox")
+        }
     }
 
     private func refuse() {

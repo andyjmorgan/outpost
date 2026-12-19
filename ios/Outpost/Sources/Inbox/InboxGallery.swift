@@ -19,6 +19,33 @@ struct InboxGallery: View {
                     GalleryLabel(item.label)
                 }
             }
+            ForEach(Self.questions, id: \.label) { item in
+                Section {
+                    InboxQuestionRow(entry: item.entry, row: item.row, now: .now) {}
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                } header: {
+                    GalleryLabel(item.label)
+                }
+            }
+            ForEach(Self.cards, id: \.label) { card in
+                Section {
+                    Group {
+                        if card.question.state == .open || card.question.state == .snoozed {
+                            QuestionPanel(question: card.question) { _ in false }
+                        } else {
+                            QuestionOutcomeView(question: card.question, history: card.question.history)
+                        }
+                    }
+                    .padding(.horizontal, OPSpace.gutter)
+                    .padding(.bottom, 12)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                } header: {
+                    GalleryLabel(card.label)
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -54,6 +81,73 @@ struct InboxGallery: View {
         let session = try! JSONValue.object(json).decode(Session.self)
         return ActivityRow(hostId: "h", machine: "studio", stale: false, session: session, title: title, folder: "~/outpost")
     }
+
+    struct QuestionCase {
+        let label: String
+        let entry: InboxQuestionEntry
+        var row: ActivityRow?
+    }
+
+    struct Card {
+        let label: String
+        let question: Question
+    }
+
+    private static let pick = [QuestionOption(id: "tonight", label: "Switch tonight", description: "About 2 minutes of reconnects."),
+                               QuestionOption(id: "monday", label: "Wait for Monday"),
+                               QuestionOption(id: "never", label: "Keep the old pool")]
+
+    private static func question(_ title: String, state: QuestionState = .open, body: String? = nil,
+                                 parts: [QuestionPart]? = nil, delegate: QuestionDelegate? = nil,
+                                 resolution: QuestionResolution? = nil, history: [QuestionEvent]? = nil) -> Question {
+        Question(id: title, sessionId: "s", agentName: "DevOps", key: title, revision: 1, state: state, title: title, body: body,
+                 options: parts == nil ? pick : [], recommended: parts == nil ? "tonight" : nil, freeText: true, questions: parts,
+                 askedAt: at(-2400), updatedAt: at(-600), closedAt: state == .open || state == .snoozed ? nil : at(-300),
+                 askAgainAt: state == .open ? at(86_400) : nil, snoozedUntil: state == .snoozed ? at(3600) : nil,
+                 delegate: delegate, resolution: resolution, history: history)
+    }
+
+    private static func asked(_ q: Question, machine: String = "studio") -> InboxQuestionEntry {
+        InboxQuestionEntry(hostId: "h", machine: machine, question: q)
+    }
+
+    private static let parts = [
+        QuestionPart(id: "region", header: "Region", text: "Which region goes first?",
+                     options: [QuestionOption(id: "eu", label: "Europe"), QuestionOption(id: "us", label: "US East")], recommended: "eu"),
+        QuestionPart(id: "when", header: "When", text: "When should it start?",
+                     options: [QuestionOption(id: "now", label: "Now"), QuestionOption(id: "later", label: "After the freeze")]),
+    ]
+
+    private static let reviewer = QuestionDelegate(hostId: "h", sessionId: "r", name: "Reviewer", at: at(-900))
+
+    static let questions: [QuestionCase] = [
+        QuestionCase(label: "question · open", entry: asked(question("Switch the relay pool tonight?",
+                     body: "The new pool passed **load tests**. Switching drops every socket once.")), row: row("DevOps")),
+        QuestionCase(label: "question · several", entry: asked(question("Rollout plan", parts: parts)), row: row("DevOps")),
+        QuestionCase(label: "question · snoozed", entry: asked(question("Rename the repo?", state: .snoozed))),
+        QuestionCase(label: "question · handed over", entry: asked(question("Merge the docs PR?", delegate: reviewer)), row: row("DevOps")),
+        QuestionCase(label: "question · answered for you", entry: asked(question("Bump the agent?", state: .answered,
+                     resolution: QuestionResolution(option: QuestionChoice(id: "tonight", label: "Switch tonight"), by: "delegate", via: "Reviewer", at: at(-300)))),
+                     row: row("DevOps")),
+        QuestionCase(label: "question · dropped", entry: asked(question("Drop the cache?", state: .dropped,
+                     resolution: QuestionResolution(by: "user", at: at(-300)))), row: row("DevOps")),
+    ]
+
+    static let cards: [Card] = [
+        Card(label: "card · one question", question: question("Switch the relay pool tonight?")),
+        Card(label: "card · several", question: question("Rollout plan", parts: parts)),
+        Card(label: "card · answered", question: question("Switch the relay pool tonight?", state: .answered,
+             resolution: QuestionResolution(option: QuestionChoice(id: "tonight", label: "Switch tonight"), text: "Keep the old pool for a day.",
+                                            by: "user", at: at(-300)),
+             history: [QuestionEvent(seq: 1, at: at(-2400), type: "filed", actorKind: "agent", actorName: "DevOps"),
+                       QuestionEvent(seq: 2, at: at(-1800), type: "snoozed", actorKind: "user", actorName: "iPhone", detail: "until " + at(-1200)),
+                       QuestionEvent(seq: 3, at: at(-1200), type: "resumed", actorKind: "host"),
+                       QuestionEvent(seq: 4, at: at(-300), type: "answered", actorKind: "user", actorName: "iPhone"),
+                       QuestionEvent(seq: 5, at: at(-290), type: "delivered", actorKind: "host")])),
+        Card(label: "card · several, answered", question: question("Rollout plan", state: .answered, parts: parts,
+             resolution: QuestionResolution(answers: [QuestionPartAnswer(id: "region", option: QuestionChoice(id: "eu", label: "Europe")),
+                                                      QuestionPartAnswer(id: "when", text: "After the holidays")], by: "user", at: at(-300)))),
+    ]
 
     static let cases: [Case] = [
         Case(label: "unread note", entry: entry("Shipped: relay memory guard", "What changed: the relay refuses new sockets near its **memory limit**, so a pod is no longer killed."),

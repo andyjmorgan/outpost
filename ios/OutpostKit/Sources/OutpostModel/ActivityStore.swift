@@ -57,6 +57,9 @@ public struct ActivityHost: Equatable, Sendable {
     /// Keeps Inbox notes and unread state for worker sessions, and lets this account change them.
     public var inbox = false
     public var home: String? = nil
+    public var answerQuestions = false
+    public var snoozeQuestions = false
+    public var delegateQuestions = false
 }
 
 public struct MachineCounts: Equatable, Sendable {
@@ -74,6 +77,8 @@ public final class ActivityStore {
     public private(set) var hosts: [ActivityHost] = []
     /// Every Inbox note on the online machines, in no order.
     public private(set) var notes: [InboxEntry] = []
+    /// Every question named agents filed on the online machines, in no order.
+    public private(set) var questions: [InboxQuestionEntry] = []
     /// Each reachable machine's own hostname, before any name given on this device.
     public private(set) var hostnames: [String: String] = [:]
     /// The server's name for each listed machine, for one this device has not reached yet.
@@ -86,6 +91,7 @@ public final class ActivityStore {
     @ObservationIgnored private let backend: ActivityBackend
     @ObservationIgnored private var byHost: [String: [ActivityRow]] = [:]
     @ObservationIgnored private var notesByHost: [String: [InboxNote]] = [:]
+    @ObservationIgnored private var questionsByHost: [String: [Question]] = [:]
     @ObservationIgnored private var hostInfo: [String: ActivityHost] = [:]
     /// The owner's name for each machine on the server, when it has one.
     public private(set) var displayNames: [String: String] = [:]
@@ -188,7 +194,10 @@ public final class ActivityStore {
                 agentHome: capabilities.contains("agents.cwd") ? home : nil,
                 canCreateFolder: FileActionsAllowed(scopes: scopes, capabilities: capabilities).mkdir,
                 inbox: scopes.contains("steer") && capabilities.contains("inbox.watch"),
-                home: home
+                home: home,
+                answerQuestions: scopes.contains("steer") && capabilities.contains("questions.answer"),
+                snoozeQuestions: scopes.contains("steer") && capabilities.contains("questions.snooze"),
+                delegateQuestions: scopes.contains("steer") && capabilities.contains("questions.delegate")
             )
             failed.remove(hostId)
             let feed = SessionsFeed(source: HostSessionsSource(conn), onChange: { [weak self] sessions in
@@ -203,9 +212,10 @@ public final class ActivityStore {
             })
             watch.feed = feed
             if capabilities.contains("inbox.watch") {
-                let inbox = InboxFeed(source: HostInboxSource(conn)) { [weak self] notes in
+                let inbox = InboxFeed(source: HostInboxSource(conn)) { [weak self] notes, questions in
                     guard let self, self.watches[hostId] === watch else { return }
                     self.notesByHost[hostId] = notes
+                    self.questionsByHost[hostId] = questions
                     self.publish()
                 }
                 watch.inbox = inbox
@@ -252,6 +262,7 @@ public final class ActivityStore {
     /// A dropped machine's rows go at once, except sessions still preparing a worktree, kept as stale.
     private func disconnected(_ hostId: String, forget: Bool) {
         notesByHost[hostId] = nil
+        questionsByHost[hostId] = nil
         byHost[hostId] = forget ? [] : (byHost[hostId] ?? []).filter { $0.session.preparation != nil }.map {
             var row = $0
             row.stale = true
@@ -273,6 +284,10 @@ public final class ActivityStore {
             let machine = renamed[hostId] ?? hostInfo[hostId]?.machine ?? "A machine"
             return notes.map { InboxEntry(hostId: hostId, machine: machine, note: $0) }
         }
+        questions = questionsByHost.flatMap { hostId, questions in
+            let machine = renamed[hostId] ?? hostInfo[hostId]?.machine ?? "A machine"
+            return questions.map { InboxQuestionEntry(hostId: hostId, machine: machine, question: $0) }
+        }
         hosts = hostInfo.values.map { host in
             var host = host
             if let name = renamed[host.hostId] { host.machine = name }
@@ -289,6 +304,11 @@ public final class ActivityStore {
     /// Without `id`, read or dismiss applies to every note on the machine.
     public func updateNote(hostId: String, id: String?, action: InboxNoteAction) async throws {
         _ = try await backend.connect(hostId).call(HostMethods.inboxUpdateNote, InboxUpdateNoteParams(id: id, action: action))
+    }
+
+    /// One question in full, with its history.
+    public func readQuestion(hostId: String, id: String) async throws -> Question {
+        try await backend.connect(hostId).call(HostMethods.questionsRead, QuestionsReadParams(id: id))
     }
 
     /// Live sessions keep their places: last-update order would reshuffle them as they work.

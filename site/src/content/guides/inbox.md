@@ -58,7 +58,13 @@ An accepted answer or drop cannot be undone. Outpost records it and sends the as
 
 In the conversation, **Asked you** marks a filed question. Your answer appears as a message from **You**. Expand **What … received** to inspect what Outpost sent. If the agent changed the question before you answered, read the revised card and answer again. A withdrawn or replaced question stays closed.
 
-The native iPhone and iPad app does not draw these question cards yet. An alert can leave a fallback note with the question and its options. Answer the card in the web console or desktop app; replying to the note sends ordinary chat text and does not record an Inbox decision.
+### Answer on iPhone and iPad
+
+From TestFlight build 81, the native app shows questions too. Under **All**, open questions have their own section above the notes. **Questions** appears once a machine keeps one. Tap a question to open it.
+
+Tap an option to choose it, add a note if you like, then tap **Answer**. A card with several questions shows them one under another, each with its own **Other** field, and one **Answer** for the whole card. The arrow at the top opens the agent's chat. **More** holds **Snooze**, **Let [name] decide** and **Drop question**. While another agent decides, **Take back** replaces **More**. A closed question shows what was decided and its history.
+
+Older builds show only a fallback note with the question and its options. Replying to that note sends ordinary chat text and does not record an Inbox decision.
 
 ### Put a decision aside
 
@@ -70,7 +76,7 @@ The asking agent can also set a time to alert you once more if the question is s
 
 Choose a named agent you trust, then hand each question over explicitly. Saving the preference alone gives it no questions to decide.
 
-1. In the web console or desktop app, open **Preferences → Inbox → Agent that may decide for you**. Choose an online named agent. **Nobody** is the default.
+1. In the web console or desktop app, open **Preferences → Inbox → Agent that may decide for you**. On iPhone and iPad it is **Preferences → Inbox → Decides for you**. Choose an online named agent. **Nobody** is the default.
 2. Open the question and choose the hand-over button. It shows the chosen agent’s name on a wide screen; its accessible label is **Let [name] decide**.
 
 Outpost messages that agent in its conversation. The card stays open as **With** and the agent’s name, and its options are hidden. The agent may answer, drop or snooze that question. Use **Take back** to restore your controls while it is still open. The first accepted answer closes it.

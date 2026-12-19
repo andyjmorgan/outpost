@@ -9,6 +9,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
     private let lock = NSLock()
     var sessions: [Session]
     var notes: [InboxNote] = []
+    var questions: [Question]?
     var scopes = ["view", "steer", "files", "terminal", "admin"]
     var openCode: ToolVersion?
     var pi: ToolVersion?
@@ -33,7 +34,7 @@ final class FakeMachine: HostConnection, @unchecked Sendable {
         case "sessions.watch":
             return try encode(SessionsWatchResult(sub: "w-\(hostId)", seq: 10, sessions: sessions))
         case "inbox.watch":
-            return try encode(InboxWatchResult(sub: "i-\(hostId)", notes: notes))
+            return try encode(InboxWatchResult(sub: "i-\(hostId)", notes: notes, questions: questions))
         default:
             return .object([:])
         }

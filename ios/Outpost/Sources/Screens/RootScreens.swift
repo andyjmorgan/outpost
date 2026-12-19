@@ -70,6 +70,8 @@ struct RouteScreen: View {
                 MachineTerminalScreen(app: app, hostId: hostId).id(hostId)
             case .inboxNote(let hostId, let noteId):
                 InboxNoteScreen(app: app, navigation: navigation, hostId: hostId, noteId: noteId)
+            case .inboxQuestion(let hostId, let questionId):
+                InboxQuestionScreen(app: app, navigation: navigation, hostId: hostId, questionId: questionId)
             case .canvasGallery:
                 CanvasGallery(app: app)
             case .machinesGallery:

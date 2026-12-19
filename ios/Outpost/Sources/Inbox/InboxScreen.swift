@@ -3,20 +3,21 @@ import OutpostTransport
 import SwiftUI
 import UIKit
 
-/// Agent notifications, review notes and fired reminders from every online machine. Read notes stay
-/// for seven days unless dismissed; approvals and questions stay in the needs-you strip.
+/// The questions named agents filed, and agent notifications, review notes and fired reminders, from every online
+/// machine. Read notes stay for seven days unless dismissed; approvals stay in the needs-you strip.
 struct InboxScreen: View {
     let app: AppModel
     let navigation: AppNavigation
-    @State private var unreadOnly = false
+    @State private var filter: InboxFilter = .all
     @Environment(\.layoutIsRegular) private var regular
     @Environment(\.op) private var c
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let all = Inbox.items(app.activity.notes, now: context.date)
-            let unread = all.filter(\.unread).count
-            let shown = unreadOnly ? all.filter(\.unread) : all
+            let notes = app.activity.notes, questions = app.activity.questions
+            let shown = Inbox.list(notes: notes, questions: questions, filter: filter, now: context.date)
+            let (asked, unread) = Inbox.waiting(notes: notes, questions: questions, now: context.date)
+            let all = Inbox.list(notes: notes, questions: questions, filter: .all, now: context.date).count
             VStack(spacing: 0) {
                 if regular {
                     OPPageHeader(title: "Inbox") { readAll(unread) }
@@ -25,9 +26,10 @@ struct InboxScreen: View {
                         .padding(.bottom, 16)
                 }
                 List {
-                    Picker("Show", selection: $unreadOnly) {
-                        Text(all.isEmpty ? "All" : "All \(all.count)").tag(false)
-                        Text(unread == 0 ? "Unread" : "Unread \(unread)").tag(true)
+                    Picker("Show", selection: $filter) {
+                        Text(all == 0 ? "All" : "All \(all)").tag(InboxFilter.all)
+                        if !questions.isEmpty { Text(asked == 0 ? "Questions" : "Questions \(asked)").tag(InboxFilter.questions) }
+                        Text(unread == 0 ? "Unread" : "Unread \(unread)").tag(InboxFilter.unread)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -39,28 +41,16 @@ struct InboxScreen: View {
                     } else if !app.activity.loaded {
                         empty("Loading…", hint: nil)
                     } else if shown.isEmpty {
-                        empty(unreadOnly ? "No unread messages" : "All caught up",
-                              hint: unreadOnly ? "Read messages stay in All for 7 days unless you dismiss them."
-                                  : "Agent notifications, review notes and reminders show up here. Read messages stay for 7 days.")
-                    } else {
-                        ForEach(shown) { entry in
-                            InboxRow(entry: entry, row: linked(entry), now: context.date) { open(entry) }
-                                .listRowBackground(Color.clear)
-                                .listRowSeparatorTint(c.border)
-                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                                .swipeActions(edge: .leading) {
-                                    Button(entry.unread ? "Read" : "Unread", systemImage: entry.unread ? "envelope.open" : "envelope.badge") {
-                                        Task { await app.updateNote(entry, entry.unread ? .read : .unread) }
-                                    }
-                                    .tint(c.foreground)
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    Button("Dismiss", systemImage: "archivebox") {
-                                        Task { await app.updateNote(entry, .dismiss) }
-                                    }
-                                    .tint(c.foreground)
-                                }
+                        switch filter {
+                        case .all: empty("All caught up", hint: "Questions from your agents, notifications, review notes and reminders show up here. Read messages stay for 7 days.")
+                        case .questions: empty("No questions", hint: "A named agent that needs a decision files it here and carries on. Closed questions stay for 7 days.")
+                        case .unread: empty("No unread messages", hint: "Read messages stay in All for 7 days unless you dismiss them.")
                         }
+                    } else if filter == .all, asked > 0 {
+                        Section { rows(shown.filter { if case .question = $0 { true } else { false } }, now: context.date) } header: { heading("Questions") }
+                        Section { rows(shown.filter { if case .note = $0 { true } else { false } }, now: context.date) } header: { heading("Notes") }
+                    } else {
+                        rows(shown, now: context.date)
                     }
                 }
                 .listStyle(.plain)
@@ -69,7 +59,47 @@ struct InboxScreen: View {
             .toolbar {
                 if !regular { ToolbarItem(placement: .topBarTrailing) { readAll(unread) } }
             }
+            .onChange(of: questions.isEmpty) { _, none in if none, filter == .questions { filter = .all } }
         }
+    }
+
+    @ViewBuilder private func rows(_ items: [InboxItem], now: Date) -> some View {
+        ForEach(items) { item in
+            switch item {
+            case .question(let entry):
+                InboxQuestionRow(entry: entry, row: asker(entry), now: now) {
+                    navigation.path.append(.inboxQuestion(hostId: entry.hostId, questionId: entry.question.id))
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(c.border)
+                .listRowInsets(EdgeInsets())
+            case .note(let entry):
+                InboxRow(entry: entry, row: linked(entry), now: now) { open(entry) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(c.border)
+                    .listRowInsets(EdgeInsets())
+                    .swipeActions(edge: .leading) {
+                        Button(entry.unread ? "Read" : "Unread", systemImage: entry.unread ? "envelope.open" : "envelope.badge") {
+                            Task { await app.updateNote(entry, entry.unread ? .read : .unread) }
+                        }
+                        .tint(c.foreground)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("Dismiss", systemImage: "archivebox") {
+                            Task { await app.updateNote(entry, .dismiss) }
+                        }
+                        .tint(c.foreground)
+                    }
+            }
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).opFont(.footnoteMedium).foregroundStyle(c.mutedForeground)
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(c.background)
+            .listRowInsets(EdgeInsets())
     }
 
     private func readAll(_ unread: Int) -> some View {
@@ -87,6 +117,10 @@ struct InboxScreen: View {
     private func linked(_ entry: InboxEntry) -> ActivityRow? {
         guard let id = entry.note.sessionId else { return nil }
         return app.activity.rows.first { $0.hostId == entry.hostId && $0.session.id == id }
+    }
+
+    private func asker(_ entry: InboxQuestionEntry) -> ActivityRow? {
+        app.activity.rows.first { $0.hostId == entry.hostId && $0.session.id == entry.question.sessionId }
     }
 
     private func open(_ entry: InboxEntry) {
