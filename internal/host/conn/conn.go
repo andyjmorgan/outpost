@@ -34,6 +34,7 @@ import (
 
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 // Close codes.
@@ -45,6 +46,20 @@ const (
 
 // ErrRevoked: the control plane revoked this device (4403, or 403 on connect). Stop.
 var ErrRevoked = errors.New("this device was revoked by the control plane: run `outpost-host enrol` to enrol it again")
+
+// ErrSignInEnded is an ErrRevoked where the control plane also said that the device's sign-in
+// ended with its removal (the reason of 4403, or its own header on the 403). The agent then
+// deletes the sign-in it saved, so enrolling again takes a new one. A 403 that does not carry
+// the header says no such thing: a proxy in front of the control plane can answer 403 too.
+var ErrSignInEnded error = signInEnded{}
+
+type signInEnded struct{}
+
+func (signInEnded) Error() string {
+	return "this device was removed from the account and its sign-in ended: run `outpost-host enrol` to sign in again"
+}
+
+func (signInEnded) Is(target error) bool { return target == ErrRevoked }
 
 // ErrReplaced: another connection with this device id replaced this one (4409). Stop.
 var ErrReplaced = errors.New("another outpost-host connected with this device id and replaced this one")
@@ -410,6 +425,9 @@ func (c *Client) dial(ctx context.Context) (*session, error) {
 				}
 				return nil, fmt.Errorf("connect: 401 unauthorized")
 			case http.StatusForbidden:
+				if resp.Header.Get(sc.SignInHeader) == sc.SignInHeaderEnded {
+					return nil, ErrSignInEnded
+				}
 				return nil, ErrRevoked
 			}
 			return nil, fmt.Errorf("connect: %s", resp.Status)
@@ -688,6 +706,10 @@ func (s *session) result() error {
 	}
 	switch websocket.CloseStatus(s.err) {
 	case CloseRevoked:
+		var closed websocket.CloseError
+		if errors.As(s.err, &closed) && closed.Reason == sc.CloseSignInEnded {
+			return ErrSignInEnded
+		}
 		return ErrRevoked
 	case CloseReplaced:
 		return ErrReplaced

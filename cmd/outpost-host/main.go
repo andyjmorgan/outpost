@@ -540,6 +540,13 @@ func cmdRun(args []string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		token, _, err := tokens.Token(ctx)
 		cancel()
+		if errors.Is(err, enrol.ErrRevoked) || errors.Is(err, config.ErrNoToken) {
+			// The sign-in is gone: ended with the machine's removal, revoked or expired. As
+			// when the control plane says so on connecting, this is a deliberate stop, so the
+			// service manager does not start the agent again into the same answer.
+			log.Printf("stopped: %v", err)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -701,6 +708,9 @@ func cmdRun(args []string) error {
 	case errors.Is(err, context.Canceled):
 		return nil
 	case errors.Is(err, conn.ErrRevoked), errors.Is(err, conn.ErrReplaced), errors.Is(err, enrol.ErrRevoked), errors.Is(err, config.ErrNoToken):
+		if tokens != nil {
+			forgetEndedSignIn(dir, dev, err)
+		}
 		// A deliberate stop: exit 0 so the service manager does not restart into the same answer.
 		log.Printf("stopped: %v", err)
 		return nil
@@ -1545,6 +1555,21 @@ func forgetLocalSignIn(dir string, dev *config.Device) error {
 		return fmt.Errorf("the local enrolment is still on disk: %w", err)
 	}
 	return nil
+}
+
+// forgetEndedSignIn deletes the saved sign-in when the agent stopped because the control plane
+// said the machine was removed and its sign-in ended with it (conn.ErrSignInEnded). Enrolling
+// again then asks for a new sign-in and does not find this one. The enrolment and the machine's
+// own key stay, so it comes back as the same machine. Any other stop leaves the sign-in alone.
+func forgetEndedSignIn(dir string, dev *config.Device, stopped error) {
+	if !errors.Is(stopped, conn.ErrSignInEnded) {
+		return
+	}
+	if err := forgetRefreshToken(dir, dev); err != nil {
+		log.Printf("deleting the saved sign-in: %v", err)
+		return
+	}
+	log.Printf("deleted the saved sign-in")
 }
 
 // forgetRefreshToken deletes the refresh token from the file and, when that is where this

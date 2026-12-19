@@ -112,7 +112,7 @@ DROP TABLE IF EXISTS access_events;`
 
 // deviceColumns is what Get, List and Directory read, in scanDevice's order.
 func deviceColumns() string {
-	return `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level, ` +
+	return `id, owner, os, arch, agent_version, enrolled_at, name, display_name, noise_pub, key_proven_at, key_changed_at, level, session_id, ` +
 		podLive() + `, connected_at, conn_proof, announced_key`
 }
 
@@ -120,7 +120,7 @@ func scanDevice(row pgx.Row) (Device, error) {
 	var d Device
 	var since *time.Time
 	err := row.Scan(&d.ID, &d.Owner, &d.OS, &d.Arch, &d.AgentVersion, &d.EnrolledAt, &d.Name, &d.DisplayName,
-		&d.NoisePub, &d.KeyProvenAt, &d.KeyChangedAt, &d.Level, &d.Live, &since, &d.Proof, &d.AnnouncedKey)
+		&d.NoisePub, &d.KeyProvenAt, &d.KeyChangedAt, &d.Level, &d.SessionID, &d.Live, &since, &d.Proof, &d.AnnouncedKey)
 	if d.Live {
 		d.LiveSince = since
 	} else {
@@ -150,7 +150,7 @@ func OpenPostgres(ctx context.Context, dsn string) (*PostgresStore, error) {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7411001)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema+groupsSchema)
+		_, err := tx.Exec(ctx, schema+relaySchema+agentVersionsSchema+groupsSchema+signInSchema)
 		return err
 	})
 	if err != nil {
@@ -194,10 +194,12 @@ func (p *PostgresStore) Enrol(ctx context.Context, d Device) error {
 			}
 		}
 		// The owner never changes on conflict: the WHERE makes a foreign owner update zero rows.
+		// Nor does the session: enrolling again proves nothing about which machine asked, so a
+		// machine's session is only replaced by a connection that proved its key (NoteSession).
 		tag, err := tx.Exec(ctx, `
-		INSERT INTO devices (id, owner, os, arch, agent_version, name) VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO devices (id, owner, os, arch, agent_version, name, session_id) VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (id) DO UPDATE SET os = EXCLUDED.os, arch = EXCLUDED.arch, agent_version = EXCLUDED.agent_version, name = EXCLUDED.name
-		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, name)
+		WHERE devices.owner = EXCLUDED.owner`, d.ID, d.Owner, d.OS, d.Arch, d.AgentVersion, name, d.SessionID)
 		if err != nil {
 			return err
 		}
@@ -258,16 +260,21 @@ func (p *PostgresStore) Remove(ctx context.Context, owner, id string) (bool, err
 			return err
 		}
 		found = true
-		if _, err := tx.Exec(ctx, `DELETE FROM group_members WHERE owner = $1 AND host_id = $2`, owner, id); err != nil {
-			return err
-		}
-		if err := bumpRevision(ctx, tx, owner); err != nil {
-			return err
-		}
-		// Whichever process holds the machine's socket closes it.
-		return notify(ctx, tx, Event{Kind: EventGone, ID: id, Owner: owner})
+		return removedInTx(ctx, tx, owner, id)
 	})
 	return found, err
+}
+
+// removedInTx is what follows deleting owner's device id, inside tx.
+func removedInTx(ctx context.Context, tx pgx.Tx, owner, id string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM group_members WHERE owner = $1 AND host_id = $2`, owner, id); err != nil {
+		return err
+	}
+	if err := bumpRevision(ctx, tx, owner); err != nil {
+		return err
+	}
+	// Whichever process holds the machine's socket closes it.
+	return notify(ctx, tx, Event{Kind: EventGone, ID: id, Owner: owner})
 }
 
 // changeAndBump runs one statement and, when it changed a row, bumps owner's directory revision

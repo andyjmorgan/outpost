@@ -112,6 +112,19 @@ const (
 
 var correctionNames = [correctionKinds]string{"fenced", "revoked", "directory"}
 
+// What became of a removed machine's sign-in, as counted in relayStats.signIns: the identity
+// provider ended its session, the session was left because something else uses it, the call
+// failed, or a token from an ended session was refused.
+const (
+	signInEndedNow = iota
+	signInShared
+	signInFailed
+	signInRefused
+	signInOutcomes
+)
+
+var signInOutcomeNames = [signInOutcomes]string{"ended", "shared", "failed", "refused"}
+
 func meshKind(kind string) int {
 	if kind == meshLink {
 		return 1
@@ -149,4 +162,6 @@ type relayStats struct {
 	alertsKept [keptOutcomes]atomic.Int64
 	// shed are the new sockets refused near the memory limit, by kind (machine, client).
 	shed [shedKinds]atomic.Int64
+	// signIns is what became of removed machines' sign-ins (signin.go).
+	signIns [signInOutcomes]atomic.Int64
 }

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/andyjmorgan/outpost/internal/host/config"
+	"github.com/andyjmorgan/outpost/internal/host/conn"
+	"github.com/andyjmorgan/outpost/internal/host/enrol"
 	"github.com/andyjmorgan/outpost/internal/host/update"
 )
 
@@ -248,6 +250,51 @@ func TestUnenrolRemovesTheSignIn(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "noise.json")); err != nil {
 		t.Fatalf("noise.json: %v", err)
+	}
+}
+
+// A machine that is told it was removed and its sign-in ended deletes the sign-in it saved, and
+// nothing else: it is still the same machine when it is enrolled again. Any other stop, a plain
+// removal among them, leaves the sign-in where it is.
+func TestARemovalThatEndedTheSignInDeletesTheSavedOne(t *testing.T) {
+	setup := func() (string, *config.Device, config.Store) {
+		dir := t.TempDir()
+		dev := &config.Device{
+			DeviceID: "box", Issuer: "https://id.example", ControlPlane: "https://cp.example",
+			ClientID: "outpost-host", CredentialStore: "file",
+		}
+		if err := config.SaveDevice(dir, dev); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "noise.json"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		st, err := config.OpenStore(dir, "file", dev.DeviceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Set("refresh-token"); err != nil {
+			t.Fatal(err)
+		}
+		return dir, dev, st
+	}
+	for _, stopped := range []error{conn.ErrRevoked, conn.ErrReplaced, enrol.ErrRevoked, context.Canceled, nil} {
+		dir, dev, st := setup()
+		forgetEndedSignIn(dir, dev, stopped)
+		if token, err := st.Get(); err != nil || token != "refresh-token" {
+			t.Fatalf("stopping with %v deleted the sign-in: %q %v", stopped, token, err)
+		}
+	}
+	dir, dev, st := setup()
+	forgetEndedSignIn(dir, dev, conn.ErrSignInEnded)
+	if _, err := st.Get(); !errors.Is(err, config.ErrNoToken) {
+		t.Fatalf("the saved sign-in is still there: %v", err)
+	}
+	if got, err := config.LoadDevice(dir); err != nil || got.DeviceID != "box" {
+		t.Fatalf("the enrolment went with it: %+v %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "noise.json")); err != nil {
+		t.Fatalf("the machine's own key went with it: %v", err)
 	}
 }
 

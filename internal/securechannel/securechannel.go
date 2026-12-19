@@ -59,6 +59,16 @@ const (
 	ReasonLevelChanged   = "level_changed"
 )
 
+// How the relay tells a machine that it was removed and its sign-in ended with it, so the agent
+// deletes the sign-in it saved: the reason of close code 4403 on a live socket, and a header on
+// the 403 that answers a connection. Only the relay says either. A 403 without the header, such
+// as one from a proxy in front of the relay, means no such thing.
+const (
+	CloseSignInEnded  = "sign-in ended"
+	SignInHeader      = "X-Outpost-Sign-In"
+	SignInHeaderEnded = "ended"
+)
+
 const (
 	// MaxPlaintextRecord keeps every Noise message under the 65535 byte
 	// limit once the 16 byte tag is added.
