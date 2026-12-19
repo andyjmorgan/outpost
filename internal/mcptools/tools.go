@@ -111,11 +111,16 @@ func tool[In, Out any](s *Tools, srv *mcp.Server, place Place, t *mcp.Tool, h mc
 // set, adds more (tests).
 func (s *Tools) Server(place Place, extend func(*mcp.Server)) *mcp.Server {
 	name, instructions := "outpost", PublicInstructions
+	// The hosted service is stateless: a fresh server answers each request, so it can never
+	// send notifications/tools/list_changed. Left nil, the SDK would advertise
+	// tools.listChanged and clients would park a subscriptions/listen stream on it (#536).
+	// Logging is the SDK's own default, kept as it was.
+	caps := &mcp.ServerCapabilities{Logging: &mcp.LoggingCapabilities{}, Tools: &mcp.ToolCapabilities{ListChanged: false}}
 	if place == Device {
-		name, instructions = LocalName, DeviceInstructions
+		name, instructions, caps = LocalName, DeviceInstructions, nil
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: name, Title: "Outpost", Version: s.Version, WebsiteURL: s.WebURL, Icons: brandIcons},
-		&mcp.ServerOptions{Instructions: instructions})
+		&mcp.ServerOptions{Instructions: instructions, Capabilities: caps})
 	if extend != nil {
 		extend(srv)
 	}
