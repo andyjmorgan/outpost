@@ -280,17 +280,21 @@ func TestGitHubUnavailable(t *testing.T) {
 
 // With the github feature off, none of it is served, even with an OAuth app set up.
 func TestGitHubBehindItsFeature(t *testing.T) {
-	s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, GitHub: &GitHub{ClientID: "cid", ClientSecret: "shh"}}
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	h := &harness{t, srv}
+	// Features are set before the server starts: its housekeeping reads them.
+	serve := func(f Features) *harness {
+		s := &Server{Auth: tokenAuth{}, Devices: &MemoryStore{}, GitHub: &GitHub{ClientID: "cid", ClientSecret: "shh"}, Features: f}
+		srv := httptest.NewServer(s.Handler())
+		t.Cleanup(func() { srv.Close(); s.Close() })
+		return &harness{t, srv}
+	}
+	h := serve(nil)
 	if code, body := h.do("GET", "/api/v1/features", "", ""); code != 200 || strings.TrimSpace(body) != `{"client_mux":true,"presence":true}` {
 		t.Fatalf("features: %d %s", code, body)
 	}
 	if code, _ := h.do("POST", "/api/v1/github/authorize", "web:alice", ""); code == 200 {
 		t.Fatal("authorize served with the feature off")
 	}
-	s.Features = Features{FeatureGitHub: true}
+	h = serve(Features{FeatureGitHub: true})
 	if _, body := h.do("GET", "/api/v1/features", "", ""); !strings.Contains(body, `"github":true`) {
 		t.Fatalf("features: %s", body)
 	}
