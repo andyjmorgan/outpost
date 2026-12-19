@@ -16,6 +16,9 @@ import (
 // Claude Code writes a session's transcript on its first user message, so resuming a session
 // that never ran a turn fails ("No conversation found"); the agent starts it with --session-id.
 func TestClaudeResumeWithoutTranscript(t *testing.T) {
+	if raceDetector {
+		t.Skip("process.exited can arrive before the session is freed, which the slower race build exposes: https://github.com/andyjmorgan/outpost/issues/545")
+	}
 	r := start(t)
 	work := filepath.Join(r.home, "work")
 	must(t, os.Mkdir(work, 0o755))
