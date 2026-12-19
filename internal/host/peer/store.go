@@ -263,41 +263,64 @@ func (s *Store) Identity() (noise.DHKey, error) {
 		return kp, nil
 	}
 	path := filepath.Join(s.Dir, "noise.json")
-	for range 2 {
-		key, err := readKey(path)
-		if err == nil {
-			s.key = key
-			return *key, nil
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return noise.DHKey{}, err
-		}
-		kp, err := sc.GenerateKeypair()
-		if err != nil {
-			return noise.DHKey{}, err
-		}
-		if err := os.MkdirAll(s.Dir, 0o700); err != nil {
-			return noise.DHKey{}, err
-		}
-		data, _ := json.Marshal(keyFile{Private: hex.EncodeToString(kp.Private), Public: hex.EncodeToString(kp.Public)})
-		// O_EXCL: two processes starting at once must end up with the same key, so the loser
-		// of the race goes round again and reads the winner's file.
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if errors.Is(err, os.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return noise.DHKey{}, err
-		}
-		_, werr := f.Write(data)
-		if cerr := f.Close(); werr != nil || cerr != nil {
-			os.Remove(path)
-			return noise.DHKey{}, errors.Join(werr, cerr)
-		}
-		s.key = &kp
-		return kp, nil
+	if key, err := readKey(path); err == nil {
+		s.key = key
+		return *key, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return noise.DHKey{}, err
 	}
-	return noise.DHKey{}, errors.New("could not create the host key")
+	// First use. The agent and the CLI can both get here at once, so creating the key happens
+	// under the store's lock: whoever comes second reads the first one's key. The key is written
+	// to a temporary file and renamed into place, so noise.json only ever appears whole, and an
+	// existing noise.json is never replaced.
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return noise.DHKey{}, err
+	}
+	lock, err := os.OpenFile(filepath.Join(s.Dir, "peers.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return noise.DHKey{}, err
+	}
+	defer lock.Close()
+	if err := filelock.Lock(lock); err != nil {
+		return noise.DHKey{}, err
+	}
+	defer filelock.Unlock(lock)
+	key, err := readKey(path)
+	if err == nil {
+		s.key = key
+		return *key, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return noise.DHKey{}, err
+	}
+	kp, err := sc.GenerateKeypair()
+	if err != nil {
+		return noise.DHKey{}, err
+	}
+	data, _ := json.Marshal(keyFile{Private: hex.EncodeToString(kp.Private), Public: hex.EncodeToString(kp.Public)})
+	tmp := path + ".tmp"
+	if err := writeSynced(tmp, data); err != nil {
+		os.Remove(tmp)
+		return noise.DHKey{}, err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return noise.DHKey{}, err
+	}
+	s.key = &kp
+	return kp, nil
+}
+
+// writeSynced writes data to a new 0600 file at path and flushes it to disk, so a rename that
+// follows can't leave an empty file after a crash.
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	serr := f.Sync()
+	return errors.Join(werr, serr, f.Close())
 }
 
 // Lookup returns the approved record for clientID, or nil.

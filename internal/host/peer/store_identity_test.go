@@ -80,7 +80,6 @@ func hexOf(b []byte) string {
 
 // Many processes creating the key at once all end up with the one that was written.
 func TestProcessesStartingTogetherAgreeOnTheMachineKey(t *testing.T) {
-	t.Skip("a process can read noise.json before the one creating it has written it: https://github.com/andyjmorgan/outpost/issues/506")
 	dir := filepath.Join(t.TempDir(), "state")
 	const n = 16
 	keys := make([]noise.DHKey, n)
