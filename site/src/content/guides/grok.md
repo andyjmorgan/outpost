@@ -21,6 +21,8 @@ Use host v0.1.438 or later for the background-task and fork support described he
 
 Grok needs no server setting. Use the web console, desktop app or a native iOS build that offers Grok. On an older iOS build, use the web console instead.
 
+Starting Grok through a local agent has a separate requirement: the host’s `outpost-local` service still checks `OUTPOST_FEATURE_GROK` in that host’s environment. If the local tools do not offer Grok, start it in the app or use a supporting [hosted MCP connection](/docs/mcp/#connect-an-external-agent).
+
 ## Choose a model and permissions
 
 The model list comes from the machine’s CLI. Outpost offers Auto and the Grok and Composer models it reports. Other providers’ models that require separate access are left out. A reasoning-effort choice appears when the selected model supports it.

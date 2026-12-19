@@ -48,6 +48,8 @@ Your hosts do not trust each other just because the relay lists them under your 
 
 View allows reading sessions, folders and status on your other machines. Steer also allows starting and controlling sessions, including full-access sessions, and using terminals, files and Git. Confirm Steer only for a machine whose agents should have that access.
 
+If you explicitly [hand an Inbox question to a named agent](/docs/inbox/#let-another-agent-decide), updated hosts let that agent answer or drop it at View. This grants only that decision. Snoozing across machines still needs Steer; other questions remain outside the grant.
+
 After older hosts update, their cross-machine calls may stop until you apply this confirmation once. New hosts also need confirmation. The browser sends the trusted machine identities over the encrypted channels, so the relay cannot grant itself access by changing its directory. This is separate from signing in again to pair your phone or browser with a new host.
 
 ## When you enable MCP

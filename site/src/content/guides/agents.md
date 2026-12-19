@@ -87,7 +87,7 @@ Scheduled runs and one-off wakes use the agent’s saved permissions. An **Ask**
 
 Give a release reviewer a daily check and a weekly summary, each with its own assignment and timing. Both use the same agent and permanent conversation.
 
-Named schedules need a supporting host, service and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
+Named schedules no longer need a Labs switch on updated services. They still need a supporting host and app; a newer desktop app alone does not update the host. Native iOS needs a supporting installed build. Check the [host upgrade requirements](/docs/updates/#prepare-a-host-for-named-schedules) before changing an existing schedule.
 
 In the updated web console or desktop app:
 

@@ -72,7 +72,9 @@ The sidebar follows the same group order and shares their open or folded state w
 
 These updated clients save group order and folds, **Status** or **Groups**, **Rows** or **Cards**, and folded status sections with your account. A local copy of the layout helps the page open quickly. If a layout change does not save, it may revert. Try again when connected. A failed group reorder or fold is undone too.
 
-Groups and memberships also follow your account. Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
+Groups and memberships also follow your account. With an updated service and app, changes from another device or an MCP agent refresh the open group view automatically. The app reloads groups after reconnecting too.
+
+Group names are stored by Outpost Cloud; see [what the server can read](/docs/security/#what-outpost-cloud-sees). You can also [ask an agent to organize sessions through MCP](/docs/mcp/#keep-related-sessions-in-a-group).
 
 ### Arrange groups on a phone
 
@@ -170,9 +172,8 @@ Use the guide for the task you want to try:
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
-- [Named schedules](/docs/agents/#give-one-agent-several-schedules) to give one agent several recurring assignments and review their run history
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
 
-[Activity groups](#group-related-work) and the [new session layout](#start-from-a-remembered-workspace) are standard features in updated clients; their Labs switches have been removed.
+[Activity groups](#group-related-work), the [new session layout](#start-from-a-remembered-workspace) and [named schedules](/docs/agents/#give-one-agent-several-schedules) no longer need Labs switches on updated services. Named schedules still need a compatible host and app.
 
 A server operator can set an option for everyone. In that case its switch is absent from Labs.

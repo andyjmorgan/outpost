@@ -2052,9 +2052,11 @@ one-time (`once`) schedules into `agent_pending_wakes`, keeping their timer toke
 schedule's task becomes the wake's message.
 
 Hosts advertise `agents.multiSchedules`, `agents.scheduleHistory` and `agents.weeklySchedule`.
-The `multiple_agent_schedules` account switch allows new configuration. Existing schedules
-continue when it is off; reads, pause and removal remain available. Schedule assignments and
-history require steer access on the web, iOS, hosted MCP and local MCP.
+Named schedules are no longer gated by an account switch. The server always announces
+`multiple_agent_schedules: true` and sends `directory.snapshot.multipleAgentSchedules: true`
+for older hosts and clients; an environment override cannot turn it off. Clients use the legacy
+single-schedule editor when a host lacks `agents.multiSchedules`. Schedule assignments
+and history require steer access on the web, iOS, hosted MCP and local MCP.
 
 `agents.listSchedules` returns every schedule with stable ID, spec, definition revision, next due
 and latest run summary. `agents.createSchedule`, `agents.updateSchedule` and `agents.deleteSchedule`
