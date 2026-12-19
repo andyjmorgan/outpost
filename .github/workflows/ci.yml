@@ -129,6 +129,24 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q tmux
       - run: go test ./...
 
+  # The same tests under the race detector, in their own job so they run beside the plain ones
+  # rather than after them. Every package, so the server, the agent and what they share. A test
+  # with a known race that is still open is skipped under -race with a link to its issue
+  # (raceDetector in its package), and still runs in the job above.
+  go-race:
+    name: Go race detector (test -race)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install what the tests drive
+        run: sudo apt-get update -q && sudo apt-get install -y -q tmux
+      - run: go test -race ./...
+
   # The agent on Windows: it builds there for both architectures, and its packages' tests pass.
   # Tests that need a Unix system are left out by build tags or skip with the reason.
   go-windows:
@@ -389,6 +407,12 @@ jobs:
       needs.go.result == 'success'
     # Build both architectures on Intel; arm64 hosted runners have limited capacity (as in desktop.yml).
     runs-on: macos-26-intel
+    # The SHA-256 of each binary as signed, notarized and checked here. Only this job can set its
+    # outputs, unlike the artifact, which belongs to the whole run. The release job signs the
+    # downloaded binaries only if they match these.
+    outputs:
+      sha256-amd64: ${{ steps.digests.outputs.amd64 }}
+      sha256-arm64: ${{ steps.digests.outputs.arm64 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -433,6 +457,8 @@ jobs:
           for arch in amd64 arm64; do
             GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "$flags" -o "dist/outpost-host-darwin-$arch" ./cmd/outpost-host
           done
+          # Run it here, before the signing identity is in the keychain.
+          test "$(dist/outpost-host-darwin-amd64 version | cut -d' ' -f2)" = "$VERSION"
       # Developer ID signing and notarization, using the same secrets as desktop.yml. Required on
       # main releases; on fork PRs without secrets, signs ad hoc to still exercise the build.
       - name: macOS signing identity
@@ -505,7 +531,6 @@ jobs:
               printf '%s\n' "$req" | grep -q "subject\.OU"
             fi
           done
-          test "$(dist/outpost-host-darwin-amd64 version | cut -d' ' -f2)" = "$VERSION"
       - name: Notarize
         if: steps.version.outputs.run == 'true' && env.MACOS_SIGN_IDENTITY != '' && env.ASC_KEY_PATH != ''
         run: |
@@ -527,6 +552,17 @@ jobs:
               printf '%s\n' "$log" | grep -q "outpost-host-darwin-$arch"
             done
           fi
+      # After notarization, which does not change the binaries; nothing below touches them.
+      # The same check runs in the release job before it signs SHA256SUMS.
+      - name: Digests
+        id: digests
+        if: steps.version.outputs.upload == 'true'
+        run: |
+          for arch in amd64 arm64; do
+            sum=$(shasum -a 256 "dist/outpost-host-darwin-$arch" | cut -d' ' -f1)
+            echo "outpost-host-darwin-$arch $sum"
+            echo "$arch=$sum" >> "$GITHUB_OUTPUT"
+          done
       - name: Upload signed macOS agents
         if: steps.version.outputs.upload == 'true'
         uses: actions/upload-artifact@v4
@@ -563,7 +599,8 @@ jobs:
         with:
           fetch-depth: 0
       # No build cache: the other jobs' is shared, and they run npm and browser code that could
-      # write to it. What is signed and published here is built from source alone.
+      # write to it. What is signed and published here is built from source here, except the
+      # macOS agents, which are signed only if they match release-macos's digests (below).
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -602,16 +639,37 @@ jobs:
         with:
           name: outpost-host-darwin
           path: dist
+      # The artifact belongs to the whole run, so any job in it could have replaced it. Sign only
+      # the exact bytes release-macos signed with the Developer ID, notarized and checked there:
+      # their SHA-256 comes from that job's outputs, which no other job can set. Then confirm,
+      # from the Go build information, that they are the agent built from this commit. (With
+      # -trimpath the build information leaves out -ldflags; release-macos checked the version.)
       - name: Check signed macOS agents
         if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA256_AMD64: ${{ needs.release-macos.outputs.sha256-amd64 }}
+          SHA256_ARM64: ${{ needs.release-macos.outputs.sha256-arm64 }}
         run: |
-          chmod 0755 dist/outpost-host-darwin-amd64 dist/outpost-host-darwin-arm64
+          set -euo pipefail
+          module=$(go list -m)
           for arch in amd64 arm64; do
             bin="dist/outpost-host-darwin-$arch"
-            test -s "$bin"
-            grep -aq 'app\.agentoutpost\.host' "$bin"
-            grep -aq 'Developer ID Application:' "$bin"
+            case $arch in amd64) want=$SHA256_AMD64 ;; arm64) want=$SHA256_ARM64 ;; esac
+            printf '%s\n' "$want" | grep -qxE '[0-9a-f]{64}' || { echo "release-macos gave no digest for $arch"; exit 1; }
+            got=$(sha256sum "$bin" | cut -d' ' -f1)
+            if [ "$got" != "$want" ]; then
+              echo "::error title=macOS agent mismatch::$bin is not the binary release-macos signed (got $got, want $want)"
+              exit 1
+            fi
+            echo "$bin matches release-macos: $got"
+            info=$(go version -m "$bin")
+            printf '%s\n' "$info" | grep -qxF $'\tpath\t'"$module/cmd/outpost-host"
+            printf '%s\n' "$info" | grep -qxF $'\tbuild\tGOOS=darwin'
+            printf '%s\n' "$info" | grep -qxF $'\tbuild\tGOARCH='"$arch"
+            printf '%s\n' "$info" | grep -qxF $'\tbuild\tvcs.revision='"$GITHUB_SHA"
           done
+          chmod 0755 dist/outpost-host-darwin-amd64 dist/outpost-host-darwin-arm64
       - name: Checksums
         if: steps.version.outputs.publish == 'true'
         run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
