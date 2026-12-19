@@ -155,6 +155,9 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 			// Believed only of a device that has never proved a key (Server.proven).
 			dev, derr := s.Devices.Get(ctx, h.id)
 			h.keyless.Store(derr == nil && dev != nil && dev.Owner == h.owner && dev.NoisePub == nil)
+			if h.keyless.Load() && !h.endedSession.Load() {
+				s.noteSession(ctx, h)
+			}
 			h.proof.Store(proofUnsupported)
 			s.note(h, ConnNote{Proof: ProofStateUnsupported})
 			s.logf("host %s cannot prove its key: its agent predates host.prove", h.id)
@@ -179,6 +182,26 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pushTimeout)
 	defer cancel()
 	if sock.Err() != nil {
+		return
+	}
+	held, err := s.keyHeldByEnded(ctx, h, pub)
+	if err != nil {
+		// Not the machine's fault, and not a reason to tell it its sign-in ended.
+		h.proof.Store(proofFailed)
+		h.ws.Close(websocket.StatusTryAgainLater, "storage error")
+		return
+	}
+	if held {
+		// The removed machine's token, at a kept machine's id with a key of its own.
+		h.proof.Store(proofFailed)
+		s.stats.signIns[signInRefused].Add(1)
+		s.logf("host %s: a connection from an ended sign-in proved another key and was refused", h.id)
+		s.mu.Lock()
+		if s.hosts[h.id] == h {
+			delete(s.hosts, h.id)
+		}
+		s.mu.Unlock()
+		h.ws.Close(closeRevoked, sc.CloseSignInEnded)
 		return
 	}
 	outcome, gen, err := s.Devices.ProveConn(ctx, h.owner, h.id, s.pod.ID, h.gen.Load(), pub)
@@ -210,6 +233,9 @@ func (s *Server) proveHost(ctx context.Context, h *hostConn, waiting bool) {
 	if waiting && !s.admit(ctx, h, gen) {
 		return
 	}
+	// The machine proved it is the one the record is of: the session it signed in with is the
+	// one removing it has to end.
+	s.noteSession(ctx, h)
 	// The machine is sent its directory before anything may route machine-to-machine traffic
 	// to or from it (siblingReady). A changed key has already been told to every process.
 	s.directoryChanged(h.owner)

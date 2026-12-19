@@ -45,7 +45,13 @@ func dialHost(t *testing.T, url, token, device string) (*websocket.Conn, *http.R
 // startHost connects a fake machine of owner's with key, answering host.prove as told.
 func startHost(t *testing.T, url, owner, device string, key noise.DHKey, answer string) *fakeHost {
 	t.Helper()
-	ws, _, err := dialHost(t, url, "host:"+owner, device)
+	return startHostAs(t, url, "host:"+owner, owner, device, key, answer)
+}
+
+// startHostAs is startHost with the token the machine signs in with.
+func startHostAs(t *testing.T, url, token, owner, device string, key noise.DHKey, answer string) *fakeHost {
+	t.Helper()
+	ws, _, err := dialHost(t, url, token, device)
 	if err != nil {
 		t.Fatal(err)
 	}

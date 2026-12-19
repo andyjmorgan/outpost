@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +16,7 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/hubtest"
 	"github.com/andyjmorgan/outpost/internal/host/rpc"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
+	sc "github.com/andyjmorgan/outpost/internal/securechannel"
 )
 
 // fakeTokens hands out "tok-N", each valid for life.
@@ -179,5 +182,73 @@ func TestEachConnectionSetsTheDevicesTimersAgainBeforeWakeReady(t *testing.T) {
 		mu.Unlock()
 		// The next connection, as after a removal and enrolment again, sets them all again.
 		_ = host.Close(1001, "going away")
+	}
+}
+
+// A removal that ended the machine's sign-in is told apart from one that did not, and only by
+// what the relay itself says: the reason of 4403, or its header on the 403. The agent deletes
+// its saved sign-in on the first kind alone.
+func TestRemovalThatEndedTheSignInIsToldApart(t *testing.T) {
+	run := func(t *testing.T, url string, drive func(ctx context.Context)) error {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		client := conn.New(conn.Config{
+			URL: url, DeviceID: "d", Tokens: &fakeTokens{life: time.Hour}, Router: rpc.NewRouter(),
+			Hello:   func() wire.HostHelloParams { return wire.HostHelloParams{DeviceID: "d", Protocol: wire.Protocol} },
+			Backoff: []time.Duration{20 * time.Millisecond},
+		})
+		done := make(chan error, 1)
+		go func() { done <- client.Run(ctx) }()
+		if drive != nil {
+			drive(ctx)
+		}
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			t.Fatal("the client did not stop")
+		}
+		return nil
+	}
+	closing := func(reason string) error {
+		hub := hubtest.New()
+		defer hub.Close()
+		return run(t, hub.URL, func(ctx context.Context) {
+			host, err := hub.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := host.Close(4403, reason); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	refusing := func(header string) error {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if header != "" {
+				w.Header().Set(sc.SignInHeader, header)
+			}
+			http.Error(w, "no", http.StatusForbidden)
+		}))
+		defer srv.Close()
+		return run(t, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	}
+	for name, c := range map[string]struct {
+		err   error
+		ended bool
+	}{
+		"4403 saying the sign-in ended": {closing(sc.CloseSignInEnded), true},
+		"4403 saying only removed":      {closing("device removed"), false},
+		"403 with the relay's header":   {refusing(sc.SignInHeaderEnded), true},
+		"403 from anything else":        {refusing(""), false},
+		"403 with another header value": {refusing("fine"), false},
+	} {
+		if !errors.Is(c.err, conn.ErrRevoked) {
+			t.Errorf("%s: %v is not a removal", name, c.err)
+		}
+		if errors.Is(c.err, conn.ErrSignInEnded) != c.ended {
+			t.Errorf("%s: sign-in ended = %v, want %v (%v)", name, !c.ended, c.ended, c.err)
+		}
 	}
 }

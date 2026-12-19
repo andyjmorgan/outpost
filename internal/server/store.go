@@ -30,6 +30,9 @@ type Device struct {
 	KeyChangedAt *time.Time `json:"-"`
 	// Level is what this machine's agents may do to the owner's other machines.
 	Level string `json:"-"`
+	// SessionID is the identity-provider session the machine signs in with, as its token last
+	// named it ("" when unknown). Removing the machine ends that session (signin.go).
+	SessionID string `json:"-"`
 
 	// Live is whether a running server process holds the machine's socket, and LiveSince when
 	// that connection was made. Proof is where the connection stands with host.prove (a
@@ -102,6 +105,7 @@ type DeviceStore interface {
 	wakeStore
 	pushStore
 	relayStore
+	signInStore
 	// Enrol records the device for owner (again is fine; another owner is ErrOtherOwner; one
 	// more than maxDevices is ErrTooManyDevices). A new name for a machine already enrolled
 	// bumps the owner's directory revision.
@@ -158,6 +162,7 @@ type MemoryStore struct {
 	present map[string]map[string]time.Time // pod, owner, until
 	leases  map[string]map[string]memLease  // owner, client
 	kept    map[KeptAlert]time.Time         // seen alerts not yet answered, and when they were seen
+	ended   map[endedKey]memEnded           // sessions of removed machines (signin_store.go)
 	subs    []chan Event
 }
 
@@ -176,6 +181,8 @@ func (m *MemoryStore) Enrol(_ context.Context, d Device) error {
 		}
 		d.EnrolledAt, d.DisplayName = old.EnrolledAt, old.DisplayName
 		d.NoisePub, d.KeyProvenAt, d.KeyChangedAt, d.Level = old.NoisePub, old.KeyProvenAt, old.KeyChangedAt, old.Level
+		// As in PostgresStore.Enrol: only a connection that proved its key replaces the session.
+		d.SessionID = old.SessionID
 		if old.Name != d.Name {
 			m.bump(d.Owner)
 		}

@@ -77,6 +77,11 @@ const FeatureSessionReply = "session_reply"
 // on idle worker sessions in Activity), replacing the sidebar Notes bell while enabled.
 const FeatureInbox = "inbox"
 
+// FeatureRemoveEndsSignin makes removing a machine end the sign-in it holds too (signin.go), so
+// the machine cannot be enrolled again, by itself or by whoever holds its token, without a new
+// sign-in.
+const FeatureRemoveEndsSignin = "remove_ends_signin"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -117,6 +122,8 @@ var featureDefs = map[string]FeatureDef{
 	FeatureSessionReply:           {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
 	FeatureOpenCode:               {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:                     {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureRemoveEndsSignin: {PerUser: true, Label: "End a removed machine's sign-in",
+		Description: "Removing a machine also ends its saved sign-in. Adding it back needs a new sign-in on that machine."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 }

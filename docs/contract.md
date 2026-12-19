@@ -1249,7 +1249,9 @@ once at enrolment (`name` in `POST /api/v1/devices/enrol`, the hostname unless s
 (`PATCH /api/v1/devices/{id}`). The relay gives both to the owner's clients and machines.
 
 What the server keeps in PostgreSQL for an account: its machines (id, OS, architecture, agent
-version, both names, Noise public key, level and connection state), its GitHub link (login,
+version, both names, Noise public key, level, connection state and the id of the identity
+provider's session the machine signed in with), the session ids of machines it removed
+([Removing a machine](#removing-a-machine)), its GitHub link (login,
 tokens, scope), its registered app installations (APNs device token and which alerts),
 preferences, wake timers, shared shape outlines and short-lived tickets, leases and seen
 alerts. Machine names, the GitHub login and tokens, APNs device tokens and each relay
@@ -1888,6 +1890,45 @@ can be retried while the user can still sign in. A Keycloak failure returns 502.
 finishes deletion. Clients treat 404 or 405 as an older server without account deletion
 and surface other failures.
 
+### Removing a machine
+
+`DELETE /api/v1/devices/{id}` with the owner's token removes one machine and answers
+**204 No Content**. Its live host is closed (4403) and its client channels end. Sessions and
+files stay on the machine.
+
+A machine signs in with a token from the identity provider, and that token is good for as long
+as the provider's session behind it. The relay records the session (`sid`) each machine's host
+token names, for every account. With the `remove_ends_signin` switch on for the account,
+removing a machine also ends its sign-in:
+
+- The removal lists the machine's session as ended in the step that deletes the machine. A host
+  token from a listed session enrols nothing (`POST /api/v1/devices/enrol`), connects only as a
+  machine recorded on that same session, proves only that machine's recorded key, and is refused
+  by `host.auth` on a connection that signed in from another session.
+- A refusal is **403** with the header `X-Outpost-Sign-In: ended`. A live connection is closed
+  with 4403 and the reason `sign-in ended`. Only the relay sends either, so an agent told so
+  deletes its saved sign-in; it keeps its machine id, key and sessions. A plain 403 or 4403 (the
+  switch off, or no session recorded) leaves the saved sign-in alone. Either way the agent stops
+  until `outpost-host enrol` is run on the machine again.
+- The relay then asks Keycloak to end the session
+  (`DELETE /admin/realms/{realm}/sessions/{sid}?isOffline=true`), using the account-deletion
+  service account: `manage-users` covers reading the user's sessions and ending one. It finds
+  the machines' client by `OUTPOST_KEYCLOAK_HOST_CLIENT_UUID` (the client's internal id), or
+  looks it up, which needs `realm-management/view-clients` as well. It tries at once and
+  again every five minutes until it succeeds. Without admin credentials it never asks, and the
+  relay's own refusal stands for as long as the session is listed.
+- Two machines approved in one browser sitting share one session. Keycloak is not asked to end
+  a session that another of the account's machines, or another client, still uses: the kept
+  machine goes on working and the relay's refusal is what holds the removed one out. The
+  session is ended when the last machine on it is removed. A machine whose session the relay
+  has not recorded yet (it has not connected since recording began) counts as sharing, until
+  it connects or is removed.
+- A listing is dropped once Keycloak no longer has the session and every token issued before
+  that has expired (`OUTPOST_MAX_ACCESS_TOKEN_LIFETIME`). A token issued after the session
+  ended is a new sign-in, which Keycloak may put in a session with the same id; it is accepted.
+  A new sign-in into a session that is still listed and shared is refused with a message to
+  sign out of Outpost in that browser first.
+
 ## 10b. Groups on Activity
 
 Groups arrange Activity: a named set of sessions that can span machines. They are on for every
@@ -2336,7 +2377,7 @@ it. An agent from before this message is closed with 4411 when the time is up.
 | Machine socket close code | Meaning | Agent |
 |---|---|---|
 | 4401 | Not authorised. | Refresh the token, retry. |
-| 4403 | The machine was removed. | Stop for good. |
+| 4403 | The machine was removed. With the reason `sign-in ended`, its sign-in ended with it ([Removing a machine](#removing-a-machine)). | Stop for good. On `sign-in ended`, delete the saved sign-in. |
 | 4409 | Replaced. No longer sent. | (Stopped for good.) |
 | 4410 | A newer connection of this machine took over. | Retry. |
 | 4411 | This process is restarting. | Retry. |

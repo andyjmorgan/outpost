@@ -106,19 +106,28 @@ func (a *OIDCAuth) verify(ctx context.Context, token, client string) (string, er
 }
 
 func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp string) bool, client string) (string, error) {
+	t, err := a.verified(ctx, token, ok, client)
+	if err != nil {
+		return "", err
+	}
+	return t.Subject, nil
+}
+
+// verified is the checked token itself, for a caller that reads more than its subject.
+func (a *OIDCAuth) verified(ctx context.Context, token string, ok func(azp string) bool, client string) (*oidc.IDToken, error) {
 	if token == "" {
-		return "", errors.New("no token")
+		return nil, errors.New("no token")
 	}
 	t, err := a.verifier.Verify(ctx, token)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var claims struct {
 		Azp string `json:"azp"`
 		Typ string `json:"typ"`
 	}
 	if err := t.Claims(&claims); err != nil {
-		return "", err
+		return nil, err
 	}
 	// Every caller here presents an access token. The browser hands its identity token to a
 	// machine when pairing, and that token carries the web client's id as both audience and
@@ -128,19 +137,33 @@ func (a *OIDCAuth) verifyAny(ctx context.Context, token string, ok func(azp stri
 	// refresh token always says what it is, while some Keycloak settings trim typ from access
 	// tokens, and refusing those would lock every browser and machine out at once.
 	if claims.Typ != "" && claims.Typ != accessTokenType {
-		return "", fmt.Errorf("token is of type %q, not an access token", claims.Typ)
+		return nil, fmt.Errorf("token is of type %q, not an access token", claims.Typ)
 	}
 	if !ok(claims.Azp) {
-		return "", fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)
+		return nil, fmt.Errorf("token was issued to %q, not %q", claims.Azp, client)
 	}
 	if t.Subject == "" {
-		return "", errors.New("token has no subject")
+		return nil, errors.New("token has no subject")
 	}
-	return t.Subject, nil
+	return t, nil
 }
 
 func (a *OIDCAuth) HostToken(ctx context.Context, token string) (string, error) {
 	return a.verify(ctx, token, a.HostClientID)
+}
+
+// HostSignIn is HostToken, with the identity provider's session the token belongs to (its sid
+// claim) and when the token was issued.
+func (a *OIDCAuth) HostSignIn(ctx context.Context, token string) (HostSignIn, error) {
+	t, err := a.verified(ctx, token, func(azp string) bool { return azp == a.HostClientID }, a.HostClientID)
+	if err != nil {
+		return HostSignIn{}, err
+	}
+	var claims struct {
+		Sid string `json:"sid"`
+	}
+	_ = t.Claims(&claims)
+	return HostSignIn{Owner: t.Subject, Session: claims.Sid, IssuedAt: t.IssuedAt}, nil
 }
 
 func (a *OIDCAuth) ClientToken(ctx context.Context, token string) (string, error) {

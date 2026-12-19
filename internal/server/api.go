@@ -227,12 +227,23 @@ func validDeviceID(id string) bool {
 // enrolDevice is what `outpost-host enrol` calls after the device sign-in: it ties the machine's
 // id to the signed-in account, with the name the owner will see it under.
 func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
-	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
+	in, err := s.hostSignIn(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	owner := in.Owner
 	if !s.activeAccount(w, r, owner) {
+		return
+	}
+	// A sign-in that ended with a removed machine adds no machine, and changes none.
+	switch ended, err := s.signInEnded(r.Context(), in); {
+	case err != nil:
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	case ended:
+		s.stats.signIns[signInRefused].Add(1)
+		refuseEnded(w)
 		return
 	}
 	var body struct {
@@ -251,7 +262,7 @@ func (s *Server) enrolDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	clip := func(v string) string { return v[:min(len(v), 64)] }
 	err = s.Devices.Enrol(r.Context(), Device{ID: body.DeviceID, Owner: owner, Name: clip(strings.TrimSpace(body.Name)),
-		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion)})
+		OS: clip(body.OS), Arch: clip(body.Arch), AgentVersion: clip(body.AgentVersion), SessionID: in.Session})
 	switch {
 	case errors.Is(err, ErrTooManyDevices):
 		http.Error(w, fmt.Sprintf("this account already has %d machines: remove one under Machines in Outpost, then enrol this one again", maxDevices), http.StatusConflict)
@@ -279,7 +290,19 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	found, err := s.Devices.Remove(r.Context(), owner, id)
+	var found bool
+	var err error
+	if s.featureFor(r.Context(), owner, FeatureRemoveEndsSignin) {
+		// The machine's sign-in is listed as ended in the step that deletes it, so there is no
+		// moment when its token could enrol it again.
+		var session string
+		found, session, err = s.Devices.RemoveEnding(r.Context(), owner, id)
+		if err == nil && found {
+			s.sessionEnded(owner, session)
+		}
+	} else {
+		found, err = s.Devices.Remove(r.Context(), owner, id)
+	}
 	if err != nil {
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return

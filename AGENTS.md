@@ -69,6 +69,27 @@ reported true and `OUTPOST_FEATURE_CLIENT_MUX` is ignored.
 - **On the server:** `s.Features.On(name)` knows only the environment and defaults. Check a
   per-user switch with `s.featureFor(ctx, owner, name)`.
 
+### Removing a machine ends its sign-in
+
+`remove_ends_signin` (Labs, off by default) makes removing a machine end the sign-in it holds, so
+its saved token cannot enrol it again (`internal/server/signin.go`;
+[contract.md](docs/contract.md#removing-a-machine)).
+
+- The relay records each machine's Keycloak session whatever the switch says, so turning it on
+  covers machines that connected since this shipped. A machine that never connected since has no
+  session recorded: removing it ends nothing, and while the account keeps one, Keycloak is not
+  asked to end any of the account's sessions (the relay still refuses their tokens).
+- Ending the session in Keycloak uses the account-deletion service account, whose `manage-users`
+  role is enough. Set `OUTPOST_KEYCLOAK_HOST_CLIENT_UUID` to the internal id of the
+  `outpost-host` client, or give the account `view-clients` so the relay can look it up.
+- **Ship the agent first.** An agent from before this change keeps its saved token when told its
+  sign-in ended, and once Keycloak has ended the session its service restarts every ten seconds
+  until someone enrols it again or stops it. Turn the switch on once the fleet has the new agent.
+- `outpost.relay.signins` counts by `outcome`: `ended`, `shared` (left because another machine or
+  client uses the session; counted on every try), `failed` (Keycloak refused or was unreachable;
+  retried every five minutes) and `refused` (a token from an ended sign-in turned away). `failed`
+  steadily above zero means the service account lacks a role or Keycloak is unreachable.
+
 ## Releases
 
 Every push to `main` that changes the server or the agent publishes a signed release

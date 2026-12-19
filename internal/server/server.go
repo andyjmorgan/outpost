@@ -229,6 +229,12 @@ type hostConn struct {
 	// still waiting to prove its key must not be registered after that.
 	gone bool
 
+	// session is the identity-provider session of the token the connection signed in with
+	// ("" when it names none), and endedSession whether that session ended with a removed
+	// machine (signin.go).
+	session      atomic.Pointer[string]
+	endedSession atomic.Bool
+
 	mu      sync.Mutex
 	clients map[uint32]*clientConn
 	// links are this machine's ends of machine-to-machine channels (sibling.go): the ones it
@@ -362,11 +368,12 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad device id", http.StatusBadRequest)
 		return
 	}
-	owner, err := s.Auth.HostToken(r.Context(), bearer(r))
+	in, err := s.hostSignIn(r.Context(), bearer(r))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	owner := in.Owner
 	if s.draining.Load() {
 		// The agent tries again and reaches a process that is staying.
 		http.Error(w, "this server is restarting", http.StatusServiceUnavailable)
@@ -388,8 +395,24 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "storage error", http.StatusInternalServerError)
 		return
-	case dev == nil || dev.Owner != owner:
+	case dev != nil && dev.Owner != owner:
 		// 403 tells the agent to stop and ask for `outpost-host enrol`, not to retry.
+		http.Error(w, "this device is not enrolled to this account", http.StatusForbidden)
+		return
+	}
+	// A sign-in that ended with a removed machine connects only as a machine recorded on the
+	// same session (one approved in the same browser sitting, and kept), and then only with
+	// that machine's own key (proveHost).
+	ended, err := s.signInEnded(r.Context(), in)
+	switch {
+	case err != nil:
+		http.Error(w, "storage error", http.StatusInternalServerError)
+		return
+	case ended && (dev == nil || (dev.SessionID != "" && dev.SessionID != in.Session)):
+		s.stats.signIns[signInRefused].Add(1)
+		refuseEnded(w)
+		return
+	case dev == nil:
 		http.Error(w, "this device is not enrolled to this account", http.StatusForbidden)
 		return
 	}
@@ -400,6 +423,8 @@ func (s *Server) hostSocket(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(frameLimit)
 	h := &hostConn{traffic: s.traffic, id: id, owner: owner, ws: ws, clients: map[uint32]*clientConn{}, connectedAt: time.Now().UTC()}
+	h.session.Store(&in.Session)
+	h.endedSession.Store(ended)
 	// A device with a proven key and a live connection, at any process, is only taken over by a
 	// connection that proves the same key: until then the new one waits, unregistered, so
 	// another machine cannot take the device id over. Otherwise the newer connection wins at
@@ -568,7 +593,19 @@ func (s *Server) revoke(h *hostConn) {
 	s.mu.Unlock()
 	s.stats.closes[closedRevoked].Add(1)
 	// Not waited for: this is called from the goroutine every cluster event comes through.
-	go h.ws.Close(closeRevoked, "device removed")
+	go func() {
+		reason := "device removed"
+		// Said only when the removal ended the machine's sign-in: the agent then deletes the
+		// one it saved.
+		if session := h.session.Load(); session != nil && *session != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if ended, err := s.signInEnded(ctx, HostSignIn{Owner: h.owner, Session: *session}); err == nil && ended {
+				reason = sc.CloseSignInEnded
+			}
+			cancel()
+		}
+		h.ws.Close(closeRevoked, reason)
+	}()
 }
 
 // fence drops a socket a newer connection of its device has replaced, here or at another
@@ -707,7 +744,10 @@ func (s *Server) hostControl(h *hostConn, data []byte) bool {
 	case wire.MethodHostAuth:
 		var p wire.HostAuthParams
 		_ = json.Unmarshal(msg.Params, &p)
-		if owner, err := s.Auth.HostToken(context.Background(), p.Token); err != nil || owner != h.owner {
+		// A machine keeps its session for as long as it keeps its sign-in, so a token from
+		// another one is not this machine renewing its own.
+		in, err := s.hostSignIn(context.Background(), p.Token)
+		if session := h.session.Load(); err != nil || in.Owner != h.owner || (session != nil && *session != "" && in.Session != *session) {
 			h.reply(wire.NewError(msg.ID, wire.Errorf(401, "token refused")))
 			h.ws.Close(closeUnauthorized, "token refused")
 			return false

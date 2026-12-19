@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,6 +17,13 @@ import (
 type KeycloakAdmin struct {
 	tokenURL, usersURL, clientID, secret string
 	http                                 *http.Client
+
+	// HostClientID is the client machines sign in with, and HostClientUUID Keycloak's own id
+	// for it (the id in its admin address, not the client id). Ending a removed machine's
+	// session needs the second; when it is empty it is looked up by the first, which the
+	// service account may only do with view-clients.
+	HostClientID, HostClientUUID string
+	uuidMu                       sync.Mutex
 }
 
 // NewKeycloakAdmin derives both endpoints from the configured OIDC realm. direct, when set, is
@@ -108,4 +116,125 @@ func (k *KeycloakAdmin) deleteUser(ctx context.Context, token, owner string) err
 		return fmt.Errorf("Keycloak user deletion returned %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// What asking Keycloak to end a session came to.
+const (
+	// sessionGone: Keycloak no longer has the session, because this call ended it or it was
+	// gone already.
+	sessionGone = iota
+	// sessionShared: another client is in the session, so it was left.
+	sessionShared
+)
+
+// adminURL is an address under this realm's admin API. usersURL ends in "users/".
+func (k *KeycloakAdmin) adminURL(path string) string {
+	return strings.TrimSuffix(k.usersURL, "users/") + path
+}
+
+func (k *KeycloakAdmin) admin(ctx context.Context, token, method, address string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return k.http.Do(req)
+}
+
+// hostClient is Keycloak's own id for the client machines sign in with.
+func (k *KeycloakAdmin) hostClient(ctx context.Context, token string) (string, error) {
+	k.uuidMu.Lock()
+	defer k.uuidMu.Unlock()
+	if k.HostClientUUID != "" {
+		return k.HostClientUUID, nil
+	}
+	if k.HostClientID == "" {
+		return "", errors.New("the host client is not configured")
+	}
+	resp, err := k.admin(ctx, token, http.MethodGet, k.adminURL("clients?clientId="+url.QueryEscape(k.HostClientID)))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("looking up the host client returned %d: set OUTPOST_KEYCLOAK_HOST_CLIENT_UUID, or give the service account view-clients", resp.StatusCode)
+	}
+	var clients []struct {
+		ID       string `json:"id"`
+		ClientID string `json:"clientId"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&clients); err != nil {
+		return "", err
+	}
+	for _, c := range clients {
+		if c.ClientID == k.HostClientID && validAdminSegment(c.ID) {
+			k.HostClientUUID = c.ID
+			return c.ID, nil
+		}
+	}
+	return "", fmt.Errorf("Keycloak has no client %q", k.HostClientID)
+}
+
+// endOfflineSession ends owner's offline session, the one a machine's refresh token belongs to,
+// unless a client other than the machines' is in it too. It reads the session from the owner's
+// own list first, so a session id is only ever ended for the account it was recorded under.
+func (k *KeycloakAdmin) endOfflineSession(ctx context.Context, owner, session string) (int, error) {
+	if !validAdminSegment(owner) || !validSession(session) {
+		return 0, errors.New("not a session of a Keycloak user")
+	}
+	token, err := k.accessToken(ctx)
+	if err != nil {
+		return 0, err
+	}
+	client, err := k.hostClient(ctx, token)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := k.admin(ctx, token, http.MethodGet, k.usersURL+url.PathEscape(owner)+"/offline-sessions/"+url.PathEscape(client))
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// The user is gone, and their sessions with them. A proxy's 404 is not that.
+		var body struct{ Error string }
+		if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil && strings.EqualFold(body.Error, "User not found") {
+			return sessionGone, nil
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("reading the user's Keycloak sessions returned %d", resp.StatusCode)
+	}
+	var sessions []struct {
+		ID      string            `json:"id"`
+		Clients map[string]string `json:"clients"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&sessions); err != nil {
+		return 0, err
+	}
+	found := false
+	for _, s := range sessions {
+		if s.ID != session {
+			continue
+		}
+		found = true
+		for id := range s.Clients {
+			if id != client {
+				return sessionShared, nil
+			}
+		}
+	}
+	if !found {
+		return sessionGone, nil
+	}
+	del, err := k.admin(ctx, token, http.MethodDelete, k.adminURL("sessions/"+url.PathEscape(session)+"?isOffline=true"))
+	if err != nil {
+		return 0, err
+	}
+	defer del.Body.Close()
+	// Not found: it ended between the two calls.
+	if del.StatusCode != http.StatusNoContent && del.StatusCode != http.StatusNotFound {
+		return 0, fmt.Errorf("ending the Keycloak session returned %d", del.StatusCode)
+	}
+	return sessionGone, nil
 }
