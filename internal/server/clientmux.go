@@ -124,8 +124,10 @@ type muxChan struct {
 	// kicked is set once the read loop has ended the channel for falling behind, so a client
 	// that keeps sending on it starts no more than one kick.
 	kicked atomic.Bool
-	// queued is the bytes waiting in in, with m.mu held.
+	// queued is the bytes waiting in in, with m.mu held, and hold their part of the account's
+	// budget.
 	queued int
+	hold   *queueHold
 
 	mu sync.Mutex
 	cc *clientConn // set once attached to a machine held by this process
@@ -241,6 +243,7 @@ func (c *muxChan) took(b []byte) []byte {
 	c.queued -= len(b)
 	c.m.queued -= len(b)
 	c.m.mu.Unlock()
+	c.hold.give(len(b))
 	return b
 }
 
@@ -345,11 +348,15 @@ func (s *Server) muxSocket(w http.ResponseWriter, r *http.Request) {
 		}
 		ok := c.queued+len(frame) <= muxChanBytes && m.queued+len(frame) <= muxSocketBytes
 		if ok {
+			ok, _ = c.hold.take(len(frame))
+		}
+		if ok {
 			select {
 			case c.in <- frame:
 				c.queued += len(frame)
 				m.queued += len(frame)
 			default:
+				c.hold.give(len(frame))
 				ok = false
 			}
 		}
@@ -527,6 +534,11 @@ func (m *muxSocket) dial(ch uint32, payload []byte) bool {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	c := &muxChan{m: m, id: ch, in: make(chan []byte, muxQueue), ctx: ctx, cancel: cancel}
+	c.hold = m.s.queues().hold(m.owner, func() {
+		if c.kicked.CompareAndSwap(false, true) {
+			go c.kick(sc.ReasonBackpressure)
+		}
+	})
 	m.chans[ch] = c
 	m.active++
 	m.mu.Unlock()
@@ -546,6 +558,7 @@ func (m *muxSocket) serve(c *muxChan, host string) {
 		c.queued = 0
 		m.active--
 		m.mu.Unlock()
+		c.hold.end()
 	}()
 	refuse := func(reason string) {
 		s.stats.muxDials[1].Add(1)
@@ -558,7 +571,15 @@ func (m *muxSocket) serve(c *muxChan, host string) {
 	}
 	// The machine may move between the look and the attempt: look once more.
 	for attempt := 0; ; attempt++ {
+		// A lookup that finds nothing is metered per account (issue #514): past the limit the
+		// dial waits, and the client may close it meanwhile.
+		if s.dials().take(c.ctx, m.owner) != nil {
+			return
+		}
 		route, err := s.Devices.Route(c.ctx, host)
+		if err == nil && route != nil && route.Owner == m.owner {
+			s.dials().give(m.owner)
+		}
 		if err != nil {
 			if c.ctx.Err() == nil {
 				refuse(sc.ReasonRelayUnavailable)

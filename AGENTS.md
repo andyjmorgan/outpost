@@ -238,12 +238,20 @@ The relay runs as several identical processes behind one address.
 | Time machines and clients get to move | `--drain-grace` | `OUTPOST_DRAIN_GRACE` | 30s |
 | Client sockets per account, per process | `--max-client-sockets` | `OUTPOST_MAX_CLIENT_SOCKETS` | 64 (below zero: none) |
 | Refuse new sockets from this % of the memory limit | `--memory-shed` | `OUTPOST_MEMORY_SHED` | 85 (`off` to turn off) |
+| MiB one account may have waiting in queues, per process | `--account-queue-mib` | `OUTPOST_ACCOUNT_QUEUE_MIB` | 128 (below zero: none) |
+| Refused dials per account per minute, per process | `--refused-dials` | `OUTPOST_REFUSED_DIALS` | 60 (below zero: none) |
 
 - Advertise the pod IP (`$(POD_IP):9443` from the downward API), not the service name. Keep the
   mesh port inside the cluster with a network policy that admits only relay pods.
 - Near its memory limit (the cgroup v2 limit, else `GOMEMLIMIT`) a process answers new machine
   and client sockets with 503 and `Retry-After`, as a restarting one does, and keeps the ones it
-  has, until use is five points under the threshold. It logs when that starts and stops.
+  has, until use is five points under the threshold. It logs when that starts and stops. While
+  it refuses, each second it also closes the channels of the account with the most waiting in
+  its queues (8 MiB or more), largest first, with `backpressure`.
+- Frames waiting for a slow reader (client, machine or machine-to-machine) count against the
+  channel's account. Past the account's budget the channel that would go over is closed with
+  `backpressure`. Dials whose lookup finds nothing are metered per account; past the meter they
+  wait (`internal/server/budget.go`).
 - `terminationGracePeriodSeconds` must exceed settle plus grace (45+). `/readyz` must be the
   readiness probe. Roll one pod at a time (`maxUnavailable: 0`, `maxSurge: 1`).
 - `OUTPOST_DATABASE_URL` must reach PostgreSQL directly or through a session-mode pooler:
@@ -292,6 +300,9 @@ dashboard to import is `internal/server/datadog-relay-dashboard.json` (it filter
   `alerts.{held,kept}`, `recheck.corrections` and `events.listens` for several processes.
 - `outpost.relay.memory.shedding` (1 while refusing new sockets near the memory limit) and
   `outpost.relay.memory.refusals` (by `kind` machine/client).
+- `outpost.relay.queued.bytes` (what waits in the relay's queues), `outpost.relay.queued.closes`
+  (by `cause`: `account` over its budget, `memory` cut back near the limit) and
+  `outpost.relay.dials.waited` (dials held by the meter of refused dials).
 
 A client is counted at the process that holds its machine, so summing over processes counts each
 socket once; user gauges summed across processes can count an account twice. During a restart,

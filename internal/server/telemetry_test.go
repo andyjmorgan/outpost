@@ -237,7 +237,7 @@ func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64
 								key.channel = a.Value.GetStringValue()
 							case "direction":
 								key.direction = a.Value.GetStringValue()
-							case "kind", "result", "reason", "outcome":
+							case "kind", "result", "reason", "outcome", "cause":
 								key.label += a.Key + "=" + a.Value.GetStringValue() + " "
 							default:
 								t.Fatalf("unexpected metric attribute %q", a.Key)

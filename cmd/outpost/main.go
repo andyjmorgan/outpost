@@ -46,6 +46,14 @@ func envInt(key string, def int) int {
 	return def
 }
 
+// mib is n MiB in bytes, keeping zero (the default) and below zero (no limit) as they are.
+func mib(n int) int64 {
+	if n <= 0 {
+		return int64(n)
+	}
+	return int64(n) << 20
+}
+
 // switchOn reads an on-by-default switch: off only when set to off, false, 0 or no.
 func switchOn(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
@@ -76,6 +84,8 @@ func main() {
 	drainSettle := flag.Duration("drain-settle", envDuration("OUTPOST_DRAIN_SETTLE", 5*time.Second), "on SIGTERM, how long to keep serving while the load balancer stops sending new connections")
 	drainGrace := flag.Duration("drain-grace", envDuration("OUTPOST_DRAIN_GRACE", 30*time.Second), "on SIGTERM, how long machines and clients have to move to another process")
 	maxClientSockets := flag.Int("max-client-sockets", envInt("OUTPOST_MAX_CLIENT_SOCKETS", server.DefaultMaxClientSockets), "how many client sockets one account may have open at this process at once (0: the default; below zero: no limit)")
+	accountQueue := flag.Int("account-queue-mib", envInt("OUTPOST_ACCOUNT_QUEUE_MIB", server.DefaultAccountQueueBytes>>20), "how many MiB one account may have waiting for slow readers at this process before its channel is closed for falling behind (0: the default; below zero: no limit)")
+	refusedDials := flag.Int("refused-dials", envInt("OUTPOST_REFUSED_DIALS", server.DefaultRefusedDials), "how many dials one account may have refused per minute at this process (machines that are not its own or not online) before its dials wait (0: the default; below zero: no limit)")
 	memoryShed := flag.String("memory-shed", env("OUTPOST_MEMORY_SHED", ""), "refuse new machine and client sockets from this percentage of the memory limit (cgroup v2, else GOMEMLIMIT), 1 to 99, or off (default 85)")
 	githubCallback := flag.String("github-callback-url", env("OUTPOST_GITHUB_CALLBACK_URL", ""), "GitHub OAuth callback URL (default: this server's /api/v1/github/callback)")
 	flag.Parse()
@@ -90,7 +100,8 @@ func main() {
 		// On unless turned off: the rollback levers for the on-device MCP and for machines
 		// reaching each other. Machines learn of a change in their next directory snapshot.
 		LocalMCP: switchOn("OUTPOST_LOCAL_MCP"), SiblingAccess: switchOn("OUTPOST_SIBLING_ACCESS"),
-		MaxClientSockets: *maxClientSockets, MemoryShed: shedAt}
+		MaxClientSockets: *maxClientSockets, MemoryShed: shedAt,
+		AccountQueueBytes: mib(*accountQueue), RefusedDials: *refusedDials}
 	ready := func(context.Context) error { return nil }
 	switch {
 	case *dev:

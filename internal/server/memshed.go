@@ -175,10 +175,17 @@ func (s *Server) RunMemoryGuard(ctx context.Context) {
 	}
 }
 
-// sampleMemory applies one reading, and logs when refusing starts and stops.
+// sampleMemory applies one reading, and logs when refusing starts and stops. While refusing,
+// each reading also cuts back the account with the most waiting in the relay's queues, so the
+// account using the memory loses its channels before anyone else is turned away for long.
 func (s *Server) sampleMemory(u memoryUse) {
 	was := s.shedding.Load()
 	now := shouldShed(was, u.used, u.limit, s.MemoryShed)
+	if now {
+		if held := s.queues().evictHeaviest(shedEvictFloor); held > 0 {
+			s.logf("memory: closed the channels of the account with the most waiting (%d MiB)", held>>20)
+		}
+	}
 	if now == was {
 		return
 	}
