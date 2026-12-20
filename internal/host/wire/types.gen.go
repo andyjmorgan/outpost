@@ -1059,6 +1059,9 @@ type DirectorySnapshotParams struct {
 	// Offer reply on local MCP session_start for this account: the caller hears once when the
 	// started session finishes, fails or stalls. Absent is off.
 	SessionReply *bool `json:"sessionReply,omitempty"`
+	// The account's start_retry switch: a turn whose CLI did not start in time (failure class
+	// start) starts it once more before the turn fails. Absent is off.
+	StartRetry *bool `json:"startRetry,omitempty"`
 	// Always sent true. An older host or MCP service treats a missing field as off and then
 	// refuses usage_read.
 	MCPUsage *bool `json:"mcpUsage,omitempty"`
@@ -1418,7 +1421,8 @@ type SessionGit struct {
 }
 
 type SessionFailure struct {
-	// usage_limit | provider | transport | permission | unknown
+	// usage_limit | provider | transport | start | permission | unknown. A client shows a class
+	// it does not know as a failed turn with its message.
 	Class   string  `json:"class"`
 	Message string  `json:"message"`
 	ResetAt *string `json:"resetAt,omitempty"`

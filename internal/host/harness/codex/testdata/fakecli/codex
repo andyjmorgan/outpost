@@ -8,7 +8,8 @@ the process in the middle of the turn. A prompt starting "form" asks for an MCP 
 FAKE_CODEX_FLOOD=n says n things before answering thread/start. FAKE_CODEX_EXIT_AFTER_OPEN exits
 right after answering it. FAKE_CODEX_SLOW_START waits before answering turn/start and again
 before turn/started, as the real one leaves a gap between them. A thread id starting "unborn-"
-was never prompted, so resuming it fails as the real one does.
+was never prompted, so resuming it fails as the real one does. FAKE_CODEX_HANG=method prints to
+stderr and never answers that method (initialize, thread/start), as one busy starting.
 
 "Native agent cards" starts two native multi-agent children: child-native (direct input refused,
 left working, so it takes mail through thread/inject_items) and child-legacy (finished, and
@@ -47,6 +48,9 @@ for line in sys.stdin:
     m = json.loads(line)
     log.write(json.dumps({**m, 'workProfile': work}) + '\n'); log.flush()
     method = m.get('method')
+    if method and method == os.environ.get('FAKE_CODEX_HANG'):
+        sys.stderr.write('loading config\nOPENAI_API_KEY=sk-proj-notreal1234567890\nstarting MCP server slow-one\n'); sys.stderr.flush()
+        continue
     if method == 'initialize':
         out({'id': m['id'], 'result': {'userAgent': 'fake', 'codexHome': '/nowhere'}})
     elif method == 'skills/list':

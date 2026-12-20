@@ -1441,6 +1441,11 @@ export interface DirectorySnapshotParams {
      */
     siblings: DirectorySibling[];
     /**
+     * The account's start_retry switch: a turn whose CLI did not start in time (failure class
+     * start) starts it once more before the turn fails. Absent is off.
+     */
+    startRetry?: boolean;
+    /**
      * Always sent true. An older host treats a missing field as off and then skips
      * compact-after.
      */
@@ -1952,7 +1957,8 @@ export type Harness = "claude" | "codex" | "antigravity" | "grok" | "opencode" |
 
 export interface SessionFailure {
     /**
-     * usage_limit | provider | transport | permission | unknown
+     * usage_limit | provider | transport | start | permission | unknown. A client shows a class
+     * it does not know as a failed turn with its message.
      */
     class:    string;
     message:  string;

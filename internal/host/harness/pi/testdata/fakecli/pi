@@ -8,7 +8,7 @@ question first. compact summarises once there has been a prompt. Steer, clear_qu
 act on the replay. Its own conversations are <agent dir>/sessions/<id>.json; --session also
 finds one the real CLI wrote, by id or by file. Environment: FAKE_PI_VERSION_FILE (version, written by `pi update`),
 FAKE_PI_LOG (arguments and commands received, a line each), FAKE_PI_NO_MODEL (no model
-signed in).
+signed in), FAKE_PI_HANG (prints to stderr and never answers get_state, as one busy starting).
 """
 import copy
 import json
@@ -311,6 +311,9 @@ def main():
             wait = answers.pop(cmd.get("id"), None)
             if wait:
                 wait.put(cmd)
+        elif kind == "get_state" and os.environ.get("FAKE_PI_HANG"):
+            sys.stderr.write("Loading extensions\nPI_API_KEY=sk-notreal1234567890\nWaiting for provider\n")
+            sys.stderr.flush()
         elif kind == "get_state":
             state = copy.deepcopy(responses["get_state"])
             state.update(model=model, thinkingLevel=thinking, sessionId=sid, messageCount=history, isStreaming=running,

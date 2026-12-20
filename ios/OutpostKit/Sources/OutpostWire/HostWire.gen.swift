@@ -5250,6 +5250,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var inbox: Bool?
     /// Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off.
     public var sessionReply: Bool?
+    /// The account's start_retry switch: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. Absent is off.
+    public var startRetry: Bool?
     /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
     public var mcpUsage: Bool?
     /// Always sent true. An older host treats a missing field as off and then skips compact-after.
@@ -5272,6 +5274,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case pi
         case inbox
         case sessionReply
+        case startRetry
         case mcpUsage
         case warmCompaction
         case localMcp
@@ -5280,7 +5283,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, inbox: Bool? = nil, sessionReply: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, inbox: Bool? = nil, sessionReply: Bool? = nil, startRetry: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.multipleAgentSchedules = multipleAgentSchedules
@@ -5289,6 +5292,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.pi = pi
         self.inbox = inbox
         self.sessionReply = sessionReply
+        self.startRetry = startRetry
         self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
         self.localMcp = localMcp
@@ -5307,6 +5311,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
         self.inbox = try c.decodeIfPresent(Bool.self, forKey: .inbox)
         self.sessionReply = try c.decodeIfPresent(Bool.self, forKey: .sessionReply)
+        self.startRetry = try c.decodeIfPresent(Bool.self, forKey: .startRetry)
         self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
         self.localMcp = try c.decode(Bool.self, forKey: .localMcp)
@@ -5325,6 +5330,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(inbox, forKey: .inbox)
         try c.encodeIfPresent(sessionReply, forKey: .sessionReply)
+        try c.encodeIfPresent(startRetry, forKey: .startRetry)
         try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
         try c.encode(localMcp, forKey: .localMcp)
@@ -6622,7 +6628,7 @@ public struct SessionGit: Codable, Hashable, Sendable {
 }
 
 public struct SessionFailure: Codable, Hashable, Sendable {
-    /// usage_limit | provider | transport | permission | unknown
+    /// usage_limit | provider | transport | start | permission | unknown. A client shows a class it does not know as a failed turn with its message.
     public var `class`: String
     public var message: String
     public var resetAt: String?

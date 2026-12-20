@@ -42,6 +42,9 @@ type fake struct {
 	childHook func() // called inside ChildCommand
 	// compact is Capabilities.Compact.
 	compact string
+	// openErrs are what the next Opens return, one each, before Opens succeed again.
+	openErrs []error
+	opens    int
 }
 
 func (f *fake) gate(kind string) chan struct{} {
@@ -70,6 +73,15 @@ func (f *fake) Capabilities() Capabilities {
 	return Capabilities{Steer: f.steer, QueueFirst: f.queueFirst, Fork: f.fork, EffortAtStart: f.effortAtStart, ApprovalsAtStart: f.approvalsAtStart, FullAccessAtStart: f.fullAccessAtStart, ModesAtStart: f.modesAtStart, Compact: f.compact}
 }
 func (f *fake) Open(_ context.Context, s Session) (Runtime, error) {
+	f.mu.Lock()
+	f.opens++
+	if len(f.openErrs) > 0 {
+		err := f.openErrs[0]
+		f.openErrs = f.openErrs[1:]
+		f.mu.Unlock()
+		return nil, err
+	}
+	f.mu.Unlock()
 	rt := &fakeRuntime{done: make(chan struct{}), events: make(chan AdapterEvent, 64), session: s, owner: f}
 	f.mu.Lock()
 	f.rts = append(f.rts, rt)

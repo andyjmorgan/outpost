@@ -380,6 +380,7 @@ const TURNS = [
   turn('failed', { class: 'usage_limit', message: 'You have used all of your 5-hour allowance.', resetAt: '2026-12-01T03:00:00Z' }),
   turn('failed', { class: 'provider', message: 'API Error: 529 {"type":"overloaded_error"}' }),
   turn('failed', { class: 'transport', message: 'The agent process exited (signal: killed).' }),
+  turn('failed', { class: 'start', message: 'Claude Code did not start within 60 seconds. Send the message again to retry.\n\nIt last printed:\nChecking for updates…\nStarting MCP server github (npx -y @modelcontextprotocol/server-github)' }),
   turn('failed', { class: 'permission', message: 'The folder is outside what this machine allows.' }),
   turn('failed', { class: 'unknown', message: '' }),
 ]

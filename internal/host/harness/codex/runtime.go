@@ -200,7 +200,12 @@ func (a *Adapter) start(dir string, s session.Session) (*runtime, error) {
 	if _, err := rt.call("initialize", map[string]any{
 		"clientInfo": map[string]any{"name": "outpost", "title": "Outpost", "version": cmp.Or(a.Version, "dev")},
 		// The granular approval policy that full access uses is behind this flag.
-		"capabilities": map[string]any{"experimentalApi": true, "requestAttestation": false}}, 60*time.Second); err != nil {
+		"capabilities": map[string]any{"experimentalApi": true, "requestAttestation": false}}, initializeWait); err != nil {
+		if errors.Is(err, errNoAnswer) {
+			err = rt.startTimeout(initializeWait)
+			rt.abandon()
+			return nil, err
+		}
 		rt.abandon()
 		return nil, fmt.Errorf("Codex did not start: %w", err)
 	}
@@ -229,6 +234,12 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	release := rt.out.Hold()
 	defer release()
 	fail := func(what string, err error) (session.Runtime, error) {
+		if errors.Is(err, errNoAnswer) {
+			// Opening a conversation starts its MCP servers: a slow one hangs it here.
+			err = rt.startTimeout(openWait)
+			rt.abandon()
+			return nil, err
+		}
 		rt.abandon()
 		return nil, fmt.Errorf("Codex %s: %w", what, err)
 	}
@@ -256,7 +267,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	} else if s.RequireResume {
 		return fail("could not resume the conversation", errors.New("the Codex thread ID is missing"))
 	}
-	res, err := rt.call(method, params, 90*time.Second)
+	res, err := rt.call(method, params, openWait)
 	if err != nil && method == "thread/resume" && strings.Contains(err.Error(), "no rollout found") {
 		if s.RequireResume {
 			return fail("could not resume the conversation", errors.New("the Codex rollout for this conversation is missing"))
@@ -267,7 +278,7 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		delete(params, "threadId")
 		delete(params, "excludeTurns")
 		method = "thread/start"
-		res, err = rt.call(method, params, 90*time.Second)
+		res, err = rt.call(method, params, openWait)
 	}
 	if err != nil {
 		return fail("could not open the conversation", err)
@@ -479,8 +490,24 @@ func (rt *runtime) call(method string, params any, timeout time.Duration) (*Resp
 		rt.mu.Lock()
 		delete(rt.waiters, id)
 		rt.mu.Unlock()
-		return nil, &session.UncertainError{Err: errors.New("no answer from Codex")}
+		return nil, &session.UncertainError{Err: errNoAnswer}
 	}
+}
+
+// errNoAnswer is call's error, inside an UncertainError, when the app-server said nothing in
+// time.
+var errNoAnswer = errors.New("no answer from Codex")
+
+// Codex has this long to answer initialize, and then this long to open a conversation, which
+// starts its MCP servers.
+var (
+	initializeWait = 60 * time.Second
+	openWait       = 90 * time.Second
+)
+
+// startTimeout is a start that got no answer in wait, with what Codex printed meanwhile.
+func (rt *runtime) startTimeout(wait time.Duration) error {
+	return &session.StartTimeout{Harness: "Codex", Wait: wait, Output: session.StartOutput(rt.stderr.String())}
 }
 
 func input(in session.TurnInput) []map[string]any {

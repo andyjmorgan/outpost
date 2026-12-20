@@ -234,12 +234,17 @@ func (a *Adapter) launch(ctx context.Context, s session.Session, selector []stri
 	release := rt.out.Hold()
 	defer release()
 	go rt.read(stdout, gone)
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, openWait)
 	defer cancel()
 	if err := rt.open(ctx, s); err != nil {
+		printed := rt.stderr.String()
 		rt.out.Stop()
 		rt.Close()
 		<-rt.done
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+			// Started, and never answered: say so, with what it printed meanwhile.
+			return nil, &session.StartTimeout{Harness: "Pi", Wait: openWait, Output: session.StartOutput(printed)}
+		}
 		return nil, fmt.Errorf("opening Pi: %w", err)
 	}
 	return rt, nil
@@ -293,3 +298,6 @@ func (m *model) id() string {
 	}
 	return m.Provider + "/" + m.ID
 }
+
+// openWait is how long a new Pi has to say which conversation it opened.
+var openWait = 45 * time.Second

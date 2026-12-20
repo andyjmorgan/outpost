@@ -19,7 +19,7 @@ export type ItemStatus = wire.ItemStatus
 /** T with the fields in K left optional: what the gallery and tests build by hand may leave them out. */
 type Loose<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>
 
-/** class: usage_limit, provider, transport, permission, unknown, or one this browser does not know. */
+/** class: usage_limit, provider, transport, start, permission, unknown, or one this browser does not know. */
 export type Failure = wire.SessionFailure
 
 export type Preparation = Loose<wire.SessionPreparation, 'key'>
