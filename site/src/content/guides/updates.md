@@ -73,6 +73,16 @@ Each feature still needs a supporting host, app and access level. Check the requ
 
 The new session layout and groups on Activity no longer have Labs switches. They are on for every account. Older installed apps may still show the previous layout, or hide grouping, until you reload the web console, update the [desktop app](/docs/desktop/#update-the-app), or install an [iOS update from the App Store](https://apps.apple.com/us/app/agent-outpost/id6842008701). Updating the host alone does not update your apps.
 
+## If the CLI did not start in time
+
+An updated host reports when a coding CLI starts but does not become ready before its time limit. Updated apps show **The CLI did not start in time**. Older apps may show **The turn failed** with the same details.
+
+Read the CLI name, time limit and any **It last printed** text. Claude Code, Codex and Pi may include a short excerpt of startup output, with common credential patterns masked. Other coding tools may have no excerpt.
+
+On the host computer, open the same CLI as the host’s user. Check for an unfinished sign-in, a CLI update or a stalled MCP server. Finish that setup, then resend your instruction in Outpost.
+
+Where available, enable **Preferences → Labs → Retry slow starts** to let the host try opening the CLI once more before failing the turn. It is off by default and needs a supporting service and host. It retries only startup timeouts, not a running turn or other failures. If both starts time out, the message reports two attempts.
+
 ## If a Claude session keeps showing Starting
 
 On older hosts, sending a slash command such as `/btw` during a running turn could leave later messages queued behind a turn that never starts. Host v0.1.475 fixes this. Update the host, stop any stuck turn, then choose [Reload harness](/docs/web-console/#reload-after-configuration-changes) once it is idle. Check pending work before resending an instruction.

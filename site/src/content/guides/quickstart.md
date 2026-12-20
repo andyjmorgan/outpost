@@ -84,6 +84,8 @@ On iPhone or iPad, [get Agent Outpost from the App Store](https://apps.apple.com
 
 You can close the console while the agent works. Pick up the session in the [web console](/docs/web-console/), [desktop app](/docs/desktop/) or [on iPhone](/docs/ios/).
 
+If the coding CLI does not become ready, follow [startup troubleshooting](/docs/updates/#if-the-cli-did-not-start-in-time).
+
 For your next task, [start from a GitHub repository](/docs/github/) or [let another agent delegate work through MCP](/docs/mcp/).
 
 ## Add more machines

@@ -172,6 +172,7 @@ Use the guide for the task you want to try:
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
+- [Retry slow starts](/docs/updates/#if-the-cli-did-not-start-in-time) to try opening a coding CLI once more after a startup timeout
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
 
 [Activity groups](#group-related-work), the [new session layout](#start-from-a-remembered-workspace) and [named schedules](/docs/agents/#give-one-agent-several-schedules) no longer need Labs switches on updated services. Named schedules still need a compatible host and app.
