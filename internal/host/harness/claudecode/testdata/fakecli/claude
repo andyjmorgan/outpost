@@ -9,7 +9,8 @@ and reads nothing meanwhile (the real CLI takes prompts one at a time). "die" ex
 with priority "next" during a turn is a steer: echoed, and taken into that turn. "ask" asks a question
 (AskUserQuestion) in place of the command, and ends the turn with the answer. "delegate" starts a
 background agent (agent ID agentfake1) and ends the turn; a request to pass a message on to one
-is answered and ends the turn, as a parent that used SendMessage would."""
+is answered and ends the turn, as a parent that used SendMessage would. FAKE_CLAUDE_HANG_INIT
+prints to stderr and never answers initialize, as a CLI busy updating or signing in."""
 import hashlib, json, os, sys, time, uuid
 
 if sys.argv[1:] == ['--version']:
@@ -42,6 +43,10 @@ for line in sys.stdin:
     t = m.get('type')
     if t == 'control_request':
         sub = m['request']['subtype']
+        if sub == 'initialize' and os.environ.get('FAKE_CLAUDE_HANG_INIT'):
+            # Busy starting: says so on stderr, as the real one does, and never answers.
+            sys.stderr.write('Checking for updates\x1b[0m\nANTHROPIC_API_KEY=sk-ant-api03-notreal1234567890\nStarting MCP server slow-one\n'); sys.stderr.flush()
+            continue
         if sub == 'initialize':
             body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [{'name': 'context', 'description': 'Context usage', 'argumentHint': ''}], 'account': {}}
         elif sub == 'get_usage' and os.environ.get('FAKE_CLAUDE_USAGE') == 'old':

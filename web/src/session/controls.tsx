@@ -1654,7 +1654,7 @@ export function RequestControl({
 
 export function FailureNote({ failure }: { failure: Failure }) {
   const reset = failure.resetAt ? new Date(failure.resetAt) : null
-  const title = { usage_limit: 'You have reached your usage limit', provider: 'The provider returned an error', transport: 'The connection to the provider failed', permission: 'Not permitted' }[failure.class] ?? 'The turn failed'
+  const title = { usage_limit: 'You have reached your usage limit', provider: 'The provider returned an error', transport: 'The connection to the provider failed', start: 'The CLI did not start in time', permission: 'Not permitted' }[failure.class] ?? 'The turn failed'
   return (
     <div data-shape="failure" data-kind={failure.class} className="flex gap-2.5 rounded-lg border border-border border-l-2 border-l-danger bg-card px-3 py-2.5 text-[13px]">
       <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />

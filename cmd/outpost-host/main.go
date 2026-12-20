@@ -666,6 +666,7 @@ func cmdRun(args []string) error {
 		a.Sessions2.NotifyQuestion = notifyOwnerQuestion(a, peers, client)
 		if d := peers.Directory; d != nil {
 			a.Sessions2.Questions = d.InboxEnabled
+			a.Sessions2.RetryStart = d.StartRetryEnabled
 		}
 	}
 	local.serve(ctx, a, peers, owner, client)

@@ -343,11 +343,12 @@ func (s *Server) pushOnce(owner string) error {
 	migration := s.featureFor(ctx, owner, FeatureAgentMigration)
 	reply := s.featureFor(ctx, owner, FeatureSessionReply)
 	inbox := s.featureFor(ctx, owner, FeatureInbox)
+	startRetry := s.featureFor(ctx, owner, FeatureStartRetry)
 	var wg sync.WaitGroup
 	for _, h := range targets {
 		wg.Go(func() {
 			// Full state every time: a machine left out has been removed.
-			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, pi, migration, reply, inbox)) == nil {
+			if h.notify(wire.MethodDirectorySnapshot, s.snapshotFor(owner, h.id, rev, devices, openCode, pi, migration, reply, inbox, startRetry)) == nil {
 				h.snapshotRev.Store(rev)
 				h.snapshotSent.Store(true)
 			}
@@ -359,7 +360,7 @@ func (s *Server) pushOnce(owner string) error {
 
 // snapshotFor is the directory as the machine self sees it: every other machine of the owner
 // with a proven key.
-func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, pi, migration, reply, inbox bool) wire.DirectorySnapshotParams {
+func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, openCode, pi, migration, reply, inbox, startRetry bool) wire.DirectorySnapshotParams {
 	// Warm compaction, usage in MCP and named schedules are not switches. Older hosts still gate
 	// on the fields and treat a missing one as off, so every snapshot sends them.
 	out := wire.DirectorySnapshotParams{Owner: owner, Revision: rev, LocalMCP: s.LocalMCP, SiblingAccess: s.SiblingAccess,
@@ -369,6 +370,7 @@ func (s *Server) snapshotFor(owner, self string, rev int64, devices []Device, op
 		MultipleAgentSchedules: wire.Ptr(true),
 		SessionReply:           wire.Ptr(reply),
 		Inbox:                  wire.Ptr(inbox),
+		StartRetry:             wire.Ptr(startRetry),
 		MCPUsage:               wire.Ptr(true), WarmCompaction: wire.Ptr(true), Relay: wire.Ptr(true), Siblings: []wire.DirectorySibling{}}
 	for _, d := range devices {
 		if d.ID == self || len(d.NoisePub) != 32 {

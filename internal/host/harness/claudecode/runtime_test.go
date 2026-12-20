@@ -30,7 +30,7 @@ type cliRig struct {
 	n     int
 }
 
-func newCLIRig(t *testing.T) *cliRig {
+func newCLIRig(t *testing.T, extra ...string) *cliRig {
 	t.Helper()
 	dir := testdir.New(t)
 	fake, _ := filepath.Abs("testdata/fakecli")
@@ -42,6 +42,7 @@ func newCLIRig(t *testing.T) *cliRig {
 	log := filepath.Join(dir, "cli.log")
 	env := []string{"HOME=" + dir, "PATH=" + fake + ":/usr/bin:/bin", "FAKE_CLAUDE_LOG=" + log,
 		"ANTHROPIC_API_KEY=sk-should-never-reach-the-cli", "CLAUDE_CODE_OAUTH_TOKEN=nor-this"}
+	env = append(env, extra...)
 	a := &Adapter{Env: func() []string { return env }, InterruptGrace: 150 * time.Millisecond, Logf: t.Logf,
 		OnUnknown: func(where string, _ json.RawMessage) { t.Errorf("unknown shape from the fake CLI: %s", where) }}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

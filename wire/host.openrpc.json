@@ -2961,6 +2961,7 @@
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
           "inbox": { "type": "boolean", "description": "The account's Inbox switch: offer the question tools to named agents and through the MCP service. Absent is off; questions already filed stay readable by the person's own apps." },
           "sessionReply": { "type": "boolean", "description": "Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off." },
+          "startRetry": { "type": "boolean", "description": "The account's start_retry switch: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. Absent is off." },
           "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
           "warmCompaction": { "type": "boolean", "description": "Always sent true. An older host treats a missing field as off and then skips compact-after." },
           "localMcp": { "type": "boolean", "description": "Named agents may use the on-device Outpost MCP server (the server's kill switch)." },
@@ -3311,7 +3312,7 @@
         "type": "object",
         "x-go-ordered": true,
         "properties": {
-          "class": { "type": "string", "description": "usage_limit | provider | transport | permission | unknown" },
+          "class": { "type": "string", "description": "usage_limit | provider | transport | start | permission | unknown. A client shows a class it does not know as a failed turn with its message." },
           "message": { "type": "string" },
           "resetAt": { "type": "string", "format": "date-time" }
         },

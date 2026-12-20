@@ -272,10 +272,16 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 	go rt.read(stdout)
 	go rt.followOutput()
 	// Until this is answered the CLI is not ready; if it dies first, say why.
-	init, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, 60*time.Second)
+	init, err := rt.control(map[string]any{"subtype": "initialize", "hooks": nil}, initializeWait)
 	if err != nil {
+		// What it printed while starting is read before it is stopped: it is all there is to
+		// say why it hung (signing in again, starting MCP servers, updating itself).
+		printed := rt.stderr.String()
 		rt.out.Stop() // nobody will read this runtime's events
 		_ = rt.Close()
+		if errors.Is(err, errNoAnswer) {
+			return nil, &session.StartTimeout{Harness: "Claude Code", Wait: initializeWait, Output: session.StartOutput(printed)}
+		}
 		return nil, fmt.Errorf("Claude Code did not start: %w", err)
 	}
 	rt.initCommands(init.Body)
@@ -507,9 +513,17 @@ func (rt *runtime) control(request map[string]any, timeout time.Duration) (*Cont
 		rt.mu.Lock()
 		delete(rt.waiters, id)
 		rt.mu.Unlock()
-		return nil, errors.New("no answer from Claude Code")
+		return nil, errNoAnswer
 	}
 }
+
+// errNoAnswer is control's error when the CLI said nothing in time, as opposed to exiting or
+// refusing.
+var errNoAnswer = errors.New("no answer from Claude Code")
+
+// initializeWait is how long a new process has to answer initialize. A first start after an
+// update, or one that signs in again or starts slow MCP servers, can take most of it.
+var initializeWait = 60 * time.Second
 
 func (rt *runtime) prompt(in session.TurnInput, priority string) error {
 	images, err := readImages(in.Images)

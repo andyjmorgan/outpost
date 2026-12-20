@@ -236,7 +236,7 @@ func (r *dirRig) conn(id string) *hostConn {
 
 func TestSnapshotCarriesMCPUsage(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false)
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false)
 	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
 		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
 	}
@@ -247,7 +247,7 @@ func TestSnapshotCarriesMCPUsage(t *testing.T) {
 func TestNamedSchedulesAreOnForEveryone(t *testing.T) {
 	store := &MemoryStore{}
 	s := &Server{LocalMCP: true, Auth: tokenAuth{}, Devices: store, Features: Features{FeatureMultipleAgentSchedules: false}}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false); snap.MultipleAgentSchedules == nil || !*snap.MultipleAgentSchedules {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.MultipleAgentSchedules == nil || !*snap.MultipleAgentSchedules {
 		t.Fatalf("snapshot: %v", snap.MultipleAgentSchedules)
 	}
 	if err := store.SetPreferences(t.Context(), "alice", json.RawMessage(`{"features":{"multiple_agent_schedules":false}}`)); err != nil {
@@ -270,10 +270,10 @@ func TestNamedSchedulesAreOnForEveryone(t *testing.T) {
 // The Inbox switch reaches machines, which offer named agents the question tools by it.
 func TestSnapshotCarriesInbox(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
 		t.Fatalf("inbox off: %v", snap.Inbox)
 	}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, true); snap.Inbox == nil || !*snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, true, false); snap.Inbox == nil || !*snap.Inbox {
 		t.Fatalf("inbox on: %v", snap.Inbox)
 	}
 	if !inDirectory(FeatureInbox) {
@@ -619,5 +619,22 @@ func TestDirectoryPushesAreFoldedAndOrdered(t *testing.T) {
 		if snap.Siblings[0].Name == "nt" {
 			break
 		}
+	}
+}
+
+// The start_retry switch reaches machines, which start a CLI that did not start in time once more.
+func TestSnapshotCarriesStartRetry(t *testing.T) {
+	s := &Server{LocalMCP: true}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.StartRetry == nil || *snap.StartRetry {
+		t.Fatalf("start retry off: %v", snap.StartRetry)
+	}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, true); snap.StartRetry == nil || !*snap.StartRetry {
+		t.Fatalf("start retry on: %v", snap.StartRetry)
+	}
+	if !inDirectory(FeatureStartRetry) {
+		t.Fatal("changing the start_retry switch must push the directory again")
+	}
+	if d := featureDefs[FeatureStartRetry]; !d.PerUser || d.EnabledByDefault || d.Label == "" {
+		t.Fatalf("start_retry must be a per-user Labs switch, off by default: %+v", d)
 	}
 }

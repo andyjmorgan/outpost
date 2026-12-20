@@ -93,7 +93,7 @@ type Git struct {
 }
 
 type Failure struct {
-	Class   string     `json:"class"` // usage_limit | provider | transport | permission | unknown
+	Class   string     `json:"class"` // usage_limit | provider | transport | start | permission | unknown
 	Message string     `json:"message"`
 	ResetAt *time.Time `json:"resetAt,omitempty"`
 }

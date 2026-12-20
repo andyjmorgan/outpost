@@ -48,6 +48,7 @@ type directoryState struct {
 	Pi             bool   `json:"pi,omitempty"`
 	SessionReply   bool   `json:"sessionReply,omitempty"`
 	Inbox          bool   `json:"inbox,omitempty"`
+	StartRetry     bool   `json:"startRetry,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -185,6 +186,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		Pi:             p.Pi != nil && *p.Pi,
 		SessionReply:   wire.Val(p.SessionReply, false),
 		Inbox:          wire.Val(p.Inbox, false),
+		StartRetry:     wire.Val(p.StartRetry, false),
 		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
@@ -419,6 +421,14 @@ func (d *Directory) SessionReplyEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.SessionReply
+}
+
+// StartRetryEnabled reports the account's start_retry Labs setting from the current connection:
+// a CLI that did not start in time is started once more before its turn fails.
+func (d *Directory) StartRetryEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.StartRetry
 }
 
 // InboxEnabled reports the account's Inbox Labs setting from the current connection: named

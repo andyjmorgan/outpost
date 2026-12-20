@@ -105,16 +105,24 @@ func Open(ctx context.Context, cfg Config, f Flavour, s session.Session) (*Runti
 	release := rt.out.Hold()
 	defer release()
 	go rt.read(output, gone)
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, OpenWait)
 	defer cancel()
 	if err := rt.open(ctx, s); err != nil {
 		rt.out.Stop()
 		rt.Close()
 		<-rt.done
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+			// Started, and never answered: say so, not that a connection failed.
+			return nil, &session.StartTimeout{Harness: cfg.CLI, Wait: OpenWait}
+		}
 		return nil, fmt.Errorf("opening %s: %w", cfg.Name, err)
 	}
 	return rt, nil
 }
+
+// OpenWait is how long a new process has to initialize and open its session, MCP servers and
+// all.
+var OpenWait = 45 * time.Second
 
 func (rt *Runtime) open(ctx context.Context, s session.Session) error {
 	result, err := rt.flavour.Open(ctx, rt, s)

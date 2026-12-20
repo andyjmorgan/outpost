@@ -56,6 +56,9 @@ type Service struct {
 	// Questions reads the account's Inbox switch from the directory (nil: on). Off, no
 	// question is filed or withdrawn; ones already kept stay readable.
 	Questions func() bool
+	// RetryStart reads the account's start_retry switch from the directory (nil: off). On, a
+	// turn whose CLI did not start in time starts it once more before the turn fails.
+	RetryStart func() bool
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
 	LocalMCP func() []string
@@ -1492,6 +1495,15 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		}
 	}
 	rt, err := adapter.Open(ctx, *sess)
+	if timeout := (*StartTimeout)(nil); errors.As(err, &timeout) && forTurn != "" && s.RetryStart != nil && s.RetryStart() {
+		// The first start after a reconnect or an update can be slow (signing in again,
+		// starting MCP servers, updating itself) and the next one quick. Once only: a CLI that
+		// hangs twice is not going to start on its own.
+		s.Logf("session %s: %s did not start within %s; starting it once more", sess.ID, timeout.Harness, timeout.Wait)
+		if rt, err = adapter.Open(ctx, *sess); errors.As(err, &timeout) {
+			timeout.Tries = 2
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

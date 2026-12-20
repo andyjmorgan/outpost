@@ -143,6 +143,7 @@ struct FailureNote: View {
         case "usage_limit": "You have reached your usage limit"
         case "provider": "The provider returned an error"
         case "transport": "The connection to the provider failed"
+        case "start": "The CLI did not start in time"
         case "permission": "Not permitted"
         default: "The turn failed"
         }

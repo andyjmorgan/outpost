@@ -249,9 +249,28 @@ Turn { id, sessionId, ordinal, status: 'queued' | 'starting' | 'running' | 'wait
        continuationOf: string | null, startedAt, endedAt,
        nativeId: string | null,           // Codex's turn id; Claude has none
        usage: { input, output, cacheRead, cacheWrite, reasoning } | null,
-       failure: { class: 'usage_limit' | 'provider' | 'transport' | 'permission' | 'unknown',
+       failure: { class: 'usage_limit' | 'provider' | 'transport' | 'start' | 'permission'
+                         | 'unknown',
                   message, resetAt? } | null }
 ```
+
+`failure.class` is open: a client shows a class it does not know as a failed turn with its
+`message` ("The turn failed"), so a new class needs no new client.
+
+A turn fails with `start` when the CLI was started but did not become ready in time: Claude Code
+gave no answer to `initialize` in 60 seconds, Codex none to `initialize` in 60 or to opening the
+conversation in 90 (which starts its MCP servers), or Pi or an ACP CLI did not open its session
+in 45. Nothing reached the model's provider. The message names the CLI and the wait, and ends with
+up to the last five lines and 300 bytes of what the CLI printed on stderr while starting (Pi,
+Claude Code and Codex), with control characters dropped and anything that looks like a secret
+(a `token=` or `password:` value, a bearer token, a URL's password, a known key prefix, a JWT, a
+long opaque run) replaced by `[redacted]`. A process that exits before it is ready is still
+`transport`, with what it printed.
+
+With the account's per-user switch `start_retry` on (Preferences → Labs, default off; the server
+sends it in `directory.snapshot.startRetry`, absent is off), the host starts the CLI once more
+after a `start` failure before failing the turn. Only a turn's start is retried, once. If the
+second start also times out, the message says how many times it did.
 
 A turn the CLI starts by itself after a background task completes has `trigger: 'background'`. A
 named agent's wake or scheduled assignment starts a turn with `trigger: 'scheduled'`. The turn
@@ -882,6 +901,8 @@ Rules every adapter obeys:
 - A child's turn ending never ends the parent's turn.
 - Interrupt is only sent once the harness has confirmed the turn started.
 - A quota failure is classified `usage_limit` with a reset time.
+- A CLI started but not ready in time is classified `start` (`session.StartTimeout`), not
+  `transport`.
 - Never emulate a missing permission mode by auto-answering approvals. Fall back to `ask`.
 - Adapters are proven against fixtures recorded from the real CLI, not hand-written fakes.
 

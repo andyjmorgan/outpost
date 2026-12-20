@@ -78,11 +78,15 @@ const FeatureSessionReply = "session_reply"
 // on idle worker sessions in Activity), replacing the sidebar Notes bell while enabled.
 const FeatureInbox = "inbox"
 
+// FeatureStartRetry starts a coding CLI once more when it did not start in time, before the turn
+// fails. Machines read it from directory.snapshot's startRetry.
+const FeatureStartRetry = "start_retry"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
 	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration ||
-		name == FeatureSessionReply || name == FeatureInbox
+		name == FeatureSessionReply || name == FeatureInbox || name == FeatureStartRetry
 }
 
 // notAFlag are names that used to be switches. The behaviour is on, and an environment setting
@@ -121,6 +125,7 @@ var featureDefs = map[string]FeatureDef{
 	FeatureSessionReply:   {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
 	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
+	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 }
