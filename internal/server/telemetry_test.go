@@ -134,6 +134,25 @@ func TestOTLPRelayMetricsAcrossClientSockets(t *testing.T) {
 			t.Errorf("%+v: got %d (present=%t), want %d", key, got, ok, want)
 		}
 	}
+	// What the relay holds for those who have not taken it yet: nothing now, and no limit passed.
+	for _, key := range []series{
+		{name: "outpost.relay.held.bytes", label: "queue=client "},
+		{name: "outpost.relay.held.bytes", label: "queue=machine "},
+		{name: "outpost.relay.held.bytes", label: "queue=link "},
+		{name: "outpost.relay.held.over", label: "limit=account outcome=closed "},
+		{name: "outpost.relay.held.over", label: "limit=account outcome=logged "},
+		{name: "outpost.relay.held.over", label: "limit=process outcome=closed "},
+		{name: "outpost.relay.held.over", label: "limit=process outcome=logged "},
+	} {
+		if got, ok := values[key]; !ok || got != 0 {
+			t.Errorf("%+v: got %d (present=%t), want 0", key, got, ok)
+		}
+	}
+	for _, scope := range []string{"process", "account"} {
+		if _, ok := values[series{name: "outpost.relay.held.peak", label: "scope=" + scope + " "}]; !ok {
+			t.Errorf("no outpost.relay.held.peak for the %s", scope)
+		}
+	}
 	_ = ios.ws.CloseNow()
 	_ = host.CloseNow()
 	values = wait(func(v map[series]int64) bool { return v[devices] == 1 && v[iosSockets] == 0 })
@@ -237,7 +256,7 @@ func captureOTLP(t *testing.T, s *Server) func(context.Context) map[series]int64
 								key.channel = a.Value.GetStringValue()
 							case "direction":
 								key.direction = a.Value.GetStringValue()
-							case "kind", "result", "reason", "outcome":
+							case "kind", "result", "reason", "outcome", "queue", "scope", "limit":
 								key.label += a.Key + "=" + a.Value.GetStringValue() + " "
 							default:
 								t.Fatalf("unexpected metric attribute %q", a.Key)
