@@ -438,7 +438,9 @@ Outpost sets no other value and recommends none. A machine that sets one tells A
 sessions come from that host, takes whatever else the CLI ties to the name, and can break on any
 CLI update. Artifact calls arrive as ordinary MCP tool calls and requests. After a publish the
 CLI lists its watch on the page as a background task marked `ambient`; the host leaves ambient
-tasks out, so they are not shown and do not hold back an update.
+tasks out, so they are not shown and do not hold back an update. It also sends
+`system/session_metadata` with the session's artifacts and their addresses, which the host
+ignores: the tool call that made each one already carries them.
 
 ## OpenCode
 
