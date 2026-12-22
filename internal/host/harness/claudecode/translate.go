@@ -344,6 +344,9 @@ var quietSystem = map[string]bool{
 	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
 	"commands_changed": true, "dev_intent": true,
+	// What a first-party host keeps about the session (the artifacts it has made, with their
+	// addresses). The tool call that made each one already says so.
+	"session_metadata": true,
 }
 
 // Top-level types that carry nothing the contract shows (rate limits are read elsewhere).
