@@ -25,3 +25,4 @@ Use it for the secondary actions on a row or a page (pin, flag, remind, fork, ma
 - End a label with an ellipsis when it opens a dialog: "Fork…".
 - Don't put a destructive action first.
 - One level of submenu at most. An action that makes a new choice goes last in the submenu, under a hairline: "New group…".
+- Move to group is the same in every menu that has it, the Activity row's and an open session's own (`MoveToGroup` in `web/src/session/SessionRowMenu.tsx`): a submenu from 768px up, and below that the groups listed in the menu under a hairline and a `small-label`. In the session's menu it follows Rename, and it is offered for ordinary sessions only.
