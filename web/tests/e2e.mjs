@@ -1473,7 +1473,8 @@ for (const engine of engines) {
     await mainCard.getByLabel('3 tool calls').waitFor()
     await side.getByRole('tab', { name: 'Details' }).click()
     await workspace.getByText(join(home, 'work'), { exact: true }).waitFor()
-    ok('a workspace outside Git has only the machine and path', (await workspace.locator('dt').allTextContents()).join(',') === 'Machine,Path')
+    // The agent's own id for the conversation is a row here too, once it has one.
+    ok('a workspace outside Git has no branch or repository', (await workspace.locator('dt').allTextContents()).filter((label) => !label.endsWith(' ID')).join(',') === 'Machine,Path')
     await page.getByRole('tab', { name: /^Agents/ }).click()
     const agentPane = side.getByRole('tabpanel', { name: 'Agents', exact: true })
     await agentPane.getByLabel('1 turn', { exact: true }).first().waitFor()
