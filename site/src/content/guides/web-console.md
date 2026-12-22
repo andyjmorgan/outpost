@@ -142,6 +142,8 @@ A background browser tab does not keep your phone quiet. While you use the conso
 
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
 
+If your Claude Code session creates an artifact on claude.ai, supporting clients keep its link outside folded steps. See [opening and previewing Claude artifacts](/docs/session-canvas/#open-a-claude-artifact) for availability and preview limits.
+
 If a CLI opens a sign-in URL or an MCP tool asks for input, the session gives you a place to act on it. See [sign-in links and tool requests](/docs/sign-ins-and-requests/).
 
 To inspect a long-running command, talk to a child agent or finish the session, see [tasks and subagents](/docs/tasks-and-subagents/).
