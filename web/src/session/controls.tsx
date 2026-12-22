@@ -54,6 +54,7 @@ import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
 import { artifactRow, type ArtifactRow } from './artifactRow'
+import type { Previewed } from './ArtifactPreview'
 import { askedQuestion, outcomeVerb, questionOutcome, receivedText, type AskedQuestion, type QuestionOutcomeRow } from './questionRows'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
@@ -89,6 +90,8 @@ export interface Ctx {
   serverIcons?: Map<string, ServerIcon>
   /** Sessions this browser can see, keyed by session id, so a message can show the sender's icon. */
   senders?: ReadonlyMap<string, SenderMark>
+  /** Shows what an artifact was made from, where a preview can be drawn. */
+  onArtifact?: (artifact: Previewed) => void
   /** Whether a message is still waiting in a queued turn of its own. */
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
@@ -688,9 +691,15 @@ function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
 }
 
 /** A call that made or changed an artifact as the artifact: its title and its page, never the JSON. */
-function ArtifactRowView({ item, artifact }: { item: Item; artifact: ArtifactRow }) {
+function ArtifactRowView({ item, artifact, onPreview }: { item: Item; artifact: ArtifactRow; onPreview?: (artifact: Previewed) => void }) {
+  const source = artifact.url ? artifact.source : null
   const open = artifact.url ? (
-    <a className="session-link text-xs font-normal text-foreground" href={artifact.url} target="_blank" rel="noopener noreferrer">Open on claude.ai</a>
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      <a className="session-link text-xs font-normal text-foreground" href={artifact.url} target="_blank" rel="noopener noreferrer">Open on claude.ai</a>
+      {source && onPreview ? (
+        <button type="button" className="session-link cursor-pointer text-xs font-normal text-foreground" onClick={() => onPreview({ title: artifact.title, url: artifact.url, source })}>Preview</button>
+      ) : null}
+    </span>
   ) : null
   return (
     <div data-shape="artifact" data-status={item.status} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
@@ -960,7 +969,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const asked = askedQuestion(item)
       if (asked) return <AskedQuestionRow item={item} asked={asked} />
       const artifact = artifactRow(item)
-      if (artifact) return <ArtifactRowView item={item} artifact={artifact} />
+      if (artifact) return <ArtifactRowView item={item} artifact={artifact} onPreview={ctx.onArtifact} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}

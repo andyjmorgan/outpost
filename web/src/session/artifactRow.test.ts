@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Item, ItemStatus } from '../outpost/sessions'
-import { artifactRow } from './artifactRow'
+import { artifactRow, sessionArtifacts } from './artifactRow'
 
 const tool = (body: object, status: ItemStatus = 'completed'): Pick<Item, 'type' | 'status' | 'body'> => ({
   type: 'tool', status, body,
@@ -16,7 +16,7 @@ it('reads a new artifact, with its title and its page', () => {
     output: answered, isError: false,
   }))).toEqual({
     updated: false, title: 'Checkout flow comparison', url: 'https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV',
-    reason: '', failed: false, running: false, label: 'Created artifact',
+    reason: '', failed: false, running: false, label: 'Created artifact', source: null,
   })
 })
 
@@ -57,4 +57,34 @@ it('leaves every other tool alone, the artifact server\'s other tools and its na
   expect(artifactRow(tool({ name: 'mcp__other__publish_files', server: 'other', output: answered }))).toBeNull()
   expect(artifactRow(tool({ name: 'publish_files', output: answered }))).toBeNull()
   expect(artifactRow({ type: 'command', status: 'completed', body: { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts' } })).toBeNull()
+})
+
+it('knows what a page was made from: the file named index.html, or the document sent whole', () => {
+  const files = (input: object) => artifactRow(tool({ name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input, output: answered }))
+  expect(files({ files: [{ as: 'css/site.css', path: 'C:\\w\\site.css' }, { as: 'index.html', path: 'C:\\w\\page.html' }] })?.source).toEqual({ path: 'C:\\w\\page.html' })
+  expect(files({ files: [{ as: 'index.html', uri: 'artifact-file://x/y' }] })?.source).toBeNull()
+  expect(files({ files: [{ as: 'data.json', path: '/w/data.json' }] })?.source).toBeNull()
+  expect(artifactRow(tool({ name: 'mcp__claude-artifacts__publish_version', server: 'claude-artifacts', input: { content: '<!DOCTYPE html><p>hi' }, output: answered }))?.source).toEqual({ html: '<!DOCTYPE html><p>hi' })
+  expect(artifactRow(tool({ name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: 's', edits: [] }, output: answered }))?.source).toBeNull()
+  expect(artifactRow(tool({ name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html', path: '/w/a.html' }] }, output: 'refused', isError: true }, 'failed'))?.source).toBeNull()
+})
+
+it('lists a session\'s artifacts once each, newest change first, as the latest change left them', () => {
+  const url = (id: string) => `{"title":"From the answer","url":"https://claude.ai/artifact/${id}"}`
+  const publish = (id: string, input: object, status: ItemStatus = 'completed', isError = false) =>
+    tool({ name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input, output: isError ? 'refused' : url(id), isError }, status)
+  const list = sessionArtifacts([
+    tool({ name: 'Read', input: { file_path: 'a.html' } }),
+    publish('one', { title: 'Report', files: [{ as: 'index.html', path: '/w/report.html' }] }),
+    publish('two', { title: 'Board', files: [{ as: 'index.html', path: '/w/board.html' }] }),
+    publish('one', { slug: 's1', files: [{ as: 'index.html', path: '/w/report-2.html' }] }),
+    publish('three', { title: 'Never made', files: [] }, 'failed', true),
+    publish('four', { title: 'Still going', files: [] }, 'running'),
+    tool({ name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: 's2', edits: [] }, output: url('two') }),
+  ])
+  expect(list).toEqual([
+    { url: 'https://claude.ai/artifact/two', title: 'From the answer', changes: 1, source: null },
+    { url: 'https://claude.ai/artifact/one', title: 'From the answer', changes: 1, source: { path: '/w/report-2.html' } },
+  ])
+  expect(sessionArtifacts([])).toEqual([])
 })
