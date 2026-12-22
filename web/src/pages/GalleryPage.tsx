@@ -223,6 +223,16 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    title: 'Artifacts',
+    note: 'A call to Claude Code\'s artifact tools that makes or changes a page on claude.ai, drawn as the artifact rather than the tool call: created, still creating, not created, and updated without a title.',
+    items: [
+      item('tool', 'completed', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison', icon: 'chart' }, output: '{"slug":"84608aa0-37bc-4abb-a92d-147778fd41ec","title":"Checkout flow comparison","url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV","version":"1797945705-8ebb"}', isError: false }),
+      item('tool', 'running', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: '', isError: false }),
+      item('tool', 'failed', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: 'The page is larger than 16 MiB.', isError: true }),
+      item('tool', 'completed', { name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: '84608aa0-37bc-4abb-a92d-147778fd41ec', base_version: '1797945705-8ebb', edits: [] }, output: '{"url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"}', isError: false }),
+    ],
+  },
+  {
     title: 'Plans',
     note: 'plan: a to-do list with steps to do, in progress and done.',
     items: [
