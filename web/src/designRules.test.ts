@@ -373,6 +373,16 @@ describe('design rules', () => {
     expect(sources['./session/controls.tsx']).toContain("What {asker || 'the agent'} received")
   })
 
+  it('draws a call that made an artifact as the artifact, and offers only its page on claude.ai', () => {
+    const controls = sources['./session/controls.tsx']
+    expect(controls).toContain('data-shape="artifact"')
+    expect(controls).toContain('Open on claude.ai')
+    const row = (import.meta.glob('./session/artifactRow.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./session/artifactRow.ts']
+    expect(row).toContain("'Created artifact'")
+    expect(row).not.toMatch(/Published|publishing/i)
+    expect(row).toContain('claude\\.ai\\/(?:code\\/)?artifact\\/')
+  })
+
   it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {
     const page = sources['./pages/InboxPage.tsx']
     // The button is absent until an agent is chosen, and carries that agent's name.

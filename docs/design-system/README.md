@@ -125,6 +125,7 @@ The owner decided these after the export of 2026-12-09. The code follows them, a
 - The Inbox icon's count is `warning` while a question is open and `info` when only unread notes are waiting, and CountBadge gains the `warning` tone for it: [CountBadge](components/CountBadge.md), [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-19).
 - A named agent's question is a card in Inbox under a Questions filter, answered with radios, a note and an explicit Answer, never on a pick: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - In the asker's chat a filed question is an "Asked you" row on its own rule, and its answer is a bubble from "You" with what the agent received folded under it: [Conversation messages](conversation-messages.md#a-question-from-the-agent) (2026-12-18).
+- A call that makes or changes a Claude artifact is a "Created artifact" row on its own rule, with its title and "Open on claude.ai", not the tool's JSON; web only so far: [Conversation messages](conversation-messages.md#an-artifact-from-the-agent) (2026-12-22, awaiting the owner's decision).
 - Tool call inputs and responses that are JSON objects or arrays render in a readonly syntax-highlighted folding tree with Raw/Tree and Copy controls: [Conversation messages](conversation-messages.md#tool-json) (2026-12-17).
 - On iOS, Inbox questions follow the web: the tray carries one count (`warning` while a question
   is open, `info` for unread notes alone), All, Questions and Unread sit in the segmented picker,

@@ -10,6 +10,7 @@ import { serverIconsOf } from './toolIcons'
 import { LastSeen } from './LastSeen'
 import { operatorNote } from './operatorNote'
 import { askedQuestion } from './questionRows'
+import { artifactRow } from './artifactRow'
 import { readingStamp, unseenOrdinal, type SeenPoint } from './readingPosition'
 
 // The mechanics of a turn: what the agent did between the things it said. They are drawn as one
@@ -22,6 +23,8 @@ const isWork = (i: Item, requests: Map<string, Request>) =>
   // question it filed for them.
   !operatorNote(i) &&
   !askedQuestion(i) &&
+  // An artifact is something the agent made for the person, like a note: it stands outside too.
+  !artifactRow(i) &&
   (MECHANICS.has(i.type) ||
     // An approval once given is part of the run it belonged to; one still waiting never is.
     (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending'))

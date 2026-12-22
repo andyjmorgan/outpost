@@ -187,6 +187,45 @@ it('draws a notify_operator call as the note, outside the folded run', () => {
   expect(html).not.toContain('notify_operator')
 })
 
+it('draws a call that made an artifact as the artifact, outside the folded run', () => {
+  const tool = (id: string, body: object, status: Item['status'] = 'completed'): Item => ({
+    id, type: 'tool', turnId: 'turn', parentItemId: null, status, body,
+  })
+  const answered = '{"slug":"84608aa0","title":"Checkout flow comparison","url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV","version":"v1"}\nWhen you tell the user, say you created or updated the artifact.'
+  const read = tool('read', { name: 'Read', input: { file_path: 'a.html' }, output: '<!DOCTYPE html>' })
+  const guide = tool('guide', { name: 'mcp__claude-artifacts__guide', server: 'claude-artifacts', input: { topic: 'pages' }, output: '# Pages' })
+  const made = tool('made', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: answered })
+  const making = tool('making', made.body, 'running')
+  const fail = tool('fail', { ...made.body, output: 'The page is larger than 16 MiB.', isError: true }, 'failed')
+  const edited = tool('edited', { name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: '84608aa0', base_version: 'v1', edits: [] }, output: '{"url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"}' })
+  const grouped = groupConversation([read, guide, made], new Map())
+  expect(grouped.blocks.map(b => b.kind === 'work' ? b.items.map(i => i.id) : b.item.id)).toEqual([['read', 'guide'], 'made'])
+
+  const html = renderToStaticMarkup(
+    <Conversation items={[made, making, fail, edited]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+  )
+  const rows = html.split('data-shape="artifact"').slice(1)
+  expect(rows).toHaveLength(4)
+  expect(rows[0]).toContain('Created artifact')
+  expect(rows[0]).toContain('text-muted-foreground')
+  expect(rows[0]).toContain('Checkout flow comparison')
+  expect(rows[0]).toContain('href="https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"')
+  expect(rows[0]).toContain('target="_blank"')
+  expect(rows[0]).toContain('rel="noopener noreferrer"')
+  expect(rows[0]).toContain('Open on claude.ai')
+  expect(rows[1]).toContain('Creating artifact')
+  expect(rows[1]).toContain('text-faint-foreground')
+  expect(rows[1]).not.toContain('href=')
+  expect(rows[2]).toContain('Not created')
+  expect(rows[2]).toContain('text-danger')
+  expect(rows[2]).toContain('The page is larger than 16 MiB.')
+  expect(rows[2]).not.toContain('href=')
+  expect(rows[3]).toContain('Updated artifact')
+  expect(rows[3]).toContain('Open on claude.ai')
+  expect(html).not.toContain('publish_files')
+  expect(html).not.toContain('When you tell the user')
+})
+
 it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {
   const goal = (status: Item['status'], body: object): Item => ({
     id: 'goal', type: 'goal', turnId: 'turn', parentItemId: null, status,

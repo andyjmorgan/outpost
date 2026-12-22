@@ -10,6 +10,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import {
+  AppWindow,
   Check,
   ChevronRight,
   CircleDashed,
@@ -52,6 +53,7 @@ import { cn, contentLink, linkTarget, typing, useArmed, useCopy, webUrl } from '
 import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
+import { artifactRow, type ArtifactRow } from './artifactRow'
 import { askedQuestion, outcomeVerb, questionOutcome, receivedText, type AskedQuestion, type QuestionOutcomeRow } from './questionRows'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
@@ -685,6 +687,25 @@ function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
   )
 }
 
+/** A call that made or changed an artifact as the artifact: its title and its page, never the JSON. */
+function ArtifactRowView({ item, artifact }: { item: Item; artifact: ArtifactRow }) {
+  const open = artifact.url ? (
+    <a className="session-link text-xs font-normal text-foreground" href={artifact.url} target="_blank" rel="noopener noreferrer">Open on claude.ai</a>
+  ) : null
+  return (
+    <div data-shape="artifact" data-status={item.status} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
+      <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium', artifact.failed ? 'text-danger' : artifact.running ? 'text-foreground' : 'text-muted-foreground')}>
+        <AppWindow aria-hidden className={cn('size-3.5 shrink-0', artifact.running && 'text-faint-foreground')} />
+        <span>{artifact.label}</span>
+        {!artifact.title && open}
+      </div>
+      {artifact.title ? <div className="mt-1 text-[13px] leading-5">{artifact.title}</div> : null}
+      {artifact.title && open ? <div className="mt-0.5 leading-4">{open}</div> : null}
+      {artifact.reason ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-danger">{artifact.reason}</p> : null}
+    </div>
+  )
+}
+
 /** A question_ask call as the question it filed: its title, on its own rule, never the JSON. */
 function AskedQuestionRow({ item, asked }: { item: Item; asked: AskedQuestion }) {
   return (
@@ -938,6 +959,8 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       if (note) return <OperatorNoteRow item={item} note={note} />
       const asked = askedQuestion(item)
       if (asked) return <AskedQuestionRow item={item} asked={asked} />
+      const artifact = artifactRow(item)
+      if (artifact) return <ArtifactRowView item={item} artifact={artifact} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}
