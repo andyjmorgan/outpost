@@ -33,6 +33,9 @@ import { SubagentCanvas } from '../session/SubagentCanvas'
 import { useSessionWork } from '../session/sessionWork'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
 import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
+import { sessionArtifacts } from '../session/artifactRow'
+import { ArtifactPreview, type Previewed } from '../session/ArtifactPreview'
+import { ArtifactsPanel } from '../session/ArtifactsPanel'
 import { useWireCapture, WireDebug } from '../session/WireDebug'
 import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
@@ -148,6 +151,9 @@ function SessionPage() {
   // The changes panel: what is uncommitted (true), or one commit a git step made.
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
+  // The artifacts this session made on claude.ai, and the one whose source is being previewed.
+  const artifacts = useMemo(() => sessionArtifacts(items), [items])
+  const [previewed, setPreviewed] = useState<Previewed | null>(null)
   const openCommit = useCallback((sha: string, subject?: string, cwd?: string) => setChanges({ sha, subject, cwd }), [])
   const [files, setFiles] = useState(false)
   // Showing the Changes tab reads the folder again: the terminal may have changed it.
@@ -727,7 +733,7 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} lastSeen={lastSeen} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={setPreviewed} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
@@ -867,18 +873,20 @@ function SessionPage() {
           pane={side}
           active={wide}
           onFits={setPaneFits}
-          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), ...(session.harness === 'claude' || artifacts.length ? (['artifacts'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => {}} /> : null)
+            : tab === 'artifacts' ? <ArtifactsPanel artifacts={artifacts} onPreview={setPreviewed} />
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
             : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}
+      {previewed && <ArtifactPreview conn={conn} artifact={previewed} onClose={() => setPreviewed(null)} />}
       {debugEnabled && !desktop && debugSheet && <Dialog open onOpenChange={setDebugSheet}>
         <DialogContent className="h-[80dvh] max-w-lg" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>Debug</DialogTitle></DialogHeader>

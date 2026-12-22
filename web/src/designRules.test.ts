@@ -383,6 +383,17 @@ describe('design rules', () => {
     expect(row).toContain('claude\\.ai\\/(?:code\\/)?artifact\\/')
   })
 
+  it('never draws a machine\'s HTML in the client\'s own page, only in the sandboxed frame', () => {
+    const preview = sources['./session/HtmlPreview.tsx']
+    expect(preview).toContain('sandbox="allow-scripts"')
+    expect(preview).not.toContain('allow-same-origin')
+    expect(preview).not.toMatch(/srcDoc|dangerouslySetInnerHTML/)
+    // The one frame in the client, and the only place the preview is drawn.
+    expect(uses(/<iframe\b/g)).toEqual(['./session/HtmlPreview.tsx: <iframe'])
+    expect(sources['./session/ArtifactPreview.tsx']).toContain('<HtmlPreview')
+    expect(sources['./session/ArtifactsPanel.tsx']).toContain('No artifacts yet.')
+  })
+
   it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {
     const page = sources['./pages/InboxPage.tsx']
     // The button is absent until an agent is chosen, and carries that agent's name.

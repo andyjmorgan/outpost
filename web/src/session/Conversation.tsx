@@ -216,6 +216,7 @@ export function Conversation({
   pinned,
   onQueued,
   onCommit,
+  onArtifact,
   lastSeen,
 }: {
   items: Item[]
@@ -232,6 +233,7 @@ export function Conversation({
   pinned?: string
   onQueued?: Ctx['onQueued']
   onCommit?: Ctx['onCommit']
+  onArtifact?: Ctx['onArtifact']
   lastSeen?: SeenPoint
 }) {
   const { blocks, kids } = useMemo(() => groupConversation(items, requests, childWorking), [items, requests, childWorking])
@@ -256,8 +258,9 @@ export function Conversation({
       serverIcons,
       senders,
       onCommit,
+      onArtifact,
     }),
-    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, senders, onCommit],
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, senders, onCommit, onArtifact],
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)

@@ -76,6 +76,37 @@ title puts the link on the header line. The link is offered only for an address 
 `https://claude.ai/artifact/…` or `https://claude.ai/code/artifact/…` found in the result, and
 never while the call runs or after it failed. The result's JSON is not shown.
 
+Beside the link, "Preview" (the same 12px link style, a button) opens what the artifact was made
+from, where the call says: the file named `index.html` among its files, read from the machine as
+it is now, or the HTML the call sent. A change that names neither has no Preview.
+
+### The preview
+
+Source: `web/src/session/ArtifactPreview.tsx` and `web/src/session/HtmlPreview.tsx`.
+
+A dialog as tall as the window and up to `max-w-5xl`. Its header has the artifact's title and one
+12px `muted-foreground` line saying what is shown, "The file on the machine, as it is now." or
+"The page as it was sent.", then "Open on claude.ai". The page is drawn on white in both themes,
+as claude.ai draws it. While the file is read, and when it is gone, too large (over 8 MiB) or
+not text, the body says so in 12px `muted-foreground`.
+
+The HTML is never put into Outpost's own page. It is drawn in a frame the server sandboxes with a
+policy of its own (`internal/webapp`, `PreviewFramePolicy`): an origin of its own, no
+connections, and only the libraries and fonts a Claude artifact may load.
+`web/tests/html-preview.mjs` checks that in a browser.
+
+### The Artifacts tab
+
+Source: `web/src/session/ArtifactsPanel.tsx` and `web/src/session/SidePane.tsx`.
+
+The side pane of a Claude Code session has an Artifacts tab (the `app-window` icon) after Files,
+and so does any session that made one. It lists each artifact the session made once, newest
+change first: plain rows with hairlines, the title in 13px, then "Open on claude.ai", "Preview"
+where there is something to preview, and "Updated once" or "Updated 3 times" in
+`muted-foreground`. With none it says "No artifacts yet." and, in the same 12px
+`muted-foreground`, the setting a machine needs before Claude Code offers a session its artifact
+tools, in inline code.
+
 ## Last seen
 
 Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers
