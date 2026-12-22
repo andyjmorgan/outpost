@@ -156,6 +156,7 @@ function SessionPage() {
   const git = useGit(session?.preparation ? undefined : conn, snap.session?.cwd, `${snap.session?.updatedAt ?? ''}:${snap.items.length}:${gitNonce}`)
   const workspace = {
     machine: machine?.hostname || hostId,
+    os: machine?.os,
     branch: git ? git.branch : session?.git?.branch,
     repository: git?.isRepo === false ? undefined : git?.mainWorktree || session?.git?.repo || git?.root,
   }
