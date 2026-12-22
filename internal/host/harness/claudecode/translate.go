@@ -516,10 +516,16 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				ID          string `json:"task_id"`
 				Type        string `json:"task_type"`
 				Description string `json:"description"`
+				Ambient     bool   `json:"ambient"`
 			}
 			_ = json.Unmarshal(l.Tasks, &tasks)
 			t.tasks = t.tasks[:0]
 			for _, task := range tasks {
+				if task.Ambient {
+					// The CLI's own housekeeping (its watch on a published artifact), not work the
+					// person or the model started: nothing to show, stop or wait for.
+					continue
+				}
 				kind := "command"
 				if task.Type == "local_agent" {
 					kind = "subagent"
