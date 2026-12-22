@@ -415,6 +415,25 @@ descriptions are the reference for what each tool takes.
 - Server kill switches: `OUTPOST_LOCAL_MCP=off` and `OUTPOST_SIBLING_ACCESS=off`. A self-hosted
   machine points at its own service with `OUTPOST_MCP_URL`.
 
+## Claude Code's entrypoint
+
+The host starts Claude Code with `CLAUDE_CODE_ENTRYPOINT=sdk-py`, whatever the environment
+carries. Setting `OUTPOST_CLAUDE_ENTRYPOINT` in the environment sessions run in replaces that
+value on that machine (`internal/host/harness/claudecode/runtime.go`); the setting itself is not
+passed to the CLI. It applies to sessions started afterwards.
+
+Claude Code decides some of what it offers by entrypoint, and Anthropic documents none of it. As
+measured on 2.1.347: with `sdk-py` a session has no artifact tools; with `claude-vscode` the CLI
+adds its own `claude-artifacts` MCP server (`https://api.anthropic.com/api/artifacts/mcp`, signed
+in by the CLI), and a session can publish to claude.ai. Adding that server with `--mcp-config`
+does not work: it accepts only the CLI's own sign-in.
+
+Outpost sets no other value and recommends none. A machine that sets one tells Anthropic its
+sessions come from that host, takes whatever else the CLI ties to the name, and can break on any
+CLI update. Artifact calls arrive as ordinary MCP tool calls and requests. After a publish the
+CLI lists its watch on the page as a background task marked `ambient`; the host leaves ambient
+tasks out, so they are not shown and do not hold back an update.
+
 ## OpenCode
 
 OpenCode is a default-off per-account choice in **Preferences → Labs**. The apps, hosted MCP and
