@@ -58,9 +58,16 @@ On Activity, open the grouping button, initially labelled **Status**, and choose
 2. Enter a name and choose **Create**. Outpost creates the group and adds that session.
 3. For the other session, choose **Move to group** and select the same group.
 
+With an updated web console or desktop app, you can also group a session from two other places:
+
+- **In New session**, open **Group** and choose a group, or **New group…** at the end of the list. Naming the group selects it for the session you’re about to start. Your prompt, attachments and other choices stay as they were, and **Cancel** keeps the group you had chosen.
+- **In an open session**, open the three-dot menu in its header and choose **Move to group**. It works the same way as the menu on an Activity row.
+
+After you create a group from either place, Outpost shows **Group created**. While Activity is grouped by **Status**, the message offers **Show groups**, which switches Activity to **Groups**. Outpost doesn’t switch the view on its own. From New session, the message appears once that dialog closes.
+
 A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
 
-On an updated phone browser, the row menu lists the groups directly under **Move to group**. Select one there; a second menu does not open beside it.
+On an updated phone browser, the row menu and the open session’s menu list the groups directly under **Move to group**. Select one there; a second menu does not open beside it.
 
 Sessions without a group appear first, followed by your groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
 

@@ -111,6 +111,8 @@ One note per component is in [components/](components/). Each names its source f
 
 Source: `web/src/main.tsx`. The dismiss control is placed in `web/src/index.css`.
 
+A toast for something made out of sight can offer the one action that shows it: "Group created" with Show groups, while Activity is grouped by status. The action never happens unasked, and it is left out when there is nothing to switch. A toast waits for a dialog to close; under one it could not be pressed.
+
 A toast can be dismissed. An X sits in the row, after Open when the toast has one, with the accessible name Dismiss. It is the small icon-button shape, `radius-lg`, never a circle. Loading toasts have no dismiss control; they leave when the work finishes. Swiping the toast away still works. Dismissing it does not remove the note from Inbox.
 
 ## Ahead of the design system
@@ -119,6 +121,10 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- A pick can end with one action that makes a new choice, under a hairline, and New session's Group picker ends with "New group…": [SettingsList](components/SettingsList.md) (2026-12-22).
+- New group… from New session opens the name dialog over it, the one place a dialog opens over another: [Dialog](components/Dialog.md#new-session) (2026-12-22).
+- An open session's menu has Move to group after Rename, the same as an Activity row's: [DropdownMenu](components/DropdownMenu.md) (2026-12-22).
+- A group made away from Activity is announced by a "Group created" toast, with Show groups while Activity is grouped by status: [Toasts](#toasts) (2026-12-22).
 - An open question in Inbox can be handed to the one agent chosen in Preferences, from a button with that agent's name; handed over it reads "With Navi" and offers only Take back: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - An open question in Inbox has Snooze, with a session reminder's times; snoozed, it leaves the waiting list and the count until then: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - With Inbox on in Labs, the Inbox icon carries one `info` count of open questions plus unread notes (`99+` above 99, growing away from the icon) in place of the 6px spot, and CountBadge gains the `info` tone for it: [CountBadge](components/CountBadge.md), [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).

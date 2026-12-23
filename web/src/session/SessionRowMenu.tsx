@@ -70,21 +70,7 @@ export function SessionRowMenu({ title, mark, complete, unread = false, onToggle
         <DropdownMenuItem onSelect={() => onMark({ flagged: !mark.flagged })}>
           {mark.flagged ? <><FlagOff /> Remove flag</> : <><Flag /> Flag</>}
         </DropdownMenuItem>
-        {groups && (desktop ? (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger><Layers /> Move to group</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-56">
-              <GroupItems groups={groups} />
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        ) : (
-          // A phone has no room beside the menu: the groups are listed in it, like Remind me.
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="pb-1 text-[11px] font-medium text-faint-foreground">Move to group</DropdownMenuLabel>
-            <GroupItems groups={groups} />
-          </>
-        ))}
+        {groups && <MoveToGroup groups={groups} desktop={desktop} />}
         {onRemind && (
           <>
             <DropdownMenuSeparator />
@@ -137,6 +123,28 @@ export function ReminderMark({ reminder, withTime = false }: { reminder: NonNull
       <AlarmClock aria-label="Reminder" className="size-3" />
       <span className={withTime ? undefined : 'hidden @min-[700px]/activity:inline'}>{reminderLabel(at, new Date())}</span>
     </span>
+  )
+}
+
+/**
+ * Move to group in a menu, for the Activity row and the session's own menu: a submenu on a
+ * desktop, and on a phone the groups listed in the menu under a hairline and a label.
+ */
+export function MoveToGroup({ groups, desktop }: { groups: RowGroups; desktop: boolean }) {
+  return desktop ? (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger><Layers /> Move to group</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="w-56">
+        <GroupItems groups={groups} />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  ) : (
+    // A phone has no room beside the menu: the groups are listed in it, like Remind me.
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className="pb-1 text-[11px] font-medium text-faint-foreground">Move to group</DropdownMenuLabel>
+      <GroupItems groups={groups} />
+    </>
   )
 }
 

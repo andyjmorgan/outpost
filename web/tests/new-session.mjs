@@ -34,6 +34,27 @@ export async function checkNewSession({ page, base, home, ok, chooseAgent }) {
   await button('Edit new branch').click()
   ok('the summary reopens the branch without losing the prompt', await field('New branch').inputValue() === branch &&
     await field('First prompt').inputValue() === 'Check the keyboard')
+  // New group… in the Group picker opens over New session: Escape and Enter there stay there.
+  // Under the name dialog New session is hidden from the accessibility tree: found by element.
+  const picker = page.locator('select[aria-label="Group"]')
+  const groupName = page.getByRole('textbox', { name: 'Group name' })
+  const promptKept = async () => await page.locator('textarea[aria-label="First prompt"]').inputValue() === 'Check the keyboard'
+  await picker.focus()
+  await picker.selectOption({ label: 'New group…' })
+  await groupName.fill('Never made')
+  await page.keyboard.press('Escape')
+  await groupName.waitFor({ state: 'detached' })
+  ok('cancelling New group… keeps the dialog, the prompt and the chosen group',
+    await button('Create').isVisible() && await promptKept() && await picker.inputValue() === group.id)
+  const made = 'Keyboard ' + randomUUID().slice(0, 6)
+  await picker.selectOption({ label: 'New group…' })
+  await groupName.fill(made)
+  await groupName.press('Enter')
+  await groupName.waitFor({ state: 'detached' })
+  await page.waitForFunction(name => document.querySelector('select[aria-label="Group"]').selectedOptions[0]?.textContent === name, made)
+  ok('Enter names the new group and picks it without starting the session',
+    new URL(page.url()).pathname === '/activity' && await button('Create').isVisible() && await promptKept())
+  await picker.selectOption(group.id)
   await chooseAgent(page, 'Codex')
   await field('Subscription').selectOption('Work')
   await field('Permissions').selectOption('ask')

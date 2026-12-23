@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'vite'
+import { build, normalizePath } from 'vite'
 
 let bundle
 // The real Activity page with its live machine feed and sign-in replaced. Shared with
 // activity-groups.mjs.
 export async function fixtureBundle() {
   if (bundle) return bundle
-  const root = resolve(import.meta.dirname, '..')
+  // Vite names modules with forward slashes on every system, Windows too.
+  const root = normalizePath(resolve(import.meta.dirname, '..'))
+  const join = (...parts) => parts.join('/')
   const entry = join(root, 'tests/activity-fixture.tsx')
   const built = await build({
     configFile: join(root, 'vite.config.ts'), root, logLevel: 'silent',

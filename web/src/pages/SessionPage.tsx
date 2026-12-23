@@ -17,6 +17,8 @@ import { useFeature } from '../features'
 import { setAgentFavorite } from '../agents/profiles'
 import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
+import { useSessionGroups } from '../session/GroupDialogs'
+import { MoveToGroup } from '../session/SessionRowMenu'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { accountSubject, useAwaitingSignIn } from '../auth'
@@ -253,6 +255,8 @@ function SessionPage() {
   // Messages sent while the agent works wait for the turn to end, rather than steering into it.
   const queueing = prefs.followUp === 'queue'
   const [renaming, setRenaming] = useState<string | null>(null)
+  // Move to group, in the menu. Hidden until the groups have been read.
+  const grouping = useSessionGroups(hostId, sessionId)
   const [deleting, setDeleting] = useState(false)
   const [removeWorktree, setRemoveWorktree] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -652,40 +656,53 @@ function SessionPage() {
                     <RefreshCw /> {reloading ? 'Reloading…' : 'Reload harness'}
                   </DropdownMenuItem>
                 )}
-                {canSteer && !session.agent && (
+                {/* Ordinary sessions only: named agents stay in Agents. Groups are the account's, so
+                    Move to group shows without steer; what acts on the session does not. */}
+                {!session.agent && (canSteer || grouping.groups) && (
                   <>
-                    <DropdownMenuSeparator />
-                    {inboxOn && canInbox && !session.archivedAt && session.status === 'idle' && (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setKeptUnread(true)
-                          void markSessionUnread(hostId, sessionId)
-                            .then(() => {
-                              navigate('/inbox')
-                            })
-                            .catch((e) => toast.error(refusal(e)))
-                        }}
-                      >
-                        <Mail /> Mark as unread
-                      </DropdownMenuItem>
+                    {(canSteer || wide) && <DropdownMenuSeparator />}
+                    {canSteer && (
+                      <>
+                        {inboxOn && canInbox && !session.archivedAt && session.status === 'idle' && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setKeptUnread(true)
+                              void markSessionUnread(hostId, sessionId)
+                                .then(() => {
+                                  navigate('/inbox')
+                                })
+                                .catch((e) => toast.error(refusal(e)))
+                            }}
+                          >
+                            <Mail /> Mark as unread
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
+                          <Pencil /> Rename
+                        </DropdownMenuItem>
+                      </>
                     )}
-                    <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
-                      <Pencil /> Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        run('session.archive', { archived: !session.archivedAt })
-                        if (!session.archivedAt) {
-                          navigate('/activity')
-                        }
-                      }}
-                    >
-                      {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-danger" onSelect={() => { setRemoveWorktree(false); setDeleteError(''); setDeleting(true) }}>
-                      <Trash2 /> Delete
-                    </DropdownMenuItem>
+                    {grouping.groups && <MoveToGroup desktop={wide} groups={grouping.groups} />}
+                    {canSteer && (
+                      <>
+                        {/* A phone lists the groups here; a hairline ends the list. */}
+                        {grouping.groups && !wide && <DropdownMenuSeparator />}
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            run('session.archive', { archived: !session.archivedAt })
+                            if (!session.archivedAt) {
+                              navigate('/activity')
+                            }
+                          }}
+                        >
+                          {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-danger" onSelect={() => { setRemoveWorktree(false); setDeleteError(''); setDeleting(true) }}>
+                          <Trash2 /> Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </>
                 )}
               </DropdownMenuContent>
@@ -898,6 +915,7 @@ function SessionPage() {
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => setFiles(false)} />}
       {!desktop && sheet && session && <SessionSheet key={session.reloadedAt} conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
+      {grouping.dialog}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

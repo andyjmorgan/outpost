@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Check, ChevronsUpDown, Search } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Search } from "lucide-react";
 import { cn } from "../lib";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/components/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/components/dropdown-menu";
 
 // The form is a settings list: a label, its value, a hairline. A field only gets a box of its
 // own when it is somewhere to write at length (the prompt).
@@ -32,12 +32,22 @@ export function Row({
   );
 }
 
+/** Something a pick offers after its options, under a hairline, that makes a new choice: "New group…". */
+export interface PickAction {
+  label: string;
+  onSelect: () => void;
+}
+
+/** The action's place in a native select. Never a value: choosing it leaves the choice as it was. */
+const ACTION = ":action";
+
 /** A native select with no box: the value, and a chevron to say it can be changed. */
 export function Pick({
   label,
   value,
   onChange,
   options,
+  action,
   disabled,
   danger,
   mono,
@@ -46,6 +56,7 @@ export function Pick({
   value: string;
   onChange: (value: string) => void;
   options: [string, string][];
+  action?: PickAction;
   disabled?: boolean;
   danger?: boolean;
   mono?: boolean;
@@ -56,7 +67,12 @@ export function Pick({
         aria-label={label}
         value={value}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          if (e.target.value !== ACTION) return onChange(e.target.value);
+          // The select is controlled: put the choice back before the action opens anything.
+          e.target.value = value;
+          action?.onSelect();
+        }}
         className={cn(
           "min-w-0 max-w-full cursor-pointer appearance-none truncate bg-transparent py-0.5 pl-1 pr-5 text-right text-[13px] font-medium outline-none [text-align-last:right] disabled:cursor-not-allowed disabled:opacity-50",
           danger && "text-danger",
@@ -68,6 +84,12 @@ export function Pick({
             {text}
           </option>
         ))}
+        {action && (
+          <>
+            <hr />
+            <option value={ACTION}>{action.label}</option>
+          </>
+        )}
       </select>
       <ChevronsUpDown className="pointer-events-none absolute right-0 size-3.5 text-faint-foreground" />
     </span>
@@ -87,7 +109,7 @@ export function filterOptions(options: [string, string][], query: string, value:
 
 /** A Pick whose list, once too long to scroll through, opens with a filter box at its top. */
 export function FilterPick(props: Parameters<typeof Pick>[0]) {
-  const { label, value, onChange, options, disabled, danger, mono } = props;
+  const { label, value, onChange, options, action, disabled, danger, mono } = props;
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -170,6 +192,15 @@ export function FilterPick(props: Parameters<typeof Pick>[0]) {
             <p className="px-2 py-1.5 text-xs text-muted-foreground">No other matches</p>
           )}
         </div>
+        {action && (
+          <>
+            <DropdownMenuSeparator className="shrink-0" />
+            <DropdownMenuItem onSelect={action.onSelect} className="shrink-0 rounded-md px-2 py-1.5 text-xs hover:bg-elevated">
+              <Plus className="!size-3.5" />
+              <span className="min-w-0 flex-1 truncate">{action.label}</span>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
