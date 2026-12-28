@@ -46,6 +46,28 @@ func (s *Service) Busy(ctx context.Context) (Activity, error) {
 	return Busy(sessions), nil
 }
 
+// HarnessBusy says whether a session of harness is working: in a turn, waiting on the person or
+// running a background task. Updating that CLI waits until none is.
+func (s *Service) HarnessBusy(ctx context.Context, harness string) (bool, error) {
+	sessions, err := s.store.Sessions(ctx)
+	if err != nil {
+		return false, err
+	}
+	return HarnessBusy(sessions, harness), nil
+}
+
+// HarnessBusy is Service.HarnessBusy over sessions.
+func HarnessBusy(sessions []*Session, harness string) bool {
+	var of []*Session
+	for _, sess := range sessions {
+		if sess.Harness == harness {
+			of = append(of, sess)
+		}
+	}
+	a := Busy(of)
+	return a.Turns+a.NeedYou+a.Background > 0
+}
+
 // BusyNames names the sessions Busy counts, for a person: each one's title, or its harness and
 // the start of its id when it has none.
 func BusyNames(sessions []*Session) []string {

@@ -34,6 +34,8 @@ struct SoftwareItem: Identifiable {
     let kind: Kind
     let version: String
     var latest: String?
+    /// The version an automatic update failed to reach, while the CLI is still behind it.
+    var failed: String?
     var id: Kind { kind }
 
     var tool: String {
@@ -66,16 +68,39 @@ struct SoftwareList: View {
     let busy: String?
     let canUpdate: Bool
     var hostUpdate: (() -> Void)? = nil
+    /// Update CLIs when idle, on or off; nil hides it (the Labs switch is off, or the machine lacks it).
+    var autoUpdate: Bool? = nil
+    var setAutoUpdate: (Bool) -> Void = { _ in }
     let update: (String) -> Void
     @Environment(\.op) private var c
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         MachineSection(title: "Software") {
-            ForEach(items) { item in
+            ForEach(items.filter { $0.kind != .agent }) { item in
+                row(item)
+            }
+            if let autoUpdate, items.contains(where: { $0.kind != .agent }) {
+                autoRow(autoUpdate)
+            }
+            ForEach(items.filter { $0.kind == .agent }) { item in
                 row(item)
             }
         }
+    }
+
+    private func autoRow(_ on: Bool) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { setAutoUpdate($0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Update CLIs when idle").opFont(.callout).foregroundStyle(c.mutedForeground)
+                Text("A day after a new version is out, while none of its sessions is working.")
+                    .opFont(.footnote).foregroundStyle(c.faintForeground)
+            }
+        }
+        .tint(c.accent)
+        .disabled(!canUpdate || busy != nil)
+        .frame(minHeight: 44)
+        .padding(.vertical, 6)
     }
 
     private func row(_ item: SoftwareItem) -> some View {
@@ -85,7 +110,13 @@ struct SoftwareList: View {
         return layout {
             HStack(spacing: 10) {
                 mark(item.kind)
-                Text(item.name).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(stacked ? nil : 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).opFont(.calloutMedium).foregroundStyle(c.foreground).lineLimit(stacked ? nil : 1)
+                    if let failed = item.failed {
+                        Text("Automatic update to \(failed) failed").opFont(.footnote).foregroundStyle(c.danger)
+                            .lineLimit(stacked ? nil : 1)
+                    }
+                }
             }
             if !stacked { Spacer(minLength: 8) }
             Group {
@@ -119,7 +150,8 @@ struct SoftwareList: View {
             Button("Copy Version") { UIPasteboard.general.string = item.version }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.name), version \(item.version)" + (item.latest.map { ", update to \($0) available" } ?? ""))
+        .accessibilityLabel("\(item.name), version \(item.version)" + (item.latest.map { ", update to \($0) available" } ?? "")
+                            + (item.failed.map { ", automatic update to \($0) failed" } ?? ""))
     }
 
     @ViewBuilder private func mark(_ kind: SoftwareItem.Kind) -> some View {

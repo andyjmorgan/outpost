@@ -14,7 +14,8 @@ import { api, hasSession } from './auth'
 // claude_artifacts: a call that made a Claude artifact drawn as the artifact, its preview and the
 // session's Artifacts tab (Labs).
 // mcp_apps: draw the view an MCP tool returned below the call, in the sandboxed frame (Labs).
-export type FeatureName = 'agent_migration' | 'claude_artifacts' | 'inbox' | 'github' | 'mcp_apps' | 'opencode' | 'pi' | 'password_signin' | 'presence'
+// cli_auto_update: a machine's Update CLIs when idle setting in its Software list (Labs).
+export type FeatureName = 'agent_migration' | 'claude_artifacts' | 'cli_auto_update' | 'inbox' | 'github' | 'mcp_apps' | 'opencode' | 'pi' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

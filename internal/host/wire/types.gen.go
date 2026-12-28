@@ -1059,6 +1059,10 @@ type DirectorySnapshotParams struct {
 	// Offer reply on local MCP session_start for this account: the caller hears once when the
 	// started session finishes, fails or stalls. Absent is off.
 	SessionReply *bool `json:"sessionReply,omitempty"`
+	// The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting
+	// is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is
+	// every machine's automatic updating.
+	CLIAutoUpdate *bool `json:"cliAutoUpdate,omitempty"`
 	// The account's start_retry switch: a turn whose CLI did not start in time (failure class
 	// start) starts it once more before the turn fails. Absent is off.
 	StartRetry *bool `json:"startRetry,omitempty"`
@@ -2383,8 +2387,19 @@ type CatalogLimit struct {
 	WindowSeconds *int64  `json:"windowSeconds,omitempty"`
 }
 
+type ToolsAutoUpdateSetParams struct {
+	Enabled bool `json:"enabled"`
+}
+
 type ToolsCheckResult struct {
-	Tools []ToolStatus `json:"tools"`
+	Tools      []ToolStatus     `json:"tools"`
+	AutoUpdate *ToolsAutoUpdate `json:"autoUpdate,omitempty"`
+}
+
+type ToolsAutoUpdate struct {
+	// This machine's Update CLIs when idle setting.
+	Enabled   bool    `json:"enabled"`
+	ChangedAt *string `json:"changedAt,omitempty"`
 }
 
 type ToolStatus struct {
@@ -2394,6 +2409,24 @@ type ToolStatus struct {
 	Latest *string `json:"latest,omitempty"`
 	// A newer version is published.
 	Available bool `json:"available"`
+	// When this machine first saw latest as the newest version. An automatic update waits until
+	// this is 24 hours old. Absent from hosts without tools.autoUpdate.set.
+	LatestSince *string          `json:"latestSince,omitempty"`
+	LastAuto    *ToolAutoAttempt `json:"lastAuto,omitempty"`
+}
+
+type ToolAutoAttempt struct {
+	At string `json:"at"`
+	// The version it updated towards.
+	Target string `json:"target"`
+	// The CLI reached target, or a version past it.
+	Ok bool `json:"ok"`
+	// The version it was on afterwards.
+	After *string `json:"after,omitempty"`
+	// Why it failed, when it did.
+	Error *string `json:"error,omitempty"`
+	// After a failure: no further automatic attempt before this.
+	RetryAt *string `json:"retryAt,omitempty"`
 }
 
 type ToolsUpdateParams struct {

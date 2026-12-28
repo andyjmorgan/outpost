@@ -116,6 +116,8 @@ type Agent struct {
 	Sessions2 *session.Service
 	// Catalog answers models.list and usage.read; a harness adds itself with Catalog.Add.
 	Catalog *catalog.Service
+	// Tools answers tools.check and tools.update, and updates CLIs by itself when set to.
+	Tools *tools.Service
 }
 
 // New builds an agent.
@@ -183,12 +185,25 @@ func New(opts Options) *Agent {
 	a.Sessions = registry.Open(stateDir, claudeHome)
 	(&claude.Service{Manager: a.Processes, Registry: a.Sessions, Fence: f, Env: opts.Env, Links: a.OpenURL}).Register(a.Router)
 	a.startSessions(ctx, opts, f)
-	// A client can ask for a CLI to be updated; host.info then reports the new version.
-	(&tools.Service{Env: opts.Env, Registry: os.Getenv("OUTPOST_TOOLS_REGISTRY"), AntigravityManifests: os.Getenv("OUTPOST_ANTIGRAVITY_MANIFESTS"), Refresh: func(tool, version string) {
+	// A client can ask for a CLI to be updated, or the machine can do it by itself when idle;
+	// host.info then reports the new version.
+	a.Tools = &tools.Service{Env: opts.Env, Registry: os.Getenv("OUTPOST_TOOLS_REGISTRY"), AntigravityManifests: os.Getenv("OUTPOST_ANTIGRAVITY_MANIFESTS"), Refresh: func(tool, version string) {
 		a.toolsMu.Lock()
 		a.tools[tool] = version
 		a.toolsMu.Unlock()
-	}}).Register(a.Router)
+	}, Logf: log.Printf}
+	if opts.StateDir != "" {
+		a.Tools.StatePath = filepath.Join(opts.StateDir, "tools.json")
+	}
+	if a.Sessions2 != nil {
+		a.Tools.Busy = a.Sessions2.HarnessBusy
+	} else {
+		// Without the session store nothing can say a CLI is idle.
+		a.Tools.Busy = func(context.Context, string) (bool, error) {
+			return true, fmt.Errorf("sessions are off")
+		}
+	}
+	a.Tools.Register(a.Router)
 	if opts.DetectTools {
 		env := opts.Env()
 		for _, c := range tools.CLIs {

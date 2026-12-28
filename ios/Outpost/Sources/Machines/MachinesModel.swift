@@ -102,6 +102,10 @@ final class MachineModel {
     private(set) var info: HostInfoResult?
     let metrics = HostMetricsStore()
     private(set) var newer: [String: String] = [:]
+    /// The machine's Update CLIs when idle setting (nil from a host without it), and each CLI's last
+    /// automatic update that failed while it is still behind.
+    private(set) var autoUpdate: ToolsAutoUpdate?
+    private(set) var autoFailed: [String: ToolAutoAttempt] = [:]
     private(set) var busy: String?
     private(set) var versions: [String: String] = [:]
     private var checked: [String: String] = [:]
@@ -138,6 +142,7 @@ final class MachineModel {
     var canSteer: Bool { connected && scopes.contains("steer") }
     var canUpdate: Bool { connected && scopes.contains("admin") }
     var supportsHostUpdate: Bool { info?.host?.capabilities.contains("host.update") == true }
+    var supportsAutoUpdate: Bool { autoUpdate != nil && info?.host?.capabilities.contains("tools.autoUpdate.set") == true }
     var hostname: String? { info?.host?.hostname }
     var home: String? { info?.host?.home }
 
@@ -221,6 +226,26 @@ final class MachineModel {
             guard t.available, let latest = t.latest, !latest.isEmpty else { return nil }
             return (t.tool, latest)
         }, uniquingKeysWith: { $1 })
+        autoUpdate = result.autoUpdate
+        autoFailed = Dictionary(result.tools.compactMap { t in
+            guard t.available, let last = t.lastAuto, !last.ok else { return nil }
+            return (t.tool, last)
+        }, uniquingKeysWith: { $1 })
+    }
+
+    func setAutoUpdate(_ enabled: Bool) {
+        guard busy == nil, canUpdate, supportsAutoUpdate else { return }
+        busy = "auto"
+        Task {
+            defer { busy = nil }
+            do {
+                let conn = try await manager.connect(hostId)
+                autoUpdate = try await conn.call(HostMethods.toolsAutoUpdateSet, ToolsAutoUpdateSetParams(enabled: enabled), timeout: .seconds(15))
+            } catch {
+                let message = (error as? RpcError)?.message ?? (error as? ChannelClosed)?.reason.message ?? "The machine did not answer."
+                toast(OPToast(id: "auto-update-\(hostId)", kind: .error, title: "The setting was not changed", description: message))
+            }
+        }
     }
 
     func version(_ tool: String) -> String? {

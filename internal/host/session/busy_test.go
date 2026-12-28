@@ -106,3 +106,49 @@ func TestBusyInReadsTheStore(t *testing.T) {
 		t.Fatalf("BusyIn names %q", got)
 	}
 }
+
+// Updating a CLI waits while a session of that CLI is in a turn, waiting on the person or
+// running a background task. Other CLIs' sessions and completed sessions do not hold it.
+func TestHarnessBusyHoldsOnlyThatCLI(t *testing.T) {
+	r := newRig(t, false)
+	id := r.start("work")
+	rt := r.runtimeOf(r.fake, id)
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	if busy, err := r.svc.HarnessBusy(r.ctx, "fake"); err != nil || busy {
+		t.Fatalf("an idle session holds an update: %v %v", busy, err)
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnStarted}
+	r.until(id, "running", func(s *Session) bool { return s.Status == StatusRunning })
+	if busy, _ := r.svc.HarnessBusy(r.ctx, "fake"); !busy {
+		t.Fatal("a running turn did not hold the update")
+	}
+	if busy, _ := r.svc.HarnessBusy(r.ctx, "codex"); busy {
+		t.Fatal("another CLI's turn held the update")
+	}
+	rt.events <- AdapterEvent{Kind: EventTurnEnded, Status: TurnCompleted}
+	r.until(id, "idle", func(s *Session) bool { return s.Status == StatusIdle })
+	if busy, _ := r.svc.HarnessBusy(r.ctx, "fake"); busy {
+		t.Fatal("a finished turn still holds the update")
+	}
+
+	now := time.Now()
+	for _, c := range []struct {
+		name string
+		sess Session
+		want bool
+	}{
+		{"waiting on the person", Session{Harness: "claude", Status: StatusWaiting}, true},
+		{"a pending request", Session{Harness: "claude", Status: StatusIdle, PendingRequest: &PendingRef{}}, true},
+		{"starting", Session{Harness: "claude", Status: StatusStarting}, true},
+		{"a background task", Session{Harness: "claude", Status: StatusIdle, BackgroundTasks: []BackgroundTask{{}}}, true},
+		{"a completed session's leftover task", Session{Harness: "claude", Status: StatusIdle, ArchivedAt: &now, BackgroundTasks: []BackgroundTask{{}}}, false},
+		{"idle", Session{Harness: "claude", Status: StatusIdle}, false},
+		{"another CLI running", Session{Harness: "codex", Status: StatusRunning}, false},
+	} {
+		if got := HarnessBusy([]*Session{&c.sess}, "claude"); got != c.want {
+			t.Errorf("%s: busy %v, want %v", c.name, got, c.want)
+		}
+	}
+}

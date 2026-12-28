@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
-import type { ToolStatus } from '@wire/hostWire'
+import type { ToolStatus, ToolsAutoUpdate } from '@wire/hostWire'
 import { HarnessIcon, harnessName, type Harness } from '../components/HarnessIcon'
 import { Button } from '../ui/components/button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Row, Switch } from '../components/SettingsList'
 import { RpcError, type HostConnection } from '../outpost/connection'
 import { offeredHarnesses, type HostInfo } from '../outpost/hosts'
 import { useFeature } from '../features'
@@ -12,6 +13,8 @@ import { api } from '../auth'
 
 // The coding agents on a machine and their versions. When the machine finds a newer version
 // of one, a button runs that agent's own updater there. A session already running keeps its version; the next one gets the new one.
+// With the cli_auto_update Labs switch on, Update CLIs when idle lets the machine do that by itself
+// (tools.autoUpdate.set), and a CLI whose last automatic update failed says so.
 
 const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, '') ?? ''
 
@@ -59,6 +62,8 @@ export function Software(props: SoftwareProps) {
 function SoftwareList({ conn, info }: SoftwareProps) {
   const openCode = useFeature('opencode')
   const pi = useFeature('pi')
+  const autoFlag = useFeature('cli_auto_update')
+  const [auto, setAuto] = useState<ToolsAutoUpdate>()
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
   const [updated, setUpdated] = useState<{ version: string; offer?: string }>()
@@ -72,6 +77,7 @@ function SoftwareList({ conn, info }: SoftwareProps) {
     if (!result || request !== latestCheck.current) return
     const checked = Object.fromEntries(result.tools.map(t => [t.tool, t]))
     setVersions(checked)
+    setAuto(result.autoUpdate)
     return checked
   }, [conn])
   useEffect(() => {
@@ -110,6 +116,17 @@ function SoftwareList({ conn, info }: SoftwareProps) {
       setBusy(null)
     }
   }
+  const autoSupported = autoFlag && auto !== undefined && info.host.capabilities?.includes('tools.autoUpdate.set')
+  const setAutoUpdate = async (enabled: boolean) => {
+    setBusy('auto')
+    try {
+      setAuto(await conn.call('tools.autoUpdate.set', { enabled }, 15000))
+    } catch (e) {
+      toast.error('The setting was not changed', { description: (e as Error).message })
+    } finally {
+      setBusy(null)
+    }
+  }
   const updateHost = async () => {
     setConfirmHostUpdate(false)
     setBusy('host')
@@ -131,16 +148,25 @@ function SoftwareList({ conn, info }: SoftwareProps) {
   }
   const tools = offeredHarnesses(openCode, pi).map(tool => {
     const status = versions[tool]
-    return { tool, current: clean(status?.current || info.host[tool]?.version), newer: status?.available ? status.latest : undefined }
+    // Only a failure that still stands: the CLI is behind and its last automatic try did not work.
+    const failed = autoSupported && status?.available && status.lastAuto && !status.lastAuto.ok ? status.lastAuto : undefined
+    return { tool, current: clean(status?.current || info.host[tool]?.version), newer: status?.available ? status.latest : undefined, failed }
   }).filter(row => row.current)
   if (tools.length === 0 && !info.host.agentVersion) return null
   return (
     <section aria-label="Software" className="overflow-hidden rounded-lg border border-border bg-card">
       <ul className="divide-y divide-border">
-        {tools.map(({ tool, current, newer }) => (
+        {tools.map(({ tool, current, newer, failed }) => (
           <li key={tool} className="flex items-center gap-2.5 px-4 py-2">
             <HarnessIcon harness={tool} size="xs" />
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{harnessName(tool)}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[13px] font-medium">{harnessName(tool)}</span>
+              {failed && (
+                <span className="truncate text-[11.5px] text-danger" data-testid={`auto-failed-${tool}`} title={failed.error}>
+                  Automatic update to {failed.target} failed{failed.error ? `: ${failed.error}` : ''}
+                </span>
+              )}
+            </span>
             <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground" data-testid={`version-${tool}`}>
               {current}
             </span>
@@ -151,6 +177,14 @@ function SoftwareList({ conn, info }: SoftwareProps) {
             )}
           </li>
         ))}
+        {autoSupported && tools.length > 0 && (
+          <li>
+            <Row label="Update CLIs when idle" hint="A day after a new version is out, while none of its sessions is working.">
+              <Switch label="Update CLIs when idle" on={auto.enabled} disabled={!info.scopes.includes('admin') || busy !== null}
+                onChange={on => void setAutoUpdate(on)} />
+            </Row>
+          </li>
+        )}
         {info.host.agentVersion && (
           <li className="flex items-center gap-2.5 px-4 py-2">
             <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-elevated">

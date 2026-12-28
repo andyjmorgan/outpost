@@ -669,6 +669,10 @@ func cmdRun(args []string) error {
 			a.Sessions2.RetryStart = d.StartRetryEnabled
 		}
 	}
+	if d := peers.Directory; d != nil && a.Tools != nil {
+		a.Tools.Allowed = d.CLIAutoUpdateEnabled
+		go a.Tools.RunAuto(ctx)
+	}
 	local.serve(ctx, a, peers, owner, client)
 	// A client on this computer (the desktop app) reaches the agent over a socket of the user's
 	// own, not through the relay. status.json says where it is and which key the agent answers

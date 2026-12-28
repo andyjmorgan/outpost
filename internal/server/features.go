@@ -92,11 +92,17 @@ const FeatureClaudeArtifacts = "claude_artifacts"
 // view on whatever it says.
 const FeatureMCPApps = "mcp_apps"
 
+// FeatureCLIAutoUpdate offers Update CLIs when idle in a machine's Software settings: the
+// machine updates its coding CLIs by itself. Machines read it from directory.snapshot's
+// cliAutoUpdate, and turning it off stops every machine's automatic updates.
+const FeatureCLIAutoUpdate = "cli_auto_update"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
 	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration ||
-		name == FeatureSessionReply || name == FeatureInbox || name == FeatureStartRetry
+		name == FeatureSessionReply || name == FeatureInbox || name == FeatureStartRetry ||
+		name == FeatureCLIAutoUpdate
 }
 
 // notAFlag are names that used to be switches. The behaviour is on, and an environment setting
@@ -137,6 +143,8 @@ var featureDefs = map[string]FeatureDef{
 	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
 	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show the view an MCP tool returns below the call, in a sandboxed frame. The view is only shown: it cannot call tools or send messages."},
+	FeatureCLIAutoUpdate: {PerUser: true, Label: "Update CLIs when idle",
+		Description: "Let a machine update Claude Code, Codex and its other CLIs by itself, a day after a new version, while none of their sessions is working. Turn it on per machine in its Software settings."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 	FeatureClaudeArtifacts: {PerUser: true, Label: "Claude artifacts",

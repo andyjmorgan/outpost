@@ -203,6 +203,8 @@ public enum HostMethods {
     public static let toolsCheck = HostMethod<NoParams, ToolsCheckResult>("tools.check", scope: "view")
     /// Run a CLI's own updater (claude, codex, antigravity, grok, opencode or pi). A running session keeps its version; the next one gets the new one.
     public static let toolsUpdate = HostMethod<ToolsUpdateParams, ToolsUpdateResult>("tools.update", scope: "admin")
+    /// Turn this machine's Update CLIs when idle setting on or off (off until set). While it is on and the account's cli_auto_update switch is on (directory.snapshot.cliAutoUpdate), the machine runs a CLI's own updater, as tools.update does, once a newer version has been the latest it has seen for 24 hours and no session of that CLI is in a turn, waiting on the person or running a background task. It checks that just before each update. A failed update is tried again no sooner than 6 hours later, then 12, then every 24. tools.check reports the setting and each CLI's last automatic attempt. The answer is the setting as it stands.
+    public static let toolsAutoUpdateSet = HostMethod<ToolsAutoUpdateSetParams, ToolsAutoUpdate>("tools.autoUpdate.set", scope: "admin")
     /// The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
     public static let shapesList = HostMethod<NoParams, ShapesListResult>("shapes.list", scope: "view")
     /// The samples of the last 5 minutes (one every 5 s), oldest first, so a chart starts full.
@@ -368,6 +370,7 @@ extension HostMethods {
         "usage.read": MethodCodec(HostMethods.usageRead),
         "tools.check": MethodCodec(HostMethods.toolsCheck),
         "tools.update": MethodCodec(HostMethods.toolsUpdate),
+        "tools.autoUpdate.set": MethodCodec(HostMethods.toolsAutoUpdateSet),
         "shapes.list": MethodCodec(HostMethods.shapesList),
         "host.metrics.history": MethodCodec(HostMethods.hostMetricsHistory),
     ]

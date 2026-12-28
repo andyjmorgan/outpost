@@ -1566,6 +1566,16 @@
       "errors": [{ "$ref": "#/components/errors/BadParams" }, { "$ref": "#/components/errors/NotFound" }, { "$ref": "#/components/errors/Conflict" }, { "$ref": "#/components/errors/AgentError" }]
     },
     {
+      "name": "tools.autoUpdate.set",
+      "summary": "Turn this machine's Update CLIs when idle setting on or off (off until set). While it is on and the account's cli_auto_update switch is on (directory.snapshot.cliAutoUpdate), the machine runs a CLI's own updater, as tools.update does, once a newer version has been the latest it has seen for 24 hours and no session of that CLI is in a turn, waiting on the person or running a background task. It checks that just before each update. A failed update is tried again no sooner than 6 hours later, then 12, then every 24. tools.check reports the setting and each CLI's last automatic attempt. The answer is the setting as it stands.",
+      "x-direction": "plane",
+      "x-scope": "admin",
+      "paramStructure": "by-name",
+      "params": [{ "name": "params", "required": true, "schema": { "$ref": "#/components/schemas/ToolsAutoUpdateSetParams" } }],
+      "result": { "name": "result", "schema": { "$ref": "#/components/schemas/ToolsAutoUpdate" } },
+      "errors": [{ "$ref": "#/components/errors/AgentError" }]
+    },
+    {
       "name": "shapes.list",
       "summary": "The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.",
       "x-direction": "plane",
@@ -2961,6 +2971,7 @@
           "pi": { "type": "boolean", "description": "Offer Pi for new work in local MCP for this account. Absent is off." },
           "inbox": { "type": "boolean", "description": "The account's Inbox switch: offer the question tools to named agents and through the MCP service. Absent is off; questions already filed stay readable by the person's own apps." },
           "sessionReply": { "type": "boolean", "description": "Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off." },
+          "cliAutoUpdate": { "type": "boolean", "description": "The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is every machine's automatic updating." },
           "startRetry": { "type": "boolean", "description": "The account's start_retry switch: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. Absent is off." },
           "mcpUsage": { "type": "boolean", "description": "Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read." },
           "warmCompaction": { "type": "boolean", "description": "Always sent true. An older host treats a missing field as off and then skips compact-after." },
@@ -4602,13 +4613,46 @@
           "tool": { "type": "string" },
           "current": { "type": "string" },
           "latest": { "type": "string", "description": "Absent when it could not be found out." },
-          "available": { "type": "boolean", "description": "A newer version is published." }
+          "available": { "type": "boolean", "description": "A newer version is published." },
+          "latestSince": { "type": "string", "format": "date-time", "description": "When this machine first saw latest as the newest version. An automatic update waits until this is 24 hours old. Absent from hosts without tools.autoUpdate.set." },
+          "lastAuto": { "$ref": "#/components/schemas/ToolAutoAttempt", "description": "The last automatic update of this CLI, when there was one." }
         },
         "required": ["tool", "current", "available"]
       },
+      "ToolAutoAttempt": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "target": { "type": "string", "description": "The version it updated towards." },
+          "ok": { "type": "boolean", "description": "The CLI reached target, or a version past it." },
+          "after": { "type": "string", "description": "The version it was on afterwards." },
+          "error": { "type": "string", "description": "Why it failed, when it did." },
+          "retryAt": { "type": "string", "format": "date-time", "description": "After a failure: no further automatic attempt before this." }
+        },
+        "required": ["at", "target", "ok"]
+      },
+      "ToolsAutoUpdate": {
+        "type": "object",
+        "x-go-ordered": true,
+        "properties": {
+          "enabled": { "type": "boolean", "description": "This machine's Update CLIs when idle setting." },
+          "changedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["enabled"]
+      },
+      "ToolsAutoUpdateSetParams": {
+        "type": "object",
+        "properties": { "enabled": { "type": "boolean" } },
+        "required": ["enabled"]
+      },
       "ToolsCheckResult": {
         "type": "object",
-        "properties": { "tools": { "type": "array", "items": { "$ref": "#/components/schemas/ToolStatus" } } },
+        "x-go-ordered": true,
+        "properties": {
+          "tools": { "type": "array", "items": { "$ref": "#/components/schemas/ToolStatus" } },
+          "autoUpdate": { "$ref": "#/components/schemas/ToolsAutoUpdate", "description": "This machine's Update CLIs when idle setting. Absent from hosts without tools.autoUpdate.set." }
+        },
         "required": ["tools"]
       },
       "ToolsUpdateParams": {

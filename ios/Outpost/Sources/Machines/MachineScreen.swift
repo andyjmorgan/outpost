@@ -73,7 +73,9 @@ struct MachineDetail: View {
             sessionsSection
             if model.connected, !software.isEmpty {
                 SoftwareList(items: software, busy: model.busy, canUpdate: model.canUpdate,
-                             hostUpdate: model.supportsHostUpdate ? { updatingHost = true } : nil, update: { model.update($0) })
+                             hostUpdate: model.supportsHostUpdate ? { updatingHost = true } : nil,
+                             autoUpdate: app.transport.cliAutoUpdateOn && model.supportsAutoUpdate ? model.autoUpdate?.enabled : nil,
+                             setAutoUpdate: { model.setAutoUpdate($0) }, update: { model.update($0) })
             }
             if let r = model.metrics.readings.last, model.connected, !(r.disks.isEmpty && r.top.isEmpty) {
                 let wide = regularWidth && !dynamicTypeSize.isAccessibilitySize
@@ -232,6 +234,14 @@ struct MachineDetail: View {
     }
 
     private var software: [SoftwareItem] {
+        var items = softwareItems
+        if app.transport.cliAutoUpdateOn, model.supportsAutoUpdate {
+            for i in items.indices { items[i].failed = model.autoFailed[items[i].tool]?.target }
+        }
+        return items
+    }
+
+    private var softwareItems: [SoftwareItem] {
         var items: [SoftwareItem] = []
         if let v = model.version("claude") { items.append(SoftwareItem(kind: .claude, version: v, latest: model.newer["claude"])) }
         if let v = model.version("codex") { items.append(SoftwareItem(kind: .codex, version: v, latest: model.newer["codex"])) }
