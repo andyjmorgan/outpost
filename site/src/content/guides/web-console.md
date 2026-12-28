@@ -181,6 +181,9 @@ Use the guide for the task you want to try:
 - [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
 - [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
+- [MCP Apps](/docs/session-canvas/#view-an-mcp-app) to display a compatible tool's view alongside its result
+- [Claude artifacts](/docs/session-canvas/#open-a-claude-artifact) to reopen and preview pages from Claude Code
+- [Update CLIs when idle](/docs/updates/#update-clis-when-idle) to let each enabled machine update coding tools after a waiting period and an idle check
 - [Retry slow starts](/docs/updates/#if-the-cli-did-not-start-in-time) to try opening a coding CLI once more after a startup timeout
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
 

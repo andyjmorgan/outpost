@@ -19,6 +19,18 @@ If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost ho
 
 For OpenCode, the available update comes from npm's `opencode-ai` package. It can lag behind other release channels. See [checking OpenCode 2.x updates](/docs/opencode/#update-opencode) if **Machines** offers no newer version.
 
+## Update CLIs when idle
+
+Where available, turn on **Preferences → Labs → Update CLIs when idle**. Then open a machine under **Machines** and enable **Update CLIs when idle** in its **Software** list. The machine's setting starts off and requires owner access to change. You need a supporting service, host and web, desktop or iOS app.
+
+The host can update a coding tool once a newer version has remained the newest version it has seen for 24 hours. That wait starts when this host discovers the version, and survives a restart. Checks begin five minutes after the host starts, then run roughly every hour.
+
+Before updating, the host checks its Outpost sessions for that coding tool. Starting a session, running a turn or background task, or waiting for your input holds the update back. For example, a busy Claude Code session delays Claude Code's update while an idle Codex can still update.
+
+Automatic updates use the same CLI updater as **Update to**. If an attempt fails and the CLI is still behind, its software row shows the error. Retries wait at least six hours, then 12 hours, then 24 hours after each further failure. Read the error and installed version before updating by hand.
+
+Turn off the machine's switch to stop its future automatic CLI updates. Turning off the Labs option stops them across your machines. The [host](#how-automatic-host-updates-work) and [desktop app](#update-the-desktop-app) have separate update settings.
+
 ## Update a host from the app
 
 Open **Machines** and select an online machine. The web console shows **Update to** beside **Outpost agent** when the server offers that machine a newer release. Choose it to update the background host service. Your [desktop app updates separately](/docs/desktop/#update-the-app).
