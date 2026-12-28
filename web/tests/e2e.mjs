@@ -20,6 +20,7 @@ import { checkReading } from './reading.mjs'
 import { checkInbox } from './inbox.mjs'
 import { checkNewSession } from './new-session.mjs'
 import { checkAgentUpdate } from './agent-update.mjs'
+import { checkCLIAutoUpdate } from './cli-auto-update.mjs'
 
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'firefox', 'webkit']
 const root = resolve(import.meta.dirname, '..', '..')
@@ -246,6 +247,7 @@ for (const engine of engines) {
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkReading(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkInbox(browser, ok, shots)
     if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkAgentUpdate(browser, ok)
+    if (!checkoutTest && !process.env.OUTPOST_REQUEST_TEST) await checkCLIAutoUpdate(browser, ok, shots)
     if (checkoutTest) {
       // Use a single phone tab and close it for the second half of checkout.
       const profile = mkdtempSync(join(tmpdir(), 'outpost-browser-'))

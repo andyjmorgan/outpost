@@ -1387,6 +1387,12 @@ export interface DirectorySnapshotParams {
      */
     agentMigration?: boolean;
     /**
+     * The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting
+     * is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is
+     * every machine's automatic updating.
+     */
+    cliAutoUpdate?: boolean;
+    /**
      * The account's Inbox switch: offer the question tools to named agents and through the MCP
      * service. Absent is off; questions already filed stay readable by the person's own apps.
      */
@@ -3308,8 +3314,21 @@ export interface CatalogLimit {
     windowSeconds?: number;
 }
 
+export interface ToolsAutoUpdateSetParams {
+    enabled: boolean;
+}
+
 export interface ToolsCheckResult {
-    tools: ToolStatus[];
+    autoUpdate?: ToolsAutoUpdate;
+    tools:       ToolStatus[];
+}
+
+export interface ToolsAutoUpdate {
+    changedAt?: string;
+    /**
+     * This machine's Update CLIs when idle setting.
+     */
+    enabled: boolean;
 }
 
 export interface ToolStatus {
@@ -3318,11 +3337,41 @@ export interface ToolStatus {
      */
     available: boolean;
     current:   string;
+    lastAuto?: ToolAutoAttempt;
     /**
      * Absent when it could not be found out.
      */
     latest?: string;
-    tool:    string;
+    /**
+     * When this machine first saw latest as the newest version. An automatic update waits until
+     * this is 24 hours old. Absent from hosts without tools.autoUpdate.set.
+     */
+    latestSince?: string;
+    tool:         string;
+}
+
+export interface ToolAutoAttempt {
+    /**
+     * The version it was on afterwards.
+     */
+    after?: string;
+    at:     string;
+    /**
+     * Why it failed, when it did.
+     */
+    error?: string;
+    /**
+     * The CLI reached target, or a version past it.
+     */
+    ok: boolean;
+    /**
+     * After a failure: no further automatic attempt before this.
+     */
+    retryAt?: string;
+    /**
+     * The version it updated towards.
+     */
+    target: string;
 }
 
 export interface ToolsUpdateParams {
@@ -3611,6 +3660,7 @@ export interface HostMethods {
     "usage.read": { params: HarnessParams; result: UsageReadResult };
     "tools.check": { params: undefined; result: ToolsCheckResult };
     "tools.update": { params: ToolsUpdateParams; result: ToolsUpdateResult };
+    "tools.autoUpdate.set": { params: ToolsAutoUpdateSetParams; result: ToolsAutoUpdate };
     "shapes.list": { params: undefined; result: ShapesListResult };
     "host.metrics.history": { params: undefined; result: HostMetricsHistoryResult };
 }

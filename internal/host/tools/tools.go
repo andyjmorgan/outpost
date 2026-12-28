@@ -1,5 +1,6 @@
 // Package tools keeps the coding CLIs on a machine up to date: it runs each one's own updater
-// when a client asks, and reports the version before and after.
+// when a client asks, or by itself when the machine is set to (auto.go), and reports the version
+// before and after.
 package tools
 
 import (
@@ -74,9 +75,26 @@ type Service struct {
 	// HTTP is the client for that (default a short-timeout one).
 	HTTP *http.Client
 
+	// StatePath is tools.json, where the Update CLIs when idle setting and what it has seen
+	// are kept (empty: in memory only).
+	StatePath string
+	// Allowed reports the account's cli_auto_update switch (nil: off).
+	Allowed func() bool
+	// Busy reports whether a session of the harness is working: in a turn, waiting on the
+	// person or running a background task (nil: never).
+	Busy func(ctx context.Context, harness string) (bool, error)
+	// Logf logs automatic updates (nil: not logged).
+	Logf func(format string, args ...any)
+	// Now is the clock (nil: time.Now).
+	Now func() time.Time
+
 	mu      sync.Mutex
 	running map[string]bool
 	latest  map[string]seen
+
+	autoMu sync.Mutex
+	auto   *autoState
+	held   map[string]string // the target each tool was last held back from, so it is logged once
 }
 
 type seen struct {
@@ -105,8 +123,10 @@ type Result struct {
 
 func (s *Service) Register(r *rpc.Router) {
 	r.Handle(wire.MethodToolsCheck, func(c *rpc.Call) (any, error) {
-		return wire.ToolsCheckResult{Tools: wire.Each(s.Check(c.Ctx), Status.wire)}, nil
+		auto := s.AutoUpdate()
+		return wire.ToolsCheckResult{Tools: wire.Each(s.Check(c.Ctx), s.statusWire), AutoUpdate: &auto}, nil
 	}, false)
+	s.registerAuto(r)
 	r.Handle(wire.MethodToolsUpdate, rpc.Typed(func(c *rpc.Call, p *wire.ToolsUpdateParams) (any, error) {
 		res, err := s.Update(c.Ctx, p.Tool)
 		if err != nil {
@@ -118,6 +138,16 @@ func (s *Service) Register(r *rpc.Router) {
 
 func (st Status) wire() wire.ToolStatus {
 	return wire.ToolStatus{Tool: st.Tool, Current: st.Current, Latest: wire.Opt(st.Latest), Available: st.Available}
+}
+
+// statusWire is a CLI's status for tools.check, with what automatic updating knows of it.
+func (s *Service) statusWire(st Status) wire.ToolStatus {
+	out := st.wire()
+	out.LastAuto = s.lastAuto(st.Tool).wire()
+	if st.Available {
+		out.LatestSince = wire.Ptr(wire.Time(s.seeLatest(st.Tool, st.Latest)))
+	}
+	return out
 }
 
 // Update runs the tool's own updater. A session already running keeps the version it started

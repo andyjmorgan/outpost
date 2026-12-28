@@ -236,7 +236,7 @@ func (r *dirRig) conn(id string) *hostConn {
 
 func TestSnapshotCarriesMCPUsage(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false)
+	snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, false)
 	if snap.MCPUsage == nil || !*snap.MCPUsage || snap.WarmCompaction == nil || !*snap.WarmCompaction {
 		t.Fatalf("snapshot: mcp=%v warm=%v", snap.MCPUsage, snap.WarmCompaction)
 	}
@@ -247,7 +247,7 @@ func TestSnapshotCarriesMCPUsage(t *testing.T) {
 func TestNamedSchedulesAreOnForEveryone(t *testing.T) {
 	store := &MemoryStore{}
 	s := &Server{LocalMCP: true, Auth: tokenAuth{}, Devices: store, Features: Features{FeatureMultipleAgentSchedules: false}}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.MultipleAgentSchedules == nil || !*snap.MultipleAgentSchedules {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, false); snap.MultipleAgentSchedules == nil || !*snap.MultipleAgentSchedules {
 		t.Fatalf("snapshot: %v", snap.MultipleAgentSchedules)
 	}
 	if err := store.SetPreferences(t.Context(), "alice", json.RawMessage(`{"features":{"multiple_agent_schedules":false}}`)); err != nil {
@@ -270,10 +270,10 @@ func TestNamedSchedulesAreOnForEveryone(t *testing.T) {
 // The Inbox switch reaches machines, which offer named agents the question tools by it.
 func TestSnapshotCarriesInbox(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, false); snap.Inbox == nil || *snap.Inbox {
 		t.Fatalf("inbox off: %v", snap.Inbox)
 	}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, true, false); snap.Inbox == nil || !*snap.Inbox {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, true, false, false); snap.Inbox == nil || !*snap.Inbox {
 		t.Fatalf("inbox on: %v", snap.Inbox)
 	}
 	if !inDirectory(FeatureInbox) {
@@ -625,10 +625,10 @@ func TestDirectoryPushesAreFoldedAndOrdered(t *testing.T) {
 // The start_retry switch reaches machines, which start a CLI that did not start in time once more.
 func TestSnapshotCarriesStartRetry(t *testing.T) {
 	s := &Server{LocalMCP: true}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false); snap.StartRetry == nil || *snap.StartRetry {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, false); snap.StartRetry == nil || *snap.StartRetry {
 		t.Fatalf("start retry off: %v", snap.StartRetry)
 	}
-	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, true); snap.StartRetry == nil || !*snap.StartRetry {
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, true, false); snap.StartRetry == nil || !*snap.StartRetry {
 		t.Fatalf("start retry on: %v", snap.StartRetry)
 	}
 	if !inDirectory(FeatureStartRetry) {
@@ -649,5 +649,23 @@ func TestMCPAppsIsAWebLabsSwitch(t *testing.T) {
 	}
 	if (Features{}).On(FeatureMCPApps) || !(Features{FeatureMCPApps: true}).On(FeatureMCPApps) {
 		t.Fatal("mcp_apps follows the environment")
+	}
+}
+
+// The cli_auto_update switch reaches machines, which update their CLIs by themselves only while
+// it is on.
+func TestSnapshotCarriesCLIAutoUpdate(t *testing.T) {
+	s := &Server{LocalMCP: true}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, false); snap.CLIAutoUpdate == nil || *snap.CLIAutoUpdate {
+		t.Fatalf("auto-update off: %v", snap.CLIAutoUpdate)
+	}
+	if snap := s.snapshotFor("alice", "box", 1, nil, false, false, false, false, false, false, true); snap.CLIAutoUpdate == nil || !*snap.CLIAutoUpdate {
+		t.Fatalf("auto-update on: %v", snap.CLIAutoUpdate)
+	}
+	if !inDirectory(FeatureCLIAutoUpdate) {
+		t.Fatal("changing the cli_auto_update switch must push the directory again")
+	}
+	if d := featureDefs[FeatureCLIAutoUpdate]; !d.PerUser || d.EnabledByDefault || d.Label == "" {
+		t.Fatalf("cli_auto_update must be a per-user Labs switch, off by default: %+v", d)
 	}
 }

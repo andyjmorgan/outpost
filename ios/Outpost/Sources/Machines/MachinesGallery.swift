@@ -40,6 +40,11 @@ struct MachinesGallery: View {
             SoftwareList(items: Self.software(latest: true), busy: "codex", canUpdate: true) { _ in }
             label("software · view only")
             SoftwareList(items: Self.software(latest: true), busy: nil, canUpdate: false) { _ in }
+            label("software · update CLIs when idle, one failed")
+            SoftwareList(items: Self.software(latest: true).map { var i = $0; if i.kind == .claude { i.failed = "2.1.310" }; return i },
+                         busy: nil, canUpdate: true, autoUpdate: true) { _ in }
+            label("software · update CLIs when idle, view only")
+            SoftwareList(items: Self.software(latest: false), busy: nil, canUpdate: false, autoUpdate: false) { _ in }
             label("software · up to date")
             SoftwareList(items: Self.software(latest: false), busy: nil, canUpdate: true) { _ in }
             label("software · update Outpost")

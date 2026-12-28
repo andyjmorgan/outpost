@@ -49,6 +49,7 @@ type directoryState struct {
 	SessionReply   bool   `json:"sessionReply,omitempty"`
 	Inbox          bool   `json:"inbox,omitempty"`
 	StartRetry     bool   `json:"startRetry,omitempty"`
+	CLIAutoUpdate  bool   `json:"cliAutoUpdate,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -187,6 +188,7 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		SessionReply:   wire.Val(p.SessionReply, false),
 		Inbox:          wire.Val(p.Inbox, false),
 		StartRetry:     wire.Val(p.StartRetry, false),
+		CLIAutoUpdate:  wire.Val(p.CLIAutoUpdate, false),
 		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
@@ -429,6 +431,14 @@ func (d *Directory) StartRetryEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.StartRetry
+}
+
+// CLIAutoUpdateEnabled reports the account's cli_auto_update Labs setting from the current
+// connection: the machine updates its CLIs by itself only while it is on.
+func (d *Directory) CLIAutoUpdateEnabled() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ready && d.st != nil && d.st.CLIAutoUpdate
 }
 
 // InboxEnabled reports the account's Inbox Labs setting from the current connection: named
