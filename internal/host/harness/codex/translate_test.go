@@ -3,6 +3,7 @@ package codex
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -815,6 +816,27 @@ func TestAnMCPToolCallResult(t *testing.T) {
 	}
 	if len(unknown) != 0 {
 		t.Fatalf("reported as unknown: %v", unknown)
+	}
+}
+
+// An MCP App's view, as codex-cli 0.177.4 passes its result on (the embedded resource as it
+// was), rides on the tool's body as "app", only once the call completed without error.
+func TestAnMCPAppViewRidesOnItsCall(t *testing.T) {
+	tr := NewTranslator()
+	item := `{"method":"item/%s","params":{"threadId":"th","item":{"id":"a%d","type":"mcpToolCall","status":"%s","server":"probe","tool":"show_chart","arguments":{},"result":{"content":[{"type":"text","text":"Chart shown."},{"type":"resource","resource":{"uri":"ui://probe/chart","mimeType":"text/html;profile=mcp-app","text":"<h1>Hi</h1>","_meta":{"ui":{"prefersBorder":true}}}}],"structuredContent":{"points":[1,2,3]},"_meta":{"ui":{"resourceUri":"ui://probe/chart"}}},"error":%s}}}`
+	res := tr.Frame(fmt.Appendf(nil, item, "completed", 1, "completed", "null"))
+	b := body(t, res.Events[0].Item.Body)
+	app, _ := b["app"].(map[string]any)
+	if out, _ := b["output"].(string); !strings.HasPrefix(out, "Chart shown.") || app["uri"] != "ui://probe/chart" || app["html"] != "<h1>Hi</h1>" || app["prefersBorder"] != true || fmt.Sprint(app["structuredContent"]) != "map[points:[1 2 3]]" {
+		t.Fatalf("app: %v", b)
+	}
+	res = tr.Frame(fmt.Appendf(nil, item, "completed", 2, "failed", `{"message":"no"}`))
+	if b := body(t, res.Events[0].Item.Body); b["app"] != nil {
+		t.Fatalf("a failed call's view: %v", b["app"])
+	}
+	res = tr.Frame(fmt.Appendf(nil, item, "started", 3, "inProgress", "null"))
+	if b := body(t, res.Events[0].Item.Body); b["app"] != nil {
+		t.Fatalf("a running call's view: %v", b["app"])
 	}
 }
 

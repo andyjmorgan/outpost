@@ -54,6 +54,9 @@ import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
 import { artifactRow, type ArtifactRow } from './artifactRow'
+import { mcpApp, type McpApp } from './mcpApp'
+import { McpAppView } from './McpAppView'
+import { useFeature } from '../features'
 import type { Previewed } from './ArtifactPreview'
 import { askedQuestion, outcomeVerb, questionOutcome, receivedText, type AskedQuestion, type QuestionOutcomeRow } from './questionRows'
 import { Visible, visibleText } from './visible'
@@ -717,6 +720,20 @@ function ArtifactRowView({ item, artifact, onPreview }: { item: Item; artifact: 
   )
 }
 
+/**
+ * A call that returned an MCP App's view: with the mcp_apps switch on, the call on a rule of its
+ * own and the view under it; off, the call as any other step.
+ */
+function McpAppTool({ item, app, step, label }: { item: Item; app: McpApp; step: ReactNode; label: string }) {
+  if (!useFeature('mcp_apps')) return step
+  return (
+    <div data-shape="mcp_app" data-status={item.status} className="ml-[5px] space-y-2 border-l border-border pl-3">
+      {step}
+      <McpAppView app={app} input={item.body?.input} output={str(item.body?.output)} title={label} />
+    </div>
+  )
+}
+
 /** A question_ask call as the question it filed: its title, on its own rule, never the JSON. */
 function AskedQuestionRow({ item, asked }: { item: Item; asked: AskedQuestion }) {
   return (
@@ -978,12 +995,15 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
       const hasInput = Array.isArray(b.input) ? b.input.length > 0 : b.input && typeof b.input === 'object' ? Object.keys(b.input).length > 0 : Boolean(str(b.input))
       const output = str(b.output)
-      return (
-        <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
+      const label = b.server ? `${b.server} · ${short}` : short
+      const step = (
+        <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={label} summary={typeof hint === 'string' ? hint : ''}>
           {hasInput && <ToolPayload value={b.input} />}
           {output ? <ToolPayload value={b.output} error={Boolean(b.isError && item.status !== 'blocked')} /> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>
       )
+      const app = mcpApp(item)
+      return app ? <McpAppTool item={item} app={app} step={step} label={label} /> : step
     }
     case 'image_generation':
       return <GeneratedImage item={item} load={ctx.image} />

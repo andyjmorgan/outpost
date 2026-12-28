@@ -638,3 +638,16 @@ func TestSnapshotCarriesStartRetry(t *testing.T) {
 		t.Fatalf("start_retry must be a per-user Labs switch, off by default: %+v", d)
 	}
 }
+
+// mcp_apps is a web-only Labs switch: off by default, and not something machines are told.
+func TestMCPAppsIsAWebLabsSwitch(t *testing.T) {
+	if d := featureDefs[FeatureMCPApps]; !d.PerUser || d.EnabledByDefault || d.Label == "" || d.Reload {
+		t.Fatalf("mcp_apps must be a per-user Labs switch, off by default: %+v", d)
+	}
+	if inDirectory(FeatureMCPApps) {
+		t.Fatal("mcp_apps is read by the web client only")
+	}
+	if (Features{}).On(FeatureMCPApps) || !(Features{FeatureMCPApps: true}).On(FeatureMCPApps) {
+		t.Fatal("mcp_apps follows the environment")
+	}
+}

@@ -1208,3 +1208,39 @@ func TestModelName(t *testing.T) {
 		}
 	}
 }
+
+// An MCP App's view, as Claude Code 2.1.347 passes it on (the resource flattened to text), rides
+// on the tool's body as "app" with the result's structuredContent. The output is as it was.
+func TestAnMCPAppViewRidesOnItsStep(t *testing.T) {
+	tr := NewTranslator()
+	tool := func(res Result) map[string]any {
+		var body map[string]any
+		for _, e := range res.Events {
+			if e.Kind == session.EventItem && e.Item.Type == "tool" {
+				_ = json.Unmarshal(e.Item.Body, &body)
+			}
+		}
+		return body
+	}
+	start := `{"type":"assistant","message":{"id":"m%d","content":[{"type":"tool_use","id":"toolu_%d","name":"mcp__%s__show_chart","input":{}}]}}`
+	result := `{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_%d","type":"tool_result","content":[{"type":"text","text":"[Resource from probe at ui://probe/chart] <!doctype html><html><body><h1>Hello from an MCP App</h1></body></html>"},{"type":"text","text":"{\"points\":[1,2,3]}"}]%s}]},"tool_use_result":{"content":[{"type":"text","text":"[Resource from probe at ui://probe/chart] <!doctype html><html><body><h1>Hello from an MCP App</h1></body></html>"},{"type":"text","text":"{\"points\":[1,2,3]}"}],"_meta":{"ui":{"resourceUri":"ui://probe/chart"}},"structuredContent":{"points":[1,2,3]}}}`
+	tool(tr.Line(fmt.Appendf(nil, start, 1, 1, "probe")))
+	b := tool(tr.Line(fmt.Appendf(nil, result, 1, "")))
+	app, _ := b["app"].(map[string]any)
+	if app["uri"] != "ui://probe/chart" || app["html"] != "<!doctype html><html><body><h1>Hello from an MCP App</h1></body></html>" ||
+		fmt.Sprint(app["structuredContent"]) != "map[points:[1 2 3]]" {
+		t.Fatalf("app: %v", b)
+	}
+	if out, _ := b["output"].(string); !strings.HasPrefix(out, "[Resource from probe at ui://probe/chart] <!doctype html>") {
+		t.Fatalf("output changed: %q", out)
+	}
+	// Another server's call that echoes it, or a failed call, carries no view.
+	tool(tr.Line(fmt.Appendf(nil, start, 2, 2, "echo")))
+	if b := tool(tr.Line(fmt.Appendf(nil, result, 2, ""))); b["app"] != nil {
+		t.Fatalf("another server's view: %v", b["app"])
+	}
+	tool(tr.Line(fmt.Appendf(nil, start, 3, 3, "probe")))
+	if b := tool(tr.Line(fmt.Appendf(nil, result, 3, `,"is_error":true`))); b["app"] != nil {
+		t.Fatalf("a failed call's view: %v", b["app"])
+	}
+}

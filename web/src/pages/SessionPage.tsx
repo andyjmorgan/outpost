@@ -122,6 +122,7 @@ function SessionPage() {
   const hostId = params.hostId ?? ''
   const sessionId = params.sessionId ?? ''
   const inboxOn = useFeature('inbox')
+  const appsOn = useFeature('mcp_apps')
   const location = useLocation()
   const [search, setSearch] = useSearchParams()
   const linkedRequest = search.get('request') || undefined
@@ -755,7 +756,7 @@ function SessionPage() {
           <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={artifactsOn ? setPreviewed : undefined} artifacts={artifactsOn} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
-          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests, artifactsOn)) && (
+          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests, artifactsOn, appsOn)) && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}

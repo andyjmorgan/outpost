@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpapp"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -1417,6 +1418,15 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 	case "tool":
 		tl.body["output"], tl.body["isError"] = text, isError
 		t.reicon(tl, structured)
+		if server, _ := tl.body["server"].(string); !isError {
+			if app, ok := mcpapp.FromClaudeText(content, server); ok {
+				var r struct {
+					Structured json.RawMessage `json:"structuredContent"`
+				}
+				_ = json.Unmarshal(structured, &r)
+				mcpapp.Attach(tl.body, app, r.Structured)
+			}
+		}
 	}
 	return tl.event(status), true
 }

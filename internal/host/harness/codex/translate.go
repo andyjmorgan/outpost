@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpapp"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -1044,6 +1045,11 @@ func (t *Translator) item(parent, turnID string, raw json.RawMessage, completed 
 				icon = t.Icons.Learn(it.Server, result.Meta)
 			}
 			mcpicon.Attach(body, icon)
+			if completed && !isError && result != nil {
+				if app, ok := mcpapp.FromBlocks(result.Content); ok {
+					mcpapp.Attach(body, app, result.Structured)
+				}
+			}
 		}
 		return emit("tool", status, body)
 	case "webSearch":
