@@ -87,6 +87,11 @@ const FeatureStartRetry = "start_retry"
 // reads it; machines and MCP are not told.
 const FeatureClaudeArtifacts = "claude_artifacts"
 
+// FeatureMCPApps draws the view an MCP tool returned with its result (an MCP App) below the call
+// on the web, in the sandboxed preview frame. Only the web client reads it; machines pass the
+// view on whatever it says.
+const FeatureMCPApps = "mcp_apps"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -131,6 +136,7 @@ var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
+	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show the view an MCP tool returns below the call, in a sandboxed frame. The view is only shown: it cannot call tools or send messages."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 	FeatureClaudeArtifacts: {PerUser: true, Label: "Claude artifacts",

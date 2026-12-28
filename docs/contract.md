@@ -296,7 +296,13 @@ type / body:
                                                   // cwd only from Codex, when it reports one; Claude's exitCode is null
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
-    | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
+    | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark?, app? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
+                                                  // app: { uri, html, structuredContent?, prefersBorder? }, an MCP App's view the call returned
+                                                  // (an embedded resource with a ui:// address holding HTML; Claude Code passes it as the text
+                                                  // "[Resource from <server> at ui://…] <html>", taken only from the call's own server). Only on a
+                                                  // call that completed without error, whole or not at all (never cut short; left out when the body
+                                                  // would pass MaxItemBody). output is unchanged. The web client draws it only with mcp_apps on, in
+                                                  // the sandboxed preview frame, and offers the view no capabilities: it cannot call tools or send messages
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
