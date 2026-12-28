@@ -75,7 +75,7 @@ struct BackgroundWorkSheet: View {
         let commands = SessionCommands(sessionId: item.sessionId) { try await manager.connect(host) }
         do { _ = try await commands.stopTask(item.task.id) } catch {
             app.toasts.show(OPToast(id: "stop-\(item.id)", kind: .error,
-                                    title: (error as? RpcError)?.message ?? "The machine is not reachable right now."))
+                                    title: (error as? OutpostTransport.RpcError)?.message ?? "The machine is not reachable right now."))
         }
     }
 }
