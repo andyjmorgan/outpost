@@ -92,6 +92,8 @@ export interface Ctx {
   senders?: ReadonlyMap<string, SenderMark>
   /** Shows what an artifact was made from, where a preview can be drawn. */
   onArtifact?: (artifact: Previewed) => void
+  /** Claude artifacts (Labs): draw a call that made one as the artifact, not as a tool step. */
+  artifacts?: boolean
   /** Whether a message is still waiting in a queued turn of its own. */
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
@@ -968,7 +970,7 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       if (note) return <OperatorNoteRow item={item} note={note} />
       const asked = askedQuestion(item)
       if (asked) return <AskedQuestionRow item={item} asked={asked} />
-      const artifact = artifactRow(item)
+      const artifact = ctx.artifacts ? artifactRow(item) : null
       if (artifact) return <ArtifactRowView item={item} artifact={artifact} onPreview={ctx.onArtifact} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name

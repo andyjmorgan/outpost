@@ -39,7 +39,9 @@ If copying fails, switch to **Raw** and select the text. Plain text and JSON tha
 
 ## Open a Claude artifact
 
-When a Claude Code session creates a page on claude.ai, supporting web and desktop versions show **Created artifact** outside folded tool steps. Later changes show **Updated artifact**. For example, you can reopen an interactive chart without searching through the tool output.
+Turn on **Claude artifacts** under **Preferences → Labs**. It starts off, and your choice follows your account. Without it, artifact calls show as ordinary tool steps, with no artifact rows, previews or **Artifacts** tab.
+
+With it on, when a Claude Code session creates a page on claude.ai, supporting web and desktop versions show **Created artifact** outside folded tool steps. Later changes show **Updated artifact**. For example, you can reopen an interactive chart without searching through the tool output.
 
 Claude Code does not offer artifact tools in Outpost’s default setup. Their current availability depends on an unsupported Claude Code configuration that can change with CLI updates. An **Artifacts** tab alone does not mean your session can create artifacts.
 

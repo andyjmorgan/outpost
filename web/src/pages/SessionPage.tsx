@@ -154,7 +154,9 @@ function SessionPage() {
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
   // The artifacts this session made on claude.ai, and the one whose source is being previewed.
-  const artifacts = useMemo(() => sessionArtifacts(items), [items])
+  // Only with Claude artifacts on in Labs; otherwise such a call is an ordinary step.
+  const artifactsOn = useFeature('claude_artifacts')
+  const artifacts = useMemo(() => (artifactsOn ? sessionArtifacts(items) : []), [items, artifactsOn])
   const [previewed, setPreviewed] = useState<Previewed | null>(null)
   const openCommit = useCallback((sha: string, subject?: string, cwd?: string) => setChanges({ sha, subject, cwd }), [])
   const [files, setFiles] = useState(false)
@@ -750,10 +752,10 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={setPreviewed} lastSeen={lastSeen} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={artifactsOn ? setPreviewed : undefined} artifacts={artifactsOn} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
-          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
+          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests, artifactsOn)) && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}
@@ -890,7 +892,7 @@ function SessionPage() {
           pane={side}
           active={wide}
           onFits={setPaneFits}
-          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), ...(session.harness === 'claude' || artifacts.length ? (['artifacts'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), ...(artifactsOn && (session.harness === 'claude' || artifacts.length) ? (['artifacts'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
@@ -903,7 +905,7 @@ function SessionPage() {
           }
         />
       )}
-      {previewed && <ArtifactPreview conn={conn} artifact={previewed} onClose={() => setPreviewed(null)} />}
+      {artifactsOn && previewed && <ArtifactPreview conn={conn} artifact={previewed} onClose={() => setPreviewed(null)} />}
       {debugEnabled && !desktop && debugSheet && <Dialog open onOpenChange={setDebugSheet}>
         <DialogContent className="h-[80dvh] max-w-lg" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>Debug</DialogTitle></DialogHeader>

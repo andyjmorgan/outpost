@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import type { Item, Turn } from '../outpost/sessions'
 import { Conversation, groupConversation } from './Conversation'
 import { SenderMarks, type SenderMark } from './senders'
+import { ItemControl, type Ctx } from './controls'
 import { handoverMessage } from './questionDelegate'
 
 it('shows the counted divider once when an older host recorded overlapping compaction updates', () => {
@@ -198,11 +199,11 @@ it('draws a call that made an artifact as the artifact, outside the folded run',
   const making = tool('making', made.body, 'running')
   const fail = tool('fail', { ...made.body, output: 'The page is larger than 16 MiB.', isError: true }, 'failed')
   const edited = tool('edited', { name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: '84608aa0', base_version: 'v1', edits: [] }, output: '{"url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"}' })
-  const grouped = groupConversation([read, guide, made], new Map())
+  const grouped = groupConversation([read, guide, made], new Map(), undefined, true)
   expect(grouped.blocks.map(b => b.kind === 'work' ? b.items.map(i => i.id) : b.item.id)).toEqual([['read', 'guide'], 'made'])
 
   const html = renderToStaticMarkup(
-    <Conversation items={[made, making, fail, edited]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,
+    <Conversation items={[made, making, fail, edited]} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} artifacts />,
   )
   const rows = html.split('data-shape="artifact"').slice(1)
   expect(rows).toHaveLength(4)
@@ -224,6 +225,23 @@ it('draws a call that made an artifact as the artifact, outside the folded run',
   expect(rows[3]).toContain('Open on claude.ai')
   expect(html).not.toContain('publish_files')
   expect(html).not.toContain('When you tell the user')
+})
+
+it('draws a call that made an artifact as an ordinary tool step while Claude artifacts is off in Labs', () => {
+  const tool = (id: string, body: object): Item => ({ id, type: 'tool', turnId: 'turn', parentItemId: null, status: 'completed', body })
+  const read = tool('read', { name: 'Read', input: { file_path: 'a.html' }, output: '<!DOCTYPE html>' })
+  const made = tool('made', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: '{"url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"}' })
+  const grouped = groupConversation([read, made], new Map())
+  expect(grouped.blocks.map(b => b.kind === 'work' ? b.items.map(i => i.id) : b.item.id)).toEqual([['read', 'made']])
+
+  // As a step of the run, as before artifacts were drawn.
+  const ctx: Ctx = { children: () => [], request: () => undefined, canSteer: false, onAnswer: () => {} }
+  const html = renderToStaticMarkup(<ItemControl item={made} ctx={ctx} />)
+  expect(renderToStaticMarkup(<ItemControl item={made} ctx={{ ...ctx, artifacts: true }} />)).toContain('data-shape="artifact"')
+  expect(html).not.toContain('data-shape="artifact"')
+  expect(html).not.toContain('Open on claude.ai')
+  expect(html).not.toContain('Created artifact')
+  expect(html).toContain('publish_files')
 })
 
 it('draws a goal as one step with the goal\'s own state, and its end as a divider', () => {

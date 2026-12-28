@@ -409,6 +409,13 @@ describe('design rules', () => {
     expect(uses(/<iframe\b/g)).toEqual(['./session/HtmlPreview.tsx: <iframe'])
     expect(sources['./session/ArtifactPreview.tsx']).toContain('<HtmlPreview')
     expect(sources['./session/ArtifactsPanel.tsx']).toContain('No artifacts yet.')
+    // All of it is a Labs switch: without it, such a call is an ordinary step, with no preview and
+    // no Artifacts tab.
+    const page = sources['./pages/SessionPage.tsx']
+    expect(page).toContain("useFeature('claude_artifacts')")
+    expect(page).toContain('artifacts={artifactsOn}')
+    expect(page).toContain('artifactsOn && previewed && <ArtifactPreview')
+    expect(sources['./session/controls.tsx']).toContain('ctx.artifacts ? artifactRow(item) : null')
   })
 
   it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {
