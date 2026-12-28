@@ -82,6 +82,11 @@ const FeatureInbox = "inbox"
 // fails. Machines read it from directory.snapshot's startRetry.
 const FeatureStartRetry = "start_retry"
 
+// FeatureClaudeArtifacts draws a call that made a Claude artifact on claude.ai as the artifact,
+// with a sandboxed preview of its source and the session's Artifacts tab. Only the web client
+// reads it; machines and MCP are not told.
+const FeatureClaudeArtifacts = "claude_artifacts"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -128,6 +133,8 @@ var featureDefs = map[string]FeatureDef{
 	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
+	FeatureClaudeArtifacts: {PerUser: true, Label: "Claude artifacts",
+		Description: "Show a page a Claude Code session made on claude.ai as the artifact, with a preview of its source and an Artifacts tab."},
 }
 
 // FeaturesFromEnv reads the switches from environ (os.Environ()).

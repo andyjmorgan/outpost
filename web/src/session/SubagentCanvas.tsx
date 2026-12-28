@@ -290,6 +290,7 @@ export function SubagentCanvas({
           loopback={ctx.loopback}
           quiet={quiet}
           childWorking={active}
+          artifacts={ctx.artifacts}
         />
         {!conversation.length && <p className="text-sm text-muted-foreground">No activity recorded yet.</p>}
       </div>

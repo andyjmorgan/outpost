@@ -200,6 +200,8 @@ socket; rolling the server drains each pod and moves its machines.
   headers. It shows HTML an agent wrote (`web/src/session/HtmlPreview.tsx`), so `internal/webapp`
   sends it `PreviewFramePolicy`: sandboxed without `allow-same-origin`, no connections, and only
   the public libraries a Claude artifact may load. Never draw a machine's HTML anywhere else.
+  The client opens it only for an artifact's Preview, with the per-user Labs switch
+  `claude_artifacts` on (off by default); with it off, artifact calls are ordinary tool steps.
   `node web/tests/html-preview.mjs chromium firefox webkit` checks it in a browser; run it after
   changing the frame, its policy or the client's own.
 - **Old assets.** Each web image carries the hashed assets of its last `KEEP_BUILDS` builds

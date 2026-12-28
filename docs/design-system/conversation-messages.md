@@ -64,6 +64,9 @@ A call to Claude Code's artifact tools that makes or changes a page on claude.ai
 as the artifact, not as the call, on its own rule outside the folded run of steps, like a note.
 The stored item stays a tool call. The server's other tools stay ordinary steps.
 
+All of this section (the row, its Preview and the Artifacts tab) is the Claude artifacts switch
+in Labs, off by default. With it off, such a call is an ordinary tool step (2026-12-28).
+
 The header is 12px medium in `muted-foreground`: the `app-window` icon and "Created artifact", or
 "Updated artifact" when the call named an artifact that existed. While the call runs it says
 "Creating artifact" or "Updating artifact" in `foreground` with a `faint-foreground` icon; when

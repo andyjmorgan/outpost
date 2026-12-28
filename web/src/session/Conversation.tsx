@@ -18,13 +18,14 @@ import { readingStamp, unseenOrdinal, type SeenPoint } from './readingPosition'
 const MECHANICS = new Set(['reasoning', 'command', 'file_change', 'tool', 'web_search', 'plan'])
 
 /** A run of work is folded unless something in it needs an answer. */
-const isWork = (i: Item, requests: Map<string, Request>) =>
+const isWork = (i: Item, requests: Map<string, Request>, artifacts?: boolean) =>
   // A note the agent sent the person is the message, so it stands outside the run. So does a
   // question it filed for them.
   !operatorNote(i) &&
   !askedQuestion(i) &&
-  // An artifact is something the agent made for the person, like a note: it stands outside too.
-  !artifactRow(i) &&
+  // An artifact is something the agent made for the person, like a note: it stands outside too
+  // (with Claude artifacts on in Labs; otherwise the call is an ordinary step).
+  !(artifacts && artifactRow(i)) &&
   (MECHANICS.has(i.type) ||
     // An approval once given is part of the run it belonged to; one still waiting never is.
     (i.type === 'request' && (requests.get(i.body?.requestId)?.status ?? 'pending') !== 'pending'))
@@ -51,12 +52,12 @@ const turnRunning = (turn?: Turn) => turn?.status === 'running' || turn?.status 
  * Whether the conversation already ends in a folded run that says it is working, so the session
  * needs no "Working…" line of its own under it.
  */
-export function endsInLiveRun(items: Item[], turns: Map<string, Turn>, requests: Map<string, Request>): boolean {
+export function endsInLiveRun(items: Item[], turns: Map<string, Turn>, requests: Map<string, Request>, artifacts?: boolean): boolean {
   // A turn's latest step, as Conversation draws it: a queued message after it does not count.
   const ids = new Set(items.map((i) => i.id))
   const latest = new Map<string, Item>()
   for (const i of items) if (i.turnId && !hidden(i) && !(i.parentItemId && ids.has(i.parentItemId))) latest.set(i.turnId, i)
-  return [...latest].some(([turn, last]) => isWork(last, requests) && turnRunning(turns.get(turn)))
+  return [...latest].some(([turn, last]) => isWork(last, requests, artifacts) && turnRunning(turns.get(turn)))
 }
 
 function clock(ms: number): string {
@@ -171,7 +172,7 @@ const Work = memo(function Work({ items, quiet, ctx, working, turnRunning }: Wor
 }, sameWork)
 
 /** Items as the canvas shows them: a note stands alone, and the steps around it stay one run. */
-export function groupConversation(items: Item[], requests: Map<string, Request>, childWorking?: boolean): { blocks: Block[]; kids: Map<string, Item[]> } {
+export function groupConversation(items: Item[], requests: Map<string, Request>, childWorking?: boolean, artifacts?: boolean): { blocks: Block[]; kids: Map<string, Item[]> } {
   const ids = new Set(items.map((i) => i.id))
   const kids = new Map<string, Item[]>()
   const blocks: Block[] = []
@@ -190,7 +191,7 @@ export function groupConversation(items: Item[], requests: Map<string, Request>,
       last.item = i
       continue
     }
-    const work = isWork(i, requests)
+    const work = isWork(i, requests, artifacts)
     if (work && last?.kind === 'work' && last.items[0].turnId === i.turnId) last.items.push(i)
     else blocks.push(work ? { kind: 'work', items: [i] } : { kind: 'item', item: i })
   }
@@ -217,6 +218,7 @@ export function Conversation({
   onQueued,
   onCommit,
   onArtifact,
+  artifacts,
   lastSeen,
 }: {
   items: Item[]
@@ -234,9 +236,11 @@ export function Conversation({
   onQueued?: Ctx['onQueued']
   onCommit?: Ctx['onCommit']
   onArtifact?: Ctx['onArtifact']
+  /** Claude artifacts (Labs): draw a call that made one as the artifact. */
+  artifacts?: boolean
   lastSeen?: SeenPoint
 }) {
-  const { blocks, kids } = useMemo(() => groupConversation(items, requests, childWorking), [items, requests, childWorking])
+  const { blocks, kids } = useMemo(() => groupConversation(items, requests, childWorking, artifacts), [items, requests, childWorking, artifacts])
   // Rebuilt only when an icon arrives or changes, so rows do not redraw on every update.
   const found = serverIconsOf(items)
   const iconSig = [...found].map(([s, i]) => s + '=' + i.light + '|' + (i.dark ?? '')).join(',')
@@ -259,8 +263,9 @@ export function Conversation({
       senders,
       onCommit,
       onArtifact,
+      artifacts,
     }),
-    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, senders, onCommit, onArtifact],
+    [kids, requests, canSteer, onAnswer, image, loopback, fork, pinned, turns, onQueued, serverIcons, senders, onCommit, onArtifact, artifacts],
   )
 
   const turnOf = (b?: Block) => (b?.kind === 'item' ? b.item.turnId : b?.items[0].turnId)
