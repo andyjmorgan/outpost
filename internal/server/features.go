@@ -87,9 +87,10 @@ const FeatureStartRetry = "start_retry"
 // reads it; machines and MCP are not told.
 const FeatureClaudeArtifacts = "claude_artifacts"
 
-// FeatureMCPApps draws the view an MCP tool returned with its result (an MCP App) below the call
-// on the web, in the sandboxed preview frame. Only the web client reads it; machines pass the
-// view on whatever it says.
+// FeatureMCPApps draws an MCP tool's view (an MCP App) below the call on the web, in the
+// sandboxed preview frame, and lets the view call its own server's tools and propose a message.
+// Only the web client reads it; machines pass the view on, and answer session.mcpAppView and
+// session.mcpAppCall, whatever it says.
 const FeatureMCPApps = "mcp_apps"
 
 // FeatureCLIAutoUpdate offers Update CLIs when idle in a machine's Software settings: the
@@ -146,7 +147,7 @@ var featureDefs = map[string]FeatureDef{
 	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
 	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
 	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
-	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show the view an MCP tool returns below the call, in a sandboxed frame. The view is only shown: it cannot call tools or send messages."},
+	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show an MCP tool's view below the call, in a sandboxed frame. The view can call its own server's tools, and can suggest a message for you to send."},
 	FeatureCLIAutoUpdate: {PerUser: true, Label: "Update CLIs when idle",
 		Description: "Let a machine update Claude Code, Codex and its other CLIs by itself, a day after a new version, while none of their sessions is working. Turn it on per machine in its Software settings."},
 	FeatureBackgroundWork: {PerUser: true, Label: "Background work",

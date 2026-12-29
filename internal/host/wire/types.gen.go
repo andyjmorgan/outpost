@@ -2146,6 +2146,41 @@ type SessionMCPSignInResult struct {
 	Callback bool   `json:"callback"`
 }
 
+type SessionMCPAppViewParams struct {
+	// The tool step's body.server.
+	Server    string `json:"server"`
+	SessionID string `json:"sessionId"`
+	// The tool step's body.app.uri, a ui:// address.
+	URI string `json:"uri"`
+}
+
+type SessionMCPAppView struct {
+	URI  string `json:"uri"`
+	HTML string `json:"html"`
+	// The resource's _meta.ui.csp, as declared: connectDomains, resourceDomains, frameDomains,
+	// baseUriDomains.
+	CSP json.RawMessage `json:"csp,omitempty"`
+	// The resource's _meta.ui.permissions, as declared.
+	Permissions   json.RawMessage `json:"permissions,omitempty"`
+	PrefersBorder *bool           `json:"prefersBorder,omitempty"`
+}
+
+type SessionMCPAppCallParams struct {
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+	// The body.server of the tool step the view belongs to.
+	Server    string `json:"server"`
+	SessionID string `json:"sessionId"`
+	// The tool's name on its server, as the view asked for it.
+	Tool string `json:"tool"`
+}
+
+type SessionMCPAppCallResult struct {
+	// MCP content blocks.
+	Content           []map[string]interface{} `json:"content"`
+	StructuredContent map[string]interface{}   `json:"structuredContent,omitempty"`
+	IsError           bool                     `json:"isError"`
+}
+
 type WorktreeDraft struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`

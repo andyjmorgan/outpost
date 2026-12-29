@@ -304,6 +304,8 @@ func (a *Adapter) Open(_ context.Context, s session.Session) (session.Runtime, e
 		return nil, fmt.Errorf("Claude Code did not start: %w", err)
 	}
 	rt.initCommands(init.Body)
+	rt.initCapabilities(init.Body)
+	go rt.readViews()
 	if a.OnRateLimit != nil {
 		var info initBody
 		_ = json.Unmarshal(init.Body, &info)
@@ -363,6 +365,10 @@ type runtime struct {
 	nextReq int
 	closed  bool
 	exited  bool // the reader has seen the process end; no answer will come to a new request
+	// capabilities are what the CLI said it can do when it started (initialize), and
+	// viewsReading says the tool servers are being read (readViews), so nobody starts another.
+	capabilities map[string]bool
+	viewsReading bool
 }
 
 func (rt *runtime) Done() <-chan struct{} { return rt.done }
@@ -423,6 +429,7 @@ func (rt *runtime) read(stdout io.Reader) {
 					rt.nativeID = *e.NativeSessionID // the CLI's own word for it (a fork's first)
 				}
 			}
+			wantViews := rt.tr.ViewsWanted() && !rt.viewsReading
 			var waiter chan *ControlResponse
 			if res.Control != nil {
 				waiter = rt.waiters[res.Control.RequestID]
@@ -431,6 +438,9 @@ func (rt *runtime) read(stdout io.Reader) {
 			rt.mu.Unlock()
 			if waiter != nil {
 				waiter <- res.Control
+			}
+			if wantViews {
+				go rt.readViews() // not from here: the answer is read by this goroutine
 			}
 			for _, reply := range res.Replies {
 				_ = rt.write(reply)

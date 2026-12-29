@@ -48,7 +48,8 @@ for line in sys.stdin:
             sys.stderr.write('Checking for updates\x1b[0m\nANTHROPIC_API_KEY=sk-ant-api03-notreal1234567890\nStarting MCP server slow-one\n'); sys.stderr.flush()
             continue
         if sub == 'initialize':
-            body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [{'name': 'context', 'description': 'Context usage', 'argumentHint': ''}], 'account': {}}
+            body = {'models': [{'value': 'm-1', 'displayName': 'Model One'}], 'commands': [{'name': 'context', 'description': 'Context usage', 'argumentHint': ''}], 'account': {},
+                    'capabilities': ['mcp_call_result_not_for_model_v1', 'mcp_call_check_permissions_v1']}
         elif sub == 'get_usage' and os.environ.get('FAKE_CLAUDE_USAGE') == 'old':
             out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'Unsupported control request subtype: get_usage', 'error_code': 'unsupported_request'}}); continue
         elif sub == 'get_usage':
@@ -66,12 +67,28 @@ for line in sys.stdin:
                     'memoryFiles': [{'path': '/work/CLAUDE.md', 'type': 'Project', 'tokens': 700}],
                     'mcpTools': [{'name': 'a'}, {'name': 'b'}], 'skills': {'totalSkills': 4}, 'slashCommands': {'totalCommands': 6}}
         elif sub == 'mcp_status':
-            body = {'mcpServers': [{'name': 'github', 'status': 'connected', 'scope': 'user', 'tools': [{'name': 'x'}, {'name': 'y'}],
+            body = {'mcpServers': [{'name': 'github', 'status': 'connected', 'scope': 'user', 'tools': [
+                                        {'name': 'x', '_meta': {'ui': {'resourceUri': 'ui://github/x.html'}}},
+                                        {'name': 'y', '_meta': {'ui': {'resourceUri': 'ui://github/x.html', 'visibility': ['app']}}},
+                                        {'name': 'z', '_meta': {'ui': {'visibility': ['model']}}}],
                                     'config': {'type': 'http', 'url': 'https://secret.example.invalid/mcp'}},
                                    {'name': 'drive', 'status': 'needs-auth', 'scope': 'user', 'config': {'type': 'http', 'url': 'https://secret.example.invalid/drive'}},
                                    {'name': 'local', 'status': 'failed', 'scope': 'project', 'error': 'spawn ENOENT', 'transport': 'stdio'}]}
         elif sub == 'mcp_reconnect':
             body = {}
+        elif sub == 'mcp_read_resource':
+            # Only a view: the real CLI refuses any other address too.
+            if m['request'].get('serverName') != 'github' or m['request'].get('uri') != 'ui://github/x.html':
+                out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'mcp_read_resource: could not read the resource'}}); continue
+            body = {'contents': [{'uri': 'ui://github/x.html', 'mimeType': 'text/html;profile=mcp-app', 'text': '<p>the x view</p>',
+                                  '_meta': {'ui': {'csp': {'connectDomains': []}, 'prefersBorder': True}}}]}
+        elif sub == 'mcp_call':
+            # Answers with what it was asked, so a test can see how the call was made.
+            req = m['request']
+            if req.get('arguments', {}).get('fail'):
+                out({'type': 'control_response', 'response': {'subtype': 'error', 'request_id': m['request_id'], 'error': 'No such issue'}}); continue
+            body = {'content': [{'type': 'text', 'text': 'called ' + req.get('tool', '')}] if req.get('result_not_for_model') else 'called ' + req.get('tool', ''),
+                    'structuredContent': {'arguments': req.get('arguments'), 'checked': bool(req.get('check_permissions'))}}
         elif sub == 'mcp_authenticate':
             body = {'authUrl': 'https://auth.example/authorize?client_id=c&redirect_uri=http%3A%2F%2Flocalhost%3A41999%2Fcallback',
                     'requiresUserAction': True, 'callbackExpected': True, 'redirectScheme': 'localhost', 'callbackPort': 41999,
