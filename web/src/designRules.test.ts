@@ -418,6 +418,11 @@ describe('design rules', () => {
     expect(sources['./session/controls.tsx']).toContain('ctx.artifacts ? artifactRow(item) : null')
   })
 
+  it('adds the date to a message time from another day', () => {
+    expect(sources['./session/controls.tsx']).toContain('messageClock(at)')
+    expect(sources['./session/controls.tsx']).not.toContain("toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })")
+  })
+
   it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {
     const page = sources['./pages/InboxPage.tsx']
     // The button is absent until an agent is chosen, and carries that agent's name.

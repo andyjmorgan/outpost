@@ -272,6 +272,23 @@ it('draws a goal as one step with the goal\'s own state, and its end as a divide
   expect(render([{ ...end, body: { end: 'cleared', objective: 'x', elapsedMs: 0, continuations: 0 } }])).toMatch(/Goal cleared<\/span><\/span>/)
 })
 
+it('adds the date to a message time from another day', () => {
+  const at = new Date()
+  at.setDate(at.getDate() - 1)
+  at.setHours(13, 21, 0, 0)
+  const html = renderToStaticMarkup(
+    <Conversation
+      items={[{ id: 'old', type: 'user_message', turnId: 'turn', parentItemId: null, status: 'completed', startedAt: at.toISOString(), body: { text: 'Ship it.', intent: 'turn' } }]}
+      turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}}
+    />,
+  )
+  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const date = at.toLocaleDateString(undefined, at.getFullYear() === new Date().getFullYear()
+    ? { day: 'numeric', month: 'short' }
+    : { day: 'numeric', month: 'short', year: 'numeric' })
+  expect(html).toContain(`${date} ${time}`)
+})
+
 it('draws a refusal fallback as a divider naming both models', () => {
   const render = (items: Item[]) => renderToStaticMarkup(
     <Conversation items={items} turns={new Map()} requests={new Map()} canSteer={false} onAnswer={() => {}} />,

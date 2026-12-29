@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ARM_MS, armAfter, contentLink, linkTarget, splitPathMiddle, tilde } from './lib'
+import { ARM_MS, armAfter, contentLink, linkTarget, messageClock, splitPathMiddle, tilde } from './lib'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -115,5 +115,36 @@ describe('splitPathMiddle', () => {
     expect(head + tail).toBe(longSeg)
     expect(head.length).toBeGreaterThan(0)
     expect(tail.length).toBeLessThanOrEqual(20)
+  })
+})
+
+describe('messageClock', () => {
+  const now = new Date(2026, 11, 29, 13, 21)
+  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
+  it('shows only the time for a message from today', () => {
+    const at = new Date(2026, 11, 29, 9, 4)
+    expect(messageClock(at.toISOString(), now)).toEqual({ short: time(at), full: at.toLocaleString() })
+  })
+
+  it('adds the date once the message is from another day', () => {
+    const at = new Date(2026, 11, 28, 13, 21)
+    const clock = messageClock(at.toISOString(), now)!
+    expect(clock.short).toContain(time(at))
+    expect(clock.short).toContain(at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
+    expect(clock.short).not.toBe(time(at))
+    expect(clock.full).toBe(at.toLocaleString())
+  })
+
+  it('adds the year when the message is from another year', () => {
+    const at = new Date(2025, 11, 28, 13, 21)
+    const clock = messageClock(at.toISOString(), now)!
+    expect(clock.short).toContain(time(at))
+    expect(clock.short).toContain(at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }))
+  })
+
+  it('is missing when the timestamp is missing or invalid', () => {
+    expect(messageClock(null, now)).toBeNull()
+    expect(messageClock('not a date', now)).toBeNull()
   })
 })

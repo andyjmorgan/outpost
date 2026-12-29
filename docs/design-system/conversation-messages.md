@@ -3,6 +3,10 @@
 Source: `web/src/session/controls.tsx`. iOS uses `UserMessageView` in
 `ios/Outpost/Sources/Session/CanvasItems.swift`.
 
+The time under a message is the clock alone while the message is from today, in mono and
+`faint-foreground`. On any other day it also carries the date, `28 Dec 13:21`, and the year
+when that is not this year. The full timestamp stays on the tooltip.
+
 An Outpost wake uses the same incoming message layout as an agent-to-agent message: right aligned,
 at most 85% wide, with an `elevated` fill, a `border` hairline and the existing message actions below.
 

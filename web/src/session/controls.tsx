@@ -49,7 +49,7 @@ import { GitCards } from './GitCard'
 import { Button } from '../ui/components/button'
 import { Input } from '../ui/components/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/components/dropdown-menu'
-import { cn, contentLink, linkTarget, typing, useArmed, useCopy, webUrl } from '../lib'
+import { cn, contentLink, linkTarget, messageClock, typing, useArmed, useCopy, webUrl } from '../lib'
 import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
@@ -304,16 +304,16 @@ function ToolPayload({ value, error = false }: { value: unknown; error?: boolean
   return <Code className={cn(error && 'text-danger')}>{str(value)}</Code>
 }
 
-// Formatting a time for the locale is slow enough to matter across a long conversation, and a
-// message's time never changes: each is worked out once.
+// Formatting a time for the locale is slow enough to matter across a long conversation. The
+// clock face of a message never changes; whether it also shows the date does, at midnight.
 const clocks = new Map<string, { short: string; full: string } | null>()
 function clockOf(at: string) {
-  let c = clocks.get(at)
+  const key = at + '\0' + new Date().toDateString()
+  let c = clocks.get(key)
   if (c === undefined) {
-    const d = new Date(at)
-    c = Number.isNaN(+d) ? null : { short: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), full: d.toLocaleString() }
+    c = messageClock(at)
     if (clocks.size > 5000) clocks.clear()
-    clocks.set(at, c)
+    clocks.set(key, c)
   }
   return c
 }
