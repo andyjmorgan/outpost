@@ -145,6 +145,20 @@ At desktop width, you can also [open a terminal](/docs/terminal/). See [iPhone a
 
 A background browser tab does not keep your phone quiet. While you use the console, it reports when it displays an approval or question so Outpost can avoid a duplicate phone alert. See [when notifications reach each device](/docs/notifications/).
 
+## Copy a conversation ID
+
+In a supporting web or desktop build, open **Details → Workspace** to find the coding tool’s conversation ID. The label follows the tool, such as **Claude Code ID**. Choose **Copy ID** to refer to that conversation outside Outpost. The row appears once the tool has reported an ID; the native iPhone and iPad app does not include these controls.
+
+### Resume Claude Code on the host
+
+Finish a review on your phone, then continue Claude Code in a terminal on your development machine. Use an ordinary session with the default sign-in and host v0.1.386 or later.
+
+1. In **Details → Workspace**, choose **Copy resume command** beside **Claude Code ID**.
+2. Finish any active work and save the Inbox reports you need. Choose **Mark complete** from the session menu before running the command. [Completing a session](/docs/tasks-and-subagents/#finish-a-session) stops its coding process and removes its saved Inbox notes; stopping a turn alone is not enough.
+3. Open a terminal on the session’s host machine, under the same user and default Claude Code sign-in. On Windows, use PowerShell. Paste the copied command. If it does not change folders, open the session’s original working folder first, then run it.
+
+Keep the Outpost session complete while you work in the terminal. Do not run the same conversation in both places at once. Named agents do not have **Mark complete**. Other coding tools and named sign-in profiles do not offer a generated resume command.
+
 ## Work in the session canvas
 
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
