@@ -2,7 +2,9 @@ import { RepositoryChip, PullRequestChip } from './RepositoryChip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { SheetOverlay } from '../ui/components/dialog'
-import { Copy, ExternalLink, RotateCcw, Scissors, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, RotateCcw, Scissors, SquareTerminal, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { resumeCommand } from '../outpost/resume'
 import { Button } from '../ui/components/button'
 import { harnessName } from '../components/HarnessIcon'
 import { cn, linkTarget } from '../lib'
@@ -68,7 +70,7 @@ const live = (st: SignInState): st is Extract<SignInState, { phase: 'waiting' }>
 export function SessionSheet({ conn, session, workspace, onClose, onCompact, onSignIn, onReconnect, inline, shown = true, passive = false }: {
   conn: HostConnection | undefined
   session: Session
-  workspace: { machine: string; branch?: string | null; repository?: string }
+  workspace: { machine: string; os?: string; branch?: string | null; repository?: string }
   onClose: () => void
   onCompact?: () => Promise<void>
   onSignIn?: (server: string) => Promise<MCPSignIn>
@@ -90,6 +92,25 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
     } finally {
       setCompacting(false)
     }
+  }
+  // The agent's own id for the conversation, and the command that reopens it in a terminal there.
+  const resume = resumeCommand(session, workspace.os)
+  const [copied, setCopied] = useState<'id' | 'resume' | null>(null)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(null), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  const copyAs = async (what: 'id' | 'resume', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      toast.error('Could not copy. Select the ID to copy it.')
+      return
+    }
+    setCopied(what)
+    // Two processes on one conversation: say so while this one may still be running here.
+    if (what === 'resume' && !session.archivedAt) toast('Complete this session before resuming it in a terminal.')
   }
   const [details, setDetails] = useState<SessionDetails | null>(null)
   const [failed, setFailed] = useState(false)
@@ -203,6 +224,22 @@ export function SessionSheet({ conn, session, workspace, onClose, onCompact, onS
                     <dd className="font-mono [overflow-wrap:anywhere]">{value}</dd>
                   </div>
                 ))}
+                {session.nativeId && (
+                  <div className="contents">
+                    <dt className="text-muted-foreground">{harnessName(session.harness)} ID</dt>
+                    <dd className="flex min-w-0 items-center gap-1">
+                      <span data-testid="native-id" className="min-w-0 flex-1 truncate font-mono" title={session.nativeId}>{session.nativeId}</span>
+                      <Button variant="ghost" size="iconSm" className="-my-1 shrink-0" data-testid="copy-native-id" aria-label={copied === 'id' ? 'Copied' : 'Copy ID'} title="Copy ID" onClick={() => void copyAs('id', session.nativeId!)}>
+                        {copied === 'id' ? <Check /> : <Copy />}
+                      </Button>
+                      {resume && (
+                        <Button variant="ghost" size="iconSm" className="-my-1 shrink-0" data-testid="copy-resume" aria-label={copied === 'resume' ? 'Copied' : 'Copy resume command'} title="Copy resume command" onClick={() => void copyAs('resume', resume)}>
+                          {copied === 'resume' ? <Check /> : <SquareTerminal />}
+                        </Button>
+                      )}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </Section>
             {!!session.repositories?.length && (
