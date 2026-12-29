@@ -14,6 +14,8 @@ describe('resumeCommand', () => {
   it('quotes a folder a shell would read as more than a name', () => {
     expect(resumeCommand(claude(`/home/me/it's $HOME && here`), 'linux')).toBe(`cd '/home/me/it'\\''s $HOME && here' && claude --resume ${id}`)
     expect(resumeCommand(claude(`C:\\Users\\me\\it's [a] $env:X`), 'windows')).toBe(`cd -LiteralPath 'C:\\Users\\me\\it''s [a] $env:X'; claude --resume ${id}`)
+    expect(resumeCommand(claude('C:\\work\u2019;calc;\u2018x'), 'windows')).toBe(`cd -LiteralPath 'C:\\work\u2019\u2019;calc;\u2018\u2018x'; claude --resume ${id}`)
+    expect(resumeCommand(claude('C:\\a\u2018b\u201Ac\u201Bd'), 'windows')).toBe(`cd -LiteralPath 'C:\\a\u2018\u2018b\u201A\u201Ac\u201B\u201Bd'; claude --resume ${id}`)
   })
 
   it('is the bare command when the system or the folder is not known', () => {

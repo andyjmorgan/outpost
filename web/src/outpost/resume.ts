@@ -3,6 +3,8 @@
 // conversations in a folder this page does not know.
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+// PowerShell treats these as single quotes, not only ASCII '.
+const PS_QUOTE = /['\u2018\u2019\u201A\u201B]/g
 
 /**
  * os is the machine's (GOOS), not this browser's. Claude Code keeps conversations by folder, so
@@ -17,7 +19,7 @@ export function resumeCommand(from: { harness: string; profile?: string; nativeI
   switch (os) {
     case 'windows':
       // A single-quoted PowerShell string is literal; -LiteralPath keeps [ and ] from being a pattern.
-      return `cd -LiteralPath '${from.cwd.replaceAll("'", "''")}'; ${resume}`
+      return `cd -LiteralPath '${from.cwd.replace(PS_QUOTE, (q) => q + q)}'; ${resume}`
     case 'darwin':
     case 'linux':
       return `cd '${from.cwd.replaceAll("'", `'\\''`)}' && ${resume}`
