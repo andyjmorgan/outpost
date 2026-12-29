@@ -12,6 +12,7 @@ struct ActivityScreen: View {
     @State private var listWidth: CGFloat = 0
     @State private var filter = ActivityFilter()
     @State private var filtering = false
+    @State private var showsBackgroundWork = false
     @State private var naming: GroupNaming?
     @State private var groupName = ""
     @State private var deleting: ActivityGroup?
@@ -111,6 +112,10 @@ struct ActivityScreen: View {
                     }
                 }
             }
+            if !regular, app.backgroundWorkOn {
+                let work = BackgroundWork(rows: app.activity.rows)
+                if !work.isEmpty { BackgroundWorkStrip(work: work) { showsBackgroundWork = true } }
+            }
             if !app.activity.loaded {
                 Text("Loading…").opFont(.footnote).foregroundStyle(c.mutedForeground)
             } else if app.activity.machines?.total == 0 {
@@ -145,6 +150,7 @@ struct ActivityScreen: View {
             }
         }
         .refreshable { await app.activity.load() }
+        .sheet(isPresented: $showsBackgroundWork) { BackgroundWorkSheet(app: app, navigation: navigation) }
         .sheet(isPresented: $filtering) {
             ActivityFilterSheet(rows: app.activity.rows, hosts: app.activity.hosts, applied: filter,
                                 isFlagged: app.marks.flagged) { filter = $0 }

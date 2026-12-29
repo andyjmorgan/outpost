@@ -97,6 +97,10 @@ const FeatureMCPApps = "mcp_apps"
 // cliAutoUpdate, and turning it off stops every machine's automatic updates.
 const FeatureCLIAutoUpdate = "cli_auto_update"
 
+// FeatureBackgroundWork shows, on iPhone, the commands and subagents running across the
+// account's machines: a strip on Activity that opens a list. Clients only; machines don't read it.
+const FeatureBackgroundWork = "background_work"
+
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
@@ -145,6 +149,8 @@ var featureDefs = map[string]FeatureDef{
 	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show the view an MCP tool returns below the call, in a sandboxed frame. The view is only shown: it cannot call tools or send messages."},
 	FeatureCLIAutoUpdate: {PerUser: true, Label: "Update CLIs when idle",
 		Description: "Let a machine update Claude Code, Codex and its other CLIs by itself, a day after a new version, while none of their sessions is working. Turn it on per machine in its Software settings."},
+	FeatureBackgroundWork: {PerUser: true, Label: "Background work",
+		Description: "On iPhone, show the commands and subagents running on all your machines in a strip on Activity."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 	FeatureClaudeArtifacts: {PerUser: true, Label: "Claude artifacts",
