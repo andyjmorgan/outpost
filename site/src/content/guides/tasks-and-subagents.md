@@ -28,6 +28,18 @@ Follow the output as it arrives, pause following to read an earlier line, or use
 
 Task details need host v0.1.392 or later for retained output and a supporting client. Gemini does not yet have this background-task adapter.
 
+## Find background work on iPhone
+
+With a supporting native app and service, turn on **Preferences → Labs → Background work**. It starts off. Use it to check background tests on one host and a review subagent on another.
+
+While work is running, **Activity** shows a strip such as “3 in the background · 2 machines.” Tap it to open **Background**. Work is grouped by machine, with the longest-running item first in each group. Each row shows its session, status and any reported progress or duration.
+
+Tap a command to read its retained output and use **Copy** or **Share**. Tap a subagent to open its conversation. **Session** opens the parent session or the named agent’s chat. Swipe a running row for **Stop** where supported. [Stopping a task](#stop-one-task) needs steering access.
+
+Open **Recent** for up to 12 ended commands across those sessions, newest first. The strip disappears when no work is running. An open panel shows **Nothing in the background** and keeps any Recent entries.
+
+Only background work reported by Outpost sessions appears. Completed sessions and disconnected machines are left out. Use the strip in compact layouts or the session’s task controls in wide iPad windows.
+
 ## Stop one task
 
 Use **Stop** on a running task’s row or in its details. It targets that command, leaving other tasks alone. Stop is available when the coding tool can stop the task separately and you have steering access.

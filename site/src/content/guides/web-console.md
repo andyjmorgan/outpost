@@ -177,10 +177,11 @@ Open **Preferences → Labs** to choose optional features for your account. Your
 
 Use the guide for the task you want to try:
 
-- [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
-- [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
+- [OpenCode](/docs/opencode/) to use its models and sign-ins
+- [Pi](/docs/pi/) to use its models and sign-ins
 - [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
+- [Background work on iPhone](/docs/tasks-and-subagents/#find-background-work-on-iphone) to check running commands and subagents across your machines
 - [MCP Apps](/docs/session-canvas/#view-an-mcp-app) to display a compatible tool's view alongside its result
 - [Claude artifacts](/docs/session-canvas/#open-a-claude-artifact) to reopen and preview pages from Claude Code
 - [Update CLIs when idle](/docs/updates/#update-clis-when-idle) to let each enabled machine update coding tools after a waiting period and an idle check
