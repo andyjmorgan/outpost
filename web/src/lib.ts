@@ -50,6 +50,21 @@ export function absoluteTime(value?: string | null): string {
   return isValid(d) ? format(d, 'yyyy-MM-dd HH:mm:ss') : '—'
 }
 
+const messageTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
+/** Clock under a message: the time today, and the date as well on any other day. */
+export function messageClock(value?: string | null, now = new Date()): { short: string; full: string } | null {
+  if (!value) return null
+  const d = new Date(value)
+  if (!isValid(d)) return null
+  const time = messageTime(d)
+  if (isSameDay(d, now)) return { short: time, full: d.toLocaleString() }
+  const date = d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear()
+    ? { day: 'numeric', month: 'short' }
+    : { day: 'numeric', month: 'short', year: 'numeric' })
+  return { short: `${date} ${time}`, full: d.toLocaleString() }
+}
+
 /** Whether a time falls today or tomorrow by this computer's calendar, for a label that says so. Null for any other day. */
 export function nearDay(at: Date, now: Date): 'today' | 'tomorrow' | null {
   return isSameDay(at, now) ? 'today' : isSameDay(at, addDays(now, 1)) ? 'tomorrow' : null

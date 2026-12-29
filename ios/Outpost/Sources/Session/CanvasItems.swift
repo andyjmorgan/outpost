@@ -2275,7 +2275,7 @@ struct MessageMeta: View {
                 glyph(.symbol("arrow.triangle.branch"), tint: c.faintForeground, label: "Fork from here", action: onFork)
             }
             if let time {
-                Text(time, format: .dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits))
+                Text(MessageTime.short(time))
                     .opFont(.monoTiny).foregroundStyle(c.faintForeground)
                     .accessibilityLabel(time.formatted(date: .complete, time: .shortened))
             }
