@@ -20,6 +20,9 @@ export async function checkActivityGroups(browser, ok, shots) {
   let members = [{ groupId: groups[0].id, hostId: 'macbook', sessionId: 'c' }]
   const keys = new Map()
   const calls = []
+  // What was asked of POST /api/v1/groups, and whether the next answer is lost on its way back.
+  const posts = []
+  let lose = false
   let preferences = {}
   try {
     await page.route('https://activity-fixture.test/**', async route => {
@@ -48,10 +51,15 @@ export async function checkActivityGroups(browser, ok, shots) {
         return route.fulfill({ status: 204 })
       }
       if (path === '/api/v1/groups' && method === 'POST') {
+        posts.push(body)
         if (keys.has(body.requestKey)) return json(200, keys.get(body.requestKey))
         const g = { id: `grp_${hex(++next)}`, name: body.name.trim(), revision: `rev_${hex(next)}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
         groups.unshift(g)
         keys.set(body.requestKey, g)
+        if (lose) {
+          lose = false
+          return json(500, {})
+        }
         return json(201, g)
       }
       const member = path.match(/^\/api\/v1\/groups\/members\/([^/]+)\/([^/]+)$/)
@@ -311,6 +319,185 @@ export async function checkActivityGroups(browser, ok, shots) {
     await page.setViewportSize({ width: 1280, height: 900 })
     assert.deepEqual(errors, [])
     ok('a phone arranges from a toggle, dragging a row by its grip on first touch', true)
+
+    // New group… from New session's Group picker. The picker and its name dialog are the real ones,
+    // in a form beside a prompt as NewSessionDialog has them (tests/activity-fixture.tsx).
+    await page.getByRole('button', { name: 'Rows', exact: true }).click()
+    await groupBy.click()
+    await page.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
+    // Under the name dialog New session is hidden from the accessibility tree: found by element.
+    const picker = page.locator('select[aria-label="Group"]')
+    const prompt = page.locator('textarea[aria-label="First prompt"]')
+    const nameField = page.getByRole('textbox', { name: 'Group name' })
+    const toastRow = page.locator('[data-sonner-toast]')
+    const showGroups = page.getByRole('button', { name: 'Show groups', exact: true })
+    const focused = label => page.waitForFunction(l => document.activeElement?.getAttribute('aria-label') === l, label)
+    const idOf = name => groups.find(x => x.name === name).id
+    const starts = () => page.evaluate(() => window.sessionCreates)
+    await page.evaluate(() => window.openNewSession(true))
+    await prompt.fill('Check the keyboard')
+    // The groups by name after Ungrouped, then New group… last, under a hairline.
+    assert.deepEqual(await picker.evaluate(el => [...el.children].map(c => c.tagName === 'HR' ? '<hr>' : c.textContent)), ['Ungrouped', 'Docs', 'Old work', '<hr>', 'New group…'])
+    await picker.focus()
+    await picker.selectOption({ label: 'Old work' })
+    const asked = posts.length
+    // Escape closes the name dialog only, and focus goes back to the picker.
+    await picker.selectOption({ label: 'New group…' })
+    await focused('Group name')
+    await shot('new-session-name')
+    await page.keyboard.press('Escape')
+    await nameField.waitFor({ state: 'detached' })
+    await focused('Group')
+    assert.equal(await picker.inputValue(), idOf('Old work'), 'Escape keeps the earlier choice')
+    // So does Cancel, with a name typed.
+    await picker.selectOption({ label: 'New group…' })
+    await nameField.fill('Never made')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await nameField.waitFor({ state: 'detached' })
+    await focused('Group')
+    assert.equal(await picker.inputValue(), idOf('Old work'), 'Cancel keeps the earlier choice')
+    assert.equal(await prompt.inputValue(), 'Check the keyboard', 'the prompt is kept')
+    assert.equal(posts.length, asked, 'cancelling asks the server for nothing')
+    ok('New session: cancelling New group… keeps the choice, the prompt and the dialog', true)
+
+    // Enter names the group and does not start the session. A lost answer and a second Enter make one group.
+    lose = true
+    await picker.selectOption({ label: 'New group…' })
+    await nameField.fill('  Sprint  ')
+    await nameField.press('Enter')
+    await page.getByText('Groups could not be saved (500).').waitFor()
+    assert.equal(await starts(), 0, 'Enter in the name dialog does not start the session')
+    await nameField.press('Enter')
+    await nameField.waitFor({ state: 'detached' })
+    assert.equal(posts.length, asked + 2)
+    assert.equal(posts.at(-1).requestKey, posts.at(-2).requestKey, 'the retry carries the same request key')
+    assert.equal(groups.filter(x => x.name === 'Sprint').length, 1, 'the retry makes no second group')
+    await page.waitForFunction(id => document.querySelector('select[aria-label="Group"]').value === id, idOf('Sprint'))
+    await focused('Group')
+    assert.equal(await prompt.inputValue(), 'Check the keyboard', 'the prompt is kept')
+    assert.equal(await starts(), 0, 'Enter in the name dialog does not start the session')
+    // A toast under a dialog cannot be pressed: it waits for New session to close.
+    assert.equal(await toastRow.count(), 0)
+    await shot('new-session')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    assert.equal(await starts(), 1, 'the form still starts a session from its own button')
+    await page.evaluate(() => window.openNewSession(false))
+    await toastRow.getByText('Group created', { exact: true }).waitFor()
+    assert.equal((await groupBy.innerText()).trim(), 'Status', 'the view is not switched unasked')
+    await shot('toast')
+    await showGroups.click()
+    await page.waitForFunction(() => document.querySelector('[data-activity-group-by]').textContent.trim() === 'Groups')
+    await until(() => preferences.activity?.groupBy === 'groups', 'Show groups is the saved layout')
+    await section('Sprint').waitFor()
+    await toastRow.waitFor({ state: 'detached' })
+    ok('New session: New group… makes one group, picks it, and offers Show groups once the dialog has closed', true)
+
+    // Move to group in a session's own menu, as on a row: a submenu on a desktop.
+    await page.evaluate(() => window.showSessionMenu('c'))
+    const sessionMenu = page.getByRole('button', { name: 'Session menu', exact: true })
+    const inGroup = (session, name) => members.some(m => m.sessionId === session && m.groupId === idOf(name))
+    await sessionMenu.click()
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    assert.deepEqual(await page.getByRole('menuitemradio').allInnerTexts(), ['Docs', 'Old work', 'Sprint', 'None'])
+    assert.equal(await page.getByRole('menuitemradio', { name: 'None', exact: true }).getAttribute('aria-checked'), 'true')
+    await shot('session-menu')
+    // Cancel makes nothing and moves nothing.
+    await pick(page.getByRole('menuitem', { name: 'New group…' }))
+    await nameField.fill('Never made')
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await nameField.waitFor({ state: 'detached' })
+    assert.equal(posts.length, asked + 2, 'cancelling asks the server for nothing')
+    assert.ok(!members.some(m => m.sessionId === 'c'))
+    // Create moves the session into the new group. Activity already shows groups: no action on the toast.
+    await sessionMenu.click()
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    await pick(page.getByRole('menuitem', { name: 'New group…' }))
+    await nameField.fill('Review')
+    await nameField.press('Enter')
+    await until(() => groups.some(x => x.name === 'Review') && inGroup('c', 'Review'), 'the session is in the new group')
+    await toastRow.getByText('Group created', { exact: true }).waitFor()
+    assert.equal(await showGroups.count(), 0, 'no action while Activity shows groups')
+    await section('Review').getByText('Review the mobile layout').waitFor()
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await toastRow.waitFor({ state: 'detached' })
+    // Into another group and out again.
+    await sessionMenu.click()
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    assert.equal(await page.getByRole('menuitemradio', { name: 'Review', exact: true }).getAttribute('aria-checked'), 'true')
+    await pick(page.getByRole('menuitemradio', { name: 'Docs', exact: true }))
+    await until(() => inGroup('c', 'Docs'), 'the session moves to another group')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    // Grouped by status, the toast offers the groups and switches only when asked.
+    await groupBy.click()
+    await page.getByRole('menuitemradio', { name: 'Status', exact: true }).click()
+    await sessionMenu.click()
+    await page.getByRole('menuitem', { name: 'Move to group' }).click()
+    await pick(page.getByRole('menuitem', { name: 'New group…' }))
+    await nameField.fill('Later')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+    await until(() => groups.some(x => x.name === 'Later') && inGroup('c', 'Later'), 'the session is in the new group')
+    await showGroups.waitFor()
+    assert.equal((await groupBy.innerText()).trim(), 'Status', 'the view is not switched unasked')
+    await showGroups.click()
+    await page.waitForFunction(() => document.querySelector('[data-activity-group-by]').textContent.trim() === 'Groups')
+    await toastRow.waitFor({ state: 'detached' })
+    ok('a session\'s own menu moves it into a group, a new group and out, and cancelling changes nothing', true)
+
+    // A phone lists the groups in the session's menu; New session's picker is the system's own.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await sessionMenu.click()
+    const listed = page.getByRole('menu')
+    await listed.getByText('Move to group', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('menuitem', { name: 'Move to group' }).count(), 0, 'no submenu on a phone')
+    assert.equal(await page.getByRole('menuitem', { name: 'New group…' }).count(), 1)
+    // Once placed, the whole menu is on the screen.
+    const onScreen = b => b.x >= 0 && b.x + b.width <= 390 && b.y >= 0 && b.y + b.height <= 844
+    let listedBox = await listed.boundingBox()
+    for (let i = 0; i < 50 && !onScreen(listedBox); i++) {
+      await page.waitForTimeout(20)
+      listedBox = await listed.boundingBox()
+    }
+    assert.ok(onScreen(listedBox), JSON.stringify(listedBox))
+    await shot('session-menu-phone')
+    await page.getByRole('menuitemradio', { name: 'None', exact: true }).click()
+    await until(() => !members.some(m => m.sessionId === 'c'), 'the phone takes the session out of its group')
+    await page.evaluate(() => window.openNewSession(true))
+    await picker.waitFor()
+    await shot('new-session-phone')
+    await page.evaluate(() => window.openNewSession(false))
+    await page.setViewportSize({ width: 1280, height: 900 })
+
+    // Past eight choices the picker is a menu with a filter box: New group… is its last item, under a hairline.
+    for (const name of ['Alpha', 'Beta', 'Gamma', 'Delta']) groups.push({ id: `grp_${hex(++next)}`, name, revision: `rev_${hex(next)}`, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' })
+    await page.evaluate(() => window.reloadGroups())
+    await page.evaluate(() => window.openNewSession(true))
+    const pickButton = page.getByRole('button', { name: 'Group', exact: true })
+    await pickButton.click()
+    const last = page.getByRole('menu').locator('[role="menuitem"], [role="separator"]')
+    assert.equal(await last.nth(-2).getAttribute('role'), 'separator')
+    assert.equal((await last.nth(-1).innerText()).trim(), 'New group…')
+    await shot('new-session-filter')
+    await page.getByRole('menuitem', { name: 'Gamma', exact: true }).click()
+    await pickButton.click()
+    await page.getByRole('menuitem', { name: 'New group…' }).click()
+    await focused('Group name')
+    await page.keyboard.press('Escape')
+    await nameField.waitFor({ state: 'detached' })
+    assert.equal((await page.locator('button[aria-label="Group"]').innerText()).trim(), 'Gamma', 'Escape keeps the earlier choice')
+    await page.locator('button[aria-label="Group"]').click()
+    await page.getByRole('menuitem', { name: 'New group…' }).click()
+    await nameField.fill('Omega')
+    await nameField.press('Enter')
+    await nameField.waitFor({ state: 'detached' })
+    await page.waitForFunction(() => document.querySelector('button[aria-label="Group"]')?.textContent.trim() === 'Omega')
+    assert.equal(await starts(), 1, 'Enter in the name dialog does not start the session')
+    assert.equal(await page.locator('form[data-group]').getAttribute('data-group'), idOf('Omega'))
+    await page.evaluate(() => window.openNewSession(false))
+    await toastRow.getByText('Group created', { exact: true }).waitFor()
+    assert.equal(await showGroups.count(), 0, 'no action while Activity shows groups')
+    assert.deepEqual(errors, [])
+    ok('a long Group picker offers New group… last in its menu', true)
   } catch (error) {
     if (errors.length) console.error('Activity groups browser errors:', errors)
     if (shots) await page.screenshot({ path: join(shots, `${browser.browserType().name()}-groups-failed.png`) }).catch(() => {})

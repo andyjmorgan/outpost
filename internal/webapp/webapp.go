@@ -36,8 +36,16 @@ func Handler(dir string) http.Handler { return HandlerFS(os.DirFS(dir), nil) }
 func HandlerFS(fsys fs.FS, markIndex func([]byte) []byte) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		SecurityHeaders(h)
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if name == PreviewFrame {
+			if _, err := fs.Stat(fsys, name); err == nil {
+				PreviewHeaders(h)
+				h.Set("Cache-Control", "no-cache")
+				http.ServeFileFS(w, r, fsys, name)
+				return
+			}
+		}
+		SecurityHeaders(h)
 		if name != "" && name != "index.html" {
 			if info, err := fs.Stat(fsys, name); err == nil && !info.IsDir() {
 				if strings.HasPrefix(name, "assets/") {
@@ -74,4 +82,34 @@ func SecurityHeaders(h http.Header) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
+}
+
+// PreviewFrame is the one page of the client that is not the client: the frame an HTML file from
+// a machine is drawn in (web/public/preview-frame.html, web/src/session/HtmlPreview.tsx).
+const PreviewFrame = "preview-frame.html"
+
+// PreviewFramePolicy is that page's Content-Security-Policy. The HTML it shows is whatever an
+// agent wrote, so it is treated as hostile:
+//
+//   - sandbox, without allow-same-origin: the page has an origin of its own, here and when it is
+//     opened directly, so it reads none of the client's storage, keys or page.
+//   - scripts and styles it carries inline, and the public libraries and fonts a Claude artifact
+//     may load (the list on claude.ai's artifact pages); nothing else from the network.
+//   - no connections (fetch, XHR, WebSocket), no forms, no frames of its own, and only this
+//     origin may frame it.
+//
+// A script from one of the listed hosts can still tell that host what the page holds: the page's
+// own content, and nothing of Outpost's.
+const PreviewFramePolicy = "sandbox allow-scripts; default-src 'none'; " +
+	"script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net/npm/ https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com https://cdn.plot.ly; " +
+	"style-src 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net/npm/ https://unpkg.com; " +
+	"font-src data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net/npm/ https://unpkg.com; " +
+	"img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+
+// PreviewHeaders sets the headers of the preview frame, in place of SecurityHeaders.
+func PreviewHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", PreviewFramePolicy)
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
 }

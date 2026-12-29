@@ -10,6 +10,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import {
+  AppWindow,
   Check,
   ChevronRight,
   CircleDashed,
@@ -52,6 +53,11 @@ import { cn, contentLink, linkTarget, typing, useArmed, useCopy, webUrl } from '
 import { LinkedText } from './links'
 import { ImageMenu } from './ImageMenu'
 import { operatorNote, type OperatorNote } from './operatorNote'
+import { artifactRow, type ArtifactRow } from './artifactRow'
+import { mcpApp, type McpApp } from './mcpApp'
+import { McpAppView } from './McpAppView'
+import { useFeature } from '../features'
+import type { Previewed } from './ArtifactPreview'
 import { askedQuestion, outcomeVerb, questionOutcome, receivedText, type AskedQuestion, type QuestionOutcomeRow } from './questionRows'
 import { Visible, visibleText } from './visible'
 import { LoopbackSignIn } from './LoopbackSignIn'
@@ -87,6 +93,10 @@ export interface Ctx {
   serverIcons?: Map<string, ServerIcon>
   /** Sessions this browser can see, keyed by session id, so a message can show the sender's icon. */
   senders?: ReadonlyMap<string, SenderMark>
+  /** Shows what an artifact was made from, where a preview can be drawn. */
+  onArtifact?: (artifact: Previewed) => void
+  /** Claude artifacts (Labs): draw a call that made one as the artifact, not as a tool step. */
+  artifacts?: boolean
   /** Whether a message is still waiting in a queued turn of its own. */
   queued?: (item: Item) => boolean
   /** Sends a queued message now (into the running turn), or takes it back. */
@@ -685,6 +695,45 @@ function OperatorNoteRow({ item, note }: { item: Item; note: OperatorNote }) {
   )
 }
 
+/** A call that made or changed an artifact as the artifact: its title and its page, never the JSON. */
+function ArtifactRowView({ item, artifact, onPreview }: { item: Item; artifact: ArtifactRow; onPreview?: (artifact: Previewed) => void }) {
+  const source = artifact.url ? artifact.source : null
+  const open = artifact.url ? (
+    <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+      <a className="session-link text-xs font-normal text-foreground" href={artifact.url} target="_blank" rel="noopener noreferrer">Open on claude.ai</a>
+      {source && onPreview ? (
+        <button type="button" className="session-link cursor-pointer text-xs font-normal text-foreground" onClick={() => onPreview({ title: artifact.title, url: artifact.url, source })}>Preview</button>
+      ) : null}
+    </span>
+  ) : null
+  return (
+    <div data-shape="artifact" data-status={item.status} className="ml-[5px] border-l border-border pl-3 wrap-anywhere">
+      <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium', artifact.failed ? 'text-danger' : artifact.running ? 'text-foreground' : 'text-muted-foreground')}>
+        <AppWindow aria-hidden className={cn('size-3.5 shrink-0', artifact.running && 'text-faint-foreground')} />
+        <span>{artifact.label}</span>
+        {!artifact.title && open}
+      </div>
+      {artifact.title ? <div className="mt-1 text-[13px] leading-5">{artifact.title}</div> : null}
+      {artifact.title && open ? <div className="mt-0.5 leading-4">{open}</div> : null}
+      {artifact.reason ? <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-danger">{artifact.reason}</p> : null}
+    </div>
+  )
+}
+
+/**
+ * A call that returned an MCP App's view: with the mcp_apps switch on, the call on a rule of its
+ * own and the view under it; off, the call as any other step.
+ */
+function McpAppTool({ item, app, step, label }: { item: Item; app: McpApp; step: ReactNode; label: string }) {
+  if (!useFeature('mcp_apps')) return step
+  return (
+    <div data-shape="mcp_app" data-status={item.status} className="ml-[5px] space-y-2 border-l border-border pl-3">
+      {step}
+      <McpAppView app={app} input={item.body?.input} output={str(item.body?.output)} title={label} />
+    </div>
+  )
+}
+
 /** A question_ask call as the question it filed: its title, on its own rule, never the JSON. */
 function AskedQuestionRow({ item, asked }: { item: Item; asked: AskedQuestion }) {
   return (
@@ -938,18 +987,23 @@ export const ItemControl = memo(function ItemControl({ item, ctx }: { item: Item
       if (note) return <OperatorNoteRow item={item} note={note} />
       const asked = askedQuestion(item)
       if (asked) return <AskedQuestionRow item={item} asked={asked} />
+      const artifact = ctx.artifacts ? artifactRow(item) : null
+      if (artifact) return <ArtifactRowView item={item} artifact={artifact} onPreview={ctx.onArtifact} />
       const name = str(b.name)
       const short = b.server ? name.split('__').slice(2).join('__') || name : name
       const input = b.input && typeof b.input === 'object' ? b.input : {}
       const hint = input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description
       const hasInput = Array.isArray(b.input) ? b.input.length > 0 : b.input && typeof b.input === 'object' ? Object.keys(b.input).length > 0 : Boolean(str(b.input))
       const output = str(b.output)
-      return (
-        <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={b.server ? `${b.server} · ${short}` : short} summary={typeof hint === 'string' ? hint : ''}>
+      const label = b.server ? `${b.server} · ${short}` : short
+      const step = (
+        <Step shape="tool" status={item.status} icon={toolIcon(item, ctx.serverIcons)?.Icon ?? Wrench} label={label} summary={typeof hint === 'string' ? hint : ''}>
           {hasInput && <ToolPayload value={b.input} />}
           {output ? <ToolPayload value={b.output} error={Boolean(b.isError && item.status !== 'blocked')} /> : item.status !== 'running' && <p className="text-xs text-faint-foreground">No output.</p>}
         </Step>
       )
+      const app = mcpApp(item)
+      return app ? <McpAppTool item={item} app={app} step={step} label={label} /> : step
     }
     case 'image_generation':
       return <GeneratedImage item={item} load={ctx.image} />

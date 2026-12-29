@@ -5250,6 +5250,8 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var inbox: Bool?
     /// Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off.
     public var sessionReply: Bool?
+    /// The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is every machine's automatic updating.
+    public var cliAutoUpdate: Bool?
     /// The account's start_retry switch: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. Absent is off.
     public var startRetry: Bool?
     /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
@@ -5274,6 +5276,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case pi
         case inbox
         case sessionReply
+        case cliAutoUpdate
         case startRetry
         case mcpUsage
         case warmCompaction
@@ -5283,7 +5286,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         case siblings
     }
 
-    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, inbox: Bool? = nil, sessionReply: Bool? = nil, startRetry: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
+    public init(owner: String, revision: Int, multipleAgentSchedules: Bool? = nil, agentMigration: Bool? = nil, openCode: Bool? = nil, pi: Bool? = nil, inbox: Bool? = nil, sessionReply: Bool? = nil, cliAutoUpdate: Bool? = nil, startRetry: Bool? = nil, mcpUsage: Bool? = nil, warmCompaction: Bool? = nil, localMcp: Bool, siblingAccess: Bool, relay: Bool? = nil, siblings: [DirectorySibling]) {
         self.owner = owner
         self.revision = revision
         self.multipleAgentSchedules = multipleAgentSchedules
@@ -5292,6 +5295,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.pi = pi
         self.inbox = inbox
         self.sessionReply = sessionReply
+        self.cliAutoUpdate = cliAutoUpdate
         self.startRetry = startRetry
         self.mcpUsage = mcpUsage
         self.warmCompaction = warmCompaction
@@ -5311,6 +5315,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         self.pi = try c.decodeIfPresent(Bool.self, forKey: .pi)
         self.inbox = try c.decodeIfPresent(Bool.self, forKey: .inbox)
         self.sessionReply = try c.decodeIfPresent(Bool.self, forKey: .sessionReply)
+        self.cliAutoUpdate = try c.decodeIfPresent(Bool.self, forKey: .cliAutoUpdate)
         self.startRetry = try c.decodeIfPresent(Bool.self, forKey: .startRetry)
         self.mcpUsage = try c.decodeIfPresent(Bool.self, forKey: .mcpUsage)
         self.warmCompaction = try c.decodeIfPresent(Bool.self, forKey: .warmCompaction)
@@ -5330,6 +5335,7 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
         try c.encodeIfPresent(pi, forKey: .pi)
         try c.encodeIfPresent(inbox, forKey: .inbox)
         try c.encodeIfPresent(sessionReply, forKey: .sessionReply)
+        try c.encodeIfPresent(cliAutoUpdate, forKey: .cliAutoUpdate)
         try c.encodeIfPresent(startRetry, forKey: .startRetry)
         try c.encodeIfPresent(mcpUsage, forKey: .mcpUsage)
         try c.encodeIfPresent(warmCompaction, forKey: .warmCompaction)
@@ -11045,19 +11051,26 @@ public struct ToolStatus: Codable, Hashable, Sendable {
     public var latest: String?
     /// A newer version is published.
     public var available: Bool
+    /// When this machine first saw latest as the newest version. An automatic update waits until this is 24 hours old. Absent from hosts without tools.autoUpdate.set.
+    public var latestSince: String?
+    public var lastAuto: ToolAutoAttempt?
 
     enum CodingKeys: String, CodingKey {
         case tool
         case current
         case latest
         case available
+        case latestSince
+        case lastAuto
     }
 
-    public init(tool: String, current: String, latest: String? = nil, available: Bool) {
+    public init(tool: String, current: String, latest: String? = nil, available: Bool, latestSince: String? = nil, lastAuto: ToolAutoAttempt? = nil) {
         self.tool = tool
         self.current = current
         self.latest = latest
         self.available = available
+        self.latestSince = latestSince
+        self.lastAuto = lastAuto
     }
 
     public init(from decoder: Decoder) throws {
@@ -11066,6 +11079,8 @@ public struct ToolStatus: Codable, Hashable, Sendable {
         self.current = try c.decode(String.self, forKey: .current)
         self.latest = try c.decodeIfPresent(String.self, forKey: .latest)
         self.available = try c.decode(Bool.self, forKey: .available)
+        self.latestSince = try c.decodeIfPresent(String.self, forKey: .latestSince)
+        self.lastAuto = try c.decodeIfPresent(ToolAutoAttempt.self, forKey: .lastAuto)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -11074,28 +11089,137 @@ public struct ToolStatus: Codable, Hashable, Sendable {
         try c.encode(current, forKey: .current)
         try c.encodeIfPresent(latest, forKey: .latest)
         try c.encode(available, forKey: .available)
+        try c.encodeIfPresent(latestSince, forKey: .latestSince)
+        try c.encodeIfPresent(lastAuto, forKey: .lastAuto)
+    }
+}
+
+public struct ToolAutoAttempt: Codable, Hashable, Sendable {
+    public var at: String
+    /// The version it updated towards.
+    public var target: String
+    /// The CLI reached target, or a version past it.
+    public var ok: Bool
+    /// The version it was on afterwards.
+    public var after: String?
+    /// Why it failed, when it did.
+    public var error: String?
+    /// After a failure: no further automatic attempt before this.
+    public var retryAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case at
+        case target
+        case ok
+        case after
+        case error
+        case retryAt
+    }
+
+    public init(at: String, target: String, ok: Bool, after: String? = nil, error: String? = nil, retryAt: String? = nil) {
+        self.at = at
+        self.target = target
+        self.ok = ok
+        self.after = after
+        self.error = error
+        self.retryAt = retryAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try c.decode(String.self, forKey: .at)
+        self.target = try c.decode(String.self, forKey: .target)
+        self.ok = try c.decode(Bool.self, forKey: .ok)
+        self.after = try c.decodeIfPresent(String.self, forKey: .after)
+        self.error = try c.decodeIfPresent(String.self, forKey: .error)
+        self.retryAt = try c.decodeIfPresent(String.self, forKey: .retryAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(at, forKey: .at)
+        try c.encode(target, forKey: .target)
+        try c.encode(ok, forKey: .ok)
+        try c.encodeIfPresent(after, forKey: .after)
+        try c.encodeIfPresent(error, forKey: .error)
+        try c.encodeIfPresent(retryAt, forKey: .retryAt)
+    }
+}
+
+public struct ToolsAutoUpdate: Codable, Hashable, Sendable {
+    /// This machine's Update CLIs when idle setting.
+    public var enabled: Bool
+    public var changedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case changedAt
+    }
+
+    public init(enabled: Bool, changedAt: String? = nil) {
+        self.enabled = enabled
+        self.changedAt = changedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decode(Bool.self, forKey: .enabled)
+        self.changedAt = try c.decodeIfPresent(String.self, forKey: .changedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encodeIfPresent(changedAt, forKey: .changedAt)
+    }
+}
+
+public struct ToolsAutoUpdateSetParams: Codable, Hashable, Sendable {
+    public var enabled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+    }
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decode(Bool.self, forKey: .enabled)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enabled, forKey: .enabled)
     }
 }
 
 public struct ToolsCheckResult: Codable, Hashable, Sendable {
     public var tools: [ToolStatus]
+    public var autoUpdate: ToolsAutoUpdate?
 
     enum CodingKeys: String, CodingKey {
         case tools
+        case autoUpdate
     }
 
-    public init(tools: [ToolStatus]) {
+    public init(tools: [ToolStatus], autoUpdate: ToolsAutoUpdate? = nil) {
         self.tools = tools
+        self.autoUpdate = autoUpdate
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.tools = try c.decodeLossyArray(ToolStatus.self, forKey: .tools) ?? []
+        self.autoUpdate = try c.decodeIfPresent(ToolsAutoUpdate.self, forKey: .autoUpdate)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(tools, forKey: .tools)
+        try c.encodeIfPresent(autoUpdate, forKey: .autoUpdate)
     }
 }
 

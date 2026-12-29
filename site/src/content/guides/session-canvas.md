@@ -3,7 +3,7 @@ title: Inspect tool output, diagrams and images
 nav: The session canvas
 group: Work with agents
 order: 4.1
-description: Inspect tool results, read a diagram or local image, and fork a conversation to explore another approach.
+description: Inspect tool results and MCP App views, open Claude artifacts, read diagrams and images, and fork a conversation.
 ---
 
 ## Pick up where you left off
@@ -36,6 +36,36 @@ In an updated web console or desktop app, expand a tool step to read its input a
 Use the arrows to open or fold branches. Load more entries in batches of up to 100. Choose **Raw** to read formatted JSON text, **Tree** to return, or **Copy JSON** to copy the full value. Raw and copied JSON are formatted for reading; they do not preserve the original spacing.
 
 If copying fails, switch to **Raw** and select the text. Plain text and JSON that cannot be parsed stay in ordinary code blocks. The viewer does not edit the result or run the tool again.
+
+## View an MCP App
+
+Some MCP tools return a view alongside their text result, such as a chart of the data you asked for. With a supporting service, host and web or desktop app, turn on **Preferences → Labs → MCP Apps** to see it below the completed tool call. The option starts off.
+
+Views are supported in Claude Code and Codex sessions. The tool must include the view in its result; Outpost cannot fetch a view that the server only advertises separately. A view that is too large may be omitted. You can still expand the tool step to read its result.
+
+Outpost displays the view in a restricted frame. Controls can work with data already in the view, but it cannot call tools, send messages, open external links or fetch new data. A view that depends on those actions may not work fully.
+
+MCP App views are separate from [Claude artifacts](#open-a-claude-artifact) and have their own Labs option. They are not shown in the native iPhone and iPad app.
+
+## Open a Claude artifact
+
+Turn on **Claude artifacts** under **Preferences → Labs**. It starts off, and your choice follows your account. Without it, artifact calls show as ordinary tool steps, with no artifact rows, previews or **Artifacts** tab.
+
+With it on, when a Claude Code session creates a page on claude.ai, supporting web and desktop versions show **Created artifact** outside folded tool steps. Later changes show **Updated artifact**. For example, you can reopen an interactive chart without searching through the tool output.
+
+Claude Code does not offer artifact tools in Outpost’s default setup. Their current availability depends on an unsupported Claude Code configuration that can change with CLI updates. An **Artifacts** tab alone does not mean your session can create artifacts.
+
+Choose **Open on claude.ai** to open the artifact in a separate tab. On a wide screen, the session’s **Artifacts** tab lists artifacts from its recorded steps, newest change first. It does not list everything in your Claude account. On a phone browser, use the artifact’s row in the conversation.
+
+### Preview the page in Outpost
+
+Choose **Preview** beside an artifact when the control is available. It shows the source file on the host as it is now, or the HTML sent for that version. It can differ from the page on claude.ai. Some updates have no source to preview.
+
+A file preview needs the host connected and the source file still present. Files larger than 8 MiB cannot be previewed. References to other files beside the page do not load.
+
+The preview runs in a restricted frame. Connectors, databases and artifact downloads do not work there; use **Open on claude.ai** for those features.
+
+These artifact rows, previews and the tab are not part of the native iPhone and iPad app.
 
 ## Ask for a diagram
 

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpapp"
 	"github.com/andyjmorgan/outpost/internal/host/harness/mcpicon"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
@@ -344,6 +345,9 @@ var quietSystem = map[string]bool{
 	"session_state_changed": true, "session_title_changed": true,
 	"task_summary": true, "post_turn_summary": true, "permission_check_status": true, "ui_panes": true,
 	"commands_changed": true, "dev_intent": true,
+	// What a first-party host keeps about the session (the artifacts it has made, with their
+	// addresses). The tool call that made each one already says so.
+	"session_metadata": true,
 }
 
 // Top-level types that carry nothing the contract shows (rate limits are read elsewhere).
@@ -516,10 +520,16 @@ func (t *Translator) Line(raw []byte) (res Result) {
 				ID          string `json:"task_id"`
 				Type        string `json:"task_type"`
 				Description string `json:"description"`
+				Ambient     bool   `json:"ambient"`
 			}
 			_ = json.Unmarshal(l.Tasks, &tasks)
 			t.tasks = t.tasks[:0]
 			for _, task := range tasks {
+				if task.Ambient {
+					// The CLI's own housekeeping (its watch on a published artifact), not work the
+					// person or the model started: nothing to show, stop or wait for.
+					continue
+				}
 				kind := "command"
 				if task.Type == "local_agent" {
 					kind = "subagent"
@@ -1408,6 +1418,15 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 	case "tool":
 		tl.body["output"], tl.body["isError"] = text, isError
 		t.reicon(tl, structured)
+		if server, _ := tl.body["server"].(string); !isError {
+			if app, ok := mcpapp.FromClaudeText(content, server); ok {
+				var r struct {
+					Structured json.RawMessage `json:"structuredContent"`
+				}
+				_ = json.Unmarshal(structured, &r)
+				mcpapp.Attach(tl.body, app, r.Structured)
+			}
+		}
 	}
 	return tl.event(status), true
 }

@@ -110,6 +110,15 @@ export function setActivityView(view: View) {
   save({ view })
 }
 
+/**
+ * Says a group was made somewhere other than Activity. While Activity is grouped by status the
+ * group is not on show there, so the toast offers to show the groups; it never switches unasked.
+ */
+export function groupCreatedToast() {
+  if (layout().groupBy === 'groups') toast.success('Group created')
+  else toast.success('Group created', { action: { label: 'Show groups', onClick: () => setActivityGroupBy('groups') } })
+}
+
 /** Folds or opens one section. A section back at its default is forgotten. */
 export function setActivityFolded(id: string, fold: boolean, byDefault: boolean) {
   if (id.startsWith('grp_')) {

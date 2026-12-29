@@ -24,6 +24,7 @@ import generatedImage from './gallery-generated-image.png'
 import { SESSION_STATUS } from './SessionPage'
 import { NamedAgentsGallery } from './NamedAgentsGallery'
 import { Link } from 'react-router-dom'
+import { useFeature } from '../features'
 import { BackgroundTasksGallery } from './BackgroundTasksGallery'
 import { SessionCardsGallery } from './SessionCardsGallery'
 
@@ -220,6 +221,16 @@ const SHAPES: { title: string; note: string; items: Item[] }[] = [
       item('tool', 'completed', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'steer', message: 'The deploy is waiting on the EK node.' }, output: 'Notification queued.', isError: false }),
       item('tool', 'running', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished.' }, output: '', isError: false }),
       item('tool', 'failed', { name: 'notify_operator', server: 'outpost-local', input: { kind: 'info', message: 'Backup finished.' }, output: 'nobody to notify: no Outpost device is registered for push notifications, and nobody is using Outpost', isError: true }),
+    ],
+  },
+  {
+    title: 'Artifacts',
+    note: 'A call to Claude Code\'s artifact tools that makes or changes a page on claude.ai, drawn as the artifact rather than the tool call: created, still creating, not created, and updated without a title.',
+    items: [
+      item('tool', 'completed', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison', icon: 'chart' }, output: '{"slug":"84608aa0-37bc-4abb-a92d-147778fd41ec","title":"Checkout flow comparison","url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV","version":"1797945705-8ebb"}', isError: false }),
+      item('tool', 'running', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: '', isError: false }),
+      item('tool', 'failed', { name: 'mcp__claude-artifacts__publish_files', server: 'claude-artifacts', input: { files: [{ as: 'index.html' }], title: 'Checkout flow comparison' }, output: 'The page is larger than 16 MiB.', isError: true }),
+      item('tool', 'completed', { name: 'mcp__claude-artifacts__edit_version', server: 'claude-artifacts', input: { slug: '84608aa0-37bc-4abb-a92d-147778fd41ec', base_version: '1797945705-8ebb', edits: [] }, output: '{"url":"https://claude.ai/artifact/HM6bTtHWtwGGuQY5ng2rbV"}', isError: false }),
     ],
   },
   {
@@ -511,7 +522,9 @@ export function GalleryPage() {
   const say = (id: string, a: Answer) => setLast(`${id}: ${JSON.stringify(a)}`)
   const [segment, setSegment] = useState('Today')
   const [smallSegment, setSmallSegment] = useState('Changes')
-  const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, onCommit: (sha) => setLast(`commit: ${sha}`) }))
+  const [commitCtx] = useState<Ctx>(() => ({ ...noCtx, artifacts: true, onCommit: (sha) => setLast(`commit: ${sha}`) }))
+  // The artifact shapes are a Labs switch: shown only to someone who turned it on.
+  const artifactsOn = useFeature('claude_artifacts')
   return (
     <AgentNavigation.Provider value={{open:setSelected,selected:selected?.item.id}}>
       <PageHeader title="Gallery" description="Every control a session can show, drawn from fixed data. Nothing here talks to a machine." />
@@ -565,7 +578,7 @@ export function GalleryPage() {
           <div data-testid="gallery-session-cards"><SessionCardsGallery /></div>
         </Section>
 
-        {SHAPES.map((s) => (
+        {SHAPES.filter((s) => artifactsOn || s.title !== 'Artifacts').map((s) => (
           <Section key={s.title} title={s.title} note={s.note}>
             {s.items.map((i) => (
               <div key={i.id} data-item-id={i.id}>

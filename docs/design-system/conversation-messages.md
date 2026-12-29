@@ -55,6 +55,61 @@ their heading and answer. Below a hairline, "What <agent> received" is a disclos
 default, holding the text the agent was sent in 12px `muted-foreground`. The row has the time
 and Copy, and no queued-message menu.
 
+## An artifact from the agent
+
+Source: `web/src/session/artifactRow.ts` and `web/src/session/controls.tsx`.
+
+A call to Claude Code's artifact tools that makes or changes a page on claude.ai
+(`publish_files`, `publish_version` or `edit_version` on the `claude-artifacts` server) is drawn
+as the artifact, not as the call, on its own rule outside the folded run of steps, like a note.
+The stored item stays a tool call. The server's other tools stay ordinary steps.
+
+All of this section (the row, its Preview and the Artifacts tab) is the Claude artifacts switch
+in Labs, off by default. With it off, such a call is an ordinary tool step (2026-12-28).
+
+The header is 12px medium in `muted-foreground`: the `app-window` icon and "Created artifact", or
+"Updated artifact" when the call named an artifact that existed. While the call runs it says
+"Creating artifact" or "Updating artifact" in `foreground` with a `faint-foreground` icon; when
+it fails, is blocked, is stopped or is refused, "Not created" or "Not updated" in `danger`, with
+the tool's own error in 12px `danger`. It says created, never published, which reads as shared.
+
+Under the header is the artifact's title in 13px, then "Open on claude.ai", a 12px link in
+`foreground` with the accent underline, opening in a tab of its own. A change that carries no
+title puts the link on the header line. The link is offered only for an address of the form
+`https://claude.ai/artifact/…` or `https://claude.ai/code/artifact/…` found in the result, and
+never while the call runs or after it failed. The result's JSON is not shown.
+
+Beside the link, "Preview" (the same 12px link style, a button) opens what the artifact was made
+from, where the call says: the file named `index.html` among its files, read from the machine as
+it is now, or the HTML the call sent. A change that names neither has no Preview.
+
+### The preview
+
+Source: `web/src/session/ArtifactPreview.tsx` and `web/src/session/HtmlPreview.tsx`.
+
+A dialog as tall as the window and up to `max-w-5xl`. Its header has the artifact's title and one
+12px `muted-foreground` line saying what is shown, "The file on the machine, as it is now." or
+"The page as it was sent.", then "Open on claude.ai". The page is drawn on white in both themes,
+as claude.ai draws it. While the file is read, and when it is gone, too large (over 8 MiB) or
+not text, the body says so in 12px `muted-foreground`.
+
+The HTML is never put into Outpost's own page. It is drawn in a frame the server sandboxes with a
+policy of its own (`internal/webapp`, `PreviewFramePolicy`): an origin of its own, no
+connections, and only the libraries and fonts a Claude artifact may load.
+`web/tests/html-preview.mjs` checks that in a browser.
+
+### The Artifacts tab
+
+Source: `web/src/session/ArtifactsPanel.tsx` and `web/src/session/SidePane.tsx`.
+
+The side pane of a Claude Code session has an Artifacts tab (the `app-window` icon) after Files,
+and so does any session that made one. It lists each artifact the session made once, newest
+change first: plain rows with hairlines, the title in 13px, then "Open on claude.ai", "Preview"
+where there is something to preview, and "Updated once" or "Updated 3 times" in
+`muted-foreground`. With none it says "No artifacts yet." and, in the same 12px
+`muted-foreground`, the setting a machine needs before Claude Code offers a session its artifact
+tools, in inline code.
+
 ## Last seen
 
 Source: `web/src/session/LastSeen.tsx`. The web canvas (also used by the desktop app) remembers

@@ -58,9 +58,16 @@ On Activity, open the grouping button, initially labelled **Status**, and choose
 2. Enter a name and choose **Create**. Outpost creates the group and adds that session.
 3. For the other session, choose **Move to group** and select the same group.
 
+With an updated web console or desktop app, you can also group a session from two other places:
+
+- **In New session**, open **Group** and choose a group, or **New group…** at the end of the list. Naming the group selects it for the session you’re about to start. Your prompt, attachments and other choices stay as they were, and **Cancel** keeps the group you had chosen.
+- **In an open session**, open the three-dot menu in its header and choose **Move to group**. It works the same way as the menu on an Activity row.
+
+After you create a group from either place, Outpost shows **Group created**. While Activity is grouped by **Status**, the message offers **Show groups**, which switches Activity to **Groups**. Outpost doesn’t switch the view on its own. From New session, the message appears once that dialog closes.
+
 A session belongs to one group at a time. Choose **None** to take it out. Use the group heading’s menu to **Rename…** or **Delete…** the group. Deleting a group keeps its sessions.
 
-On an updated phone browser, the row menu lists the groups directly under **Move to group**. Select one there; a second menu does not open beside it.
+On an updated phone browser, the row menu and the open session’s menu list the groups directly under **Move to group**. Select one there; a second menu does not open beside it.
 
 Sessions without a group appear first, followed by your groups and **Complete**. A folded group shows a warning dot and count when a session needs you. Filters narrow this view too.
 
@@ -142,6 +149,8 @@ A background browser tab does not keep your phone quiet. While you use the conso
 
 Ask the agent for a diagram, a screenshot or a chart and inspect it in the conversation. You can also fork a reply to try a different approach. See [diagrams, images and session forks](/docs/session-canvas/).
 
+With **Preferences → Labs → Claude artifacts** enabled, if your Claude Code session creates an artifact on claude.ai, supporting clients keep its link outside folded steps. See [opening and previewing Claude artifacts](/docs/session-canvas/#open-a-claude-artifact) for availability and preview limits.
+
 If a CLI opens a sign-in URL or an MCP tool asks for input, the session gives you a place to act on it. See [sign-in links and tool requests](/docs/sign-ins-and-requests/).
 
 To inspect a long-running command, talk to a child agent or finish the session, see [tasks and subagents](/docs/tasks-and-subagents/).
@@ -168,10 +177,14 @@ Open **Preferences → Labs** to choose optional features for your account. Your
 
 Use the guide for the task you want to try:
 
-- [OpenCode](/docs/opencode/) to work with that coding tool’s models and provider sign-ins
-- [Pi](/docs/pi/) to work with that coding tool’s models and provider sign-ins
+- [OpenCode](/docs/opencode/) to use its models and sign-ins
+- [Pi](/docs/pi/) to use its models and sign-ins
 - [Inbox](/docs/inbox/) to review reports, answer named agents’ questions and return to reminders
 - [Session replies](/docs/teamwork/#hear-back-from-a-new-session) to let a local agent hear when a new session finishes, fails or stalls
+- [Background work on iPhone](/docs/tasks-and-subagents/#find-background-work-on-iphone) to check running commands and subagents across your machines
+- [MCP Apps](/docs/session-canvas/#view-an-mcp-app) to display a compatible tool's view alongside its result
+- [Claude artifacts](/docs/session-canvas/#open-a-claude-artifact) to reopen and preview pages from Claude Code
+- [Update CLIs when idle](/docs/updates/#update-clis-when-idle) to let each enabled machine update coding tools after a waiting period and an idle check
 - [Retry slow starts](/docs/updates/#if-the-cli-did-not-start-in-time) to try opening a coding CLI once more after a startup timeout
 - [Agent migration](/docs/agents/#back-up-or-move-an-agent) to choose working folders, back up or move named agents, and hand off coding sessions
 

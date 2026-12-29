@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Preview</title>
+<!--
+  The page Outpost draws a file's HTML in (web/src/session/HtmlPreview.tsx). It is served with a
+  policy of its own (internal/webapp, PreviewFramePolicy) that sandboxes it: whatever is written
+  into it runs with an origin of its own and reaches nothing of Outpost's. It takes one message,
+  the HTML to show, from the page that framed it.
+-->
+<script>
+addEventListener('message', function take(e) {
+  if (e.source !== parent || !e.data || e.data.outpostPreview !== 'html' || typeof e.data.html !== 'string') return
+  removeEventListener('message', take)
+  document.open()
+  document.write(e.data.html)
+  document.close()
+})
+parent.postMessage({ outpostPreview: 'ready' }, '*')
+</script>
+</head>
+<body></body>
+</html>

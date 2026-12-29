@@ -11,7 +11,11 @@ import { api, hasSession } from './auth'
 // presence: the relay takes presence leases (outpost/presence.ts). Not a switch: every server
 // that has the endpoint lists it.
 // inbox: unified Inbox for unread worker sessions and durable agent notes (Labs).
-export type FeatureName = 'agent_migration' | 'inbox' | 'github' | 'opencode' | 'pi' | 'password_signin' | 'presence'
+// claude_artifacts: a call that made a Claude artifact drawn as the artifact, its preview and the
+// session's Artifacts tab (Labs).
+// mcp_apps: draw the view an MCP tool returned below the call, in the sandboxed frame (Labs).
+// cli_auto_update: a machine's Update CLIs when idle setting in its Software list (Labs).
+export type FeatureName = 'agent_migration' | 'claude_artifacts' | 'cli_auto_update' | 'inbox' | 'github' | 'mcp_apps' | 'opencode' | 'pi' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {
@@ -67,13 +71,16 @@ export async function features(): Promise<Partial<Record<FeatureName, boolean>> 
 }
 
 export function useFeature(name: FeatureName): boolean {
+  const on = () => flags[name] === true
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       void load()
       return () => listeners.delete(l)
     },
-    () => flags[name] === true,
+    on,
+    // Rendered outside a browser (tests): what is known, which before a load is off.
+    on,
   )
 }
 

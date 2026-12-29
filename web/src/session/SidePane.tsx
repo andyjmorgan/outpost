@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { Bug, FileDiff, FolderTree, Gauge, ListTodo, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
+import { AppWindow, Bug, FileDiff, FolderTree, Gauge, ListTodo, PanelRightClose, PanelRightOpen, SquareTerminal, Workflow } from 'lucide-react'
 import { cn } from '../lib'
 import { CountBadge } from '../components/CountBadge'
 
@@ -9,12 +9,13 @@ import { CountBadge } from '../components/CountBadge'
 // rail of icons, its edge drags to any width, and it remembers all of that across sessions.
 // A phone keeps its sheets.
 
-export type PaneTab = 'details' | 'changes' | 'files' | 'agents' | 'jobs' | 'terminal' | 'debug'
+export type PaneTab = 'details' | 'changes' | 'files' | 'artifacts' | 'agents' | 'jobs' | 'terminal' | 'debug'
 
 const TABS: { id: PaneTab; name: string; icon: typeof Gauge }[] = [
   { id: 'details', name: 'Details', icon: Gauge },
   { id: 'changes', name: 'Changes', icon: FileDiff },
   { id: 'files', name: 'Files', icon: FolderTree },
+  { id: 'artifacts', name: 'Artifacts', icon: AppWindow },
   { id: 'agents', name: 'Agents', icon: Workflow },
   { id: 'jobs', name: 'Background jobs', icon: ListTodo },
   { id: 'terminal', name: 'Terminal', icon: SquareTerminal },

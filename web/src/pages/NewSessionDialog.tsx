@@ -28,7 +28,8 @@ import { FolderPanel } from "./FolderPanel";
 import { fileActions } from "./FileActions";
 import { ComposerTools, ComposerWorkspace } from "./SessionComposer";
 import { lastMachine, readWorkspace, rememberWorkspace, type Workspace } from "./sessionWorkspace";
-import { setGroupMember, useGroups } from "../session/groups";
+import { setGroupMember } from "../session/groups";
+import { useGroupPick } from "../session/GroupDialogs";
 import { GitHubSignInButton } from "./GitHubConnect";
 import { GitHubSource, type GitHubChoice } from "./GitHubSource";
 import { GITHUB_CAPABILITY, githubFolder, githubStatus, type GitHubStatus } from "../outpost/github";
@@ -297,14 +298,12 @@ export function NewSessionDialog({
   // The prompt-first layout, and a group on that layout, are on for every account.
   const composer = true;
   const groupsOn = true;
-  const { groups, loaded: groupsLoaded } = useGroups(groupsOn);
   const [previousHost] = useState(() => composer ? initialHostId ?? lastMachine() : undefined);
   const [saved, setSaved] = useState(() => readWorkspace(previousHost));
   const [expanded, setExpanded] = useState(!saved);
-  const [pickedGroup, setPickedGroup] = useState<string>();
-  const wantedGroup = pickedGroup ?? saved?.groupId;
-  const groupId = groupsOn && (!groupsLoaded || groups.some(g => g.id === wantedGroup))
-    ? wantedGroup || undefined : undefined;
+  // The group it starts in: the last one used with this machine until another is picked.
+  const groupPick = useGroupPick(saved?.groupId);
+  const groupId = groupsOn ? groupPick.groupId : undefined;
   const promptField = useRef<HTMLTextAreaElement>(null);
   const branchField = useRef<HTMLInputElement>(null);
   const signingIn = useAwaitingSignIn();
@@ -812,7 +811,7 @@ export function NewSessionDialog({
     chooseSource(workspace?.origin === "folder" ? workspace.base ?? null : null);
     setUseWorktree(workspace?.worktree ?? false);
     if (composer) {
-      setPickedGroup(undefined);
+      groupPick.clear();
       setSaved(workspace);
       setOrigin(workspace?.origin ?? "folder");
       setGhChoice({
@@ -1099,7 +1098,9 @@ export function NewSessionDialog({
   );
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <>
+    {/* An Escape pressed as the group's name dialog opens lands here: it closes that one. */}
+    <Dialog open onOpenChange={(open) => !open && !busy && (groupPick.dialog ? groupPick.cancelNaming() : onClose())}>
       <DialogContent
         ref={composer ? trackKeyboardViewport : undefined}
         aria-describedby={undefined}
@@ -1142,18 +1143,7 @@ export function NewSessionDialog({
               {composer ? (
                 <ComposerWorkspace
                   machine={machineField}
-                  group={groupsOn && (
-                    <FilterPick
-                      label="Group"
-                      disabled={!groupsLoaded}
-                      value={groupId ?? ""}
-                      onChange={setPickedGroup}
-                      options={[
-                        ["", groupsLoaded ? "Ungrouped" : "Loading…"],
-                        ...[...groups].sort((a, b) => a.name.localeCompare(b.name)).map((g): [string, string] => [g.id, g.name]),
-                      ]}
-                    />
-                  )}
+                  group={groupsOn && groupPick.picker}
                   githubOffered={githubOffered}
                   github={fromGitHub}
                   onSource={changeOrigin}
@@ -1337,5 +1327,9 @@ export function NewSessionDialog({
         </form>
       </DialogContent>
     </Dialog>
+    {/* Outside the form above: React hands a portal's events to its parents, and this dialog's
+        Enter must name the group, not start the session. */}
+    {groupPick.dialog}
+    </>
   );
 }

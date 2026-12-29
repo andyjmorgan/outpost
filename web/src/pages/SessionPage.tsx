@@ -17,6 +17,8 @@ import { useFeature } from '../features'
 import { setAgentFavorite } from '../agents/profiles'
 import { canEditAgent, useAgentEditor } from '../agents/useAgentEditor'
 import { useActivity } from '../session/activity'
+import { useSessionGroups } from '../session/GroupDialogs'
+import { MoveToGroup } from '../session/SessionRowMenu'
 import { listModels } from '../outpost/catalog'
 import { connect } from '../outpost/hosts'
 import { accountSubject, useAwaitingSignIn } from '../auth'
@@ -33,6 +35,9 @@ import { SubagentCanvas } from '../session/SubagentCanvas'
 import { useSessionWork } from '../session/sessionWork'
 import { ChangesList, ChangesPanel } from '../session/ChangesPanel'
 import { SidePane, useSidePane, type PaneTab } from '../session/SidePane'
+import { sessionArtifacts } from '../session/artifactRow'
+import { ArtifactPreview, type Previewed } from '../session/ArtifactPreview'
+import { ArtifactsPanel } from '../session/ArtifactsPanel'
 import { useWireCapture, WireDebug } from '../session/WireDebug'
 import { PaneTerminal } from '../session/PaneTerminal'
 import { useGit } from '../session/git'
@@ -117,6 +122,7 @@ function SessionPage() {
   const hostId = params.hostId ?? ''
   const sessionId = params.sessionId ?? ''
   const inboxOn = useFeature('inbox')
+  const appsOn = useFeature('mcp_apps')
   const location = useLocation()
   const [search, setSearch] = useSearchParams()
   const linkedRequest = search.get('request') || undefined
@@ -148,6 +154,11 @@ function SessionPage() {
   // The changes panel: what is uncommitted (true), or one commit a git step made.
   // A commit is read where its command ran, when the agent said so.
   const [changes, setChanges] = useState<boolean | { sha: string; subject?: string; cwd?: string }>(false)
+  // The artifacts this session made on claude.ai, and the one whose source is being previewed.
+  // Only with Claude artifacts on in Labs; otherwise such a call is an ordinary step.
+  const artifactsOn = useFeature('claude_artifacts')
+  const artifacts = useMemo(() => (artifactsOn ? sessionArtifacts(items) : []), [items, artifactsOn])
+  const [previewed, setPreviewed] = useState<Previewed | null>(null)
   const openCommit = useCallback((sha: string, subject?: string, cwd?: string) => setChanges({ sha, subject, cwd }), [])
   const [files, setFiles] = useState(false)
   // Showing the Changes tab reads the folder again: the terminal may have changed it.
@@ -248,6 +259,8 @@ function SessionPage() {
   // Messages sent while the agent works wait for the turn to end, rather than steering into it.
   const queueing = prefs.followUp === 'queue'
   const [renaming, setRenaming] = useState<string | null>(null)
+  // Move to group, in the menu. Hidden until the groups have been read.
+  const grouping = useSessionGroups(hostId, sessionId)
   const [deleting, setDeleting] = useState(false)
   const [removeWorktree, setRemoveWorktree] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -647,40 +660,53 @@ function SessionPage() {
                     <RefreshCw /> {reloading ? 'Reloading…' : 'Reload harness'}
                   </DropdownMenuItem>
                 )}
-                {canSteer && !session.agent && (
+                {/* Ordinary sessions only: named agents stay in Agents. Groups are the account's, so
+                    Move to group shows without steer; what acts on the session does not. */}
+                {!session.agent && (canSteer || grouping.groups) && (
                   <>
-                    <DropdownMenuSeparator />
-                    {inboxOn && canInbox && !session.archivedAt && session.status === 'idle' && (
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setKeptUnread(true)
-                          void markSessionUnread(hostId, sessionId)
-                            .then(() => {
-                              navigate('/inbox')
-                            })
-                            .catch((e) => toast.error(refusal(e)))
-                        }}
-                      >
-                        <Mail /> Mark as unread
-                      </DropdownMenuItem>
+                    {(canSteer || wide) && <DropdownMenuSeparator />}
+                    {canSteer && (
+                      <>
+                        {inboxOn && canInbox && !session.archivedAt && session.status === 'idle' && (
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setKeptUnread(true)
+                              void markSessionUnread(hostId, sessionId)
+                                .then(() => {
+                                  navigate('/inbox')
+                                })
+                                .catch((e) => toast.error(refusal(e)))
+                            }}
+                          >
+                            <Mail /> Mark as unread
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
+                          <Pencil /> Rename
+                        </DropdownMenuItem>
+                      </>
                     )}
-                    <DropdownMenuItem onSelect={() => setRenaming(sessionTitle(session))}>
-                      <Pencil /> Rename
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        run('session.archive', { archived: !session.archivedAt })
-                        if (!session.archivedAt) {
-                          navigate('/activity')
-                        }
-                      }}
-                    >
-                      {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem className="text-danger" onSelect={() => { setRemoveWorktree(false); setDeleteError(''); setDeleting(true) }}>
-                      <Trash2 /> Delete
-                    </DropdownMenuItem>
+                    {grouping.groups && <MoveToGroup desktop={wide} groups={grouping.groups} />}
+                    {canSteer && (
+                      <>
+                        {/* A phone lists the groups here; a hairline ends the list. */}
+                        {grouping.groups && !wide && <DropdownMenuSeparator />}
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            run('session.archive', { archived: !session.archivedAt })
+                            if (!session.archivedAt) {
+                              navigate('/activity')
+                            }
+                          }}
+                        >
+                          {session.archivedAt ? <RotateCcw /> : <CircleCheck />} {session.archivedAt ? 'Reopen' : 'Mark complete'}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-danger" onSelect={() => { setRemoveWorktree(false); setDeleteError(''); setDeleting(true) }}>
+                          <Trash2 /> Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </>
                 )}
               </DropdownMenuContent>
@@ -728,10 +754,10 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} lastSeen={lastSeen} />
+          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={artifactsOn ? setPreviewed : undefined} artifacts={artifactsOn} lastSeen={lastSeen} />
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
-          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests)) && (
+          {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests, artifactsOn, appsOn)) && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
               <LoaderCircle className="size-3.5 animate-spin" />
               {session?.status === 'starting' ? 'Starting…' : 'Working…'}
@@ -868,18 +894,20 @@ function SessionPage() {
           pane={side}
           active={wide}
           onFits={setPaneFits}
-          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
+          available={['details', ...(git?.isRepo ? (['changes'] as PaneTab[]) : []), ...(conn ? (['files'] as PaneTab[]) : []), ...(artifactsOn && (session.harness === 'claude' || artifacts.length) ? (['artifacts'] as PaneTab[]) : []), 'agents', 'jobs', ...(canTerminal ? (['terminal'] as PaneTab[]) : []), ...(debugEnabled ? (['debug'] as PaneTab[]) : [])]}
           badges={{ changes: git?.files.length || undefined, agents: work.working || work.agentCount || undefined, jobs: work.tasks.length || undefined }}
           render={(tab, shown) =>
             tab === 'details' ? <SessionSheet key={session.id + (session.reloadedAt ?? '')} inline shown={shown} passive={!!machine?.capabilities?.includes('session.inspect.ifRunning')} conn={conn} session={session} workspace={workspace} onClose={() => {}} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />
             : tab === 'changes' ? (conn && git ? <ChangesList conn={conn} cwd={session.cwd} git={git} shown={shown} onShown={() => setGitNonce((n) => n + 1)} /> : null)
             : tab === 'files' ? (conn ? <FolderPanel inline shown={shown} conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => {}} /> : null)
+            : tab === 'artifacts' ? <ArtifactsPanel artifacts={artifacts} onPreview={setPreviewed} />
             : tab === 'debug' ? debugPanel(shown)
             : tab === 'terminal' ? <PaneTerminal key={session.id} hostId={hostId} cwd={session.cwd} shown={shown} />
             : tab === 'agents' && desktop && child ? child : <Agents {...taskProps} panel={tab} visible={shown} work={work} canSteer={canSteer} onStop={(taskId) => run('task.stop', { taskId })} ctx={agentCtx} />
           }
         />
       )}
+      {artifactsOn && previewed && <ArtifactPreview conn={conn} artifact={previewed} onClose={() => setPreviewed(null)} />}
       {debugEnabled && !desktop && debugSheet && <Dialog open onOpenChange={setDebugSheet}>
         <DialogContent className="h-[80dvh] max-w-lg" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>Debug</DialogTitle></DialogHeader>
@@ -891,6 +919,7 @@ function SessionPage() {
       {typeof changes === 'object' && conn && session && <ChangesPanel conn={conn} cwd={changes.cwd ?? session.cwd} commit={changes} onClose={() => setChanges(false)} />}
       {!desktop && files && conn && session && <FolderPanel conn={conn} home={home} initial={session.cwd} recent={[]} title="Files" actions={fileOps} sessionFolders={[session.cwd]} onClose={() => setFiles(false)} />}
       {!desktop && sheet && session && <SessionSheet key={session.reloadedAt} conn={conn} session={session} workspace={workspace} onClose={() => setSheet(false)} onCompact={canSteer ? compact : undefined} onSignIn={signIn} onReconnect={reconnect} />}
+      {grouping.dialog}
       {renaming !== null && (
         <Dialog open onOpenChange={(open) => !open && setRenaming(null)}>
           <DialogContent className="max-w-md" aria-describedby={undefined}>

@@ -269,6 +269,8 @@ const (
 	MethodToolsCheck = "tools.check"
 	// MethodToolsUpdate: Run a CLI's own updater (claude, codex, antigravity, grok, opencode or pi). A running session keeps its version; the next one gets the new one.
 	MethodToolsUpdate = "tools.update"
+	// MethodToolsAutoUpdateSet: Turn this machine's Update CLIs when idle setting on or off (off until set). While it is on and the account's cli_auto_update switch is on (directory.snapshot.cliAutoUpdate), the machine runs a CLI's own updater, as tools.update does, once a newer version has been the latest it has seen for 24 hours and no session of that CLI is in a turn, waiting on the person or running a background task. It checks that just before each update. A failed update is tried again no sooner than 6 hours later, then 12, then every 24. tools.check reports the setting and each CLI's last automatic attempt. The answer is the setting as it stands.
+	MethodToolsAutoUpdateSet = "tools.autoUpdate.set"
 	// MethodShapesList: The outlines (key paths and value types, never values) of native messages an adapter did not know, recorded on this machine. The machine never sends them anywhere itself.
 	MethodShapesList = "shapes.list"
 	// MethodHostMetricsHistory: The samples of the last 5 minutes (one every 5 s), oldest first, so a chart starts full.
@@ -418,6 +420,7 @@ var Methods = []MethodInfo{
 	{Name: MethodUsageRead, Direction: "plane", Notification: false},
 	{Name: MethodToolsCheck, Direction: "plane", Notification: false},
 	{Name: MethodToolsUpdate, Direction: "plane", Notification: false},
+	{Name: MethodToolsAutoUpdateSet, Direction: "plane", Notification: false},
 	{Name: MethodShapesList, Direction: "plane", Notification: false},
 	{Name: MethodHostMetricsHistory, Direction: "plane", Notification: false},
 }

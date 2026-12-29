@@ -84,9 +84,16 @@ func (a *Adapter) environment() []string {
 	} else {
 		base = os.Environ()
 	}
+	entrypoint := DefaultEntrypoint
 	out := make([]string, 0, len(base)+1)
 	for _, kv := range base {
-		name, _, _ := strings.Cut(kv, "=")
+		name, value, _ := strings.Cut(kv, "=")
+		if name == EntrypointSetting {
+			if entrypointRE.MatchString(value) {
+				entrypoint = value
+			}
+			continue // the host's setting, not the CLI's
+		}
 		keep := name != "CLAUDE_CODE_ENTRYPOINT"
 		for _, s := range stripped {
 			keep = keep && name != s
@@ -96,8 +103,20 @@ func (a *Adapter) environment() []string {
 		}
 	}
 	// On Windows, nothing named without a path is looked for in the session's folder first.
-	return hostenv.Harness(append(out, "CLAUDE_CODE_ENTRYPOINT=sdk-py"))
+	return hostenv.Harness(append(out, "CLAUDE_CODE_ENTRYPOINT="+entrypoint))
 }
+
+// DefaultEntrypoint is what sessions tell Claude Code they are started by: an Agent SDK host.
+const DefaultEntrypoint = "sdk-py"
+
+// EntrypointSetting names the variable, in the environment sessions run in, that replaces
+// DefaultEntrypoint on this machine. Claude Code decides some of what it offers by entrypoint
+// (its artifact tools go to "claude-vscode" and not to "sdk-py", as of 2.1.347), and none of
+// that is documented, so the choice is the machine owner's and the default stays as it was.
+// A CLAUDE_CODE_ENTRYPOINT the environment happens to carry is still ignored.
+const EntrypointSetting = "OUTPOST_CLAUDE_ENTRYPOINT"
+
+var entrypointRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // hasTranscript reports whether the CLI has written this session down. It writes the
 // transcript on the first prompt, and --resume fails without one.

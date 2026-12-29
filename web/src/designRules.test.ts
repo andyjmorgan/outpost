@@ -221,10 +221,27 @@ describe('design rules', () => {
     const row = sources['./session/SessionRowMenu.tsx']
     expect(row).toMatch(/<DropdownMenuSeparator \/>\s*<DropdownMenuItem onSelect=\{groups.onNew\}><Plus \/> New group…<\/DropdownMenuItem>\s*<\/>\s*\)\s*\}\s*$/)
     // A phone lists the groups in the menu under a label; only a desktop opens the submenu beside it.
-    expect(row).toContain('{groups && (desktop ? (')
+    // The Activity row and the session's own menu share the one MoveToGroup.
+    expect(row).toContain('{groups && <MoveToGroup groups={groups} desktop={desktop} />}')
+    expect(row).toMatch(/export function MoveToGroup\([^)]*\) \{\s*return desktop \? \(\s*<DropdownMenuSub>/)
     expect(row).toContain('text-faint-foreground">Move to group</DropdownMenuLabel>')
+    expect(sources['./pages/SessionPage.tsx']).toContain('{grouping.groups && <MoveToGroup desktop={wide} groups={grouping.groups} />}')
+    expect(uses(/Move to group</g).map(use => use.split(':')[0])).toEqual(['./session/SessionRowMenu.tsx', './session/SessionRowMenu.tsx'])
     // One level: no file opens a submenu inside another.
     expect(Object.entries(sources).filter(([, text]) => /<DropdownMenuSubContent(?:(?!<\/DropdownMenuSubContent>)[\s\S])*<DropdownMenuSub>/.test(text)).map(([file]) => file)).toEqual([])
+  })
+
+  it('ends a pick with what makes a new choice, under a hairline, and names a new group over New session', () => {
+    const list = sources['./components/SettingsList.tsx']
+    // In the native select, and in the menu a long list becomes.
+    expect(list).toMatch(/\{action && \(\s*<>\s*<hr \/>\s*<option value=\{ACTION\}>\{action\.label\}<\/option>\s*<\/>\s*\)\}\s*<\/select>/)
+    expect(list).toMatch(/<DropdownMenuSeparator className="shrink-0" \/>\s*<DropdownMenuItem onSelect=\{action\.onSelect\}[^>]*>\s*<Plus className="!size-3\.5" \/>/)
+    const groups = sources['./session/GroupDialogs.tsx']
+    expect(groups).toContain("action={loaded ? { label: 'New group…', onSelect: newGroup.start } : undefined}")
+    // The name dialog is the one dialog that opens over another. It sits outside New session's
+    // form, so its Enter cannot start the session.
+    expect(sources['./pages/NewSessionDialog.tsx']).toContain('<Dialog open onOpenChange={(open) => !open && !busy && (groupPick.dialog ? groupPick.cancelNaming() : onClose())}>')
+    expect(sources['./pages/NewSessionDialog.tsx']).toMatch(/<\/form>\s*<\/DialogContent>\s*<\/Dialog>\s*(\{\/\*[^}]*\*\/\}\s*)?\{groupPick\.dialog\}/)
   })
 
   it('gives Outpost wakes the agent-message layout and a neutral clock header', () => {
@@ -371,6 +388,34 @@ describe('design rules', () => {
     expect(card.match(/onSend\(/g)).toHaveLength(1)
     expect(sources['./session/controls.tsx']).toContain('data-shape="asked_question"')
     expect(sources['./session/controls.tsx']).toContain("What {asker || 'the agent'} received")
+  })
+
+  it('draws a call that made an artifact as the artifact, and offers only its page on claude.ai', () => {
+    const controls = sources['./session/controls.tsx']
+    expect(controls).toContain('data-shape="artifact"')
+    expect(controls).toContain('Open on claude.ai')
+    const row = (import.meta.glob('./session/artifactRow.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['./session/artifactRow.ts']
+    expect(row).toContain("'Created artifact'")
+    expect(row).not.toMatch(/Published|publishing/i)
+    expect(row).toContain('claude\\.ai\\/(?:code\\/)?artifact\\/')
+  })
+
+  it('never draws a machine\'s HTML in the client\'s own page, only in the sandboxed frame', () => {
+    const preview = sources['./session/HtmlPreview.tsx']
+    expect(preview).toContain('sandbox="allow-scripts"')
+    expect(preview).not.toContain('allow-same-origin')
+    expect(preview).not.toMatch(/srcDoc|dangerouslySetInnerHTML/)
+    // The one frame in the client, and the only place the preview is drawn.
+    expect(uses(/<iframe\b/g)).toEqual(['./session/HtmlPreview.tsx: <iframe'])
+    expect(sources['./session/ArtifactPreview.tsx']).toContain('<HtmlPreview')
+    expect(sources['./session/ArtifactsPanel.tsx']).toContain('No artifacts yet.')
+    // All of it is a Labs switch: without it, such a call is an ordinary step, with no preview and
+    // no Artifacts tab.
+    const page = sources['./pages/SessionPage.tsx']
+    expect(page).toContain("useFeature('claude_artifacts')")
+    expect(page).toContain('artifacts={artifactsOn}')
+    expect(page).toContain('artifactsOn && previewed && <ArtifactPreview')
+    expect(sources['./session/controls.tsx']).toContain('ctx.artifacts ? artifactRow(item) : null')
   })
 
   it('hands a question to an agent from one quiet button, and offers nothing to answer while it is with the agent', () => {

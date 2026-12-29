@@ -1064,3 +1064,41 @@ func TestDefaultAgentIsAnyHarness(t *testing.T) {
 		t.Fatalf("pi kept after the switch went off: %d %s", code, body)
 	}
 }
+
+// Claude artifacts is a Labs option for the web client alone: each person turns it on for
+// themselves, and the MCP service is not told.
+func TestClaudeArtifactsFollowsEachPersonsLabsChoice(t *testing.T) {
+	srv := httptest.NewServer((&Server{Auth: tokenAuth{}, Devices: &MemoryStore{}}).Handler())
+	t.Cleanup(srv.Close)
+	h := &harness{t, srv}
+	if code, body := h.do("GET", "/api/v1/features/options", "web:alice", ""); code != 200 || !strings.Contains(body, `"name":"claude_artifacts"`) {
+		t.Fatalf("Labs options: %d %s", code, body)
+	}
+	on := func(user, path string) bool {
+		var values map[string]bool
+		if code, body := h.do("GET", path, "web:"+user, ""); code != 200 || json.Unmarshal([]byte(body), &values) != nil {
+			t.Fatalf("%s %s: %d %s", user, path, code, body)
+		}
+		_, listed := values[FeatureClaudeArtifacts]
+		if path == "/api/v1/mcp-access" && listed {
+			t.Fatalf("MCP access lists %s: %v", FeatureClaudeArtifacts, values)
+		}
+		return values[FeatureClaudeArtifacts]
+	}
+	if on("alice", "/api/v1/features") {
+		t.Fatal("on before opting in")
+	}
+	if code, body := h.do("PUT", "/api/v1/features/options/claude_artifacts", "web:alice", `{"on":true}`); code != 200 || !strings.Contains(body, `"choice":true`) {
+		t.Fatalf("opt in: %d %s", code, body)
+	}
+	if !on("alice", "/api/v1/features") || on("bob", "/api/v1/features") {
+		t.Fatal("not alice's alone after opting in")
+	}
+	on("alice", "/api/v1/mcp-access")
+	if code, body := h.do("PUT", "/api/v1/features/options/claude_artifacts", "web:alice", `{"on":null}`); code != 200 || strings.Contains(body, `"choice"`) {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	if on("alice", "/api/v1/features") {
+		t.Fatal("on after the reset")
+	}
+}

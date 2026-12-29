@@ -25,6 +25,8 @@ Use it for a short task that needs an answer before work continues: confirming, 
 
 The New session dialog uses up to 800px on desktop. Below 768px it fills the visible window above the keyboard. Keep the title and optional name in the header, permissions and actions in the footer, and scrolling inside the body.
 
+New group… in the Group picker opens the group's name dialog over New session. It is the one place a dialog opens over another. Escape, Cancel and Enter act on the name dialog only: the prompt, attachments and other choices stay, a group that is made becomes the choice, and focus goes back to the picker.
+
 Keep the machine, group and Folder/GitHub choice visible when available. Start with the workspace open for a first session. For a remembered workspace, show the location and branches in a summary that opens for editing. Give the space back to the prompt when it receives focus. Keep invalid choices open until resolved.
 
 Use the shared settings rows, segmented control, switches, input focus and primary action in both themes. Keep the agent, model, subscription, usage and attachment control with the prompt. The agent's usage hint pairs the tightest window's remaining percentage with its reset time (`· resets in …`) when available, before any Fable allowance.

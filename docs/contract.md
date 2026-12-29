@@ -296,7 +296,13 @@ type / body:
                                                   // cwd only from Codex, when it reports one; Claude's exitCode is null
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
-    | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
+    | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark?, app? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
+                                                  // app: { uri, html, structuredContent?, prefersBorder? }, an MCP App's view the call returned
+                                                  // (an embedded resource with a ui:// address holding HTML; Claude Code passes it as the text
+                                                  // "[Resource from <server> at ui://…] <html>", taken only from the call's own server). Only on a
+                                                  // call that completed without error, whole or not at all (never cut short; left out when the body
+                                                  // would pass MaxItemBody). output is unchanged. The web client draws it only with mcp_apps on, in
+                                                  // the sandboxed preview frame, and offers the view no capabilities: it cannot call tools or send messages
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
@@ -544,6 +550,7 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `usage.read { harness, profile? }` | Section 10. |
 | `host.info` | Who the machine is, its CLIs and their versions, and what this agent answers. |
 | `host.update` | Owner-only: install a newer signed release from the machine's configured source and restart after answering. `force: true` permits interrupting work and pending requests; otherwise a busy host refuses. Returns `{version, restarting}`; a lost connection without an answer leaves the outcome unknown. |
+| `tools.check`, `tools.update { tool }`, `tools.autoUpdate.set { enabled }` | The machine's coding CLIs and their updates ("Coding CLI updates", below). `tools.check` is scope `view`; the other two `admin`. |
 | `agents.*` | Named agents (section 3). |
 | `files.*`, `git.*`, `terminal.open`, `tmux.list`, `host.metrics.*` | Kept from the existing wire. |
 
@@ -692,6 +699,38 @@ publishes the new session folder and records the first turn together.
   refused like the files methods refuse it. A refusal is `invalid` (422), or `forbidden`
   (403) for the state directory, with `data.reason` one of `folderMissing`, `notAFolder`,
   `folderUnreadable` or `protected`, and a message a client can show as it is.
+
+### Coding CLI updates
+
+`tools.check` lists each installed CLI as `{ tool, current, latest?, available, latestSince?,
+lastAuto? }` and the machine's setting as `autoUpdate: { enabled, changedAt? }`. `tools.update
+{ tool }` runs that CLI's own updater (`claude update`, `opencode upgrade` and so on) and answers
+`{ tool, before, after, changed, output }`. A session already running keeps its version.
+
+A host advertising `tools.autoUpdate.set` can do that by itself: **Update CLIs when idle**.
+
+- `tools.autoUpdate.set { enabled }` (admin) turns it on or off for this machine and answers
+  `{ enabled, changedAt? }`. It is off until set. The machine keeps it in `tools.json` in its
+  state directory (0600), with the newest version it has seen of each CLI and when, and each
+  CLI's last automatic attempt. Nothing of it is sent to the control plane.
+- It runs only while the account's `cli_auto_update` Labs switch is on, which the control plane
+  sends in `directory.snapshot.cliAutoUpdate` (absent is off). Clients show the setting only
+  while the switch is on. Turning the switch off, or `OUTPOST_FEATURE_CLI_AUTO_UPDATE=false` on
+  the server, stops every machine's automatic updates.
+- Five minutes after start, then about every hour (±10 minutes), the machine looks at each
+  installed CLI. One is due when its newest version (`latest`) is newer than `current` and has
+  been the newest this machine has seen for 24 hours (`latestSince`). A version first seen
+  while the setting was off counts from when `tools.check` or a pass first saw it.
+- Just before updating a CLI, the machine checks that no session of that CLI is starting, in a
+  turn, waiting on the person (a pending request) or running a background task. If one is, the
+  update waits for a later pass. Sessions of other CLIs do not hold it back. If the session
+  store cannot be read, the machine does not update.
+- The update is `tools.update`'s: one at a time per CLI. A result short of the target is a
+  failure. `lastAuto` is `{ at, target, ok, after?, error?, retryAt? }`; after a failure the CLI
+  stays on the version it was on, and the next automatic try is no sooner than 6 hours later,
+  then 12, then every 24, until one works.
+- Each start, hold, success and failure is written to the agent's log with a `tools:
+  auto-update` prefix.
 
 ### Importing
 

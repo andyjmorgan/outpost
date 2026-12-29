@@ -111,6 +111,8 @@ One note per component is in [components/](components/). Each names its source f
 
 Source: `web/src/main.tsx`. The dismiss control is placed in `web/src/index.css`.
 
+A toast for something made out of sight can offer the one action that shows it: "Group created" with Show groups, while Activity is grouped by status. The action never happens unasked, and it is left out when there is nothing to switch. A toast waits for a dialog to close; under one it could not be pressed.
+
 A toast can be dismissed. An X sits in the row, after Open when the toast has one, with the accessible name Dismiss. It is the small icon-button shape, `radius-lg`, never a circle. Loading toasts have no dismiss control; they leave when the work finishes. Swiping the toast away still works. Dismissing it does not remove the note from Inbox.
 
 ## Ahead of the design system
@@ -119,12 +121,18 @@ A toast can be dismissed. An X sits in the row, after Open when the toast has on
 
 The owner decided these after the export of 2026-12-09. The code follows them, and the next export should carry them.
 
+- A pick can end with one action that makes a new choice, under a hairline, and New session's Group picker ends with "New group…": [SettingsList](components/SettingsList.md) (2026-12-22).
+- New group… from New session opens the name dialog over it, the one place a dialog opens over another: [Dialog](components/Dialog.md#new-session) (2026-12-22).
+- An open session's menu has Move to group after Rename, the same as an Activity row's: [DropdownMenu](components/DropdownMenu.md) (2026-12-22).
+- A group made away from Activity is announced by a "Group created" toast, with Show groups while Activity is grouped by status: [Toasts](#toasts) (2026-12-22).
 - An open question in Inbox can be handed to the one agent chosen in Preferences, from a button with that agent's name; handed over it reads "With Navi" and offers only Take back: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - An open question in Inbox has Snooze, with a session reminder's times; snoozed, it leaves the waiting list and the count until then: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - With Inbox on in Labs, the Inbox icon carries one `info` count of open questions plus unread notes (`99+` above 99, growing away from the icon) in place of the 6px spot, and CountBadge gains the `info` tone for it: [CountBadge](components/CountBadge.md), [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - The Inbox icon's count is `warning` while a question is open and `info` when only unread notes are waiting, and CountBadge gains the `warning` tone for it: [CountBadge](components/CountBadge.md), [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-19).
 - A named agent's question is a card in Inbox under a Questions filter, answered with radios, a note and an explicit Answer, never on a pick: [Sidebar navigation](sidebar-navigation.md#inbox-labs) (2026-12-18).
 - In the asker's chat a filed question is an "Asked you" row on its own rule, and its answer is a bubble from "You" with what the agent received folded under it: [Conversation messages](conversation-messages.md#a-question-from-the-agent) (2026-12-18).
+- With Claude artifacts on in Labs (off by default, 2026-12-28), a call that makes or changes a Claude artifact is a "Created artifact" row on its own rule, with its title and "Open on claude.ai", not the tool's JSON; web only so far: [Conversation messages](conversation-messages.md#an-artifact-from-the-agent) (2026-12-22, awaiting the owner's decision).
+- With Claude artifacts on in Labs, an artifact has a Preview of what it was made from, drawn in a sandboxed frame in a tall dialog, and a session's side pane lists its artifacts in an Artifacts tab, with the machine setting named when there are none: [Conversation messages](conversation-messages.md#the-preview) (2026-12-22, awaiting the owner's decision).
 - Tool call inputs and responses that are JSON objects or arrays render in a readonly syntax-highlighted folding tree with Raw/Tree and Copy controls: [Conversation messages](conversation-messages.md#tool-json) (2026-12-17).
 - On iOS, Inbox questions follow the web: the tray carries one count (`warning` while a question
   is open, `info` for unread notes alone), All, Questions and Unread sit in the segmented picker,

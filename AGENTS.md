@@ -196,6 +196,14 @@ socket; rolling the server drains each pod and moves its machines.
 - `outpost-web` answers `404` for the server's paths rather than `index.html`, serves `/assets/`
   as immutable and `index.html` with `no-cache`, and probes on `/livez` and `/readyz`. The
   server's `/healthz` and `/readyz` are for the kubelet only.
+- **The preview frame.** `/preview-frame.html` is the one page that does not get the client's
+  headers. It shows HTML an agent wrote (`web/src/session/HtmlPreview.tsx`), so `internal/webapp`
+  sends it `PreviewFramePolicy`: sandboxed without `allow-same-origin`, no connections, and only
+  the public libraries a Claude artifact may load. Never draw a machine's HTML anywhere else.
+  The client opens it only for an artifact's Preview, with the per-user Labs switch
+  `claude_artifacts` on (off by default); with it off, artifact calls are ordinary tool steps.
+  `node web/tests/html-preview.mjs chromium firefox webkit` checks it in a browser; run it after
+  changing the frame, its policy or the client's own.
 - **Old assets.** Each web image carries the hashed assets of its last `KEEP_BUILDS` builds
   (default 10), copied from the `PREVIOUS` image, so open tabs can still lazy-load chunks.
   `PREVIOUS` must chain back to the build browsers actually loaded; leaving it out makes every
@@ -414,6 +422,27 @@ descriptions are the reference for what each tool takes.
   and only while the relay lists the same key. The relay can lower or drop, never add or raise.
 - Server kill switches: `OUTPOST_LOCAL_MCP=off` and `OUTPOST_SIBLING_ACCESS=off`. A self-hosted
   machine points at its own service with `OUTPOST_MCP_URL`.
+
+## Claude Code's entrypoint
+
+The host starts Claude Code with `CLAUDE_CODE_ENTRYPOINT=sdk-py`, whatever the environment
+carries. Setting `OUTPOST_CLAUDE_ENTRYPOINT` in the environment sessions run in replaces that
+value on that machine (`internal/host/harness/claudecode/runtime.go`); the setting itself is not
+passed to the CLI. It applies to sessions started afterwards.
+
+Claude Code decides some of what it offers by entrypoint, and Anthropic documents none of it. As
+measured on 2.1.347: with `sdk-py` a session has no artifact tools; with `claude-vscode` the CLI
+adds its own `claude-artifacts` MCP server (`https://api.anthropic.com/api/artifacts/mcp`, signed
+in by the CLI), and a session can publish to claude.ai. Adding that server with `--mcp-config`
+does not work: it accepts only the CLI's own sign-in.
+
+Outpost sets no other value and recommends none. A machine that sets one tells Anthropic its
+sessions come from that host, takes whatever else the CLI ties to the name, and can break on any
+CLI update. Artifact calls arrive as ordinary MCP tool calls and requests. After a publish the
+CLI lists its watch on the page as a background task marked `ambient`; the host leaves ambient
+tasks out, so they are not shown and do not hold back an update. It also sends
+`system/session_metadata` with the session's artifacts and their addresses, which the host
+ignores: the tool call that made each one already carries them.
 
 ## OpenCode
 
