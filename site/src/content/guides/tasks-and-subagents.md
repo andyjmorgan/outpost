@@ -72,6 +72,8 @@ Choose **Mark complete** from the session menu when its work is finished. On hos
 
 On hosts that support [Inbox](/docs/inbox/), completing the session removes all its saved Inbox notes. Save any reports you need before marking it complete.
 
+To continue an ordinary Claude Code session in a terminal, [copy its resume command before completing it](/docs/web-console/#resume-claude-code-on-the-host).
+
 Choose **Reopen** to use the session again. Reopening leaves it idle; your next message resumes the saved conversation in a fresh coding process. Check any external effects of interrupted work before asking it to repeat an action.
 
 ## Delete completed sessions automatically
