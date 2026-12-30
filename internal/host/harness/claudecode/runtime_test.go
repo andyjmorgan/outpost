@@ -373,7 +373,7 @@ func TestInspectingASession(t *testing.T) {
 	if len(c.MemoryFiles) != 1 || c.MemoryFiles[0].Path != "/work/CLAUDE.md" {
 		t.Fatalf("memory files: %+v", c.MemoryFiles)
 	}
-	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 2, Scope: "user", SignIn: true}) ||
+	if len(d.MCPServers) != 3 || d.MCPServers[0] != (session.MCPServer{Name: "github", Status: "connected", Tools: 3, Scope: "user", SignIn: true}) ||
 		d.MCPServers[1].Status != "needs_auth" || !d.MCPServers[1].SignIn || d.MCPServers[2].Error != "spawn ENOENT" || d.MCPServers[2].SignIn {
 		t.Fatalf("servers: %+v", d.MCPServers)
 	}
@@ -398,6 +398,63 @@ func TestInspectingASession(t *testing.T) {
 	}
 	if err := r.svc.ReconnectMCP(r.ctx, id, "local"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An MCP App's view is read through the CLI, which holds the server's connection, and so are
+// the tool calls the view makes. Only a view a tool of that server names is read, and only a
+// tool the server lets a view call is run: one the model could call too goes through the
+// session's permissions.
+func TestAnMCPAppThroughTheCLI(t *testing.T) {
+	r := newCLIRig(t)
+	id := "ses_cli_app"
+	cwd := filepath.Join(filepath.Dir(r.log), "work")
+	r.cmd("", "session.start", map[string]any{"sessionId": id, "harness": "claude", "cwd": cwd, "mode": session.ModeAsk, "prompt": "one"})
+	s := r.until(id, "an approval", func(s *session.Session) bool { return s.Status == session.StatusWaiting })
+	r.cmd(id, "request.answer", map[string]any{"requestId": s.PendingRequest.ID, "decision": "accept"})
+	r.until(id, "idle", func(s *session.Session) bool { return s.Status == session.StatusIdle })
+
+	// JSON as the fake CLI wrote it, without its spacing and in one key order.
+	flat := func(raw json.RawMessage) string {
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	v, err := r.svc.MCPAppView(r.ctx, id, "github", "ui://github/x.html")
+	if err != nil || v.HTML != "<p>the x view</p>" || v.URI != "ui://github/x.html" || flat(v.CSP) != `{"connectDomains":[]}` || v.PrefersBorder == nil || !*v.PrefersBorder {
+		t.Fatalf("view: %+v %v", v, err)
+	}
+	for _, bad := range [][2]string{{"github", "ui://github/other.html"}, {"github", "file:///etc/passwd"}, {"drive", "ui://github/x.html"}, {"nope", "ui://github/x.html"}, {"", "ui://github/x.html"}} {
+		if v, err := r.svc.MCPAppView(r.ctx, id, bad[0], bad[1]); err == nil {
+			t.Errorf("%v was read: %+v", bad, v)
+		}
+	}
+
+	call := func(tool, args string) (*session.MCPAppResult, error) {
+		return r.svc.CallMCPAppTool(r.ctx, id, "github", tool, json.RawMessage(args))
+	}
+	// A tool only a view can call runs at once, with the server's own content blocks.
+	res, err := call("y", `{"n":1}`)
+	if err != nil || res.IsError || flat(res.Content) != `[{"text":"called mcp__github__y","type":"text"}]` || flat(res.Structured) != `{"arguments":{"n":1},"checked":false}` {
+		t.Fatalf("an app-only tool: %+v %v", res, err)
+	}
+	// One the model could call too is decided as the model's call would be.
+	if res, err := call("x", ``); err != nil || flat(res.Structured) != `{"arguments":{},"checked":true}` {
+		t.Fatalf("a tool the model can call: %+v %v", res, err)
+	}
+	// A tool that fails is a result for the view to read.
+	if res, err := call("y", `{"fail":true}`); err != nil || !res.IsError || flat(res.Content) != `[{"text":"No such issue","type":"text"}]` {
+		t.Fatalf("a failed call: %+v %v", res, err)
+	}
+	// A tool kept from views, one the server does not have, and arguments that are no object.
+	for _, bad := range [][2]string{{"z", `{}`}, {"nope", `{}`}, {"", `{}`}, {"y", `[1]`}} {
+		if res, err := call(bad[0], bad[1]); err == nil {
+			t.Errorf("%v was called: %+v", bad, res)
+		}
+	}
+	if n := len(r.launches()); n != 1 {
+		t.Fatalf("a view started the CLI again (%d launches)", n)
 	}
 }
 

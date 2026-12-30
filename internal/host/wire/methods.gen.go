@@ -193,6 +193,10 @@ const (
 	MethodSessionMcpSignIn = "session.mcpSignIn"
 	// MethodSessionMcpReconnect: Connects one of a session's tool servers again (Claude Code only, mcp_reconnect): after a sign-in that ends on the provider's site, or to retry a failed server.
 	MethodSessionMcpReconnect = "session.mcpReconnect"
+	// MethodSessionMcpAppView: Reads the view an MCP App's tool names (Claude Code only, mcp_read_resource): the HTML resource at a ui:// address that a tool of the session's server names in its tools/list entry (_meta.ui.resourceUri), with what the resource declares it needs to reach (_meta.ui.csp, permissions, prefersBorder). A tool step carries the address as body.app.uri, without html. Only a view one of that server's tools names is read; at most 4 MiB. The HTML is a third party's: a client draws it only in a sandboxed frame. Starts the process if it is not running, never replaces one.
+	MethodSessionMcpAppView = "session.mcpAppView"
+	// MethodSessionMcpAppCall: Runs a tool for an MCP App's view (Claude Code only, mcp_call), on the view's own server and the session's one connection to it, and answers the tools/call result: { content, structuredContent?, isError }. The result goes to the view, not to the model. The tool must be one the server lets a view call (_meta.ui.visibility includes app, as it does when the tool says nothing). A tool only a view can call, or one that says it changes nothing (readOnlyHint), runs at once; any other is decided as the model's own call would be, by the session's permission mode and rules, which may ask the person in the conversation. A tool that fails, or is refused, answers isError true. Starts the process if it is not running, never replaces one.
+	MethodSessionMcpAppCall = "session.mcpAppCall"
 	// MethodSessionWorktreeDraft: The first prompt saved for a session whose worktree is being prepared (session.start with worktree.background). Registered only on hosts that prepare worktrees.
 	MethodSessionWorktreeDraft = "session.worktreeDraft"
 	// MethodCommand: Every mutation of a session. id is the client's idempotency key: a repeat returns the first result and does nothing. Acknowledged means recorded, not done. Some arguments need more than steer (403): putting a session into full-access mode needs terminal, and images (paths on the machine) need files. session.start refuses a cwd (or a worktree's repository) that is not an existing directory, 422, or the agent's state directory, 403, with data.reason folderMissing, notAFolder, folderUnreadable or protected. Reachable by the Outpost MCP key.
@@ -382,6 +386,8 @@ var Methods = []MethodInfo{
 	{Name: MethodSessionDebug, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpSignIn, Direction: "plane", Notification: false},
 	{Name: MethodSessionMcpReconnect, Direction: "plane", Notification: false},
+	{Name: MethodSessionMcpAppView, Direction: "plane", Notification: false},
+	{Name: MethodSessionMcpAppCall, Direction: "plane", Notification: false},
 	{Name: MethodSessionWorktreeDraft, Direction: "plane", Notification: false},
 	{Name: MethodCommand, Direction: "plane", Notification: false},
 	{Name: MethodSessionsEvents, Direction: "agent", Notification: true},

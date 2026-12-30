@@ -36,6 +36,11 @@ type Translator struct {
 	OnRateLimit func(raw json.RawMessage)
 	// Icons are the MCP servers' icons, passed on with their tool steps once Icons.Fetch is set.
 	Icons mcpicon.Servers
+	// views is what the tool servers say of their tools' views (SetViews). A call to a tool it
+	// does not know sets viewsWanted, and waits in unplaced until the servers have been read.
+	views       mcpapp.Catalog
+	viewsWanted bool
+	unplaced    []unplacedTool
 
 	inTurn       bool
 	interrupting bool
@@ -104,6 +109,14 @@ type tool struct {
 	activeRun  string
 	body       map[string]any
 	blocked    string // why a rule, the classifier or a hook refused the call
+}
+
+// unplacedTool is a finished MCP tool step whose server's tools were not yet known, so nobody
+// could say whether it has a view.
+type unplacedTool struct {
+	tl         *tool
+	status     string
+	structured json.RawMessage
 }
 
 type request struct {
@@ -1212,6 +1225,11 @@ func (t *Translator) toolUse(id, name string, input json.RawMessage, parent, par
 		tl.body = map[string]any{"name": name, "server": server, "input": in, "output": "", "isError": false}
 		if s, ok := server.(string); ok {
 			mcpicon.Attach(tl.body, t.Icons.Known(s))
+			if srv, tool, ok := mcpapp.SplitName(name); ok {
+				if _, _, known := t.views.Find(srv, tool); !known {
+					t.viewsWanted = true // read while the call runs, to be there for its result
+				}
+			}
 		}
 	}
 	t.tools[id] = tl
@@ -1419,12 +1437,14 @@ func (t *Translator) toolResult(id string, content json.RawMessage, isError bool
 		tl.body["output"], tl.body["isError"] = text, isError
 		t.reicon(tl, structured)
 		if server, _ := tl.body["server"].(string); !isError {
+			var r struct {
+				Structured json.RawMessage `json:"structuredContent"`
+			}
+			_ = json.Unmarshal(structured, &r)
 			if app, ok := mcpapp.FromClaudeText(content, server); ok {
-				var r struct {
-					Structured json.RawMessage `json:"structuredContent"`
-				}
-				_ = json.Unmarshal(structured, &r)
 				mcpapp.Attach(tl.body, app, r.Structured)
+			} else if server != "" && status == session.ItemCompleted {
+				t.nameView(tl, status, r.Structured)
 			}
 		}
 	}
@@ -1668,6 +1688,58 @@ func modelName(id string) string {
 		name += " " + strings.Join(version, ".")
 	}
 	return name
+}
+
+// nameView puts the view a tool names (its tools/list entry's _meta.ui.resourceUri) on its
+// finished step, as an address for the client to read. A tool the servers' last reading does
+// not list waits for the next one (SetViews).
+func (t *Translator) nameView(tl *tool, status string, structured json.RawMessage) {
+	name, _ := tl.body["name"].(string)
+	server, tool, ok := mcpapp.SplitName(name)
+	if !ok {
+		return
+	}
+	if _, listed, ok := t.views.Find(server, tool); ok {
+		if listed.URI != "" {
+			mcpapp.Attach(tl.body, mcpapp.App{URI: listed.URI}, structured)
+		}
+		return
+	}
+	t.viewsWanted = true
+	if len(t.unplaced) < 64 {
+		t.unplaced = append(t.unplaced, unplacedTool{tl, status, structured})
+	}
+}
+
+// ViewsWanted says, once, that a tool call named a server or tool the last reading of the
+// servers does not list.
+func (t *Translator) ViewsWanted() bool {
+	wanted := t.viewsWanted
+	t.viewsWanted = false
+	return wanted
+}
+
+// Views is the last reading of the tool servers.
+func (t *Translator) Views() mcpapp.Catalog { return t.views }
+
+// SetViews takes a new reading of the tool servers, and returns the steps that were waiting for
+// it and turned out to have a view.
+func (t *Translator) SetViews(c mcpapp.Catalog) []session.AdapterEvent {
+	t.views = c
+	waiting := t.unplaced
+	t.unplaced = nil
+	var out []session.AdapterEvent
+	for _, u := range waiting {
+		name, _ := u.tl.body["name"].(string)
+		server, tool, _ := mcpapp.SplitName(name)
+		if _, listed, ok := c.Find(server, tool); ok && listed.URI != "" {
+			mcpapp.Attach(u.tl.body, mcpapp.App{URI: listed.URI}, u.structured)
+			if _, attached := u.tl.body["app"]; attached {
+				out = append(out, u.tl.event(u.status))
+			}
+		}
+	}
+	return out
 }
 
 // reicon puts the server's icon on a tool step whose output has just come in: learnt from the

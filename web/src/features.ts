@@ -13,7 +13,8 @@ import { api, hasSession } from './auth'
 // inbox: unified Inbox for unread worker sessions and durable agent notes (Labs).
 // claude_artifacts: a call that made a Claude artifact drawn as the artifact, its preview and the
 // session's Artifacts tab (Labs).
-// mcp_apps: draw the view an MCP tool returned below the call, in the sandboxed frame (Labs).
+// mcp_apps: draw an MCP tool's view below the call, in the sandboxed frame, where it may call its
+// own server's tools and propose a message (Labs).
 // cli_auto_update: a machine's Update CLIs when idle setting in its Software list (Labs).
 export type FeatureName = 'agent_migration' | 'claude_artifacts' | 'cli_auto_update' | 'inbox' | 'github' | 'mcp_apps' | 'opencode' | 'pi' | 'password_signin' | 'presence'
 

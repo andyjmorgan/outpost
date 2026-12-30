@@ -1,10 +1,12 @@
 // Package mcpapp finds an MCP App's view in what a tool returned.
 //
 // Under the MCP Apps extension a tool's view is an HTML resource with a ui:// address. The host
-// does not hold the MCP connection (the CLI does), so it cannot read a resource the tool only
-// names; it passes on a view that came back inside the result. The web client draws it, behind
-// a Labs switch, in its sandboxed preview frame (web/src/session/McpAppView.tsx). Nothing here
-// trusts the HTML: it is carried, never read.
+// does not hold the MCP connection (the CLI does). A view that came back inside the result is
+// passed on whole. A view the tool only names (_meta.ui.resourceUri in tools/list, the usual
+// way) is passed on as its address, and read from the server through the CLI when a client asks
+// (catalog.go; Claude Code only). The web client draws it, behind a Labs switch, in its
+// sandboxed preview frame (web/src/session/McpAppView.tsx). Nothing here trusts the HTML: it is
+// carried, never read.
 package mcpapp
 
 import (
@@ -16,10 +18,11 @@ import (
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
-// App is a view as the tool body carries it, under "app".
+// App is a view as the tool body carries it, under "app". Without HTML it is a view the tool
+// names: the client reads it with session.mcpAppResource.
 type App struct {
 	URI  string `json:"uri"`
-	HTML string `json:"html"`
+	HTML string `json:"html,omitempty"`
 	// Structured is the result's structuredContent, which the view is handed with the result.
 	Structured json.RawMessage `json:"structuredContent,omitempty"`
 	// PrefersBorder is the resource's _meta.ui.prefersBorder, when it says.

@@ -297,12 +297,16 @@ type / body:
     | 'file_change'    { changes: { path, kind: 'add' | 'update' | 'delete', diff }[], error? }
     | 'web_search'     { query, results: { url, title }[] }                    // results is empty today
     | 'tool'           { name, server: string | null, input, output, isError, icon?, iconDark?, app? }   // anything else; icon: the MCP server's own icon as a data: URI, fetched once by the host from the serverInfo icons its results carry; iconDark: its icon marked for a dark theme, when it offers one
-                                                  // app: { uri, html, structuredContent?, prefersBorder? }, an MCP App's view the call returned
-                                                  // (an embedded resource with a ui:// address holding HTML; Claude Code passes it as the text
-                                                  // "[Resource from <server> at ui://…] <html>", taken only from the call's own server). Only on a
-                                                  // call that completed without error, whole or not at all (never cut short; left out when the body
-                                                  // would pass MaxItemBody). output is unchanged. The web client draws it only with mcp_apps on, in
-                                                  // the sandboxed preview frame, and offers the view no capabilities: it cannot call tools or send messages
+                                                  // app: { uri, html?, structuredContent?, prefersBorder? }, the call's MCP App view (SEP-1865).
+                                                  // With html: a view the call returned (an embedded resource with a ui:// address holding HTML;
+                                                  // Claude Code passes it as the text "[Resource from <server> at ui://…] <html>", taken only from
+                                                  // the call's own server), whole or not at all (never cut short; left out when the body would
+                                                  // pass MaxItemBody). Without html (Claude Code only): the view the tool names in its tools/list
+                                                  // entry (_meta.ui.resourceUri, read from the CLI's mcp_status), which a client reads with
+                                                  // session.mcpAppView { server: body.server, uri }; it may arrive in a later update of the
+                                                  // finished item, when the servers had not been read yet. Only on a call that completed without
+                                                  // error. output is unchanged. The web client draws it only with mcp_apps on, in the sandboxed
+                                                  // preview frame ("MCP Apps", below)
     | 'image_generation' { path: string | null, revisedPrompt: string | null, failure: string | null }
                                                   // an image the agent generated (Codex); path: the image file on the machine
     | 'plan'           { steps: { text, status }[] }
@@ -544,6 +548,8 @@ All of this runs inside the Noise channel as JSON-RPC. The scope each call needs
 | `session.commands { sessionId }` | Returns `{ commands: [{ token, description, argumentHint }] }` for the session's harness, profile and working directory. Scope `steer`. |
 | `session.debug { sessionId, action, after? }` | The raw CLI traffic of a session ("Raw wire messages", below). Scope `admin`. |
 | `session.mcpSignIn { sessionId, server }`, `session.mcpReconnect { sessionId, server }` | Sign a session's tool server in, or connect it again ("Session details", below). Scope `steer`. |
+| `session.mcpAppView { sessionId, server, uri }` → `{ uri, html, csp?, permissions?, prefersBorder? }` | Reads the view an MCP App's tool names ("MCP Apps", below). Scope `view`. |
+| `session.mcpAppCall { sessionId, server, tool, arguments? }` → `{ content, structuredContent?, isError }` | Runs a tool of a view's own server for the view ("MCP Apps", below). Scope `steer`. |
 | `session.worktreeDraft { sessionId }` | A worktree draft's first prompt ("Commands", below). |
 | `command { id, sessionId?, op, args }` | Every mutation. Returns `{ seq }`. |
 | `models.list { harness, profile? }` | Section 10. |
@@ -846,6 +852,44 @@ sign-in URL so that address can be pasted back from another device (`http.loopba
 false (a claude.ai connector) the sign-in ends on the provider's site, and
 `session.mcpReconnect { sessionId, server }` (steer, `mcp_reconnect`) connects the server again
 afterwards. It also retries a server that failed for another reason.
+
+### MCP Apps
+
+An MCP App (SEP-1865) is a tool whose result is shown in a view: an HTML resource at a `ui://`
+address on the tool's server. A tool step carries it as `body.app` (the `tool` item, above).
+The machine does not hold the connections to a session's tool servers, its CLI does, so the two
+methods here are Claude Code's control requests, and other harnesses answer `unavailable`. Both
+start the session's process if it is not running and never replace one. Neither reaches the model.
+
+`session.mcpAppView { sessionId, server, uri }` (view, `mcp_read_resource`) reads a view the step
+only names. `server` is the step's `body.server`. Only a view that one of that server's tools
+names in `tools/list` is read, so the method reads none of the server's other resources. The
+answer is the HTML (at most 4 MiB) and what the resource declares of itself: `csp` and
+`permissions` (`_meta.ui`, as the server wrote them) and `prefersBorder`. The HTML is a third
+party's. A client draws it only in a sandboxed frame with an origin of its own.
+
+`session.mcpAppCall { sessionId, server, tool, arguments? }` (steer, `mcp_call`) runs a tool for a
+view, on the view's own server and over the CLI's one connection to it, so the view and the model
+see the same server state. The result goes to the view and not to the model.
+
+- The tool must be one the server lets a view call: `_meta.ui.visibility` includes `app`, as it
+  does when the tool says nothing. Any other is refused (`agent_error`).
+- A tool only a view can call (`visibility: ["app"]`), or one that says it changes nothing
+  (`readOnlyHint`), runs at once.
+- Any other is a tool the model could call too. It is decided as the model's own call would be
+  (`check_permissions`): by the session's permission mode and rules, which may ask the person
+  with an ordinary request in the conversation. The CLI offers no "always allow" for such a call.
+- A tool that fails or is refused answers `isError: true` with the reason as text.
+
+The web client (Labs switch `mcp_apps`) answers a view's `ui/initialize`, tells it the call's
+arguments and result once, and lets it set its height. It offers `serverTools` (`tools/call`,
+through `session.mcpAppCall`, at most four at a time) and `message` (`ui/message`, text only):
+a message is shown under the view for the person to send or not, and only they send it. It
+refuses everything else with `-32601`: links, downloads, `resources/read`,
+`ui/update-model-context`, display modes and sampling. The frame's policy
+(`PreviewFramePolicy`) allows no connections, so the `csp` a resource declares is passed on but
+not acted on: a view reaches nothing but what it carries inline and the frame's fixed list of
+public libraries and fonts.
 
 ### Files
 

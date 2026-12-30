@@ -27,6 +27,8 @@ import { useAttachments } from '../session/useAttachments'
 import { imagesIn } from '../session/attachments'
 import { useLingeringSetup, WorktreePreparation } from '../session/WorktreePreparation'
 import { Conversation, endsInLiveRun } from '../session/Conversation'
+import { McpAppHostContext } from '../session/McpAppView'
+import type { McpAppHost } from '../session/mcpApp'
 import { SessionSenders } from '../session/senders'
 import { ForkDialog } from '../session/ForkDialog'
 import { Agents } from '../session/Agents'
@@ -456,6 +458,36 @@ function SessionPage() {
   const reconnect = canSteer && conn && machine?.capabilities?.includes('session.mcpReconnect')
     ? (server: string) => conn.call('session.mcpReconnect', { sessionId, server }, 90000).then(() => undefined)
     : undefined
+  // What this page does for an MCP App's view (Labs): reads a view its tool names from the
+  // machine (once per view, while the page is open), runs its server's tools for it, and sends a
+  // message the person agreed to. Offered only by a machine that has each, and acting on the
+  // machine only from a browser that may steer.
+  const canReadViews = Boolean(machine?.capabilities?.includes('session.mcpAppView'))
+  const canCallForViews = Boolean(canSteer && machine?.capabilities?.includes('session.mcpAppCall'))
+  const appHost = useMemo<McpAppHost | undefined>(() => {
+    if (!appsOn || !conn) return undefined
+    const views = new Map<string, Promise<{ html: string }>>()
+    return {
+      view: canReadViews
+        ? (server, uri) => {
+            const key = JSON.stringify([server, uri])
+            let reading = views.get(key)
+            if (!reading) {
+              reading = conn.call('session.mcpAppView', { sessionId, server, uri }, 90000).then((v) => ({ html: v.html }))
+              views.set(key, reading)
+              reading.catch(() => views.delete(key)) // a failed reading is tried again
+            }
+            return reading
+          }
+        : undefined,
+      call: canCallForViews
+        ? (server, tool, args) => conn.call('session.mcpAppCall', { sessionId, server, tool, arguments: args }, 630000).then((r) => ({ content: r.content ?? [], structuredContent: r.structuredContent, isError: r.isError }))
+        : undefined,
+      send: canSteer
+        ? (text) => command(hostId, 'turn.send', sessionId, { messageId: 'msg_' + crypto.randomUUID(), text, images: [], delivery: 'auto' }).then(() => undefined)
+        : undefined,
+    }
+  }, [appsOn, conn, canReadViews, canCallForViews, canSteer, hostId, sessionId])
   // Read from storage only when the reading changes, not on every streamed update.
   const ctxUsed = session?.contextUsage?.used
   const ctxWindow = session?.contextUsage?.window
@@ -754,7 +786,9 @@ function SessionPage() {
               )}
             </p>
           )}
-          <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={artifactsOn ? setPreviewed : undefined} artifacts={artifactsOn} lastSeen={lastSeen} />
+<McpAppHostContext.Provider value={appHost}>
+            <Conversation items={items} turns={snap.turns} requests={snap.requests} canSteer={canSteer} onAnswer={onAnswer} quiet={prefs.quiet !== false} image={loadImage} loopback={loopback} fork={forkFrom} pinned={pinnedRequest?.id} onQueued={queueing ? onQueued : undefined} onCommit={conn && session ? openCommit : undefined} onArtifact={artifactsOn ? setPreviewed : undefined} artifacts={artifactsOn} lastSeen={lastSeen} />
+          </McpAppHostContext.Provider>
           {/* Only when the failed turn's own note is not already on screen. */}
           {session?.status === 'failed' && session.lastError && snap.turns.get(items.at(-1)?.turnId ?? '')?.status !== 'failed' && <FailureNote failure={session.lastError} />}
           {working && !items.some((i) => i.status === 'running') && !(prefs.quiet !== false && endsInLiveRun(items, snap.turns, snap.requests, artifactsOn, appsOn)) && (

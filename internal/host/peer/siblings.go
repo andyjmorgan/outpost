@@ -35,7 +35,7 @@ var SiblingSteer = set(
 // SiblingTerminal is the rest of what steer may reach: terminals, processes, files and git. It
 // was a third level once; steering already starts full-access sessions, which is as much.
 var SiblingTerminal = set(
-	wire.MethodSessionSubscribe, wire.MethodSessionPage, wire.MethodSessionTaskOutput, wire.MethodSessionMcpSignIn, wire.MethodSessionMcpReconnect,
+	wire.MethodSessionSubscribe, wire.MethodSessionPage, wire.MethodSessionTaskOutput, wire.MethodSessionMcpSignIn, wire.MethodSessionMcpReconnect, wire.MethodSessionMcpAppView, wire.MethodSessionMcpAppCall,
 	wire.MethodClaudeSessionsUpdate, wire.MethodClaudeSessionsImport, wire.MethodClaudeSessionsRemove,
 	wire.MethodHttpLoopbackGet,
 	wire.MethodFilesList, wire.MethodFilesStat, wire.MethodFilesRead, wire.MethodFilesRealpath, wire.MethodFilesPull,

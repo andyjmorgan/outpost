@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andyjmorgan/outpost/internal/host/harness/mcpapp"
 	"github.com/andyjmorgan/outpost/internal/host/session"
 )
 
@@ -1242,5 +1243,72 @@ func TestAnMCPAppViewRidesOnItsStep(t *testing.T) {
 	tool(tr.Line(fmt.Appendf(nil, start, 3, 3, "probe")))
 	if b := tool(tr.Line(fmt.Appendf(nil, result, 3, `,"is_error":true`))); b["app"] != nil {
 		t.Fatalf("a failed call's view: %v", b["app"])
+	}
+}
+
+// A view its tool only names (tools/list's _meta.ui.resourceUri, the usual way) rides on the
+// step as its address, for the client to read. The servers are asked for when a call names a
+// tool the last reading lacks, and a call that finished first gets its view when they answer.
+func TestAnMCPAppViewAToolNamesRidesOnItsStepAsAnAddress(t *testing.T) {
+	tr := NewTranslator()
+	tool := func(events []session.AdapterEvent) (map[string]any, string) {
+		var body map[string]any
+		var status string
+		for _, e := range events {
+			if e.Kind == session.EventItem && e.Item.Type == "tool" {
+				body, status = nil, e.Item.Status
+				_ = json.Unmarshal(e.Item.Body, &body)
+			}
+		}
+		return body, status
+	}
+	start := `{"type":"assistant","message":{"id":"m%d","content":[{"type":"tool_use","id":"toolu_%d","name":"mcp__pizza__%s","input":{}}]}}`
+	result := `{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_%d","type":"tool_result","content":[{"type":"text","text":"Menu"}]%s}]},"tool_use_result":{"content":[{"type":"text","text":"Menu"}],"structuredContent":{"pizzas":[]}}}`
+	views := mcpapp.FromStatus(json.RawMessage(`{"mcpServers":[{"name":"pizza","status":"connected","tools":[
+		{"name":"menu","_meta":{"ui":{"resourceUri":"ui://pizza-shop/menu.html"}}},{"name":"store_hours"}]}]}`))
+
+	// Before the servers have been read: the call asks for them, and waits.
+	if tr.ViewsWanted() {
+		t.Fatal("the servers are wanted before any call")
+	}
+	tr.Line(fmt.Appendf(nil, start, 1, 1, "menu"))
+	if !tr.ViewsWanted() || tr.ViewsWanted() {
+		t.Fatal("a call to a tool nobody has listed asks for the servers, once")
+	}
+	if b, _ := tool(tr.Line(fmt.Appendf(nil, result, 1, "")).Events); b["app"] != nil {
+		t.Fatalf("a view before the servers were read: %v", b["app"])
+	}
+	tr.ViewsWanted() // the result asked again, which a reading under way absorbs
+	b, status := tool(tr.SetViews(views))
+	app, _ := b["app"].(map[string]any)
+	if status != session.ItemCompleted || app["uri"] != "ui://pizza-shop/menu.html" || app["html"] != nil || fmt.Sprint(app["structuredContent"]) != "map[pizzas:[]]" || b["output"] != "Menu" {
+		t.Fatalf("the waiting call's view: %s %v", status, b)
+	}
+	if len(tr.SetViews(views)) != 0 {
+		t.Fatal("a call is given its view once")
+	}
+
+	// Once they are read: at once, and nothing more is asked.
+	tr.Line(fmt.Appendf(nil, start, 2, 2, "menu"))
+	b, _ = tool(tr.Line(fmt.Appendf(nil, result, 2, "")).Events)
+	if app, _ := b["app"].(map[string]any); app["uri"] != "ui://pizza-shop/menu.html" || app["html"] != nil {
+		t.Fatalf("app: %v", b)
+	}
+	// A tool that names no view, and a call that failed, carry none.
+	tr.Line(fmt.Appendf(nil, start, 3, 3, "store_hours"))
+	if b, _ := tool(tr.Line(fmt.Appendf(nil, result, 3, "")).Events); b["app"] != nil {
+		t.Fatalf("a tool with no view: %v", b["app"])
+	}
+	tr.Line(fmt.Appendf(nil, start, 4, 4, "menu"))
+	if b, _ := tool(tr.Line(fmt.Appendf(nil, result, 4, `,"is_error":true`)).Events); b["app"] != nil {
+		t.Fatalf("a failed call's view: %v", b["app"])
+	}
+	if tr.ViewsWanted() {
+		t.Fatal("the servers are asked for again though every tool was listed")
+	}
+	// A tool the reading lacks (the server's list changed) asks again.
+	tr.Line(fmt.Appendf(nil, start, 5, 5, "new_tool"))
+	if !tr.ViewsWanted() {
+		t.Fatal("a tool the reading lacks does not ask for the servers")
 	}
 }

@@ -83,8 +83,12 @@ var methodScope = map[string]string{
 	wire.MethodSessionTaskOutput: ScopeView,
 	wire.MethodSessionCommands:   ScopeSteer,
 	// Signing a session's tool server in acts on the machine: its CLI keeps the credential.
-	wire.MethodSessionMcpSignIn:     ScopeSteer,
-	wire.MethodSessionMcpReconnect:  ScopeSteer,
+	wire.MethodSessionMcpSignIn:    ScopeSteer,
+	wire.MethodSessionMcpReconnect: ScopeSteer,
+	// A tool's view is read like the rest of the conversation. A tool call for a view acts on
+	// the machine as the session's own calls do.
+	wire.MethodSessionMcpAppView:    ScopeView,
+	wire.MethodSessionMcpAppCall:    ScopeSteer,
 	wire.MethodSessionWorktreeDraft: ScopeView,
 	wire.MethodSubscriptionCancel:   ScopeView,
 	wire.MethodCommand:              ScopeSteer,

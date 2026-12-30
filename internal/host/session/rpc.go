@@ -285,6 +285,22 @@ func (s *Service) Register(r *rpc.Router) {
 		return wire.EmptyResult{}, nil
 	}), false)
 
+	r.Handle(wire.MethodSessionMcpAppView, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPAppViewParams) (any, error) {
+		v, err := s.MCPAppView(c.Ctx, p.SessionID, p.Server, p.URI)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return v, nil
+	}), false)
+
+	r.Handle(wire.MethodSessionMcpAppCall, rpc.Typed(func(c *rpc.Call, p *wire.SessionMCPAppCallParams) (any, error) {
+		res, err := s.CallMCPAppTool(c.Ctx, p.SessionID, p.Server, p.Tool, p.Arguments)
+		if err != nil {
+			return nil, WireError(err)
+		}
+		return res, nil
+	}), false)
+
 	r.Handle(wire.MethodCommand, rpc.Typed(func(c *rpc.Call, p *wire.Command) (any, error) {
 		// The command scope is steer, which covers talking to sessions. Running commands unasked
 		// and reading files by path are what the terminal and files scopes are for.

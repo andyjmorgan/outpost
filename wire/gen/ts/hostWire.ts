@@ -2997,6 +2997,55 @@ export interface SessionMcpSignInResult {
     url:      string;
 }
 
+export interface SessionMcpAppViewParams {
+    /**
+     * The tool step's body.server.
+     */
+    server:    string;
+    sessionId: string;
+    /**
+     * The tool step's body.app.uri, a ui:// address.
+     */
+    uri: string;
+}
+
+export interface SessionMcpAppView {
+    /**
+     * The resource's _meta.ui.csp, as declared: connectDomains, resourceDomains, frameDomains,
+     * baseUriDomains.
+     */
+    csp?: { [key: string]: unknown };
+    html: string;
+    /**
+     * The resource's _meta.ui.permissions, as declared.
+     */
+    permissions?:   { [key: string]: unknown };
+    prefersBorder?: boolean;
+    uri:            string;
+}
+
+export interface SessionMcpAppCallParams {
+    arguments?: { [key: string]: unknown };
+    /**
+     * The body.server of the tool step the view belongs to.
+     */
+    server:    string;
+    sessionId: string;
+    /**
+     * The tool's name on its server, as the view asked for it.
+     */
+    tool: string;
+}
+
+export interface SessionMcpAppCallResult {
+    /**
+     * MCP content blocks.
+     */
+    content:            { [key: string]: unknown }[];
+    isError:            boolean;
+    structuredContent?: { [key: string]: unknown };
+}
+
 export interface WorktreeDraft {
     /**
      * null when there are none.
@@ -3622,6 +3671,8 @@ export interface HostMethods {
     "session.debug": { params: SessionDebugParams; result: SessionDebugPage | EmptyResult };
     "session.mcpSignIn": { params: SessionMcpServerParams; result: SessionMcpSignInResult };
     "session.mcpReconnect": { params: SessionMcpServerParams; result: EmptyResult };
+    "session.mcpAppView": { params: SessionMcpAppViewParams; result: SessionMcpAppView };
+    "session.mcpAppCall": { params: SessionMcpAppCallParams; result: SessionMcpAppCallResult };
     "session.worktreeDraft": { params: SessionIdParams; result: WorktreeDraft };
     "command": { params: Command; result: CommandResult };
     "sessions.events": { params: SessionEventsParams; result: void };
