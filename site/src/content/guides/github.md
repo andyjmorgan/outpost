@@ -33,6 +33,8 @@ On installations without the GitHub integration, you can clone the repository on
 
 In the web console or desktop app, the folder picker’s recent-folders dropdown lets you return to a folder you used before.
 
+In an updated web or desktop app, enter the full path in **Folder path** and press Enter to browse it. Use a path on the selected host, such as `C:\Users\me\source` on Windows or `/home/me/source` on Linux. Select **Choose** to use the folder. A missing folder shows an error in the listing.
+
 ## How GitHub access is stored
 
 The Outpost server holds your GitHub connection so it can list repositories and branches. The hosted service encrypts its stored tokens in the database with a server-held key. This is separate from the end-to-end encryption of session content: the server can use the tokens, and a host receives one when it needs to clone or fetch.
