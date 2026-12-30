@@ -2724,6 +2724,15 @@ for (const engine of engines) {
     const browseFolders = agentDialog.getByRole('button', { name: 'Browse folders' })
     await browseFolders.click()
     await page.getByLabel('Folder path').fill(home)
+    await page.getByRole('treeitem', { name: 'work', exact: true }).waitFor()
+    await page.getByLabel('Folder path').fill(join(home, 'work'))
+    const stayed = await page.getByRole('treeitem', { name: 'repo', exact: true }).count() === 1
+    await page.getByLabel('Folder path').press('Enter')
+    await page.getByRole('tree', { name: `Files under ${join(home, 'work')}` }).waitFor()
+    ok('Enter in the path field opens the typed folder in the tree', stayed &&
+      !await page.getByRole('treeitem', { name: 'repo', exact: true }).count())
+    await page.getByLabel('Folder path').fill(home)
+    await page.getByLabel('Folder path').press('Enter')
     await page.getByRole('treeitem', { name: 'work', exact: true }).click()
     await newFolder.click()
     await folderName.fill('cancelled')

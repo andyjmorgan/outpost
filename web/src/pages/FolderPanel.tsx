@@ -214,6 +214,15 @@ export function FolderPanel({
                 autoCorrect="off"
                 value={path}
                 onChange={(e) => jump(e.target.value)}
+                // Enter goes to the typed folder, as a file dialog does: typing alone keeps the
+                // tree where it is while the path is still inside it.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.nativeEvent.isComposing || !isAbsolutePath(chosen)) return;
+                  e.preventDefault();
+                  setFile(null);
+                  setBase(chosen);
+                  load(chosen, true);
+                }}
               />
               <Button
                 variant="ghost"
