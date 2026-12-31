@@ -150,7 +150,7 @@ Close the CLI conversation before importing it. You need steering access and hos
 
 Open a task from the session’s controls to read its command, status and saved output. Stop appears for a running task the coding tool can stop separately. See [background task details](/docs/tasks-and-subagents/#inspect-a-background-command).
 
-On a supporting build and service, the optional [Background work view](/docs/tasks-and-subagents/#find-background-work-on-iphone) lets you check commands and subagents across your machines from Activity.
+On a supporting build and service, the [Background work view](/docs/tasks-and-subagents/#find-background-work-on-iphone) lets you check commands and subagents across your machines from Activity.
 
 ## Use native app notifications
 
