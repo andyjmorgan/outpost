@@ -238,9 +238,6 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 			if p.Plan != nil {
 				return nil, wire.Errorf(wire.CodeBadParams, "agent plan settings belong to the profile editor")
 			}
-			if p.Cwd != nil && !svc.MigrationEnabled() {
-				return nil, migrationOff()
-			}
 			// The caller may pick the starting mode, as a session start does. Full access runs
 			// commands without asking, so it needs the terminal scope.
 			if p.Mode == "" && host != nil {
@@ -262,9 +259,6 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 		}), false)
 		router.Handle(wire.MethodAgentsSaveProfile, rpc.Typed(func(c *rpc.Call, in *wire.AgentProfile) (any, error) {
 			p := profileFromWire(in)
-			if p.Cwd != nil && !svc.MigrationEnabled() {
-				return nil, migrationOff()
-			}
 			if !c.Caller.Has(scopeAdmin) {
 				if err := steeringProfile(c.Ctx, svc, p); err != nil {
 					return nil, err
@@ -307,11 +301,7 @@ func registerDefinitions(router *rpc.Router, root, home string, svc *session.Ser
 			}
 			if sess != nil {
 				_, prompt, _ := strings.Cut(doc, promptDivider)
-				var cwd *string
-				if svc.MigrationEnabled() {
-					cwd = &sess.Cwd
-				}
-				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Cwd: cwd, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
+				return wire.AgentProfile{ID: &p.ID, Prompt: prompt, Cwd: &sess.Cwd, Name: sess.Title, Job: &sess.Agent.Job, IconURL: &sess.Agent.IconURL, IconColor: wire.Opt(sess.Agent.IconColor),
 					Harness: wire.Ptr(wire.Harness(sess.Harness)), Revision: &sess.Agent.Revision, Mode: wire.Opt(wire.SessionMode(sess.Mode)), Plan: &sess.Plan, Model: sess.Model}, nil
 			}
 		}

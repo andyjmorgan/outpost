@@ -68,8 +68,7 @@ type Options struct {
 	MCPURL  string
 	// LocalMCP is the command line a session's harness adds to reach outpost-local, or nil
 	// while it is off. Set before sessions are recovered, so recovered agents get it too.
-	LocalMCP       func() []string
-	AgentMigration func() bool
+	LocalMCP func() []string
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	PublicMCP func() bool
 	// TerminalIdle closes a terminal with no input or output for this long (0: the default 24 h,
@@ -314,7 +313,6 @@ func (a *Agent) startSessions(ctx context.Context, opts Options, f fence.Fence) 
 	svc.IsOwnWorktree = a.git.IsOwnWorktree
 	svc.Clones = a.git.GitHubClones
 	svc.LocalMCP, svc.PublicMCP = opts.LocalMCP, opts.PublicMCP
-	svc.AgentMigration = opts.AgentMigration
 	svc.ScheduleMigrationSafe = func() error {
 		binary, err := os.Executable()
 		if err != nil {

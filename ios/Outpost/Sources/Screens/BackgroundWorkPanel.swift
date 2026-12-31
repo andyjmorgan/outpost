@@ -4,7 +4,7 @@ import OutpostWire
 import SwiftUI
 
 /// The strip on Activity: how much runs in the background, across how many machines. Shown only while something
-/// runs (the `background_work` Labs switch, iPhone only).
+/// runs (iPhone only).
 struct BackgroundWorkStrip: View {
     let work: BackgroundWork
     let open: @MainActor () -> Void

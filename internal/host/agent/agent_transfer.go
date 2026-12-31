@@ -83,21 +83,8 @@ func (a *Agent) checkRestore(profile session.AgentSettings) error {
 	return nil
 }
 
-func migrationOff() error {
-	return wire.Errorf(403, "turn on Agent migration in Preferences → Labs first")
-}
-
 func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.Service, host *Agent, mu *sync.Mutex) {
-	// Read the current choice on every call, including calls from an already open browser.
-	handle := func(method string, handler rpc.Handler) {
-		router.Handle(method, func(c *rpc.Call) (any, error) {
-			if !svc.MigrationEnabled() {
-				return nil, migrationOff()
-			}
-			return handler(c)
-		}, false)
-	}
-	handle(wire.MethodAgentsBackup, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
+	router.Handle(wire.MethodAgentsBackup, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
 		raw, snapshot, err := svc.BackupAgent(c.Ctx, p.ID, wire.Val(p.Revision, ""))
 		if err != nil {
 			return nil, session.WireError(err)
@@ -125,7 +112,7 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 			}()
 		})
 		return wire.AgentBackupResult{Channel: ch.ID, Size: int64(len(data)), Sha256: fmt.Sprintf("%x", sha256.Sum256(data)), Snapshot: snapshot}, nil
-	}))
+	}), false)
 
 	restore := func(ctx context.Context, p *wire.AgentRestoreParams, data []byte, revision string) error {
 		ar, err := unzipAgent(data)
@@ -168,7 +155,7 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 		return os.Rename(tmp, path)
 	}
 
-	handle(wire.MethodAgentsRestore, rpc.Typed(func(c *rpc.Call, p *wire.AgentRestoreParams) (any, error) {
+	router.Handle(wire.MethodAgentsRestore, rpc.Typed(func(c *rpc.Call, p *wire.AgentRestoreParams) (any, error) {
 		if p.Size <= 0 || p.Size > maxAgentZIP || len(p.Sha256) != 64 {
 			return nil, wire.Errorf(wire.CodeBadParams, "provide the SHA-256 and size of an agent ZIP up to 64 MiB")
 		}
@@ -195,9 +182,9 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 			}()
 		})
 		return wire.AgentRestoreResult{Channel: ch.ID, Revision: revision}, nil
-	}))
+	}), false)
 
-	handle(wire.MethodAgentsFinishMove, rpc.Typed(func(c *rpc.Call, p *wire.AgentFinishMoveParams) (any, error) {
+	router.Handle(wire.MethodAgentsFinishMove, rpc.Typed(func(c *rpc.Call, p *wire.AgentFinishMoveParams) (any, error) {
 		path, err := definitionPath(root, p.ID)
 		if err != nil {
 			return nil, err
@@ -213,18 +200,18 @@ func registerAgentTransfers(router *rpc.Router, root, home string, svc *session.
 		}
 		restore := func(doc string) error { return restoreDocument(root, p.ID, doc) }
 		return wire.EmptyResult{}, session.WireError(svc.FinishMove(c.Ctx, p.ID, p.Snapshot, unpublish, restore))
-	}))
+	}), false)
 
-	handle(wire.MethodAgentsPendingTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
+	router.Handle(wire.MethodAgentsPendingTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentIDParams) (any, error) {
 		return svc.PendingAgentTimers(c.Ctx, p.ID)
-	}))
-	handle(wire.MethodAgentsApplyTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentApplyTimersParams) (any, error) {
+	}), false)
+	router.Handle(wire.MethodAgentsApplyTimers, rpc.Typed(func(c *rpc.Call, p *wire.AgentApplyTimersParams) (any, error) {
 		caller, ok := c.Caller.Stored()
 		if !ok {
 			return nil, wire.Errorf(403, "restoring timers needs an attributed caller")
 		}
 		return wire.EmptyResult{}, session.WireError(svc.ApplyAgentTimers(c.Ctx, p.ID, p.Revision, wire.Val(p.Discard, false), caller))
-	}))
+	}), false)
 }
 
 func readAgentZIP(ctx context.Context, ch *channel.Channel, p *wire.AgentRestoreParams) ([]byte, error) {

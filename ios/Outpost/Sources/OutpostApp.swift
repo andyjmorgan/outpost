@@ -130,17 +130,6 @@ final class Transport {
         listen()
     }
 
-    private(set) var openCodeOn = false
-    private(set) var piOn = false
-    /// The cli_auto_update Labs switch: a machine's Software list offers Update CLIs when idle.
-    private(set) var cliAutoUpdateOn = false
-
-    func refreshHarnessFeatures() async {
-        openCodeOn = await relay.feature("opencode")
-        piOn = await relay.feature("pi")
-        cliAutoUpdateOn = await relay.feature("cli_auto_update")
-    }
-
     var relay: RelayAPI { RelayAPI(server: server, accessToken: accessToken) }
 
     private static func makeManager(server: URL, identity: Identity, pins: PinStore,

@@ -112,7 +112,7 @@ struct ActivityScreen: View {
                     }
                 }
             }
-            if !regular, app.backgroundWorkOn {
+            if !regular {
                 let work = BackgroundWork(rows: app.activity.rows)
                 if !work.isEmpty { BackgroundWorkStrip(work: work) { showsBackgroundWork = true } }
             }

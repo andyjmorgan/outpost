@@ -19,7 +19,7 @@ struct PreferencesScreen: View {
     }
 
     var body: some View {
-        PreferencesContent(preferences: app.preferences, mcp: mcp, toasts: app.toasts, openCodeOn: app.transport.openCodeOn, piOn: app.transport.piOn,
+        PreferencesContent(preferences: app.preferences, mcp: mcp, toasts: app.toasts,
                            delegates: app.inboxOn ? QuestionDelegates.choices(app.activity.rows) : nil,
                            delegatesLoaded: app.activity.loaded,
                            machineName: { host in
@@ -62,8 +62,6 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
     let preferences: AccountPreferences
     let mcp: MCPAccess
     let toasts: ToastCenter
-    var openCodeOn = false
-    var piOn = false
     /// The named agents that may decide a question handed to them; nil while Inbox is off.
     var delegates: [QuestionDelegates.Agent]? = nil
     var delegatesLoaded = true
@@ -139,7 +137,7 @@ struct PreferencesContent<Account: View, Integrations: View, Developer: View>: V
 
     @ViewBuilder private var agentPicker: some View {
         let agent = binding(\.defaultHarness, key: "defaultHarness") { .string($0) }
-        let options = PreferenceOptions.agents(openCodeOn: openCodeOn, piOn: piOn)
+        let options = PreferenceOptions.agents
         let shown = PreferenceOptions.shownAgent(preferences.defaultHarness, options: options)
         Picker(selection: Binding(get: { shown }, set: { agent.wrappedValue = $0 })) {
             ForEach(options.filter { $0.0 == "lowest-usage" }, id: \.0) { Text($0.1).tag($0.0) }
@@ -273,8 +271,8 @@ enum PreferenceOptions {
     static let modes = [("full-access", "Full access"), ("auto", "Auto"), ("accept-edits", "Accept edits"), ("ask", "Ask")]
     /// Every agent this app can start, then the most headroom. Harness is the one list: a harness
     /// added there is offered here too.
-    static func agents(openCodeOn: Bool, piOn: Bool = false) -> [(String, String)] {
-        [("lowest-usage", "Most headroom")] + Harness.allCases.filter { ($0 != .opencode || openCodeOn) && ($0 != .pi || piOn) }.map { ($0.rawValue, $0.displayName) }
+    static var agents: [(String, String)] {
+        [("lowest-usage", "Most headroom")] + Harness.allCases.map { ($0.rawValue, $0.displayName) }
     }
 
     /// The default agent as shown. One this app cannot start (Grok, saved on the web) shows as

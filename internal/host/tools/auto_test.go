@@ -24,7 +24,7 @@ type autoFixture struct {
 	dir, fail string
 	s         *Service
 	now       time.Time
-	on, busy  bool
+	busy      bool
 	busyAsked int
 	logs      []string
 	mu        sync.Mutex
@@ -32,7 +32,7 @@ type autoFixture struct {
 
 func newAutoFixture(t *testing.T) *autoFixture {
 	t.Helper()
-	f := &autoFixture{dir: t.TempDir(), now: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC), on: true}
+	f := &autoFixture{dir: t.TempDir(), now: time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)}
 	ver := filepath.Join(f.dir, "version")
 	f.fail = filepath.Join(f.dir, "fail")
 	_ = os.WriteFile(ver, []byte("1.0.0"), 0o644)
@@ -51,7 +51,6 @@ exit 2`)
 		Env:       func() []string { return []string{"PATH=" + f.dir + ":/usr/bin:/bin"} },
 		Registry:  registry.URL,
 		StatePath: filepath.Join(f.dir, "state", "tools.json"),
-		Allowed:   func() bool { return f.on },
 		Busy: func(_ context.Context, harness string) (bool, error) {
 			f.busyAsked++
 			return f.busy, nil
@@ -86,8 +85,8 @@ func (f *autoFixture) logged(part string) bool {
 	return false
 }
 
-// Off by default, and off when either the machine's setting or the account's switch is.
-func TestAutoUpdateNeedsTheSettingAndTheSwitch(t *testing.T) {
+// Off until someone turns the machine's setting on, and off again once they turn it off.
+func TestAutoUpdateNeedsTheSetting(t *testing.T) {
 	f := newAutoFixture(t)
 	ctx := context.Background()
 	if f.s.AutoUpdate().Enabled {
@@ -97,16 +96,14 @@ func TestAutoUpdateNeedsTheSettingAndTheSwitch(t *testing.T) {
 	if tried := f.s.AutoPass(ctx); len(tried) != 0 || f.version(t) != "1.0.0" {
 		t.Fatalf("updated with the setting off: %v", tried)
 	}
-	if _, err := f.s.SetAutoUpdate(true); err != nil {
-		t.Fatal(err)
+	for _, on := range []bool{true, false} {
+		if _, err := f.s.SetAutoUpdate(on); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f.on = false
+	f.now = f.now.Add(48 * time.Hour)
 	if tried := f.s.AutoPass(ctx); len(tried) != 0 || f.version(t) != "1.0.0" {
-		t.Fatalf("updated with the account's switch off: %v", tried)
-	}
-	f.s.Allowed = nil
-	if tried := f.s.AutoPass(ctx); len(tried) != 0 {
-		t.Fatalf("updated with no switch at all: %v", tried)
+		t.Fatalf("updated with the setting turned off again: %v", tried)
 	}
 }
 

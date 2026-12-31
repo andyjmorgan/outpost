@@ -19,13 +19,9 @@ func handoffRequested(text string) bool {
 	return len(fields) > 0 && fields[0] == handoffToken
 }
 
-func (s *Service) MigrationEnabled() bool {
-	return s.AgentMigration != nil && s.AgentMigration()
-}
-
 func (s *Service) offersHandoff(sess *Session) bool {
 	// Pi's RPC adapter cannot attach the local MCP server.
-	return s.MigrationEnabled() && sess.Agent == nil && sess.Harness != HarnessPi && s.LocalMCP != nil && len(s.LocalMCP()) > 0
+	return sess.Agent == nil && sess.Harness != HarnessPi && s.LocalMCP != nil && len(s.LocalMCP()) > 0
 }
 
 // Handoff is called only for the process attributed by outpost-local. Keep the
@@ -87,9 +83,6 @@ func (s *Service) checkHandoff(ctx context.Context, sess *Session, turn string) 
 	m, err := s.store.TurnMessage(ctx, turn)
 	if err != nil {
 		return err
-	}
-	if !s.MigrationEnabled() {
-		return errf("conflict", "turn on Agent migration in Preferences → Labs first")
 	}
 	var msg struct{ Text string }
 	if m == nil || m.SessionID != sess.ID || json.Unmarshal(m.Body, &msg) != nil || !handoffRequested(msg.Text) {

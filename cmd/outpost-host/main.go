@@ -569,7 +569,7 @@ func cmdRun(args []string) error {
 	// outpost-local listens before the agent starts, so sessions it recovers get it too.
 	local := listenLocalMCP(dir, binErr, dev.DeviceID, pick(updateFrom, target), directory)
 	a := agent.New(agent.Options{MCPURL: mcpURL, DeviceID: dev.DeviceID, Version: version, Env: login.Env, RefreshEnv: login.Refresh, DetectTools: true, StateDir: dir,
-		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory), AgentMigration: directory.AgentMigrationEnabled})
+		TerminalIdle: idle, OpenURLDir: openURLDir, Binary: bin, WireLog: *wireLog, LocalMCP: local.launcher(bin), PublicMCP: local.publicMCP(directory)})
 	var updated atomic.Bool
 	if updateFrom == "" {
 		updateFrom = pick(os.Getenv("OUTPOST_CONTROL_PLANE"))
@@ -666,11 +666,9 @@ func cmdRun(args []string) error {
 		a.Sessions2.NotifyQuestion = notifyOwnerQuestion(a, peers, client)
 		if d := peers.Directory; d != nil {
 			a.Sessions2.Questions = d.InboxEnabled
-			a.Sessions2.RetryStart = d.StartRetryEnabled
 		}
 	}
-	if d := peers.Directory; d != nil && a.Tools != nil {
-		a.Tools.Allowed = d.CLIAutoUpdateEnabled
+	if a.Tools != nil {
 		go a.Tools.RunAuto(ctx)
 	}
 	local.serve(ctx, a, peers, owner, client)

@@ -1997,22 +1997,6 @@ for (const engine of engines) {
       await Promise.all([saved(), chooseDefaultAgent(page, agent)])
       await page.getByRole('link', { name: 'Activity' }).click()
     }
-    const setLab = async (feature, label, on) => {
-      const toggle = page.getByRole('switch', { name: label, exact: true })
-      await toggle.waitFor()
-      if (await toggle.isChecked() !== on) {
-        const saved = page.waitForResponse(r => r.url().endsWith(`/api/v1/features/options/${feature}`) && r.request().method() === 'PUT' && r.ok())
-        await toggle.click()
-        await saved
-      }
-    }
-    const setOpenCodeLab = (on) => setLab('opencode', 'OpenCode', on)
-    const setPiLab = (on) => setLab('pi', 'Pi', on)
-    await account()
-    await setOpenCodeLab(true)
-    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-opencode-labs.png`) })
-    await setPiLab(true)
-    if (shots) await page.locator('#labs').screenshot({ path: join(shots, `${engine}-pi-labs.png`) })
     await prefs('ask', 'Codex')
     await page.reload()
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
@@ -2710,12 +2694,7 @@ for (const engine of engines) {
     const agentDialog = page.getByRole('dialog')
     await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
     await agentDialog.getByLabel('Name', { exact: true }).waitFor()
-    ok('agent migration controls are hidden before opting in', !await agentDialog.getByLabel('Working folder').count()
-      && !await page.getByRole('button', { name: 'Restore agent from ZIP', includeHidden: true }).count())
     await agentDialog.getByRole('button', { name: 'Cancel' }).click()
-    await account()
-    await setLab('agent_migration', 'Agent migration', true)
-    await page.goto(base + '/agents')
     await page.getByRole('button', { name: 'Restore agent from ZIP' }).waitFor()
     await page.getByRole('button', { name: 'Add an agent', exact: true }).click()
     await agentDialog.getByLabel('Name', { exact: true }).fill('Navi')
@@ -3141,18 +3120,6 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
 
-    const existingAgent = page.url()
-    await page.goto(base + '/preferences')
-    await setOpenCodeLab(false)
-    await page.goto(existingAgent)
-    await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
-    ok('an existing OpenCode agent stays accessible with the switch off', true)
-    await page.goto(base + '/activity')
-    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await agentMenu(page).click()
-    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
-    ok('the picker hides an installed OpenCode when its switch is off', await page.getByRole('menuitemradio', { name: 'OpenCode' }).count() === 0)
-
     await page.goto(base + '/activity')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await chooseAgent(page, 'Pi')
@@ -3182,20 +3149,9 @@ for (const engine of engines) {
     await agentDialog.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByPlaceholder('Message Pi reviewer…').waitFor()
     ok('the mobile agent editor saves a Pi agent in plan mode', true)
-    const existingPiAgent = page.url()
-
-    await page.goto(base + '/preferences')
-    await setPiLab(false)
-    await page.goto(existingPiAgent)
-    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
-    ok('an existing Pi agent stays accessible with the switch off', true)
     await page.goto(base + '/activity')
-    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await agentMenu(page).click()
-    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
-    ok('the picker hides an installed Pi when its switch is off', await page.getByRole('menuitemradio', { name: 'Pi', exact: true }).count() === 0)
 
-    await checkNewSession({ page, base, home, ok, setLab, chooseAgent })
+    await checkNewSession({ page, base, home, ok, chooseAgent })
 
     // WebKit logs the refusal to store a non-extractable key even though the keystore catches
     // it and falls back to a raw key (the reload check above proves the fallback holds).

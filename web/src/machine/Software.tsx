@@ -7,13 +7,12 @@ import { Button } from '../ui/components/button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Row, Switch } from '../components/SettingsList'
 import { RpcError, type HostConnection } from '../outpost/connection'
-import { offeredHarnesses, type HostInfo } from '../outpost/hosts'
-import { useFeature } from '../features'
+import { HARNESSES, type HostInfo } from '../outpost/hosts'
 import { api } from '../auth'
 
 // The coding agents on a machine and their versions. When the machine finds a newer version
 // of one, a button runs that agent's own updater there. A session already running keeps its version; the next one gets the new one.
-// With the cli_auto_update Labs switch on, Update CLIs when idle lets the machine do that by itself
+// Update CLIs when idle, off until turned on for a machine, lets it do that by itself
 // (tools.autoUpdate.set), and a CLI whose last automatic update failed says so.
 
 const clean = (v?: string) => v?.replace(/ \(.*\)$/, '').replace(/^codex-cli /, '') ?? ''
@@ -60,9 +59,6 @@ export function Software(props: SoftwareProps) {
 }
 
 function SoftwareList({ conn, info }: SoftwareProps) {
-  const openCode = useFeature('opencode')
-  const pi = useFeature('pi')
-  const autoFlag = useFeature('cli_auto_update')
   const [auto, setAuto] = useState<ToolsAutoUpdate>()
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmHostUpdate, setConfirmHostUpdate] = useState(false)
@@ -116,7 +112,7 @@ function SoftwareList({ conn, info }: SoftwareProps) {
       setBusy(null)
     }
   }
-  const autoSupported = autoFlag && auto !== undefined && info.host.capabilities?.includes('tools.autoUpdate.set')
+  const autoSupported = auto !== undefined && info.host.capabilities?.includes('tools.autoUpdate.set')
   const setAutoUpdate = async (enabled: boolean) => {
     setBusy('auto')
     try {
@@ -146,7 +142,7 @@ function SoftwareList({ conn, info }: SoftwareProps) {
     }
     setBusy(null)
   }
-  const tools = offeredHarnesses(openCode, pi).map(tool => {
+  const tools = HARNESSES.map(tool => {
     const status = versions[tool]
     // Only a failure that still stands: the CLI is behind and its last automatic try did not work.
     const failed = autoSupported && status?.available && status.lastAuto && !status.lastAuto.ok ? status.lastAuto : undefined

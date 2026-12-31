@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,10 +162,7 @@ func code(err error) int {
 }
 
 func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
-	var enabled atomic.Bool
-	r := start(t, func(a *agent.Agent, _ *conn.Client, _ *server.Server) {
-		a.Sessions2.AgentMigration = enabled.Load
-	})
+	r := start(t)
 	c, err := r.dial(r.signIn(), "KK")
 	must(t, err)
 	id := wire.NewUUID()
@@ -193,16 +189,6 @@ func TestNamedAgentDefinitionOnTheHomeMachine(t *testing.T) {
 		t.Fatalf("default folder %s", agentSession.Cwd)
 	}
 	fields["revision"] = agentSession.Agent.Revision
-	fields["cwd"] = t.TempDir()
-	if err := c.Call(r.ctx, wire.MethodAgentsSaveProfile, fields, nil); code(err) != peer.CodeForbidden {
-		t.Fatalf("changing folders with Labs off: %v", err)
-	}
-	for _, method := range []string{wire.MethodAgentsBackup, wire.MethodAgentsRestore, wire.MethodAgentsFinishMove, wire.MethodAgentsApplyTimers} {
-		if err := c.Call(r.ctx, method, map[string]string{"id": id}, nil); code(err) != peer.CodeForbidden {
-			t.Fatalf("%s with Labs off: %v", method, err)
-		}
-	}
-	enabled.Store(true)
 	fields["cwd"] = filepath.Join(r.home, ".config", "outpost-host")
 	if err := c.Call(r.ctx, wire.MethodAgentsSaveProfile, fields, nil); code(err) != peer.CodeForbidden {
 		t.Fatalf("protected folder: %v", err)

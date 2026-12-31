@@ -68,7 +68,7 @@ struct SoftwareList: View {
     let busy: String?
     let canUpdate: Bool
     var hostUpdate: (() -> Void)? = nil
-    /// Update CLIs when idle, on or off; nil hides it (the Labs switch is off, or the machine lacks it).
+    /// Update CLIs when idle, on or off; nil hides it (the machine lacks it).
     var autoUpdate: Bool? = nil
     var setAutoUpdate: (Bool) -> Void = { _ in }
     let update: (String) -> Void

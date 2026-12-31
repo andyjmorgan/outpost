@@ -15,8 +15,7 @@ import { api, hasSession } from './auth'
 // session's Artifacts tab (Labs).
 // mcp_apps: draw an MCP tool's view below the call, in the sandboxed frame, where it may call its
 // own server's tools and propose a message (Labs).
-// cli_auto_update: a machine's Update CLIs when idle setting in its Software list (Labs).
-export type FeatureName = 'agent_migration' | 'claude_artifacts' | 'cli_auto_update' | 'inbox' | 'github' | 'mcp_apps' | 'opencode' | 'pi' | 'password_signin' | 'presence'
+export type FeatureName = 'claude_artifacts' | 'inbox' | 'github' | 'mcp_apps' | 'password_signin' | 'presence'
 
 /** A per-user switch, as Preferences offers it. */
 export interface FeatureOption {

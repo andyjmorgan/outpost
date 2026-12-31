@@ -5240,19 +5240,19 @@ public struct DirectorySnapshotParams: Codable, Hashable, Sendable {
     public var revision: Int
     /// Always true: named schedules are on for everyone. Kept for agents from before, which allow new named schedule configuration only while it is true. Current agents ignore it.
     public var multipleAgentSchedules: Bool?
-    /// Enable named agent working folders, backups and moves, and local session handoff for this account. Absent is off.
+    /// Always true: named agent working folders, backups and moves, and local session handoff are on for everyone. An agent from before treats a missing field as off. Current agents ignore it.
     public var agentMigration: Bool?
-    /// Offer OpenCode for new work in local MCP for this account. Absent is off.
+    /// Always true: OpenCode is offered for new work wherever the machine has a compatible CLI. An agent from before treats a missing field as off. Current agents ignore it.
     public var openCode: Bool?
-    /// Offer Pi for new work in local MCP for this account. Absent is off.
+    /// Always true: Pi is offered for new work wherever the machine has a compatible CLI. An agent from before treats a missing field as off. Current agents ignore it.
     public var pi: Bool?
     /// The account's Inbox switch: offer the question tools to named agents and through the MCP service. Absent is off; questions already filed stay readable by the person's own apps.
     public var inbox: Bool?
     /// Offer reply on local MCP session_start for this account: the caller hears once when the started session finishes, fails or stalls. Absent is off.
     public var sessionReply: Bool?
-    /// The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is every machine's automatic updating.
+    /// Always true. It turns no machine's updates on: a machine updates its coding CLIs by itself only while its own Update CLIs when idle setting is on (tools.autoUpdate.set, off until set). An agent from before treats a missing field as off and then never does. Current agents ignore it.
     public var cliAutoUpdate: Bool?
-    /// The account's start_retry switch: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. Absent is off.
+    /// Always true: a turn whose CLI did not start in time (failure class start) starts it once more before the turn fails. An agent from before treats a missing field as off. Current agents ignore it.
     public var startRetry: Bool?
     /// Always sent true. An older host or MCP service treats a missing field as off and then refuses usage_read.
     public var mcpUsage: Bool?
@@ -9742,6 +9742,156 @@ public struct SessionMcpSignInResult: Codable, Hashable, Sendable {
     }
 }
 
+public struct SessionMcpAppViewParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    /// The tool step's body.server.
+    public var server: String
+    /// The tool step's body.app.uri, a ui:// address.
+    public var uri: String
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case server
+        case uri
+    }
+
+    public init(sessionId: String, server: String, uri: String) {
+        self.sessionId = sessionId
+        self.server = server
+        self.uri = uri
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.server = try c.decode(String.self, forKey: .server)
+        self.uri = try c.decode(String.self, forKey: .uri)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(server, forKey: .server)
+        try c.encode(uri, forKey: .uri)
+    }
+}
+
+public struct SessionMcpAppView: Codable, Hashable, Sendable {
+    public var uri: String
+    public var html: String
+    /// The resource's _meta.ui.csp, as declared: connectDomains, resourceDomains, frameDomains, baseUriDomains.
+    public var csp: JSONValue?
+    /// The resource's _meta.ui.permissions, as declared.
+    public var permissions: JSONValue?
+    public var prefersBorder: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case uri
+        case html
+        case csp
+        case permissions
+        case prefersBorder
+    }
+
+    public init(uri: String, html: String, csp: JSONValue? = nil, permissions: JSONValue? = nil, prefersBorder: Bool? = nil) {
+        self.uri = uri
+        self.html = html
+        self.csp = csp
+        self.permissions = permissions
+        self.prefersBorder = prefersBorder
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.uri = try c.decode(String.self, forKey: .uri)
+        self.html = try c.decode(String.self, forKey: .html)
+        self.csp = try c.decodeIfPresent(JSONValue.self, forKey: .csp)
+        self.permissions = try c.decodeIfPresent(JSONValue.self, forKey: .permissions)
+        self.prefersBorder = try c.decodeIfPresent(Bool.self, forKey: .prefersBorder)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(uri, forKey: .uri)
+        try c.encode(html, forKey: .html)
+        try c.encodeIfPresent(csp, forKey: .csp)
+        try c.encodeIfPresent(permissions, forKey: .permissions)
+        try c.encodeIfPresent(prefersBorder, forKey: .prefersBorder)
+    }
+}
+
+public struct SessionMcpAppCallParams: Codable, Hashable, Sendable {
+    public var sessionId: String
+    /// The body.server of the tool step the view belongs to.
+    public var server: String
+    /// The tool's name on its server, as the view asked for it.
+    public var tool: String
+    public var arguments: JSONValue?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId
+        case server
+        case tool
+        case arguments
+    }
+
+    public init(sessionId: String, server: String, tool: String, arguments: JSONValue? = nil) {
+        self.sessionId = sessionId
+        self.server = server
+        self.tool = tool
+        self.arguments = arguments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionId = try c.decode(String.self, forKey: .sessionId)
+        self.server = try c.decode(String.self, forKey: .server)
+        self.tool = try c.decode(String.self, forKey: .tool)
+        self.arguments = try c.decodeIfPresent(JSONValue.self, forKey: .arguments)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(server, forKey: .server)
+        try c.encode(tool, forKey: .tool)
+        try c.encodeIfPresent(arguments, forKey: .arguments)
+    }
+}
+
+public struct SessionMcpAppCallResult: Codable, Hashable, Sendable {
+    /// MCP content blocks.
+    public var content: [JSONValue]
+    public var structuredContent: JSONValue?
+    public var isError: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case content
+        case structuredContent
+        case isError
+    }
+
+    public init(content: [JSONValue], structuredContent: JSONValue? = nil, isError: Bool) {
+        self.content = content
+        self.structuredContent = structuredContent
+        self.isError = isError
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.content = try c.decodeLossyArray(JSONValue.self, forKey: .content) ?? []
+        self.structuredContent = try c.decodeIfPresent(JSONValue.self, forKey: .structuredContent)
+        self.isError = try c.decode(Bool.self, forKey: .isError)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(content, forKey: .content)
+        try c.encodeIfPresent(structuredContent, forKey: .structuredContent)
+        try c.encode(isError, forKey: .isError)
+    }
+}
+
 public struct WorktreeDraft: Codable, Hashable, Sendable {
     public var sessionId: String
     public var text: String
@@ -9826,7 +9976,7 @@ public struct AgentProfile: Codable, Hashable, Sendable {
     public var mode: SessionMode?
     public var plan: Bool?
     public var model: String?
-    /// Working folder on this machine (agents.cwd capability; agents.profileSettings for steering callers and agents.create). Requires Agent migration. An absolute path, empty for the host user's home, omitted to keep the current folder (home on creation). Changes require idle. Read omits this field when Agent migration is off.
+    /// Working folder on this machine (agents.cwd capability; agents.profileSettings for steering callers and agents.create). An absolute path, empty for the host user's home, omitted to keep the current folder (home on creation). Changes require idle.
     public var cwd: String?
     /// agents.create only: the caller's creation key.
     public var requestKey: String?

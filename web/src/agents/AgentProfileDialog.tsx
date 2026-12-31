@@ -21,7 +21,6 @@ import { AgentFolder } from './AgentFolder'
 import { AgentIcon, isAgentSvg } from './AgentIcon'
 import { refusal } from '../outpost/sessions'
 import { cn, webUrl } from '../lib'
-import { useFeature } from '../features'
 
 /** The profile as the editor holds it: the wire's fields all set, plus where it runs and its effort. */
 export type AgentProfile = Required<Omit<WireProfile, 'id' | 'requestKey' | 'revision' | 'iconColor' | 'cwd'>> & {
@@ -83,18 +82,15 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
     return () => { live = false }
   }, [catalogKey, draft.machine, draft.harness, profile, loadModels, scheduleOnly])
   const machine = machines.find((m) => m.id === draft.machine)
-  // Optional harnesses require a compatible machine and their server switch, where applicable.
-  const migration = useFeature('agent_migration')
-  const openCodeOn = useFeature('opencode')
-  const piOn = useFeature('pi')
-  const offers = (m: typeof machine, harness: Harness) => harness === 'pi' ? piOn && !!m?.piModes?.length : harness === 'opencode' ? openCodeOn && !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? !!m?.grok : true
+  // Optional harnesses require a compatible machine.
+  const offers = (m: typeof machine, harness: Harness) => harness === 'pi' ? !!m?.piModes?.length : harness === 'opencode' ? !!m?.openCodeModes?.length : harness === 'antigravity' ? !!m?.gemini : harness === 'grok' ? !!m?.grok : true
   const hostModes = (harness: Harness) => harness === 'pi' ? machine?.piModes : harness === 'opencode' ? machine?.openCodeModes : harness === 'antigravity' ? machine?.geminiModes : harness === 'grok' ? machine?.grokModes : undefined
   const harnesses = (['codex', 'claude', 'antigravity', 'grok', 'opencode', 'pi'] as const).filter((h) => offers(machine, h))
   const chooseHarness = (harness: Harness) => {
     const nextModes = modesForHarness(harness, hostModes(harness))
     change({ harness, model: '', plan: draft.plan && nextModes.some((m) => m.plan) })
   }
-  // A new agent's choice that its machine no longer offers (the switch went off, say) falls back
+  // A new agent's choice that its machine no longer offers falls back
   // to one it does. An agent that exists keeps its harness.
   const stranded = !profile && !!machine && !offers(machine, draft.harness)
   useEffect(() => {
@@ -185,7 +181,7 @@ export function AgentProfileDialog({ profile, schedule, machines, loadModels = l
                     change({ machine, cwd: undefined, harness, model: '' })
                   }} />
                 </Row>
-                {migration && machine?.home && <AgentFolder key={machine.id} hostId={machine.id} machine={machine.name} home={machine.home} value={draft.cwd ?? ''} onChange={(cwd) => change({ cwd })}
+                {machine?.home && <AgentFolder key={machine.id} hostId={machine.id} machine={machine.name} home={machine.home} value={draft.cwd ?? ''} onChange={(cwd) => change({ cwd })}
                   changing={!!profile && (draft.cwd || machine.home) !== profile.cwd} />}
                 </ProfileGroup>
                 <ProfileGroup title="Runtime">

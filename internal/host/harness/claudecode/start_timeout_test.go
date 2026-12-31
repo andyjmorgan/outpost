@@ -27,7 +27,7 @@ func TestACLIThatNeverAnswersInitializeDidNotStart(t *testing.T) {
 	if f.Class != session.FailureStart {
 		t.Fatalf("class = %q, message = %q", f.Class, f.Message)
 	}
-	if !strings.HasPrefix(f.Message, "Claude Code did not start within 500ms. Send the message again to retry.") {
+	if !strings.HasPrefix(f.Message, "Claude Code did not start within 500ms, 2 times. Send the message again to retry.") {
 		t.Fatalf("message = %q", f.Message)
 	}
 	if !strings.HasSuffix(f.Message, "It last printed:\nChecking for updates\nANTHROPIC_API_KEY=[redacted]\nStarting MCP server slow-one") {

@@ -23,7 +23,7 @@ type AgentCreateInput struct {
 	IconURL     string  `json:"iconUrl,omitempty" jsonschema:"optional icon URL (HTTPS or a URL on the Outpost site)"`
 	RequestKey  string  `json:"requestKey,omitempty" jsonschema:"stable creation key for this connection on this machine; defaults to the name. Reuse it for retries, or choose another to create a second agent with the same name"`
 	Permissions string  `json:"permissions,omitempty" jsonschema:"full-access (the default), auto, accept-edits or ask; pass one only when the user chose it"`
-	Folder      *string `json:"folder,omitempty" jsonschema:"actual working folder: an absolute path on the home machine; omitted or empty uses its user's home. Requires Agent migration"`
+	Folder      *string `json:"folder,omitempty" jsonschema:"actual working folder: an absolute path on the home machine; omitted or empty uses its user's home"`
 	Model       *string `json:"model,omitempty" jsonschema:"model for this harness; omitted or empty uses its default"`
 }
 

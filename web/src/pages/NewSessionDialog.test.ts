@@ -85,20 +85,18 @@ describe('agentFor', () => {
 })
 describe('OpenCode sessions', () => {
   it('requires an installed CLI with advertised permission modes', () => {
-    const choices = (permissionModes?: ('ask' | 'auto')[], enabled = true) => harnessesOf({
+    const choices = (permissionModes?: ('ask' | 'auto')[]) => harnessesOf({
       host: { opencode: { version: '1.19.6', permissionModes } }, scopes: [],
-    } as unknown as HostInfo, enabled)
-    expect(choices(['ask'], false).some(h => h.id === 'opencode')).toBe(false)
+    } as unknown as HostInfo)
     expect(choices().some(h => h.id === 'opencode')).toBe(false)
     expect(choices(['ask', 'auto']).find(h => h.id === 'opencode')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
   })
 })
 describe('Pi sessions', () => {
   it('requires an installed CLI with advertised permission modes', () => {
-    const choices = (permissionModes?: ('ask' | 'auto')[], enabled = true) => harnessesOf({
+    const choices = (permissionModes?: ('ask' | 'auto')[]) => harnessesOf({
       host: { pi: { version: '1.9.1', permissionModes } }, scopes: [],
-    } as unknown as HostInfo, false, enabled)
-    expect(choices(['ask'], false).some(h => h.id === 'pi')).toBe(false)
+    } as unknown as HostInfo)
     expect(choices().some(h => h.id === 'pi')).toBe(false)
     expect(choices(['ask', 'auto']).find(h => h.id === 'pi')?.modes.map(m => m.id)).toEqual(['auto', 'ask', 'plan'])
   })

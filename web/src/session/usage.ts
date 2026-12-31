@@ -3,10 +3,9 @@
 // account seen from two machines is shown once.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useFeature } from '../features'
 import { whileVisible } from '../lib'
 import { profileChoices, readUsage, type Usage } from '../outpost/catalog'
-import { connect, HARNESSES, listRelayHosts, machineLabel, offeredHarnesses, supportsGrok, type HostInfo } from '../outpost/hosts'
+import { connect, HARNESSES, listRelayHosts, machineLabel, supportsGrok, type HostInfo } from '../outpost/hosts'
 import type { Harness } from '../outpost/sessions'
 
 const REFRESH_MS = 5 * 60 * 1000
@@ -45,11 +44,8 @@ export function groupUsage(readings: Reading[]): Account[] {
 /** Each signed-in account's limits, or null until the machines have answered once. */
 export function useAccounts(): Account[] | null {
   const [accounts, setAccounts] = useState<Account[] | null>(null)
-  const openCode = useFeature('opencode')
-  const pi = useFeature('pi')
   useEffect(() => {
     let live = true
-    const providers = offeredHarnesses(openCode, pi)
     const load = async () => {
       try {
         const hosts = (await listRelayHosts()).filter((h) => h.online)
@@ -60,12 +56,12 @@ export function useAccounts(): Account[] | null {
               const info = (await (await connect(h.hostId)).call('host.info')) as HostInfo
               const machine = machineLabel(h, info.host.hostname)
               await Promise.all(
-                providers
+                HARNESSES
                   // A Grok CLI too old to drive has a version and nothing to ask.
                   .filter((harness) => info.host[harness]?.version && (harness !== 'grok' || supportsGrok(info.host)))
                   .flatMap(harness => profileChoices(harness, info.host[harness]?.profiles))
                   .map(async ({ id: harness, profile }) => {
-                    // The switch may have gone off while the machines were being asked.
+                    // The page may have gone while the machines were being asked.
                     if (!live) return
                     const usage = await readUsage(h.hostId, harness, profile).catch(() => null)
                     if (!usage || usage.limits.length === 0) return
@@ -94,7 +90,6 @@ export function useAccounts(): Account[] | null {
       live = false
       stop()
     }
-  }, [openCode, pi])
-  // A reading taken while the switch was on is not shown once it is off.
-  return useMemo(() => accounts?.filter(a => offeredHarnesses(openCode, pi).includes(a.harness)) ?? null, [accounts, openCode, pi])
+  }, [])
+  return accounts
 }

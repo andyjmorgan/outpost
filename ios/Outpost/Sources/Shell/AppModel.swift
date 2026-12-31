@@ -21,11 +21,8 @@ final class AppModel {
     let groupsOn = true
     /// The prompt-first New session layout is on for every account.
     let newSessionOn = true
-    private(set) var agentMigrationOn = false
     /// Labs: Inbox for agent notes and unread worker sessions, in place of the Notes bell.
     private(set) var inboxOn = false
-    /// The background_work Labs switch: the strip on Activity, on iPhone, for what runs on every machine.
-    private(set) var backgroundWorkOn = false
     /// Renames made here that the server doesn't have yet.
     private(set) var machineNames: [String: String]
     @ObservationIgnored private let namesStore = MachineNames()
@@ -130,11 +127,8 @@ final class AppModel {
     }
 
     func refreshFeatures() async {
-        await transport.refreshHarnessFeatures()
         if let features = try? await transport.relay.features() {
-            agentMigrationOn = features["agent_migration"] == true
             inboxOn = features["inbox"] == true
-            backgroundWorkOn = features["background_work"] == true
         }
         await groups.reload()
     }

@@ -61,11 +61,6 @@ export const HARNESSES = ['claude', 'codex', 'antigravity', 'grok', 'opencode', 
 const listsEvery: Exclude<Harness, (typeof HARNESSES)[number]> extends never ? true : never = true
 void listsEvery
 
-/** The harnesses offered for new work. Grok, OpenCode and Pi each require their server switch. */
-export function offeredHarnesses(openCode: boolean, pi: boolean): Harness[] {
-  return HARNESSES.filter((h) => (openCode || h !== 'opencode') && (pi || h !== 'pi'))
-}
-
 /**
  * What to call a machine: the owner's rename, then the machine's own hostname, then the name it
  * enrolled with.

@@ -446,10 +446,8 @@ ignores: the tool call that made each one already carries them.
 
 ## OpenCode
 
-OpenCode is a default-off per-account choice in **Preferences → Labs**. The apps, hosted MCP and
-local MCP use that choice. Enrolled hosts receive it in `directory.snapshot.openCode`.
-Setting `OUTPOST_FEATURE_OPENCODE` on the server forces it for everyone and hides the Labs option.
-Existing chats remain accessible when the switch is off.
+OpenCode is on for everyone, offered wherever a machine has a compatible CLI. It is not a switch
+any more, and `OUTPOST_FEATURE_OPENCODE` is ignored.
 
 The host drives OpenCode 1.19.6 onward, 1.x and 2.x, with `opencode acp`. 1.x gets its server
 flags; 2.x refuses them and runs sessions through its shared background service, and its
@@ -462,9 +460,8 @@ reasoning and identifying session content.
 
 ## Pi
 
-Pi is a default-off per-account choice in **Preferences → Labs**, like OpenCode. Enrolled hosts
-receive it in `directory.snapshot.pi`. Setting `OUTPOST_FEATURE_PI` on the server forces it for
-everyone and hides the Labs option. Existing chats remain accessible when the switch is off.
+Pi is on for everyone, offered wherever a machine has a compatible CLI. It is not a switch any
+more, and `OUTPOST_FEATURE_PI` is ignored.
 
 The host drives Pi 1.x (1.9.1 onward, npm `@earendil-works/pi-coding-agent`; the deprecated
 `@mariozechner/pi-coding-agent` is too old) with one `pi --mode rpc` process per session; Pi has

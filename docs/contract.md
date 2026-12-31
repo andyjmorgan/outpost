@@ -66,12 +66,12 @@ an empty string restores the theme accent.
 The browser generates the ID once at creation. A new agent starts in full access, or the most
 permissive mode the machine offers for its harness, until the person picks one. The account's
 Default permissions apply to sessions, not agents.
-The per-user Labs switch `agent_migration` defaults to off. The server sends the effective value
-in `directory.snapshot.agentMigration` to the account's hosts. A missing or stale snapshot
-disables folder changes, transfers and session handoff. Turning the switch off preserves
-existing folders and active schedules. To manage timers held on a restored agent, turn it on again.
+Working folders, agent backups and moves, and session handoff are not behind a switch. The server
+always lists `"agent_migration": true` in `GET /api/v1/features` and sends
+`directory.snapshot.agentMigration: true`, for clients and hosts from before, which treat a missing
+value as off. An environment override cannot turn it off.
 
-With the switch on, hosts advertising `agents.cwd` take an optional `cwd` in `agents.saveProfile` and return it in
+Hosts advertising `agents.cwd` take an optional `cwd` in `agents.saveProfile` and return it in
 `agents.readDefinition`. Only admin can change it. Supply an existing absolute folder on the host,
 omit it to keep the current folder on edit, or send an empty string to reset it to the host user's
 home directory (the default on creation). The CLI keeps the user's normal environment. A folder
@@ -114,11 +114,11 @@ timers. `session.delete` still refuses a named agent.
 revision it read to edit or delete one. It may edit the standing prompt, name, `cwd` and `model`;
 any job, icon, harness, mode or plan it sends must match the stored profile (403). Omitted fields
 keep their stored values. An empty `cwd` resets to the host user's home; an empty `model` resets
-to the harness default. Folder changes require **Agent migration** (`agent_migration`), the same
-path validation as the profile editor, and an idle agent with no requests, queued messages or
+to the harness default. Folder changes require the same
+path validation as the profile editor and an idle agent with no requests, queued messages or
 background work. The Outpost chat and timers remain, with a fresh CLI conversation in that
-folder. Model changes take effect on the next safe harness resume. Profile reads omit `cwd`
-when Agent migration is off.
+folder. Model changes take effect on the next safe harness resume. Profile reads
+return `cwd`; a host from before the switch was removed may omit it.
 
 The `agents.profileSettings` capability advertises steering access to folder/model on both
 create and profile update; `agents.cwd` alone predates this access. Both hosted MCP and
@@ -169,7 +169,7 @@ unavailable to sibling and MCP keys. Each host advertises the methods it support
    A failed activation can be retried from the agent menu.
 
 **Ordinary session handoff.** The host offers `/handoff <machine>` via `session.commands` when
-`agent_migration` is enabled and the CLI can use the local bridge. Only the attributed source session can call the device-only
+the CLI can use the local bridge. Only the attributed source session can call the device-only
 `session_handoff` tool during a handoff turn. It uses existing Git, session and command methods
 with the source machine's Steer access. It prepares an empty session with the source harness,
 permission mode (Ask only if absent), plan, model, effort and profile. For harnesses other than
@@ -267,10 +267,10 @@ Claude Code and Codex), with control characters dropped and anything that looks 
 long opaque run) replaced by `[redacted]`. A process that exits before it is ready is still
 `transport`, with what it printed.
 
-With the account's per-user switch `start_retry` on (Preferences → Labs, default off; the server
-sends it in `directory.snapshot.startRetry`, absent is off), the host starts the CLI once more
-after a `start` failure before failing the turn. Only a turn's start is retried, once. If the
-second start also times out, the message says how many times it did.
+The host starts the CLI once more after a `start` failure before failing the turn. Only a turn's
+start is retried, once. If the second start also times out, the message says how many times it
+did. It is not a switch: the server always lists `"start_retry": true` and sends
+`directory.snapshot.startRetry: true`, which hosts from before read (absent is off).
 
 A turn the CLI starts by itself after a background task completes has `trigger: 'background'`. A
 named agent's wake or scheduled assignment starts a turn with `trigger: 'scheduled'`. The turn
@@ -719,10 +719,10 @@ A host advertising `tools.autoUpdate.set` can do that by itself: **Update CLIs w
   `{ enabled, changedAt? }`. It is off until set. The machine keeps it in `tools.json` in its
   state directory (0600), with the newest version it has seen of each CLI and when, and each
   CLI's last automatic attempt. Nothing of it is sent to the control plane.
-- It runs only while the account's `cli_auto_update` Labs switch is on, which the control plane
-  sends in `directory.snapshot.cliAutoUpdate` (absent is off). Clients show the setting only
-  while the switch is on. Turning the switch off, or `OUTPOST_FEATURE_CLI_AUTO_UPDATE=false` on
-  the server, stops every machine's automatic updates.
+- The machine's setting alone decides. There is no account switch: the server always lists
+  `"cli_auto_update": true` and sends `directory.snapshot.cliAutoUpdate: true`, for clients and
+  hosts from before (absent is off), and an environment override changes nothing. Neither turns a
+  machine's setting on.
 - Five minutes after start, then about every hour (±10 minutes), the machine looks at each
   installed CLI. One is due when its newest version (`latest`) is newer than `current` and has
   been the newest this machine has seen for 24 hours (`latestSince`). A version first seen
@@ -1040,14 +1040,11 @@ A steer sends another `session/prompt` to the same conversation while the origin
 Outpost waits for all overlapping replies before completing the turn. Model and thought-level
 changes apply before the next turn.
 
-**OpenCode** is a per-account Labs option, off by default. When enabled for the account, the server includes
-`"opencode": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer
-OpenCode for new work. Hosted MCP includes it in `machines_list` and accepts it in `session_start`
-and `agent_create`. Local MCP reads the effective account value in `directory.snapshot.openCode` (optional,
-absent is off). Changing the Labs option advances that owner’s directory revision. Connected hosts
-receive a new snapshot across relay processes. The server environment override takes precedence.
-Turning the switch off preserves access to existing conversations and named agents.
-Host inventory reports the installed CLI independently of these switches.
+**OpenCode** is not behind a switch. Clients, hosted MCP and local MCP offer it for new work on every
+machine with a compatible CLI. The server always lists `"opencode": true` in `GET /api/v1/features`
+and `GET /api/v1/mcp-access` and sends `directory.snapshot.openCode: true`, for clients, MCP
+services and hosts from before, which treat a missing value as off. An environment override cannot
+turn it off.
 
 The OpenCode adapter (`opencode`) runs one `opencode acp` process per session. A compatible OpenCode
 installation (1.19.6 or later, 1.x or 2.x) advertises four permission modes in
@@ -1075,14 +1072,9 @@ or task-stop method. The adapter disables experimental detached sub-agents. Fore
 sub-agents appear as steps in full-access sessions. Named-agent wakes, schedules and agent-message delivery use normal Outpost
 turns.
 
-**Pi** is a per-account Labs option, off by default. When enabled for the account, the server includes
-`"pi": true` in `GET /api/v1/features` and `GET /api/v1/mcp-access`. Clients then offer Pi for new
-work. Hosted MCP includes it in `machines_list` and accepts it in `session_start` and `agent_create`.
-Local MCP reads the effective account value in `directory.snapshot.pi` (optional, absent is off).
-Changing the Labs option advances that owner’s directory revision, as for OpenCode. The server
-environment override (`OUTPOST_FEATURE_PI`) takes precedence. Turning the switch off preserves
-access to existing conversations and named agents. Host inventory reports the installed CLI
-independently of these switches.
+**Pi** is not behind a switch, as for OpenCode: `"pi": true` is always in `GET /api/v1/features` and
+`GET /api/v1/mcp-access`, `directory.snapshot.pi` is always true, and an environment override cannot
+turn it off.
 
 The Pi adapter (`pi`) runs one `pi --mode rpc` process per session. A compatible Pi 1.x
 installation (1.9.1 or later) advertises four permission modes in `host.info.host.pi.permissionModes`.
@@ -1956,11 +1948,10 @@ turn ends).
 asked for it. It is still shown and changeable per session, and a session's own mode always wins.
 
 `defaultHarness` is any `Harness` the host wire lists, or `lowest-usage`; the server refuses
-anything else (422). `opencode` and `pi` require their corresponding switch unless the value is
-already saved. Grok needs no server switch. Clients offer the enabled harnesses they can start.
+anything else (422). None needs a switch. Clients offer the harnesses they can start.
 
 The New session dialog starts with the default agent when the chosen machine has it. When it does
-not (Gemini on a machine without it, OpenCode with its switch off, or one the client cannot start), the
+not (Gemini on a machine without it, or one the client cannot start), the
 dialog behaves as for `lowest-usage` among the agents the machine has. An agent picked in the
 dialog falls back the same way when another machine is chosen.
 
