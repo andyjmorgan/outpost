@@ -257,6 +257,13 @@ final class AppModel {
         activity.rows.filter { $0.session.needsYou && ($0.session.agent != nil) == agents }.count
     }
 
+    /// Nil until Activity has loaded, so a start without a connection leaves the icon's count as it was.
+    var appBadge: Int? {
+        guard activity.loaded else { return nil }
+        return Inbox.appBadge(needYou: badge(agents: false) + badge(agents: true), notes: activity.notes,
+                              questions: activity.questions, inboxOn: inboxOn)
+    }
+
     /// A haptic, and the push prompt, on an observed transition to a waiting state not seen before in this run.
     func noticeTransitions(open: (hostId: String, sessionId: String)?, navigation: AppNavigation) {
         guard activity.loaded else { return }

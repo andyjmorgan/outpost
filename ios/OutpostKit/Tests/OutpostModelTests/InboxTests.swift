@@ -143,6 +143,9 @@ struct InboxTests {
         let waiting = Inbox.waiting(notes: notes, questions: questions, now: now)
         #expect(waiting.questions == 2 && waiting.unread == 1)
         #expect(Inbox.badge(100) == "99+")
+        #expect(Inbox.appBadge(needYou: 3, notes: notes, questions: questions, inboxOn: true, now: now) == 6)
+        #expect(Inbox.appBadge(needYou: 3, notes: notes, questions: questions, inboxOn: false, now: now) == 3)
+        #expect(Inbox.appBadge(needYou: 0, notes: [], questions: [], inboxOn: true, now: now) == 0)
     }
 
     @Test func aSingleQuestionTakesAnOptionOrWordsAndACardNeedsEveryPart() {
