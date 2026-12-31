@@ -68,6 +68,14 @@ public enum Inbox {
         (questions.filter(\.waiting).count, unreadCount(notes, now: now))
     }
 
+    /// What the app's icon counts: sessions that need the person, and with the Inbox on, what the Inbox icon counts.
+    public static func appBadge(needYou: Int, notes: [InboxEntry], questions: [InboxQuestionEntry], inboxOn: Bool,
+                                now: Date = Date()) -> Int {
+        guard inboxOn else { return needYou }
+        let inbox = waiting(notes: notes, questions: questions, now: now)
+        return needYou + inbox.questions + inbox.unread
+    }
+
     /// The count on the Inbox icon: the number, or 99+ beyond 99.
     public static func badge(_ count: Int) -> String { count > 99 ? "99+" : String(count) }
 

@@ -63,7 +63,9 @@ struct RootShell: View {
         }
         .onChange(of: app.activity.rows) { _, _ in
             app.noticeTransitions(open: navigation.openSession, navigation: navigation)
-            PushNotifications.shared.setBadge(app.badge(agents: false) + app.badge(agents: true))
+        }
+        .onChange(of: app.appBadge, initial: true) { _, count in
+            if let count { PushNotifications.shared.setBadge(count) }
         }
         .onChange(of: navigation.openSession?.sessionId) { _, sessionId in
             if let sessionId { PushNotifications.shared.clear(sessionId: sessionId) }
@@ -72,6 +74,7 @@ struct RootShell: View {
             AppPresence.shared.set(active: phase == .active, relay: app.transport.relay)
             if phase == .active {
                 app.resume()
+                if let count = app.appBadge { PushNotifications.shared.setBadge(count) }
                 Task { await PushNotifications.shared.start(relay: app.transport.relay) }
                 openNotification()
             } else if phase == .background { app.pause() }
