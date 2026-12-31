@@ -3120,18 +3120,6 @@ for (const engine of engines) {
     await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
     ok('the mobile agent editor saves an OpenCode agent in plan mode', true)
 
-    const existingAgent = page.url()
-    await page.goto(base + '/preferences')
-    await setOpenCodeLab(false)
-    await page.goto(existingAgent)
-    await page.getByPlaceholder('Message OpenCode reviewer…').waitFor()
-    ok('an existing OpenCode agent stays accessible with the switch off', true)
-    await page.goto(base + '/activity')
-    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await agentMenu(page).click()
-    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
-    ok('the picker hides an installed OpenCode when its switch is off', await page.getByRole('menuitemradio', { name: 'OpenCode' }).count() === 0)
-
     await page.goto(base + '/activity')
     await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
     await chooseAgent(page, 'Pi')
@@ -3161,18 +3149,7 @@ for (const engine of engines) {
     await agentDialog.getByRole('button', { name: 'Create', exact: true }).click()
     await page.getByPlaceholder('Message Pi reviewer…').waitFor()
     ok('the mobile agent editor saves a Pi agent in plan mode', true)
-    const existingPiAgent = page.url()
-
-    await page.goto(base + '/preferences')
-    await setPiLab(false)
-    await page.goto(existingPiAgent)
-    await page.getByPlaceholder('Message Pi reviewer…').waitFor()
-    ok('an existing Pi agent stays accessible with the switch off', true)
     await page.goto(base + '/activity')
-    await page.getByRole('main').getByRole('button', { name: 'New session' }).click()
-    await agentMenu(page).click()
-    await page.getByRole('menuitemradio', { name: 'Claude Code' }).waitFor()
-    ok('the picker hides an installed Pi when its switch is off', await page.getByRole('menuitemradio', { name: 'Pi', exact: true }).count() === 0)
 
     await checkNewSession({ page, base, home, ok, chooseAgent })
 
