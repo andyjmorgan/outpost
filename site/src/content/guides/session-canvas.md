@@ -41,9 +41,17 @@ If copying fails, switch to **Raw** and select the text. Plain text and JSON tha
 
 Some MCP tools return a view alongside their text result, such as a chart of the data you asked for. With a supporting service, host and web or desktop app, turn on **Preferences → Labs → MCP Apps** to see it below the completed tool call. The option starts off.
 
-Views are supported in Claude Code and Codex sessions. In a Claude Code session Outpost also fetches a view that the tool's server advertises separately, which is how most MCP Apps provide theirs; in a Codex session the tool must include the view in its result. A view that is too large may be omitted. You can still expand the tool step to read its result.
+Claude Code can show a view included in the tool result or fetch one that the server advertises separately. Codex needs the view included in the result. Separately fetched views load as you scroll near them, so keep the host connected. If a view cannot be shown, expand the tool step to read its text result.
 
-Outpost displays the view in a restricted frame. In a Claude Code session a view can call tools on its own server, for example to price an order or refresh a status. A tool that Claude could also call, and that is not marked read-only, follows the session's permission mode, so you may be asked to approve it. A view can also suggest a message: it appears under the view with **Send** and **Don't send**, and nothing reaches the agent until you choose **Send**. A view cannot open external links, download files or fetch data from the network. A view that depends on those actions may not work fully.
+### Use a view’s controls
+
+In Claude Code, a view can call tools that its own server makes available to views, such as pricing an order. This needs steering access and supporting host and Claude Code versions.
+
+The session’s permissions apply when a tool is also available to Claude and is not marked read-only. Tools reserved for views or marked read-only by their server need no extra approval.
+
+When a view proposes a text message, it appears below the view for you to review. Choose **Send** to send it as your message to the agent, or **Don't send** to dismiss it. Sending requires steering access; the view cannot send the message by itself.
+
+Outpost displays views in a restricted frame. The frame cannot open external links, download files or connect directly to the network. Views that need those actions may not work fully, and a view that is too large may not be shown.
 
 MCP App views are separate from [Claude artifacts](#open-a-claude-artifact) and have their own Labs option. They are not shown in the native iPhone and iPad app.
 
