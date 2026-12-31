@@ -74,7 +74,7 @@ struct MachineDetail: View {
             if model.connected, !software.isEmpty {
                 SoftwareList(items: software, busy: model.busy, canUpdate: model.canUpdate,
                              hostUpdate: model.supportsHostUpdate ? { updatingHost = true } : nil,
-                             autoUpdate: app.transport.cliAutoUpdateOn && model.supportsAutoUpdate ? model.autoUpdate?.enabled : nil,
+                             autoUpdate: model.supportsAutoUpdate ? model.autoUpdate?.enabled : nil,
                              setAutoUpdate: { model.setAutoUpdate($0) }, update: { model.update($0) })
             }
             if let r = model.metrics.readings.last, model.connected, !(r.disks.isEmpty && r.top.isEmpty) {
@@ -125,7 +125,7 @@ struct MachineDetail: View {
         }
         .sheet(isPresented: $importing) {
             let manager = app.transport.manager, hostId = model.hostId, prefs = app.preferences
-            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, pi: app.transport.piOn, backend: .init(
+            ImportSessionSheet(model: ImportSessionModel(machine: title, host: model.info?.host, backend: .init(
                 list: { try await manager.connect(hostId).call(HostMethods.sessionsImportable, $0) },
                 send: { _ = try await manager.connect(hostId).call(HostMethods.command, $0) },
                 defaultMode: {
@@ -235,7 +235,7 @@ struct MachineDetail: View {
 
     private var software: [SoftwareItem] {
         var items = softwareItems
-        if app.transport.cliAutoUpdateOn, model.supportsAutoUpdate {
+        if model.supportsAutoUpdate {
             for i in items.indices { items[i].failed = model.autoFailed[items[i].tool]?.target }
         }
         return items
@@ -247,8 +247,8 @@ struct MachineDetail: View {
         if let v = model.version("codex") { items.append(SoftwareItem(kind: .codex, version: v, latest: model.newer["codex"])) }
         if let v = model.version("antigravity") { items.append(SoftwareItem(kind: .gemini, version: v, latest: model.newer["antigravity"])) }
         if let v = model.version("grok") { items.append(SoftwareItem(kind: .grok, version: v, latest: model.newer["grok"])) }
-        if app.transport.openCodeOn, let v = model.version("opencode") { items.append(SoftwareItem(kind: .opencode, version: v, latest: model.newer["opencode"])) }
-        if app.transport.piOn, let v = model.version("pi") { items.append(SoftwareItem(kind: .pi, version: v, latest: model.newer["pi"])) }
+        if let v = model.version("opencode") { items.append(SoftwareItem(kind: .opencode, version: v, latest: model.newer["opencode"])) }
+        if let v = model.version("pi") { items.append(SoftwareItem(kind: .pi, version: v, latest: model.newer["pi"])) }
         if let v = model.info?.host?.agentVersion, !v.isEmpty { items.append(SoftwareItem(kind: .agent, version: v)) }
         return items
     }

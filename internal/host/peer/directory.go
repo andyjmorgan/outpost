@@ -40,16 +40,11 @@ type Sibling struct {
 type directoryState struct {
 	// Owner and DeviceID key the cache: a file written for another account or device is
 	// ignored.
-	Owner          string `json:"owner"`
-	DeviceID       string `json:"deviceId"`
-	Revision       int64  `json:"revision"`
-	AgentMigration bool   `json:"agentMigration,omitempty"`
-	OpenCode       bool   `json:"openCode,omitempty"`
-	Pi             bool   `json:"pi,omitempty"`
-	SessionReply   bool   `json:"sessionReply,omitempty"`
-	Inbox          bool   `json:"inbox,omitempty"`
-	StartRetry     bool   `json:"startRetry,omitempty"`
-	CLIAutoUpdate  bool   `json:"cliAutoUpdate,omitempty"`
+	Owner        string `json:"owner"`
+	DeviceID     string `json:"deviceId"`
+	Revision     int64  `json:"revision"`
+	SessionReply bool   `json:"sessionReply,omitempty"`
+	Inbox        bool   `json:"inbox,omitempty"`
 	// MCPUsage and WarmCompaction are kept from the snapshot for a host that still reads them.
 	// This host does not. The server always sends both true.
 	MCPUsage       bool      `json:"mcpUsage,omitempty"`
@@ -182,13 +177,8 @@ func (d *Directory) Update(p wire.DirectorySnapshotParams) (changed []string, er
 		return nil, ErrDirectoryOwner
 	}
 	st := &directoryState{Owner: d.Owner, DeviceID: d.DeviceID, Revision: p.Revision, LocalMCP: p.LocalMCP,
-		AgentMigration: wire.Val(p.AgentMigration, false),
-		OpenCode:       p.OpenCode != nil && *p.OpenCode,
-		Pi:             p.Pi != nil && *p.Pi,
 		SessionReply:   wire.Val(p.SessionReply, false),
 		Inbox:          wire.Val(p.Inbox, false),
-		StartRetry:     wire.Val(p.StartRetry, false),
-		CLIAutoUpdate:  wire.Val(p.CLIAutoUpdate, false),
 		MCPUsage:       p.MCPUsage != nil && *p.MCPUsage,
 		WarmCompaction: p.WarmCompaction != nil && *p.WarmCompaction,
 		SiblingAccess:  p.SiblingAccess && p.Relay != nil && *p.Relay, Siblings: []Sibling{}, AppliedAt: time.Now().UTC()}
@@ -319,27 +309,6 @@ func (d *Directory) Switches() (localMCP, siblingAccess bool) {
 	return d.st.LocalMCP, d.st.SiblingAccess
 }
 
-// OpenCodeEnabled reports the account's Labs setting from the current connection.
-func (d *Directory) OpenCodeEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.OpenCode
-}
-
-// AgentMigrationEnabled requires a fresh snapshot on the current connection.
-func (d *Directory) AgentMigrationEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.AgentMigration
-}
-
-// PiEnabled reports the account's Labs setting from the current connection.
-func (d *Directory) PiEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.Pi
-}
-
 // Revision is the last applied snapshot's revision (0 before one).
 func (d *Directory) Revision() int64 {
 	d.mu.Lock()
@@ -423,22 +392,6 @@ func (d *Directory) SessionReplyEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.ready && d.st != nil && d.st.SessionReply
-}
-
-// StartRetryEnabled reports the account's start_retry Labs setting from the current connection:
-// a CLI that did not start in time is started once more before its turn fails.
-func (d *Directory) StartRetryEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.StartRetry
-}
-
-// CLIAutoUpdateEnabled reports the account's cli_auto_update Labs setting from the current
-// connection: the machine updates its CLIs by itself only while it is on.
-func (d *Directory) CLIAutoUpdateEnabled() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.ready && d.st != nil && d.st.CLIAutoUpdate
 }
 
 // InboxEnabled reports the account's Inbox Labs setting from the current connection: named

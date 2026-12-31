@@ -22,20 +22,13 @@ import (
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 )
 
-func TestHandoffOffByDefault(t *testing.T) {
+func TestHandoffNeedsTheLocalBridge(t *testing.T) {
 	r := newRig(t, true)
-	r.svc.LocalMCP = func() []string { return []string{"outpost-host", "mcp"} }
 	id := r.start("/handoff remote")
 	rt := r.untilCalls(1)
 	commands, err := r.svc.composerCommands(r.ctx, id)
 	if err != nil || HasCommand(commands, handoffToken) || strings.Contains(rt.Calls()[0], "session_handoff") {
-		t.Fatalf("disabled handoff: %v %v", commands, err)
-	}
-	if err := r.svc.Handoff(r.ctx, id, func(wire.Session, func() error) error {
-		t.Fatal("disabled handoff reached destination")
-		return nil
-	}); err == nil {
-		t.Fatal("disabled handoff accepted")
+		t.Fatalf("handoff offered with no local bridge: %v %v", commands, err)
 	}
 }
 
@@ -43,7 +36,6 @@ func TestHandoffGuard(t *testing.T) {
 	for _, test := range []string{"success", "ordinary prompt", "failure", "queued", "steer", "while preparing", "turn interrupted"} {
 		t.Run(test, func(t *testing.T) {
 			r := newRig(t, true)
-			r.svc.AgentMigration = func() bool { return true }
 			r.svc.LocalMCP = func() []string { return []string{"outpost-host", "mcp"} }
 			prompt := "/handoff remote"
 			if test == "ordinary prompt" {
@@ -186,7 +178,6 @@ func exerciseHandoff(t *testing.T, scenario string) {
 	makeHost := func(id string) (*rig, *localmcp.Server) {
 		r := newRig(t, true)
 		r.svc.AddProfile("", handoffCLI{r.fake})
-		r.svc.AgentMigration = func() bool { return true }
 		r.svc.LocalMCP = func() []string { return []string{"outpost-host", "mcp"} }
 		g := gitops.Service{Fence: fence.New(home), Env: os.Environ, GitHubBase: "file://" + home,
 			GitHubToken: func(context.Context, string) (string, error) { return "test", nil }}

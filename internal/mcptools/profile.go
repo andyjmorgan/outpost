@@ -18,7 +18,7 @@ type AgentProfileInput struct {
 	Session  string  `json:"session" jsonschema:"permanent named-agent session ID"`
 	Action   string  `json:"action" jsonschema:"get to read the profile; set to change prompt, folder or model; rename to change the display name"`
 	Prompt   *string `json:"prompt,omitempty" jsonschema:"with set: the complete new standing prompt, preserved verbatim; omitted keeps the current prompt"`
-	Folder   *string `json:"folder,omitempty" jsonschema:"with set: actual working folder, an absolute path on the home machine; empty resets to its user's home, omitted keeps the current folder. Requires Agent migration and an idle agent"`
+	Folder   *string `json:"folder,omitempty" jsonschema:"with set: actual working folder, an absolute path on the home machine; empty resets to its user's home, omitted keeps the current folder. Requires an idle agent"`
 	Model    *string `json:"model,omitempty" jsonschema:"with set: model for this harness; empty resets to the harness default, omitted keeps the current model"`
 	Name     string  `json:"name,omitempty" jsonschema:"with rename: the new display name"`
 	Revision string  `json:"revision,omitempty" jsonschema:"with set or rename: the revision get returned; a stale one is refused, so get again and reapply your edit"`
@@ -33,7 +33,7 @@ type AgentProfile struct {
 	Mode     string `json:"mode,omitempty"`
 	Plan     bool   `json:"plan,omitempty"`
 	Model    string `json:"model,omitempty"`
-	Folder   string `json:"folder,omitempty" jsonschema:"actual working folder; absent when the host does not expose it (Agent migration is off or the host is old)"`
+	Folder   string `json:"folder,omitempty" jsonschema:"actual working folder; absent when the host does not expose it (the host is old)"`
 	Prompt   string `json:"prompt"`
 	Revision string `json:"revision"`
 }

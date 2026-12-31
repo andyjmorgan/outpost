@@ -75,7 +75,6 @@ func TestMCPGolden(t *testing.T) {
 	}
 	var relay *conn.Client
 	r := start(t, func(_ *agent.Agent, c *conn.Client, srv *server.Server) {
-		srv.Features = server.Features{server.FeatureOpenCode: true, server.FeaturePi: true}
 		sealer, err := server.NewSealer(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 		must(t, err)
 		srv.Devices.(*server.MemoryStore).Sealer = sealer

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,10 +27,8 @@ func TestMCPAgentFolderAndModel(t *testing.T) {
 	for _, transport := range []string{"hosted", "local"} {
 		t.Run(transport, func(t *testing.T) {
 			var host *agent.Agent
-			var migration atomic.Bool
 			f := newMCPFixture(t, func(a *agent.Agent, _ *conn.Client, _ *server.Server) {
 				host = a
-				a.Sessions2.AgentMigration = migration.Load
 			})
 			f.prefs(t, `{"mcp":true,"mcpSteer":true}`)
 			f.apply(t, true)
@@ -46,23 +43,12 @@ func TestMCPAgentFolderAndModel(t *testing.T) {
 				return mcptools.AgentProfileInput{Machine: f.hostID, Session: id, Action: "set", Revision: revision, Folder: folder, Model: model, Prompt: prompt}
 			}
 			create := mcptools.AgentCreateInput{Machine: f.hostID, Name: "New", Job: "Test", Harness: "claude", Prompt: "  Keep this prompt.\n", Permissions: "ask", Model: wire.Ptr("model-a")}
-			// Models work with Agent migration off. Explicit folders, including a reset, do not.
+			// With no folder named, the agent works in its user's home.
 			a := callTool[mcptools.AgentCreated](t, f.ctx, cs, "agent_create", create)
 			p := read(a.SessionID)
-			if p.Folder != "" || p.Model != "model-a" || p.Mode != "ask" {
-				t.Fatalf("model without migration: %+v", p)
+			if p.Folder != f.home || p.Model != "model-a" || p.Mode != "ask" {
+				t.Fatalf("default folder: %+v", p)
 			}
-			for _, folder := range []string{"", filepath.Join(f.home, "work")} {
-				in := create
-				in.RequestKey, in.Folder = "off", &folder
-				if msg := toolError(t, f.ctx, cs, "agent_create", in); !strings.Contains(msg, "turn on Agent migration") {
-					t.Fatalf("create with migration off: %s", msg)
-				}
-				if msg := toolError(t, f.ctx, cs, "agent_profile", set(a.SessionID, p.Revision, &folder, nil, nil)); !strings.Contains(msg, "turn on Agent migration") {
-					t.Fatalf("set with migration off: %s", msg)
-				}
-			}
-			migration.Store(true)
 			work := filepath.Join(f.home, "work")
 			create.RequestKey, create.Folder = "in-work", &work
 			created := callTool[mcptools.AgentCreated](t, f.ctx, cs, "agent_create", create)

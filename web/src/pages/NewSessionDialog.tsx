@@ -75,8 +75,8 @@ interface Harness {
   modes: Mode[];
 }
 
-/** The agents the picker lists for a machine. OpenCode and Pi each require their Labs switch. */
-export function harnessesOf(info: HostInfo | null, openCodeOn = false, piOn = false): Harness[] {
+/** The agents the picker lists for a machine. OpenCode and Pi need a CLI that reports its modes. */
+export function harnessesOf(info: HostInfo | null): Harness[] {
   const clean = (v?: string) => v?.replace(/ \(.*\)$/, "");
   const agents: Harness[] = [
     {
@@ -105,14 +105,14 @@ export function harnessesOf(info: HostInfo | null, openCodeOn = false, piOn = fa
     });
   }
   const openCode = info?.host.opencode;
-  if (openCodeOn && openCode?.version && openCode.permissionModes?.length) {
+  if (openCode?.version && openCode.permissionModes?.length) {
     agents.push({
       id: "opencode", name: "OpenCode", version: clean(openCode.version),
       installed: true, supported: true, modes: modesForHarness("opencode", openCode.permissionModes),
     });
   }
   const pi = info?.host.pi;
-  if (piOn && pi?.version && pi.permissionModes?.length) {
+  if (pi?.version && pi.permissionModes?.length) {
     agents.push({
       id: "pi", name: "Pi", version: clean(pi.version),
       installed: true, supported: true, modes: modesForHarness("pi", pi.permissionModes),
@@ -484,9 +484,7 @@ export function NewSessionDialog({
   const conn = here?.conn;
   const info = here?.info ?? null;
   const home = info?.host.home ?? "";
-  const openCodeOn = useFeature("opencode");
-  const piOn = useFeature("pi");
-  const harnesses = useMemo(() => harnessesOf(info, openCodeOn, piOn), [info, openCodeOn, piOn]);
+  const harnesses = useMemo(() => harnessesOf(info), [info]);
   const offered = harnesses.filter((h) => h.installed && h.supported);
   const preferred = preferencesReady || pickedHarness
     ? agentFor(pickedHarness, defaultHarness, offered.map((h) => h.id))

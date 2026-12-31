@@ -397,43 +397,17 @@ func TestTheSocketIsPerStateDirectory(t *testing.T) {
 	}
 }
 
-// A client already connected to local MCP sees each new account choice, including the
-// default when it connects to an older server with no OpenCode field.
-func TestLocalMCPOpenCodeUsesAccountChoice(t *testing.T) {
-	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
-	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
-		return wire.HostHelloParams{Opencode: &wire.ToolVersion{Version: "1.19.6", PermissionModes: []wire.SessionMode{wire.SessionModeAsk}}}
-	}})
-	cs := connect(t, path)
-	for _, on := range []*bool{nil, wire.Ptr(true), wire.Ptr(false), wire.Ptr(true), nil} {
-		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", OpenCode: on, LocalMCP: true}); err != nil {
-			t.Fatal(err)
-		}
-		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
-		if err != nil || res.IsError {
-			t.Fatalf("machines: %v %+v", err, res)
-		}
-		raw, _ := json.Marshal(res.StructuredContent)
-		var out mcptools.Machines
-		if err := json.Unmarshal(raw, &out); err != nil || len(out.Machines) != 1 {
-			t.Fatalf("machines: %s", raw)
-		}
-		if slices.Contains(out.Machines[0].Harnesses, "opencode") != (on != nil && *on) {
-			t.Fatalf("discovery: %s", raw)
-		}
-	}
-}
-
-// Pi follows its own account choice, also under an open connection, and is off when an older
-// server leaves the field out. A CLI too old to report modes is never offered.
-func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
+// OpenCode and Pi are offered wherever the CLI reports modes, before any snapshot and whatever one
+// says. A CLI too old to report modes is never offered.
+func TestLocalMCPOffersOpenCodeAndPi(t *testing.T) {
 	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
 	modes := []wire.SessionMode{wire.SessionModeAsk}
 	_, path := listen(t, &localmcp.Server{Router: rpc.NewRouter(), DeviceID: "box1", Directory: d, Hello: func() wire.HostHelloParams {
-		return wire.HostHelloParams{Pi: &wire.ToolVersion{Version: "1.9.1", PermissionModes: modes}}
+		return wire.HostHelloParams{Opencode: &wire.ToolVersion{Version: "1.19.6", PermissionModes: modes}, Pi: &wire.ToolVersion{Version: "1.9.1", PermissionModes: modes}}
 	}})
 	cs := connect(t, path)
-	harnesses := func() []string {
+	check := func(when string, want bool) {
+		t.Helper()
 		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "machines_list", Arguments: map[string]any{}})
 		if err != nil || res.IsError {
 			t.Fatalf("machines: %v %+v", err, res)
@@ -443,25 +417,19 @@ func TestLocalMCPPiUsesAccountChoice(t *testing.T) {
 		if err := json.Unmarshal(raw, &out); err != nil || len(out.Machines) != 1 {
 			t.Fatalf("machines: %s", raw)
 		}
-		return out.Machines[0].Harnesses
-	}
-	for _, step := range []struct{ pi, openCode *bool }{
-		{nil, nil}, {wire.Ptr(true), nil}, {wire.Ptr(false), wire.Ptr(true)}, {wire.Ptr(true), wire.Ptr(false)}, {nil, wire.Ptr(true)},
-	} {
-		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: step.pi, OpenCode: step.openCode, LocalMCP: true}); err != nil {
-			t.Fatal(err)
-		}
-		if got := harnesses(); slices.Contains(got, "pi") != (step.pi != nil && *step.pi) {
-			t.Fatalf("discovery with pi %v: %v", step.pi, got)
+		for _, name := range []string{"opencode", "pi"} {
+			if slices.Contains(out.Machines[0].Harnesses, name) != want {
+				t.Fatalf("%s: %s offered = %v, want %v", when, name, !want, want)
+			}
 		}
 	}
-	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", Pi: wire.Ptr(true), LocalMCP: true}); err != nil {
+	check("before a snapshot", true)
+	if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", OpenCode: wire.Ptr(false), Pi: wire.Ptr(false), LocalMCP: true}); err != nil {
 		t.Fatal(err)
 	}
+	check("a snapshot that says off", true)
 	modes = nil
-	if got := harnesses(); slices.Contains(got, "pi") {
-		t.Fatalf("a CLI without modes is offered: %v", got)
-	}
+	check("CLIs without modes", false)
 }
 
 // usage_read reports limits with no switch. A snapshot that says otherwise changes nothing.
@@ -510,24 +478,31 @@ func TestLocalMCPUsageDoesNotFollowASwitch(t *testing.T) {
 	}
 }
 
-func TestHandoffDiscoveryFollowsLabsOnOpenConnections(t *testing.T) {
-	d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
-	sp := &openurl.Service{}
-	sp.Bind(sp.Mint(localmcp.SessionHint+"ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"), os.Getpid())
-	_, path := listen(t, &localmcp.Server{DeviceID: "box1", Directory: d, Spawns: sp,
-		Handoff: func(context.Context, string, func(wire.Session, func() error) error) error { return nil },
-	})
-	cs := connect(t, path)
-	for _, on := range []*bool{nil, wire.Ptr(true), wire.Ptr(false)} {
-		if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", AgentMigration: on, LocalMCP: true}); err != nil {
-			t.Fatal(err)
+// Handoff is offered to a session that can hand itself over, whatever a snapshot says, and to no
+// other caller.
+func TestHandoffIsOfferedWhereItCanRun(t *testing.T) {
+	handoff := func(context.Context, string, func(wire.Session, func() error) error) error { return nil }
+	for _, can := range []bool{true, false} {
+		d := &peer.Directory{Owner: "alice", DeviceID: "box1"}
+		sp := &openurl.Service{}
+		sp.Bind(sp.Mint(localmcp.SessionHint+"ses_9da6c920-0d50-4fc6-8d01-dee465e4f184"), os.Getpid())
+		srv := &localmcp.Server{DeviceID: "box1", Directory: d, Spawns: sp}
+		if can {
+			srv.Handoff = handoff
 		}
-		list, err := cs.ListTools(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "session_handoff" }) != wire.Val(on, false) {
-			t.Errorf("wrong handoff visibility for %v", on)
+		_, path := listen(t, srv)
+		cs := connect(t, path)
+		for _, on := range []*bool{nil, wire.Ptr(false)} {
+			if err := d.Apply(wire.DirectorySnapshotParams{Owner: "alice", AgentMigration: on, LocalMCP: true}); err != nil {
+				t.Fatal(err)
+			}
+			list, err := cs.ListTools(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "session_handoff" }) != can {
+				t.Errorf("handoff visibility, can %v, snapshot %v", can, on)
+			}
 		}
 	}
 }

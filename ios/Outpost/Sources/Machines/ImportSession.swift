@@ -44,7 +44,7 @@ final class ImportSessionModel {
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private(set) var attempt: Attempt?
 
-    init(machine: String, host: HostHelloParams?, pi: Bool, backend: Backend, delay: Duration = searchDelay) {
+    init(machine: String, host: HostHelloParams?, backend: Backend, delay: Duration = searchDelay) {
         self.machine = machine
         home = host?.home
         self.backend = backend
@@ -54,8 +54,8 @@ final class ImportSessionModel {
         tools[.codex] = host?.codex
         if let t = host?.antigravity, !(t.permissionModes ?? []).isEmpty { tools[.gemini] = t }
         if let t = host?.grok, !(t.permissionModes ?? []).isEmpty { tools[.grok] = t }
-        // Pi needs its Labs switch and a CLI the machine can drive (one that offers modes).
-        if pi, let t = host?.pi, !(t.permissionModes ?? []).isEmpty { tools[.pi] = t }
+        // Pi needs a CLI the machine can drive (one that offers modes).
+        if let t = host?.pi, !(t.permissionModes ?? []).isEmpty { tools[.pi] = t }
         self.tools = tools
         choices = Self.importers.filter { tools[$0] != nil }
     }

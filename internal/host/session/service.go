@@ -56,16 +56,11 @@ type Service struct {
 	// Questions reads the account's Inbox switch from the directory (nil: on). Off, no
 	// question is filed or withdrawn; ones already kept stay readable.
 	Questions func() bool
-	// RetryStart reads the account's start_retry switch from the directory (nil: off). On, a
-	// turn whose CLI did not start in time starts it once more before the turn fails.
-	RetryStart func() bool
 	// LocalMCP is the command line that serves the on-device Outpost MCP server to a session,
 	// or nil while it is off (the server's switch, or no socket).
-	LocalMCP func() []string
-	// AgentMigration reads the account switch from this connection’s directory snapshot.
-	AgentMigration func() bool
-	compactMu      sync.Mutex
-	compactAfter   map[string]string // message → session of a scheduled run to compact after
+	LocalMCP     func() []string
+	compactMu    sync.Mutex
+	compactAfter map[string]string // message → session of a scheduled run to compact after
 	// PublicMCP says whether named agents also get the public Outpost MCP entry (nil: always).
 	// Once outpost-local reaches the account's other machines it serves everything, and the
 	// public entry goes.
@@ -1495,7 +1490,7 @@ func (s *Service) ensureRuntime(ctx context.Context, l *live, sess *Session, for
 		}
 	}
 	rt, err := adapter.Open(ctx, *sess)
-	if timeout := (*StartTimeout)(nil); errors.As(err, &timeout) && forTurn != "" && s.RetryStart != nil && s.RetryStart() {
+	if timeout := (*StartTimeout)(nil); errors.As(err, &timeout) && forTurn != "" {
 		// The first start after a reconnect or an update can be slow (signing in again,
 		// starting MCP servers, updating itself) and the next one quick. Once only: a CLI that
 		// hangs twice is not going to start on its own.

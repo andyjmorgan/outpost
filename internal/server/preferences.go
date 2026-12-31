@@ -192,14 +192,6 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	// One read, change and write, so two changes at once cannot take the same Outpost MCP
 	// revision.
 	refuse := func(text string) error { return &prefRefusal{http.StatusUnprocessableEntity, text} }
-	requested, _ := patch["defaultHarness"].(string)
-	var gatedName string
-	switch requested {
-	case FeatureOpenCode:
-		gatedName = "OpenCode"
-	case FeaturePi:
-		gatedName = "Pi"
-	}
 	saved, ok := changePreferences(w, r, store, owner, false, func(saved map[string]any) error {
 		// mcpRevision orders changes to the Outpost MCP setting. The server assigns it, so
 		// machines can refuse a browser applying a setting older than one they already took.
@@ -216,10 +208,6 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			if _, ok := patch[k]; ok {
 				mcpChanged = true
 			}
-		}
-		// Only a change is refused: a client sending back the whole document it read is not.
-		if gatedName != "" && saved["defaultHarness"] != requested && !resolveFeature(s.Features, featureChoices(saved), requested) {
-			return refuse(gatedName + " is not turned on for this account")
 		}
 		for k, v := range patch {
 			if v == nil {
@@ -355,16 +343,9 @@ func (s *Server) getMCPAccess(w http.ResponseWriter, r *http.Request) {
 	if mode, ok := saved["defaultMode"]; ok && validPreference("defaultMode", mode) {
 		out["defaultMode"] = mode
 	}
-	// The MCP service is another process and reads no switches of its own: this tells it
-	// which optional harnesses its tools may list and start. Grok is not a switch any more; an
-	// MCP service from before still refuses it without this.
-	out["grok"] = true
-	if resolveFeature(s.Features, featureChoices(saved), FeatureOpenCode) {
-		out["opencode"] = true
-	}
-	if resolveFeature(s.Features, featureChoices(saved), FeaturePi) {
-		out["pi"] = true
-	}
+	// Grok, OpenCode and Pi are not switches any more: an MCP service from before refuses each
+	// without its field here.
+	out["grok"], out["opencode"], out["pi"] = true, true, true
 	// The question tools (questions_list, question_read) answer only with the account's Inbox on.
 	if resolveFeature(s.Features, featureChoices(saved), FeatureInbox) {
 		out["inbox"] = true

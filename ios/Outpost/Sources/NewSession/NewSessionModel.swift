@@ -317,7 +317,7 @@ final class NewSessionModel {
     }
 
     var offeredHarnesses: [Harness] {
-        Harness.allCases.filter { ($0 != .opencode || app.transport.openCodeOn) && ($0 != .pi || app.transport.piOn) }
+        Harness.allCases
     }
 
     /// Gemini, Grok, OpenCode and Pi are offered when the machine advertises permission modes for them.
@@ -739,7 +739,7 @@ final class NewSessionModel {
     }
 
     var canCreate: Bool {
-        if let unanswered { return !busy && (unanswered.harness != .opencode || app.transport.openCodeOn) && (unanswered.harness != .pi || app.transport.piOn) }
+        if unanswered != nil { return !busy }
         return connected && usable && !mode.isEmpty
             && (!automaticGemini || !model.isEmpty) && placeReady && !busy
             && !attachments.contains { $0.path == nil && $0.error == nil } && !imageFailed

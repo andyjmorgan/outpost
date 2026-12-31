@@ -152,7 +152,7 @@ struct AgentListItem: Identifiable, Hashable {
         self.deletable = deletable
     }
 
-    init(row: ActivityRow, host: ActivityHost?, favorite: Bool, migration: Bool) {
+    init(row: ActivityRow, host: ActivityHost?, favorite: Bool) {
         let state = SessionDisplayState(row.session, stale: row.stale)
         self.init(hostId: row.hostId, sessionId: row.session.id, name: row.title, job: row.session.agent?.job ?? "",
                   machine: row.machine, harness: row.session.harness.rawValue, iconUrl: row.session.agent?.iconUrl ?? "", iconColor: row.session.agent?.iconColor,
@@ -169,7 +169,7 @@ struct AgentListItem: Identifiable, Hashable {
         compactSchedules = host?.compactSchedules ?? false
         multiSchedules = host?.multiSchedules ?? false
         piModes = host?.piModes
-        agentHome = migration ? host?.agentHome : nil
+        agentHome = host?.agentHome
         canCreateFolder = host?.canCreateFolder == true
     }
 }

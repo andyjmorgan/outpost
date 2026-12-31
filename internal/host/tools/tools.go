@@ -78,8 +78,6 @@ type Service struct {
 	// StatePath is tools.json, where the Update CLIs when idle setting and what it has seen
 	// are kept (empty: in memory only).
 	StatePath string
-	// Allowed reports the account's cli_auto_update switch (nil: off).
-	Allowed func() bool
 	// Busy reports whether a session of the harness is working: in a turn, waiting on the
 	// person or running a background task (nil: never).
 	Busy func(ctx context.Context, harness string) (bool, error)

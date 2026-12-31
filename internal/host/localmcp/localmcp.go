@@ -61,7 +61,7 @@ type Server struct {
 	Spawns *openurl.Service
 	// Enabled reports the server's switch (directory.snapshot's localMcp). Off: refused.
 	Enabled func() bool
-	// Grok is configured in the host environment. OpenCode, Pi and usage_read follow the account directory.
+	// Grok is configured in the host environment. The other coding tools are always offered.
 	Grok bool
 	// Directory lists the account's other machines; Dialer opens a channel to one of them (nil:
 	// this machine alone).
@@ -214,10 +214,8 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 				return nil, ErrOff
 			}
 			result, err := next(ctx, method, req)
-			// Existing connections may list tools again after a Labs change.
-			// Session.Handoff checks the switch again before any work.
-			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil &&
-				(tools.Handoff == nil || s.Directory == nil || !s.Directory.AgentMigrationEnabled()) {
+			// Only a session the agent started can hand itself over.
+			if list, ok := result.(*mcp.ListToolsResult); ok && list != nil && tools.Handoff == nil {
 				list.Tools = slices.DeleteFunc(list.Tools, func(t *mcp.Tool) bool { return t.Name == "session_handoff" })
 			}
 			// The question tools are offered only while the account's Inbox is on.
@@ -328,8 +326,7 @@ func (backend) Caller(*mcp.CallToolRequest) (mcptools.Caller, error) { return lo
 // Access: local traffic is always allowed, full-access sessions included, whatever the
 // outside-app MCP setting says.
 func (b backend) Access(context.Context, mcptools.Caller) (mcptools.Access, error) {
-	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, OpenCode: b.s.Directory != nil && b.s.Directory.OpenCodeEnabled(),
-		Pi: b.s.Directory != nil && b.s.Directory.PiEnabled(), Inbox: b.s.inboxOn(), MCPUsage: true}, nil
+	return mcptools.Access{Enabled: true, Steer: true, Grok: b.s.Grok, Inbox: b.s.inboxOn(), MCPUsage: true}, nil
 }
 
 func (b backend) Hosts(context.Context, mcptools.Caller) ([]mcptools.Host, error) {

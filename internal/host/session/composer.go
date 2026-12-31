@@ -62,7 +62,7 @@ func (s *Service) composerCommands(ctx context.Context, id string) ([]ComposerCo
 // A command needs a turn of its own. Ask the running harness about the leading token
 // so ordinary text (including paths and Codex skill mentions) keeps its delivery policy.
 func (s *Service) commandTurn(rt Runtime, in TurnInput) bool {
-	if handoffRequested(in.Text) && s.MigrationEnabled() {
+	if handoffRequested(in.Text) {
 		return true
 	}
 	if len(in.Images) != 0 || !strings.HasPrefix(strings.TrimSpace(in.Text), "/") {

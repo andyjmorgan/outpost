@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArchiveRestore, Bot, Clock, FileArchive, MoveRight, Pencil, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AgentTransferDialog, type AgentTransfer } from '../agents/AgentTransferDialog'
-import { useFeature } from '../features'
 import { Button } from '../ui/components/button'
 import { AgentProfileDialog } from '../agents/AgentProfileDialog'
 import { canEditAgent, machineChoice, useAgentEditor } from '../agents/useAgentEditor'
@@ -19,7 +18,6 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '../ui/components/dropdo
 
 export function AgentsPage() {
   const { rows, hosts, machines, loaded } = useActivity()
-  const migration = useFeature('agent_migration')
   const [transfer, setTransfer] = useState<AgentTransfer>()
   const [creating, setCreating] = useState('')
   const { edit: openEditor, remove, opening, dialogs } = useAgentEditor()
@@ -29,7 +27,7 @@ export function AgentsPage() {
   return (
     <>
       <PageHeader title="Agents" actions={<>
-        {migration && hosts.some(h => h.agentTransfers) && <Button variant="outline" size="sm" aria-label="Restore agent from ZIP" title="Restore agent from ZIP" onClick={() => setTransfer({ kind: 'restore' })}>
+        {hosts.some(h => h.agentTransfers) && <Button variant="outline" size="sm" aria-label="Restore agent from ZIP" title="Restore agent from ZIP" onClick={() => setTransfer({ kind: 'restore' })}>
           <ArchiveRestore /> <span>Restore</span>
         </Button>}
         <PageAddButton label="Add an agent" disabled={!choices.length || !!opening} onClick={() => setCreating(crypto.randomUUID())} />
@@ -67,7 +65,7 @@ export function AgentsPage() {
                       </DropdownMenuItem>
                     )}
                     {canEdit && <DropdownMenuItem onSelect={() => void openEditor(row, host)}><Pencil /> Edit</DropdownMenuItem>}
-                    {migration && host.agentTransfers && (profile.pendingTimers ?
+                    {host.agentTransfers && (profile.pendingTimers ?
                       <DropdownMenuItem onSelect={() => setTransfer({ kind: 'timers', row })}><Clock /> Restore timers…</DropdownMenuItem>
                       : <>
                         <DropdownMenuItem onSelect={() => setTransfer({ kind: 'backup', row })}><FileArchive /> Back up to ZIP…</DropdownMenuItem>
@@ -84,7 +82,7 @@ export function AgentsPage() {
       </PageRows>}
       {machines && (machines.total > machines.online || machines.unreachable > 0) && <p className="text-xs text-muted-foreground">Agents appear when their home machine is connected.</p>}
       {dialogs}
-      {migration && transfer && <AgentTransferDialog action={transfer} hosts={hosts} close={() => setTransfer(undefined)} />}
+      {transfer && <AgentTransferDialog action={transfer} hosts={hosts} close={() => setTransfer(undefined)} />}
       {creating && <AgentProfileDialog machines={choices} onClose={() => setCreating('')} onSave={async (profile) => {
         const session = await saveProfile(creating, profile)
         navigate(chatPath(profile.machine, session))

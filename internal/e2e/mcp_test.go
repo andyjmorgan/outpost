@@ -16,14 +16,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/andyjmorgan/outpost/internal/host/agent"
-	"github.com/andyjmorgan/outpost/internal/host/conn"
 	"github.com/andyjmorgan/outpost/internal/host/peer"
 	"github.com/andyjmorgan/outpost/internal/host/wire"
 	"github.com/andyjmorgan/outpost/internal/mcpserver"
 	"github.com/andyjmorgan/outpost/internal/mcptools"
 	sc "github.com/andyjmorgan/outpost/internal/securechannel"
-	"github.com/andyjmorgan/outpost/internal/server"
 )
 
 type bearer struct{ token string }
@@ -72,9 +69,7 @@ func toolError(t *testing.T, ctx context.Context, s *mcp.ClientSession, name str
 // whether MCP is on and whether it may steer, a trusted browser applies that to the machine, and
 // every MCP client the account signs in with acts with the one key.
 func TestTheMCPServiceFollowsTheProfileSetting(t *testing.T) {
-	r := start(t, func(a *agent.Agent, _ *conn.Client, _ *server.Server) {
-		a.Sessions2.AgentMigration = func() bool { return true }
-	})
+	r := start(t)
 	browser := r.signIn()
 
 	secret := make([]byte, 32)

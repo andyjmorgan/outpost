@@ -11,14 +11,14 @@ final class ImportSessionTests: XCTestCase {
     }
 
     @MainActor
-    private func model(_ sent: Sent, pi: Bool = false, piTool: ToolVersion? = ToolVersion(version: "1.9.1", permissionModes: [.ask]),
+    private func model(_ sent: Sent, piTool: ToolVersion? = ToolVersion(version: "1.9.1", permissionModes: [.ask]),
                        mode: String = "full-access") -> ImportSessionModel {
         let ask = ToolVersion(version: "1", permissionModes: [.ask])
         let host = HostHelloParams(deviceId: "d", instanceId: "i", startedAt: "", hostname: "h", os: "darwin", arch: "arm64", user: "u",
                                    home: "/Users/u", agentVersion: "v", protocol: 1, capabilities: ["sessions.importable"],
                                    codex: ToolVersion(version: "1"), claude: ToolVersion(version: "1"), antigravity: ask, grok: ask, opencode: ask, pi: piTool)
         let session = ImportableSession(nativeId: "n1", profile: "work", title: "t", cwd: "/Users/u/p", updatedAt: "2026-12-10T10:00:00Z", cwdMissing: false)
-        return ImportSessionModel(machine: "h", host: host, pi: pi, backend: .init(
+        return ImportSessionModel(machine: "h", host: host, backend: .init(
             list: { params in
                 sent.lists.append(params)
                 return SessionsImportableResult(sessions: [session], live: 1)
@@ -54,18 +54,12 @@ final class ImportSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testChoicesLeaveOutOpenCode() {
+    func testChoicesLeaveOutOpenCodeAndAPiItCannotDrive() {
         let sent = Sent()
-        XCTAssertEqual(model(sent).choices, [.claude, .codex, .gemini, .grok])
-    }
-
-    @MainActor
-    func testPiNeedsItsSwitchAndACLIItCanDrive() {
-        let sent = Sent()
-        XCTAssertEqual(model(sent, pi: true).choices, [.claude, .codex, .gemini, .grok, .pi])
+        XCTAssertEqual(model(sent).choices, [.claude, .codex, .gemini, .grok, .pi])
         // Too old to drive: listed without modes.
-        XCTAssertEqual(model(sent, pi: true, piTool: ToolVersion(version: "1.9.0")).choices, [.claude, .codex, .gemini, .grok])
-        XCTAssertEqual(model(sent, pi: true, piTool: nil).choices, [.claude, .codex, .gemini, .grok])
+        XCTAssertEqual(model(sent, piTool: ToolVersion(version: "1.9.0")).choices, [.claude, .codex, .gemini, .grok])
+        XCTAssertEqual(model(sent, piTool: nil).choices, [.claude, .codex, .gemini, .grok])
         let askOnly = ToolVersion(version: "1.9.1", permissionModes: [.ask])
         XCTAssertEqual(ImportSessionModel.resolve("full-access", harness: .pi, tool: askOnly), "ask")
     }
@@ -73,7 +67,7 @@ final class ImportSessionTests: XCTestCase {
     @MainActor
     func testPiImportSendsItsHarness() async throws {
         let sent = Sent()
-        let m = model(sent, pi: true, mode: "ask")
+        let m = model(sent, mode: "ask")
         await m.load()
         m.pick(.pi)
         try await waitForList(m)

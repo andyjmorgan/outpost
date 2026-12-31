@@ -16,7 +16,7 @@ import (
 )
 
 // Update CLIs when idle (docs/contract.md, "Coding CLI updates"). With the machine's setting
-// and the account's cli_auto_update switch both on, the machine runs a CLI's own updater, the
+// on (off until someone turns it on), the machine runs a CLI's own updater, the
 // same one tools.update runs, once a newer version has been the newest it has seen for a day
 // and no session of that CLI is working. It checks that just before each update.
 
@@ -190,11 +190,8 @@ func (s *Service) registerAuto(r *rpc.Router) {
 	}), false)
 }
 
-// autoOn says whether automatic updating may run: the machine's setting and the account's switch.
+// autoOn says whether automatic updating may run: the machine's setting, off until turned on.
 func (s *Service) autoOn() bool {
-	if s.Allowed == nil || !s.Allowed() {
-		return false
-	}
 	s.autoMu.Lock()
 	defer s.autoMu.Unlock()
 	return s.loadAuto().Enabled

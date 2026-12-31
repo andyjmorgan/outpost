@@ -56,13 +56,20 @@ const FeatureGrok = "grok"
 // machine. It is not a switch any more; web and iOS builds from before still check for it.
 const FeatureMachineLevels = "machine_levels"
 
-// FeatureOpenCode offers OpenCode in clients and MCP when the machine has a compatible CLI.
+// FeatureOpenCode is announced by every server: OpenCode is offered wherever a machine has a
+// compatible CLI. It is not a switch any more. Web, desktop and iOS builds from before still check
+// for it, and agents from before read directory.snapshot's openCode, so both still say true.
 const FeatureOpenCode = "opencode"
 
-// FeaturePi offers Pi in clients and MCP when the machine has a compatible CLI.
+// FeaturePi is announced by every server: Pi is offered wherever a machine has a compatible CLI.
+// It is not a switch any more. Clients from before still check for it, and agents from before
+// read directory.snapshot's pi, so both still say true.
 const FeaturePi = "pi"
 
-// FeatureAgentMigration offers working folders, agent backups and moves, and coding session handoff.
+// FeatureAgentMigration is announced by every server: working folders, agent backups and moves, and
+// coding session handoff are on for everyone. It is not a switch any more. Clients from before still
+// check for it, and agents from before read directory.snapshot's agentMigration, so both still say
+// true.
 const FeatureAgentMigration = "agent_migration"
 
 // FeatureMultipleAgentSchedules is announced by every server: named schedules are on for
@@ -78,8 +85,9 @@ const FeatureSessionReply = "session_reply"
 // on idle worker sessions in Activity), replacing the sidebar Notes bell while enabled.
 const FeatureInbox = "inbox"
 
-// FeatureStartRetry starts a coding CLI once more when it did not start in time, before the turn
-// fails. Machines read it from directory.snapshot's startRetry.
+// FeatureStartRetry is announced by every server: a machine starts a coding CLI once more when it
+// did not start in time, before the turn fails. It is not a switch any more. Agents from before
+// read directory.snapshot's startRetry, so it still says true.
 const FeatureStartRetry = "start_retry"
 
 // FeatureClaudeArtifacts draws a call that made a Claude artifact on claude.ai as the artifact,
@@ -93,21 +101,22 @@ const FeatureClaudeArtifacts = "claude_artifacts"
 // session.mcpAppCall, whatever it says.
 const FeatureMCPApps = "mcp_apps"
 
-// FeatureCLIAutoUpdate offers Update CLIs when idle in a machine's Software settings: the
-// machine updates its coding CLIs by itself. Machines read it from directory.snapshot's
-// cliAutoUpdate, and turning it off stops every machine's automatic updates.
+// FeatureCLIAutoUpdate is announced by every server: Update CLIs when idle is offered in every
+// machine's Software settings. It is not a switch any more. Clients from before still check for it,
+// and agents from before read directory.snapshot's cliAutoUpdate, so both still say true. That
+// turns no machine's updates on: a machine updates its CLIs by itself only once its own setting
+// (tools.autoUpdate.set, off until someone turns it on) is on.
 const FeatureCLIAutoUpdate = "cli_auto_update"
 
-// FeatureBackgroundWork shows, on iPhone, the commands and subagents running across the
-// account's machines: a strip on Activity that opens a list. Clients only; machines don't read it.
+// FeatureBackgroundWork is announced by every server: on iPhone, a strip on Activity shows the
+// commands and subagents running across the account's machines. It is not a switch any more; iOS
+// builds from before still check for it. Machines never read it.
 const FeatureBackgroundWork = "background_work"
 
 // inDirectory says a per-user switch reaches the account's machines in directory.snapshot, so
 // changing it pushes the directory again.
 func inDirectory(name string) bool {
-	return name == FeatureOpenCode || name == FeaturePi || name == FeatureAgentMigration ||
-		name == FeatureSessionReply || name == FeatureInbox || name == FeatureStartRetry ||
-		name == FeatureCLIAutoUpdate
+	return name == FeatureSessionReply || name == FeatureInbox
 }
 
 // notAFlag are names that used to be switches. The behaviour is on, and an environment setting
@@ -119,7 +128,9 @@ var notAFlag = map[string]bool{
 	"activity_groups": true, "new_session_ui": true,
 	FeatureClientMux: true, FeatureGitHub: true, FeatureAPNS: true, FeatureGrok: true,
 	FeatureMachineLevels: true, "presence_only": true,
-	FeatureMultipleAgentSchedules: true,
+	FeatureMultipleAgentSchedules: true, FeatureOpenCode: true, FeaturePi: true,
+	FeatureAgentMigration: true, FeatureStartRetry: true, FeatureCLIAutoUpdate: true,
+	FeatureBackgroundWork: true,
 }
 
 // FeatureDef describes a switch beyond on and off.
@@ -142,16 +153,8 @@ type FeatureDef struct {
 // To check a per-user switch on the server, use Server.featureFor with the request's owner, not
 // Features.On, which knows only the environment.
 var featureDefs = map[string]FeatureDef{
-	FeatureAgentMigration: {PerUser: true, Label: "Agent migration", Description: "Choose working folders, move or back up named agents, and use /handoff to continue a coding session on another machine."},
-	FeatureSessionReply:   {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
-	FeatureOpenCode:       {PerUser: true, Label: "OpenCode", Description: "Start OpenCode sessions and named agents on machines with the CLI installed."},
-	FeaturePi:             {PerUser: true, Label: "Pi", Description: "Start Pi sessions and named agents on machines with the CLI installed."},
-	FeatureStartRetry:     {PerUser: true, Label: "Retry slow starts", Description: "When Claude Code, Codex or another CLI does not start in time, start it once more before the turn fails."},
-	FeatureMCPApps:        {PerUser: true, Label: "MCP Apps", Description: "On the web, show an MCP tool's view below the call, in a sandboxed frame. The view can call its own server's tools, and can suggest a message for you to send."},
-	FeatureCLIAutoUpdate: {PerUser: true, Label: "Update CLIs when idle",
-		Description: "Let a machine update Claude Code, Codex and its other CLIs by itself, a day after a new version, while none of their sessions is working. Turn it on per machine in its Software settings."},
-	FeatureBackgroundWork: {PerUser: true, Label: "Background work",
-		Description: "On iPhone, show the commands and subagents running on all your machines in a strip on Activity."},
+	FeatureSessionReply: {PerUser: true, Label: "Session replies", Description: "Let an agent that starts a session ask to hear back once it finishes, fails or stalls."},
+	FeatureMCPApps:      {PerUser: true, Label: "MCP Apps", Description: "On the web, show an MCP tool's view below the call, in a sandboxed frame. The view can call its own server's tools, and can suggest a message for you to send."},
 	FeatureInbox: {PerUser: true, Label: "Inbox",
 		Description: "Read agent notifications, review notes and reminders in Inbox (with unread spots on idle worker sessions in Activity), replacing the sidebar Notes bell."},
 	FeatureClaudeArtifacts: {PerUser: true, Label: "Claude artifacts",
@@ -248,7 +251,8 @@ func (s *Server) listFeatures(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Vary", "Authorization")
-	out := Features{FeaturePresence: true, FeatureClientMux: true, FeatureGrok: true, FeatureMachineLevels: true, FeatureMultipleAgentSchedules: true}
+	out := Features{FeaturePresence: true, FeatureClientMux: true, FeatureGrok: true, FeatureMachineLevels: true, FeatureMultipleAgentSchedules: true,
+		FeatureOpenCode: true, FeaturePi: true, FeatureAgentMigration: true, FeatureStartRetry: true, FeatureCLIAutoUpdate: true, FeatureBackgroundWork: true}
 	if s.GitHub != nil && s.githubStore() != nil {
 		out[FeatureGitHub] = true
 	}

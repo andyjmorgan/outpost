@@ -10,14 +10,14 @@ import { FormSection } from '../components/FormField'
 import { PageHeader } from '../components/PageHeader'
 import { Pick, Row, Switch } from '../components/SettingsList'
 import { confirmShapes, getPreferences, savePreferences, sharesShapes, usePreferences, type Preferences } from '../preferences'
-import { connect, listRelayHosts, offeredHarnesses } from '../outpost/hosts'
+import { connect, HARNESSES, listRelayHosts } from '../outpost/hosts'
 import { harnessName } from '../components/HarnessIcon'
 import { AgentPick } from '../components/AgentPick'
 import { applyTidy, RETENTION_DAYS, tidyOf } from '../outpost/tidy'
 import { setTheme, useTheme, type Theme } from '../theme'
 import { McpAccess } from './McpAccess'
 import { GitHubConnect } from './GitHubConnect'
-import { Feature, featureOptions, setFeatureOption, useFeature, type FeatureOption } from '../features'
+import { Feature, featureOptions, setFeatureOption, type FeatureOption } from '../features'
 import { allowDesktopNotices, isDesktop } from '../desktop'
 import { desktopNoticesOn, setDesktopNotices } from '../session/desktopNotice'
 import { useActivity } from '../session/activity'
@@ -41,14 +41,14 @@ async function applyRetentionEverywhere() {
 
 type DefaultAgent = NonNullable<Preferences['defaultHarness']>
 
-/** What the default agent may be: the most headroom, then every harness offered for new work. */
-export function agentOptions(openCode = false, pi = false): [DefaultAgent, string][] {
-  return [['lowest-usage', 'Most headroom'], ...offeredHarnesses(openCode, pi).map((h): [DefaultAgent, string] => [h, harnessName(h)])]
+/** What the default agent may be: the most headroom, then every harness. */
+export function agentOptions(): [DefaultAgent, string][] {
+  return [['lowest-usage', 'Most headroom'], ...HARNESSES.map((h): [DefaultAgent, string] => [h, harnessName(h)])]
 }
 
 /**
- * The default agent as shown: what was saved, or nothing saved is Claude Code. One no longer
- * offered (Grok with its switch off) shows as the most headroom, which is what new sessions get.
+ * The default agent as shown: what was saved, or nothing saved is Claude Code. One this
+ * client does not know shows as the most headroom, which is what new sessions get.
  */
 export function shownAgent(saved: Preferences['defaultHarness'], options: [DefaultAgent, string][]): DefaultAgent {
   const agent = saved ?? 'claude'
@@ -206,9 +206,7 @@ export function PreferencesPage() {
   }
   const account = me()
   const prefs = usePreferences()
-  const openCodeOffered = useFeature('opencode')
-  const piOffered = useFeature('pi')
-  const agents = agentOptions(openCodeOffered, piOffered)
+  const agents = agentOptions()
   const agent = shownAgent(prefs.defaultHarness, agents)
   const mode = useTheme()
   const save = (patch: Partial<Preferences>) => savePreferences(patch).catch(() => toast.error('That could not be saved.'))

@@ -1382,14 +1382,16 @@ export interface HostProveResult {
 
 export interface DirectorySnapshotParams {
     /**
-     * Enable named agent working folders, backups and moves, and local session handoff for this
-     * account. Absent is off.
+     * Always true: named agent working folders, backups and moves, and local session handoff
+     * are on for everyone. An agent from before treats a missing field as off. Current agents
+     * ignore it.
      */
     agentMigration?: boolean;
     /**
-     * The account's cli_auto_update switch: a machine whose own Update CLIs when idle setting
-     * is on (tools.autoUpdate.set) updates its coding CLIs by itself. Absent is off, and so is
-     * every machine's automatic updating.
+     * Always true. It turns no machine's updates on: a machine updates its coding CLIs by
+     * itself only while its own Update CLIs when idle setting is on (tools.autoUpdate.set, off
+     * until set). An agent from before treats a missing field as off and then never does.
+     * Current agents ignore it.
      */
     cliAutoUpdate?: boolean;
     /**
@@ -1412,7 +1414,8 @@ export interface DirectorySnapshotParams {
      */
     multipleAgentSchedules?: boolean;
     /**
-     * Offer OpenCode for new work in local MCP for this account. Absent is off.
+     * Always true: OpenCode is offered for new work wherever the machine has a compatible CLI.
+     * An agent from before treats a missing field as off. Current agents ignore it.
      */
     openCode?: boolean;
     /**
@@ -1420,7 +1423,8 @@ export interface DirectorySnapshotParams {
      */
     owner: string;
     /**
-     * Offer Pi for new work in local MCP for this account. Absent is off.
+     * Always true: Pi is offered for new work wherever the machine has a compatible CLI. An
+     * agent from before treats a missing field as off. Current agents ignore it.
      */
     pi?: boolean;
     /**
@@ -1447,8 +1451,9 @@ export interface DirectorySnapshotParams {
      */
     siblings: DirectorySibling[];
     /**
-     * The account's start_retry switch: a turn whose CLI did not start in time (failure class
-     * start) starts it once more before the turn fails. Absent is off.
+     * Always true: a turn whose CLI did not start in time (failure class start) starts it once
+     * more before the turn fails. An agent from before treats a missing field as off. Current
+     * agents ignore it.
      */
     startRetry?: boolean;
     /**
@@ -3073,9 +3078,8 @@ export interface AgentIdParams {
 export interface AgentProfile {
     /**
      * Working folder on this machine (agents.cwd capability; agents.profileSettings for
-     * steering callers and agents.create). Requires Agent migration. An absolute path, empty
-     * for the host user's home, omitted to keep the current folder (home on creation). Changes
-     * require idle. Read omits this field when Agent migration is off.
+     * steering callers and agents.create). An absolute path, empty for the host user's home,
+     * omitted to keep the current folder (home on creation). Changes require idle.
      */
     cwd?:     string;
     harness?: Harness;
