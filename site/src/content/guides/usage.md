@@ -36,7 +36,7 @@ Restart the Outpost host after adding a directory. Choose **Subscription** when 
 
 ## Choose a default coding agent
 
-In **Preferences → New sessions start with**, set **Agent** to your preferred coding tool or **Most headroom**. Updated clients offer all available tools, including OpenCode and Pi when enabled in Labs. If the selected machine lacks your saved choice, Outpost falls back to the same selection used by Most headroom. Check the choice before starting.
+In **Preferences → New sessions start with**, set **Agent** to your preferred coding tool or **Most headroom**. Updated clients offer all available tools, including OpenCode and Pi. If the selected machine lacks your saved choice, Outpost falls back to the same selection used by Most headroom. Check the choice before starting.
 
 OpenCode and Pi have no subscription reading. Neither outranks a tool with reported allowance when Outpost selects by headroom.
 

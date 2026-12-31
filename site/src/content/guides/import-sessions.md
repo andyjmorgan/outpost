@@ -19,7 +19,7 @@ Close the CLI conversation on its host before importing it.
 3. Choose the coding tool under **Harness** on web or desktop, or **Agent** on iOS. Search by title, or paste its native conversation ID.
 4. Select a conversation and check its working folder. Choose **Import** to continue it in Outpost.
 
-Import supports Claude Code, Codex, Gemini through Antigravity CLI, Grok and Pi. Gemini imports need a Mac or Linux host; they are unavailable on Windows hosts. Pi also needs the **Pi** option in Labs. OpenCode has no importer yet.
+Import supports Claude Code, Codex, Gemini through Antigravity CLI, Grok and Pi. Gemini imports need a Mac or Linux host; they are unavailable on Windows hosts. OpenCode has no importer yet.
 
 You need steering access, host v0.1.507 or later (v0.1.527 or later for Pi), and a supporting web, desktop or native iOS client. If the import action is missing, check your [host and app versions](/docs/updates/). Updating the host alone does not update the iOS app.
 

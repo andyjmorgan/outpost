@@ -30,7 +30,7 @@ Task details need host v0.1.392 or later for retained output and a supporting cl
 
 ## Find background work on iPhone
 
-With a supporting native app and service, turn on **Preferences → Labs → Background work**. It starts off. Use it to check background tests on one host and a review subagent on another.
+Use **Background** to check background tests on one host and a review subagent on another. It needs no Labs switch on updated services. Your installed native app must include the panel; service availability alone does not add it to an older app.
 
 While work is running, **Activity** shows a strip such as “3 in the background · 2 machines.” Tap it to open **Background**. Work is grouped by machine, with the longest-running item first in each group. Each row shows its session, status and any reported progress or duration.
 

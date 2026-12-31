@@ -3,13 +3,11 @@ title: Use Pi
 nav: Pi
 group: Work with agents
 order: 4.07
-description: Run Pi sessions and named agents from the browser, desktop app or iOS.
+description: Use Pi on the web, desktop, iPhone or iPad.
 ---
 
-Turn on **Pi** under **Preferences → Labs**. It starts off. Your choice follows your account
-across devices and applies to hosted MCP and local MCP on updated hosts. Turning it off keeps
-existing chats accessible. If the switch is missing, your administrator may have set
-`OUTPOST_FEATURE_PI` on the server to choose for everyone.
+Pi needs no Labs switch on updated services. You still need a compatible host and app,
+with the CLI installed on the machine where you want it to work.
 
 Use host v0.1.519 or later and an updated web console, desktop app or supporting native iOS build.
 The host runs Pi; updating the app alone does not install or update either tool on your machine.

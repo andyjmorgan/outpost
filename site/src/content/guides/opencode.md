@@ -3,13 +3,11 @@ title: Use OpenCode
 nav: OpenCode
 group: Work with agents
 order: 4.06
-description: Run OpenCode sessions and named agents from the browser, desktop app or iOS.
+description: Use OpenCode on the web, desktop, iPhone or iPad.
 ---
 
-Turn on **OpenCode** under **Preferences → Labs**. It starts off. Your choice follows your account
-across devices and applies to hosted MCP and local MCP on updated hosts. Turning it off keeps
-existing chats accessible. If the switch is missing, your administrator may have set
-`OUTPOST_FEATURE_OPENCODE` on the server to choose for everyone.
+OpenCode needs no Labs switch on updated services. You still need a compatible host and app,
+with the CLI installed on the machine where you want it to work.
 
 Install OpenCode 1.19.6 or later (1.x or 2.x) as the user who runs your Outpost host. With npm,
 the official package is `opencode-ai`. Check the installation with `opencode --version` and

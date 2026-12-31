@@ -61,7 +61,7 @@ Agents receive Outpost's local tools automatically. To let the planner reach oth
 
 ## Continue a coding session on another machine
 
-Turn on **Preferences → Labs → Agent migration**. In an ordinary Git session, type `/handoff` followed by the destination machine and your instructions. For example,
+In an ordinary Git session, type `/handoff` followed by the destination machine and your instructions. For example,
 
 > /handoff devbox Commit the client changes on a new branch, push it to origin and continue the failing tests on devbox.
 
