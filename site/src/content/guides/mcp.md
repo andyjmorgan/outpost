@@ -29,7 +29,7 @@ After updating older hosts, cross-machine calls may stop until you review the ma
 
 Changing a level closes that machine’s open channels. Its next call uses the new level, but sessions it already started keep running.
 
-Turn on **Preferences → Labs → Agent migration** to use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine). The local `session_handoff` tool verifies the checkout on the destination and sends the new session a handover prompt. On source host v0.1.594 or later, the new session keeps the source's permission mode, including **Full access**. Only the calling session can hand itself off. The hosted MCP service does not expose this tool.
+Use [session handoff](/docs/teamwork/#continue-a-coding-session-on-another-machine) to continue work on another host. It needs no Labs switch on updated services. The local `session_handoff` tool verifies the checkout on the destination and sends the new session a handover prompt. On source host v0.1.594 or later, the new session keeps the source's permission mode, including **Full access**. Only the calling session can hand itself off. The hosted MCP service does not expose this tool.
 
 With **Preferences → Labs → Session replies** enabled on a supporting service and caller host, local agents can [hear back from a new session](/docs/teamwork/#hear-back-from-a-new-session) automatically. Hosted MCP has no calling session and does not offer this option.
 
@@ -151,7 +151,7 @@ Group names and memberships are stored with your account on the server. Names us
 
 **Allow MCP** grants read access to session summaries. **Allow steering** also lets clients start sessions, read detailed results, send follow-ups and answer pending requests. These settings apply across the account’s machines. `session_start` defaults to **Ask**. Creating a named agent with `agent_create` defaults to **Full access** where allowed; specify `permissions` to choose another mode.
 
-Both hosted MCP and `outpost-local` can set a named agent's working folder and model on creation or through revision-checked `agent_profile` edits. Folder changes require **Agent migration** and an idle agent; both settings need supporting hosts and an updated MCP service or local bridge. See [named-agent profile editing](/docs/agents/#manage-an-agent-through-mcp).
+Both hosted MCP and `outpost-local` can set a named agent's working folder and model on creation or through revision-checked `agent_profile` edits. Folder changes require an idle agent; both settings need supporting hosts and an updated MCP service or local bridge. See [named-agent profile editing](/docs/agents/#manage-an-agent-through-mcp).
 
 **Allow steering** includes starting sessions in full access, which run commands and edit files without asking. To stop new assignments while keeping read access, turn off **Allow steering**.
 

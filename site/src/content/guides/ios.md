@@ -93,7 +93,7 @@ On iPad, the sidebar lists every open session while favorite agents and the Acti
 
 With the updated native sidebar, [favorite agents](/docs/agents/#keep-favorite-agents-close) appear first in rows of three, followed by working, waiting or failed agents. Use the idle divider to reveal the others. At a wide iPad window size, the sidebar stays visible; narrow windows use the drawer.
 
-At the bottom, **Usage** opens subscription limits and **Notes** opens recent agent messages. With **Preferences → Labs → Inbox** on, a supporting build shows [Inbox](/docs/inbox/) there instead of **Notes**. See [native Inbox availability and controls](/docs/inbox/#turn-on-inbox) if the tray is missing.
+At the bottom, **Usage** opens subscription limits and **Notes** opens recent agent messages. With **Preferences → Labs → Inbox** on, a supporting build shows [Inbox](/docs/inbox/) there instead of **Notes**. See [native Inbox availability and controls](/docs/inbox/#turn-on-inbox) if the tray is missing. The [app icon badge](/docs/inbox/#check-the-iphone-or-ipad-app-badge) can also include Inbox counts on supporting builds.
 
 Native [question cards](/docs/inbox/#answer-on-iphone-and-ipad), introduced in TestFlight build 81, let you answer named agents in Inbox. Check that your installed build includes them. Older builds show a fallback note whose reply does not record an Inbox decision.
 
@@ -150,7 +150,7 @@ Close the CLI conversation before importing it. You need steering access and hos
 
 Open a task from the session’s controls to read its command, status and saved output. Stop appears for a running task the coding tool can stop separately. See [background task details](/docs/tasks-and-subagents/#inspect-a-background-command).
 
-On a supporting build and service, the optional [Background work view](/docs/tasks-and-subagents/#find-background-work-on-iphone) lets you check commands and subagents across your machines from Activity.
+On a supporting build and service, the [Background work view](/docs/tasks-and-subagents/#find-background-work-on-iphone) lets you check commands and subagents across your machines from Activity.
 
 ## Use native app notifications
 

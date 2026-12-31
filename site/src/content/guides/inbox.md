@@ -38,6 +38,12 @@ For a session that is still open, type in **Reply to…** and choose **Send repl
 
 An alert’s **Dismiss** button only closes the alert. Its saved Inbox note remains. Loading alerts go away when their work finishes.
 
+### Check the iPhone or iPad app badge
+
+On native builds with Inbox badge counting, the app icon adds open questions and unread notes to sessions that need you. Snoozed questions are left out. With Inbox off, or on older builds, it counts only sessions that need you.
+
+The count refreshes while the app runs and when you reopen it, after Activity has loaded. Push notifications do not refresh this count themselves. If the app starts without a connection, it keeps the previous count until Activity loads.
+
 ### Read notes on iPhone and iPad
 
 The native app opens each note on its own screen. Use Back to return to the list. Swipe right on a list row for **Read** or **Unread**, or left for **Dismiss**. **Read all** clears the list’s unread marks.

@@ -39,7 +39,7 @@ These settings are saved for the agent, including future scheduled runs. For exa
 
 ## Choose the working folder
 
-Use an updated host and a supporting web, desktop or native iOS build. Turn on **Preferences → Labs → Agent migration**. In **Add an agent** or **Edit agent**, use the folder icon beside **Working folder** to browse the selected machine. Choose an existing folder or type its full path, such as `/home/alex/projects/client`. Leave the field blank to start in the machine user's home directory. This sets where the coding CLI starts. The CLI keeps its usual sign-in and settings.
+Use an updated host and a supporting web, desktop or native iOS build. Working folders need no Labs switch on updated services. In **Add an agent** or **Edit agent**, use the folder icon beside **Working folder** to browse the selected machine. Choose an existing folder or type its full path, such as `/home/alex/projects/client`. Leave the field blank to start in the machine user's home directory. This sets where the coding CLI starts. The CLI keeps its usual sign-in and settings.
 
 To make a project folder first, use [**New folder** in the picker](/docs/files/#create-a-folder).
 
@@ -47,7 +47,7 @@ Wait until the agent is idle before changing folders. The Outpost chat remains r
 
 ## Back up or move an agent
 
-Turn on **Preferences → Labs → Agent migration** and open **Agents** in the web console or desktop app. You need admin access and updated hosts. Let the agent finish its work first. When moving or restoring, the folder icon browses the destination machine. Changing the destination clears the folder selection.
+Open **Agents** in the web console or desktop app. Backups and moves need no Labs switch on updated services. You need admin access and updated hosts. Let the agent finish its work first. When moving or restoring, the folder icon browses the destination machine. Changing the destination clears the folder selection.
 
 - For a backup, open the agent's menu, choose **Back up to ZIP** and select **Save ZIP**. Keep the ZIP private. It is unencrypted and can contain private messages, tool output and approval details.
 - To move, prepare the project folder and sign in to the same coding CLI on the destination. Keep both machines online. Choose **Move to machine**, select the destination and working folder, then choose **Move**. Outpost checks the saved copy before removing the original. It restores the schedule, future wakes and reminder under your account. Paused schedules stay paused.
@@ -174,11 +174,11 @@ Favorites are stored on each agent’s home machine and sync to connected web, d
 
 `agent_create`, from an external MCP client or `outpost-local`, starts the agent in **Full access** unless you ask for another mode with `permissions`. An external client needs **Allow steering**. If the machine doesn't allow full access, the agent gets the most permissive mode it does allow. Check the returned `permissions` and any `note`. Existing agents keep their permissions.
 
-Both `agent_create` and `agent_profile` accept `folder` and `model` through hosted MCP and `outpost-local`. `folder` sets the coding CLI's actual working folder on the agent's home machine. Use an existing absolute path; **Preferences → Labs → Agent migration** must be on. `model` selects a model for the agent's existing harness. Both need a host and MCP service or local bridge that support these settings. An older host reports that it needs updating; an older MCP tool may not offer the fields at all.
+Both `agent_create` and `agent_profile` accept `folder` and `model` through hosted MCP and `outpost-local`. `folder` sets the coding CLI's actual working folder on the agent's home machine. Use an existing absolute path. `model` selects a model for the agent's existing harness. Both need a host and MCP service or local bridge that support these settings. An older host reports that it needs updating; an older MCP tool may not offer the fields at all.
 
 For an existing agent, use `agent_profile` with `action: "get"` to read its stored profile and revision. Then use `action: "set"` with that revision and any of `prompt`, `folder` or `model`. Omitted fields stay unchanged. An empty `folder` resets to the machine user's home; an empty `model` resets to the harness default. A supplied prompt replaces the whole standing prompt. On creation, omitted or empty folder/model use those defaults. A creation retry returns the existing agent; use `agent_profile` to change it.
 
-A folder change requires an idle agent with no pending requests, queued messages or background work. It keeps the Outpost conversation, schedule and wakes, but starts a fresh CLI conversation in the selected folder. Model changes take effect on the next safe harness resume. A stale revision is refused: read again and reapply the edit. Renaming also requires the revision and preserves the conversation and timers. Job, icon, harness, permission mode and plan keep their existing restrictions. Edit the stored profile instead of its generated `AGENT.md` copy. The folder is omitted from profile reads when Agent migration is off or the host is too old to expose it.
+A folder change requires an idle agent with no pending requests, queued messages or background work. It keeps the Outpost conversation, schedule and wakes, but starts a fresh CLI conversation in the selected folder. Model changes take effect on the next safe harness resume. A stale revision is refused: read again and reapply the edit. Renaming also requires the revision and preserves the conversation and timers. Job, icon, harness, permission mode and plan keep their existing restrictions. Edit the stored profile instead of its generated `AGENT.md` copy. An older host may omit the folder from profile reads.
 
 `agent_delete` first returns a preview without deleting anything. Deletion requires the exact agent name and that preview’s revision. It permanently removes the profile, conversation, schedule and wakes.
 

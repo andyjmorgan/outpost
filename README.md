@@ -37,7 +37,7 @@ The Outpost host runs your coding tools and stores your session history. Install
 3. Choose **Activity → New**. Select the machine, coding agent and project folder. For a Git repository, **New worktree** gives the session its own branch and working directory.
 4. Check the permissions before you start. **Full access** lets an agent run commands and edit files without asking. Send a first prompt like “Run the tests and explain the first failure.”
 
-For Gemini, use Antigravity CLI. For [OpenCode](https://agentoutpost.app/docs/opencode/) or [Pi](https://agentoutpost.app/docs/pi/), enable the tool under **Preferences → Labs** before starting a session.
+For Gemini, use Antigravity CLI. [OpenCode](https://agentoutpost.app/docs/opencode/) and [Pi](https://agentoutpost.app/docs/pi/) need compatible host and app versions, with the CLI installed on the host. They need no Labs switch on updated services.
 
 Open **Activity** on another device with the same account. Select the session to read the result, ask a follow-up or answer a request.
 
@@ -50,7 +50,7 @@ Open **Activity** on another device with the same account. Select the session to
 | [Continue a terminal conversation](https://agentoutpost.app/docs/import-sessions/) | Close the conversation in a supported CLI, then import it from **Machines**. The project stays on its original host. |
 | [Review an agent's work](https://agentoutpost.app/docs/session-canvas/) | Open **Changes** to inspect the diff. Ask the agent to show a screenshot or draw a diagram in the conversation. |
 | [Work with files](https://agentoutpost.app/docs/files/) | Upload a reference image, download a report or use a [terminal](https://agentoutpost.app/docs/terminal/) on the host. |
-| [Hand work to another machine](https://agentoutpost.app/docs/teamwork/#continue-a-coding-session-on-another-machine) | With **Agent migration** enabled in Labs, `/handoff` starts a new session from a verified Git commit and a summary. Local processes and credentials stay behind. |
+| [Hand work to another machine](https://agentoutpost.app/docs/teamwork/#continue-a-coding-session-on-another-machine) | `/handoff` starts a new session from a verified Git commit and a summary. Local processes and credentials stay behind. |
 | [Choose an agent by usage](https://agentoutpost.app/docs/usage/) | **Most headroom** suggests a coding tool based on how much allowance you have left and when it resets. |
 
 ### Give an agent a recurring job
@@ -135,7 +135,7 @@ Sessions running in Outpost get `outpost-local` on their own machine without a s
 
 Both services support [creating and editing named agents](https://agentoutpost.app/docs/agents/#manage-an-agent-through-mcp). Use `agent_create` to set a working folder and model. For changes, call `agent_profile` with `action: "get"`, then `action: "set"` with the returned `revision` and the fields to change. Omit a field to keep it. Use `folder: ""` for the host user's home or `model: ""` for the coding tool's default.
 
-Changing folders requires **Preferences → Labs → Agent migration** and an idle agent. The host must support `agents.profileSettings`. Job, icon, coding tool, permission mode and plan have separate editing rules.
+Changing folders requires an idle agent. The host must support `agents.profileSettings`. Job, icon, coding tool, permission mode and plan have separate editing rules.
 
 </details>
 

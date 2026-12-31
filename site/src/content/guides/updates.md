@@ -15,13 +15,15 @@ Open **Machines** and select an online host. Find Claude Code, Codex, Gemini, Gr
 
 The selected machine runs the CLI’s own updater (`claude update`, `codex update`, `agy update`, `grok update`, `opencode upgrade` or `pi update`) as the host user. Check the version on the machine page when it finishes. If the updater reports an error, the page shows its message. A running session keeps its current version. Start a new session to use the update.
 
-If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. Enable [OpenCode](/docs/opencode/) or [Pi](/docs/pi/) in **Preferences → Labs**. [Grok](/docs/grok/) needs no server switch on updated services. The installed version remains visible when the release service cannot be reached.
+If Gemini, Grok, OpenCode or Pi is missing from this list, update the Outpost host and client. [OpenCode](/docs/opencode/), [Pi](/docs/pi/) and [Grok](/docs/grok/) need no Labs switch on updated services. The installed version remains visible when the release service cannot be reached.
 
 For OpenCode, the available update comes from npm's `opencode-ai` package. It can lag behind other release channels. See [checking OpenCode 2.x updates](/docs/opencode/#update-opencode) if **Machines** offers no newer version.
 
 ## Update CLIs when idle
 
-Where available, turn on **Preferences → Labs → Update CLIs when idle**. Then open a machine under **Machines** and enable **Update CLIs when idle** in its **Software** list. The machine's setting starts off and requires owner access to change. You need a supporting service, host and web, desktop or iOS app.
+Open a machine under **Machines** and enable **Update CLIs when idle** in its **Software** list. The machine's setting starts off and requires owner access to change. You need a supporting service, host and web, desktop or iOS app. Updated services no longer require a Labs switch.
+
+If you left a machine's setting on but turned the Labs option off, automatic CLI updates can resume after the service update. To stop updates, turn that machine’s setting off.
 
 The host can update a coding tool once a newer version has remained the newest version it has seen for 24 hours. That wait starts when this host discovers the version, and survives a restart. Checks begin five minutes after the host starts, then run roughly every hour.
 
@@ -29,7 +31,7 @@ Before updating, the host checks its Outpost sessions for that coding tool. Star
 
 Automatic updates use the same CLI updater as **Update to**. If an update fails and the CLI is still behind, its software row shows a failure notice. Web and desktop also show any error details. Retries wait at least six hours, then 12 hours, then 24 hours after each further failure. Check the installed version and any error details before updating by hand.
 
-Turn off the machine's switch to stop its future automatic CLI updates. Turning off the Labs option stops them across your machines. The [host](#how-automatic-host-updates-work) and [desktop app](#update-the-desktop-app) have separate update settings.
+Turn off the machine's switch to stop its future automatic CLI updates. There is no longer an account-wide Labs switch for this. The [host](#how-automatic-host-updates-work) and [desktop app](#update-the-desktop-app) have separate update settings.
 
 ## Update a host from the app
 
@@ -93,7 +95,7 @@ Read the CLI name, time limit and any **It last printed** text. Claude Code, Cod
 
 On the host computer, open the same CLI as the host’s user. Check for an unfinished sign-in, a CLI update or a stalled MCP server. Finish that setup, then resend your instruction in Outpost.
 
-Where available, enable **Preferences → Labs → Retry slow starts** to let the host try opening the CLI once more before failing the turn. It is off by default and needs a supporting service and host. It retries only startup timeouts, not a running turn or other failures. If both starts time out, the message reports two attempts.
+With a supporting service and host, Outpost automatically tries opening the CLI once more after a startup timeout. Updated services no longer require a Labs switch. This retries only startup timeouts, not a running turn or other failures. If both starts time out, the message reports two attempts.
 
 ## If a Claude session keeps showing Starting
 
