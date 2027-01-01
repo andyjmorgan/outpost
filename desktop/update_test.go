@@ -256,3 +256,56 @@ func TestUpdatesOff(t *testing.T) {
 		}
 	}
 }
+
+// The catalog is not signed: what it says is new is shown as bounded plain text, and only a
+// page among the project's releases on GitHub is opened.
+func TestUpdateOfferNotes(t *testing.T) {
+	o := &offer{Catalog: &desktoprelease.Catalog{Version: "v0.1.500"}}
+	if o.whatsNew() != "" || len(o.changes()) != 0 || updateBody(o.changes()) != "Click to update." {
+		t.Errorf("no changes: %q, %q", o.whatsNew(), updateBody(o.changes()))
+	}
+	o.Catalog.Changes = []string{"  Enter opens\r\n the\ttyped\x00folder.  ", " \n ", strings.Repeat("\u00e9", maxChangeLen+1)}
+	got := o.changes()
+	if len(got) != 2 || got[0] != "Enter opens the typed folder." ||
+		got[1] != strings.Repeat("\u00e9", maxChangeLen-1)+"\u2026" {
+		t.Errorf("changes: %q", got)
+	}
+	if want := "Enter opens the typed folder.\nAnd 1 more. Click to update."; updateBody(got) != want {
+		t.Errorf("notification: %q", updateBody(got))
+	}
+	if want := "One.\nClick to update."; updateBody([]string{"One."}) != want {
+		t.Errorf("notification of one change: %q", updateBody([]string{"One."}))
+	}
+	o.Catalog.Changes = []string{"One.", "Two."}
+	if want := "What's new:\n\u2022 One.\n\u2022 Two."; o.whatsNew() != want {
+		t.Errorf("what's new: %q", o.whatsNew())
+	}
+	o.Catalog.Changes = strings.Split("1 2 3 4 5 6", " ")
+	if n := strings.Count(o.whatsNew(), "\n"); n != maxChanges || strings.Contains(o.whatsNew(), "more") {
+		t.Errorf("%d changes fit: %q", maxChanges, o.whatsNew())
+	}
+	o.Catalog.Changes = strings.Split("1 2 3 4 5 6 7 8", " ")
+	if news := o.whatsNew(); strings.Count(news, "\n") != maxChanges || !strings.HasSuffix(news, "\n\u2022 5\n\u2022 and 3 more") {
+		t.Errorf("more changes than fit: %q", news)
+	}
+
+	for notes, want := range map[string]bool{
+		"https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.500": true,
+		"https://github.com/andyjmorgan/outpost/releases/":                     true,
+		"": false,
+		"http://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.500":   false,
+		"https://github.com/someone/outpost/releases/tag/desktop-v0.1.500":      false,
+		"https://github.com/andyjmorgan/outpost/releases/../../../someone/else": false,
+		"https://github.com/andyjmorgan/outpost/releases/%2e%2e/%2e%2e/x":       false,
+		"https://github.com.evil.example/andyjmorgan/outpost/releases/tag/x":    false,
+		"https://evil.example@github.com/andyjmorgan/outpost/releases/tag/x":    false,
+		"https://github.com:444/andyjmorgan/outpost/releases/tag/x":             false,
+		"file:///andyjmorgan/outpost/releases/x":                                false,
+		"https://github.com/andyjmorgan/outpost/releases":                       false,
+	} {
+		o.Catalog.Notes = notes
+		if got := o.notesURL(); (got != "") != want || (want && got != notes) {
+			t.Errorf("notesURL(%q) = %q", notes, got)
+		}
+	}
+}

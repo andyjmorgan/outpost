@@ -1,0 +1,29 @@
+# Every pull request description says what changes for the person using Outpost, under
+# "## Release note" (AGENTS.md, Before you push). The desktop release collects those lines for
+# its notes and for the update dialog (desktop.yml). This reads the description only, so it
+# runs again when the description is edited.
+name: release note
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-note-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  note:
+    name: Release note
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The description is read from the event file, never put into the command line.
+      - name: check
+        run: jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | go run ./internal/tools/releasenotes check

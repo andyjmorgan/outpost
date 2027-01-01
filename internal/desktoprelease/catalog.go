@@ -39,13 +39,17 @@ const (
 
 // Catalog lists one desktop release.
 type Catalog struct {
-	Schema    int    `json:"schema"`
-	Version   string `json:"version"`
-	Released  string `json:"released"` // RFC 3339, UTC
-	Notes     string `json:"notes"`    // the GitHub release
-	Sums      string `json:"sums"`     // SHA256SUMS
-	Signature string `json:"signature"`
-	Files     []File `json:"files"`
+	Schema   int    `json:"schema"`
+	Version  string `json:"version"`
+	Released string `json:"released"` // RFC 3339, UTC
+	Notes    string `json:"notes"`    // the GitHub release
+	// Changes is what is new for the person using the app, a line each, from the release
+	// notes of the pull requests since the desktop release before (internal/releasenotes).
+	// Like the rest of the catalog it is not signed: show it as plain text only.
+	Changes   []string `json:"changes,omitempty"`
+	Sums      string   `json:"sums"` // SHA256SUMS
+	Signature string   `json:"signature"`
+	Files     []File   `json:"files"`
 }
 
 // File is one package. Name is its file name in the release, which SHA256SUMS lists.

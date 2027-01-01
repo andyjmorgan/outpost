@@ -3,10 +3,11 @@
 //
 //	desktopcatalog -dir packages -version v0.1.408 -base https://releases.example \
 //	  -notes https://github.com/andyjmorgan/outpost/releases/tag/desktop-v0.1.408 \
-//	  -released 2026-12-07T02:00:00Z -out catalog.json
+//	  -released 2026-12-07T02:00:00Z -changes changes.json -out catalog.json
 //
 // dir holds the packages and SHA256SUMS. Every package must be listed in SHA256SUMS with its
-// actual digest. -appcast also writes Sparkle's feed, signing the macOS disk image directly
+// actual digest. -changes is what is new, a JSON array of lines as releasenotes collect writes
+// it. -appcast also writes Sparkle's feed, signing the macOS disk image directly
 // with the Ed25519 seed in OUTPOST_RELEASE_SIGNING_KEY. The feed stays outside dir.
 package main
 
@@ -30,16 +31,17 @@ func main() {
 	base := flag.String("base", "", "the bucket's public URL")
 	notes := flag.String("notes", "", "the release's page on GitHub")
 	released := flag.String("released", "", "when the release was published, RFC 3339 (default now)")
+	changes := flag.String("changes", "", "what is new: a JSON array of lines")
 	out := flag.String("out", "", "where to write the catalog")
 	appcast := flag.String("appcast", "", "also write a Sparkle appcast, signed with OUTPOST_RELEASE_SIGNING_KEY")
 	flag.Parse()
-	if err := run(*dir, *version, *base, *notes, *released, *out, *appcast); err != nil {
+	if err := run(*dir, *version, *base, *notes, *released, *changes, *out, *appcast); err != nil {
 		fmt.Fprintln(os.Stderr, "desktopcatalog:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir, version, base, notes, released, out, appcast string) error {
+func run(dir, version, base, notes, released, changes, out, appcast string) error {
 	if dir == "" || out == "" {
 		return fmt.Errorf("-dir and -out are required")
 	}
@@ -54,6 +56,15 @@ func run(dir, version, base, notes, released, out, appcast string) error {
 	c, err := desktoprelease.Build(dir, version, base, notes, when)
 	if err != nil {
 		return err
+	}
+	if changes != "" {
+		data, err := os.ReadFile(changes)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, &c.Changes); err != nil {
+			return fmt.Errorf("-changes %s: %w", changes, err)
+		}
 	}
 	if appcast != "" {
 		key, err := sparkleKey(os.Getenv("OUTPOST_RELEASE_SIGNING_KEY"))

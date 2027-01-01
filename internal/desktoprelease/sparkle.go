@@ -46,6 +46,7 @@ func Appcast(dir string, c *Catalog, key ed25519.PrivateKey) ([]byte, error) {
 	feed.Channel.Link = "https://agentoutpost.app"
 	feed.Channel.Item = sparkleItem{
 		Title: "Outpost " + c.Version, Link: c.Notes,
+		Description: changesNotes(c.Changes), FullNotes: c.Notes,
 		Version: strings.TrimPrefix(c.Version, "v"), MinimumSystem: "12.0",
 		Date: when.UTC().Format(time.RFC1123Z),
 		Enclosure: sparkleEnclosure{
@@ -58,6 +59,22 @@ func Appcast(dir string, c *Catalog, key ed25519.PrivateKey) ([]byte, error) {
 		return nil, err
 	}
 	return append(append([]byte(xml.Header), data...), '\n'), nil
+}
+
+// changesNotes is what is new as the release notes Sparkle shows in its update window, nil
+// when the release names no changes. They are plain text (Sparkle 2.4 onward), never markup:
+// the feed is no more signed than the catalog.
+func changesNotes(changes []string) *sparkleNotes {
+	var lines []string
+	for _, line := range changes {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, "\u2022 "+line)
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return &sparkleNotes{Format: "plain-text", Text: strings.Join(lines, "\n")}
 }
 
 type sparkleFeed struct {
@@ -74,10 +91,17 @@ type sparkleFeed struct {
 type sparkleItem struct {
 	Title         string           `xml:"title"`
 	Link          string           `xml:"link,omitempty"`
+	Description   *sparkleNotes    `xml:"description"`
+	FullNotes     string           `xml:"sparkle:fullReleaseNotesLink,omitempty"`
 	Version       string           `xml:"sparkle:version"`
 	MinimumSystem string           `xml:"sparkle:minimumSystemVersion"`
 	Date          string           `xml:"pubDate"`
 	Enclosure     sparkleEnclosure `xml:"enclosure"`
+}
+
+type sparkleNotes struct {
+	Format string `xml:"sparkle:format,attr"`
+	Text   string `xml:",chardata"`
 }
 
 type sparkleEnclosure struct {

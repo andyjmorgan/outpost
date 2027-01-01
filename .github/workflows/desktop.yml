@@ -205,6 +205,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      pull-requests: read # the release notes are in the pull requests
     steps:
       - uses: actions/checkout@v4
         with:
@@ -225,6 +226,28 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/releasesign" ./internal/tools/releasesign
           go build -o "$RUNNER_TEMP/desktopcatalog" ./internal/tools/desktopcatalog
+          go build -o "$RUNNER_TEMP/releasenotes" ./internal/tools/releasenotes
+      # What is new for the person using the app: the release note of every pull request since
+      # the desktop release before that changed something the app ships (AGENTS.md, Before you
+      # push). whatsnew.md goes into the GitHub release, changes.json into the catalog, which
+      # the update dialog and Sparkle's feed show. A commit pushed without a pull request, or a
+      # pull request without a note, is told by its title.
+      - name: release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          prev=$(git tag --list 'desktop-v*' --merged HEAD --sort=-v:refname | awk -v t="desktop-$VERSION" '$0 != t && !n++')
+          [ -n "$prev" ] || { echo "no desktop release before $VERSION to compare with"; exit 1; }
+          echo "changes since $prev"
+          : > prs.ndjson
+          for sha in $(git rev-list --reverse "$prev..HEAD" -- desktop web wire internal/webapp internal/host/usersock internal/host/config internal/host/update); do
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null)][0] // empty | {number, title, body}')
+            [ -n "$pr" ] || pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '{number: 0, title: (.commit.message | split("\n")[0]), body: ""}')
+            printf '%s\n' "$pr" >> prs.ndjson
+          done
+          "$RUNNER_TEMP/releasenotes" collect -prs prs.ndjson -markdown whatsnew.md -changes changes.json
+          cat whatsnew.md
       # SHA256SUMS is signed exactly as the agents' is (AGENTS.md, Releases), so the
       # app can check an update with the keys built into it. When the release exists already (a
       # re-run), its files are used as they are, so GitHub and R2 always hold the same bytes.
@@ -250,7 +273,7 @@ jobs:
           "$RUNNER_TEMP/releasesign" verify -version "$VERSION" -sums packages/SHA256SUMS -sig packages/SHA256SUMS.sig
           (cd packages && sha256sum -c SHA256SUMS)
           gh release view "$tag" >/dev/null 2>&1 && exit 0
-          cat > notes.md <<EOF
+          cat > install.md <<EOF
           Outpost desktop $VERSION. Windows and Linux builds are not signed yet.
 
           - macOS: Outpost-$VERSION-macos-universal.dmg, signed and notarized.
@@ -259,6 +282,11 @@ jobs:
 
           SHA256SUMS.sig is the release key's signature over SHA256SUMS (AGENTS.md, Releases).
           EOF
+          if [ -s whatsnew.md ]; then
+            { cat whatsnew.md; echo; cat install.md; } > notes.md
+          else
+            cp install.md notes.md
+          fi
           gh release create "$tag" packages/* --target "$GITHUB_SHA" --title "Outpost desktop $VERSION" \
             --notes-file notes.md --latest=false
       # The same bucket, account and token as the agents' upload in ci.yml (AGENTS.md, Releases):
@@ -291,7 +319,7 @@ jobs:
           released=$(gh release view "desktop-$VERSION" --json publishedAt -q .publishedAt)
           "$RUNNER_TEMP/desktopcatalog" -dir packages -version "$VERSION" -base "$base" \
             -notes "https://github.com/${GITHUB_REPOSITORY}/releases/tag/desktop-$VERSION" \
-            -released "$released" -out catalog.json -appcast appcast.xml
+            -released "$released" -changes changes.json -out catalog.json -appcast appcast.xml
           put() { # put FILE KEY CONTENT-TYPE CACHE-CONTROL
             aws s3 cp "$1" "s3://$R2_BUCKET/$2" --endpoint-url "$endpoint" --only-show-errors \
               --content-type "$3" --cache-control "$4"
