@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync/atomic"
@@ -116,13 +117,25 @@ func (n *notifier) withdraw(id string) {
 // updateID names the notification of a new release; a newer one replaces it.
 const updateID = "outpost-update"
 
-// sendUpdate says a newer release is available. A click asks whether to install it.
-func (n *notifier) sendUpdate(version string) error {
+// sendUpdate says a newer release is available, and the first thing that is new in it. A
+// click asks whether to install it.
+func (n *notifier) sendUpdate(version string, changes []string) error {
 	if !n.allowed(false) {
 		return errNoNotifications
 	}
 	return n.svc.SendNotification(notifications.NotificationOptions{
 		ID: updateID, Title: "Outpost " + version + " is available",
-		Body: "Click to update.", Data: map[string]any{"update": version},
+		Body: updateBody(changes), Data: map[string]any{"update": version},
 	})
+}
+
+// updateBody is the text under an update notification's title.
+func updateBody(changes []string) string {
+	switch len(changes) {
+	case 0:
+		return "Click to update."
+	case 1:
+		return changes[0] + "\nClick to update."
+	}
+	return fmt.Sprintf("%s\nAnd %d more. Click to update.", changes[0], len(changes)-1)
 }

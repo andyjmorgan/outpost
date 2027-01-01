@@ -125,7 +125,7 @@ func (ui *updateUI) check(asked bool) {
 		ui.prompt(o)
 	case first:
 		// Counted only once shown: without permission yet, the next check tries again.
-		if ui.notes.sendUpdate(o.Version()) == nil {
+		if ui.notes.sendUpdate(o.Version(), o.changes()) == nil {
 			ui.mu.Lock()
 			ui.notified = o.Version()
 			ui.mu.Unlock()
@@ -142,6 +142,9 @@ func (ui *updateUI) clicked() {
 // prompt asks before anything is fetched.
 func (ui *updateUI) prompt(o *offer) {
 	msg := fmt.Sprintf("Outpost %s is available. You have %s.", o.Version(), ui.u.current)
+	if news := o.whatsNew(); news != "" {
+		msg += "\n\n" + news
+	}
 	action := "Open the download page"
 	if o.Format != "" {
 		msg += "\n\n" + installNote(o.Format)
@@ -154,6 +157,15 @@ func (ui *updateUI) prompt(o *offer) {
 	}
 	d := ui.dialog(application.QuestionDialogType).SetTitle("Update Outpost").SetMessage(msg)
 	d.AddButton(action).SetAsDefault().OnClick(func() { go ui.apply(o) })
+	// The notes open in the browser and the question goes away, so it is not left on top of
+	// them. The tray's update item and the notification ask it again.
+	if notes := o.notesURL(); notes != "" {
+		d.AddButton("Release notes").OnClick(func() {
+			if err := ui.browse(notes); err != nil {
+				log.Printf("opening the release notes: %v", err)
+			}
+		})
+	}
 	d.AddButton("Later").SetAsCancel()
 	d.Show()
 }

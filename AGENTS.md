@@ -24,6 +24,27 @@ CI runs only the checks for what a change touched: Go code and the wire contract
 and browser tests; the server and web images are built and run when what goes into them
 changes. A change to `ci.yml` runs everything.
 
+### The release note
+
+Every pull request description carries a release note: what changes for the person using
+Outpost, in one line (140 characters at most), in their words. CI fails without it
+(`.github/workflows/release-note.yml`), and checks again when the description is edited.
+
+    ## Release note
+    Enter in the folder picker's path field opens the typed folder.
+
+- Say what the person sees, not what the code does. Not "Refactor FolderPanel key handling".
+- Start with where when it is not everywhere: "iOS: the app icon counts the Inbox."
+- Nothing a person would notice (docs, CI, tests, refactors): write `none`.
+- These lines are shown as they are in the desktop app's update dialog and notification and in
+  Sparkle's update window, so no pull request numbers, no names and no Markdown.
+- `gh pr create --body` does not use the template: write the section yourself. When a pull
+  request grows a second change a person would notice, rewrite the note to cover both.
+
+`internal/releasenotes` reads the note. The desktop release collects the notes of the pull
+requests since the desktop release before that changed what the app ships, for its GitHub
+release and for `changes` in the catalog (see Desktop app).
+
 ## Design system
 
 The interface has one look, in Boring light and Boring dark.
@@ -368,7 +389,11 @@ the machines moved. `fenced` rising with no restart means two copies of one enro
   signed with the same release key and message as the agents. It then uploads to R2 under
   `desktop/v0.1.N/` and writes `desktop/latest.json` and `desktop/appcast.xml` after verifying
   everything they name. Publishing is serialized and neither pointer moves to an older release.
-  The catalog format is `internal/desktoprelease`. The bucket needs a CORS rule allowing `GET` and
+  The catalog format is `internal/desktoprelease`. Its `changes` are the release notes (see
+  The release note): the Windows and Linux update dialog shows the first few with a Release
+  notes button that opens the GitHub release, the update notification shows the first, and the
+  appcast carries them as Sparkle's plain-text release notes. The catalog is not signed, so they are shown
+  as plain text and only a page under the project's GitHub releases is opened. The bucket needs a CORS rule allowing `GET` and
   `HEAD` from `https://agentoutpost.app` for the site's download section.
 - **macOS** is signed with the AndrewMorgan Ltd. Developer ID (NYG9V7955H) and notarized. Secrets:
   `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `ASC_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID`. The

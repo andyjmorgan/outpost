@@ -10,10 +10,12 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -67,6 +69,63 @@ type offer struct {
 
 // Version is the release offered.
 func (o *offer) Version() string { return o.Catalog.Version }
+
+const (
+	// releasesPath is where the project's releases are on GitHub. The catalog is not
+	// signed, so the app opens the notes it names only when they are there.
+	releasesPath = "/andyjmorgan/outpost/releases/"
+	// A dialog has room for a few short lines.
+	maxChanges   = 6
+	maxChangeLen = 140
+)
+
+// changes is what the release says is new, made safe to show: the catalog is not signed, so
+// each line is cut to plain text of a bounded length.
+func (o *offer) changes() []string {
+	var lines []string
+	for _, line := range o.Catalog.Changes {
+		line = strings.Join(strings.FieldsFunc(line, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsControl(r)
+		}), " ")
+		if r := []rune(line); len(r) > maxChangeLen {
+			line = string(r[:maxChangeLen-1]) + "\u2026"
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// whatsNew is the changes as a paragraph of a dialog, "" when the release names none.
+func (o *offer) whatsNew() string {
+	lines := o.changes()
+	if len(lines) == 0 {
+		return ""
+	}
+	more := 0
+	if len(lines) > maxChanges {
+		more, lines = len(lines)-(maxChanges-1), lines[:maxChanges-1]
+	}
+	text := "What's new:"
+	for _, line := range lines {
+		text += "\n\u2022 " + line
+	}
+	if more > 0 {
+		text += fmt.Sprintf("\n\u2022 and %d more", more)
+	}
+	return text
+}
+
+// notesURL is the release's page on GitHub, "" when the catalog names anything else.
+func (o *offer) notesURL() string {
+	u, err := url.Parse(o.Catalog.Notes)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil ||
+		!strings.HasPrefix(u.Path, releasesPath) || strings.Contains(u.Path, "..") {
+		return ""
+	}
+	return u.String()
+}
 
 // updater checks the catalog and fetches packages.
 type updater struct {

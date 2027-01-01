@@ -19,7 +19,12 @@ type readAppcast struct {
 		Minimum string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle minimumSystemVersion"`
 		Date    string `xml:"pubDate"`
 		Link    string `xml:"link"`
-		File    struct {
+		Notes   struct {
+			Format string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle format,attr"`
+			Text   string `xml:",chardata"`
+		} `xml:"description"`
+		Full string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle fullReleaseNotesLink"`
+		File struct {
 			URL       string `xml:"url,attr"`
 			Length    int64  `xml:"length,attr"`
 			Signature string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle edSignature,attr"`
@@ -38,6 +43,12 @@ func TestAppcast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without changes the feed carries no release notes, only the link to them.
+	bare, err := Appcast(dir, c, key)
+	if err != nil || strings.Contains(string(bare), "<description") {
+		t.Fatalf("appcast without changes: %v\n%s", err, bare)
+	}
+	c.Changes = []string{"Enter opens the typed folder.", " ", "Tabs & <b>panes</b>"}
 	feed, err := Appcast(dir, c, key)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +56,11 @@ func TestAppcast(t *testing.T) {
 	var got readAppcast
 	if err := xml.Unmarshal(feed, &got); err != nil {
 		t.Fatal(err)
+	}
+	// Sparkle shows the notes as plain text, so a change can never be markup.
+	if want := "\u2022 Enter opens the typed folder.\n\u2022 Tabs & <b>panes</b>"; got.Item.Notes.Text != want ||
+		got.Item.Notes.Format != "plain-text" || got.Item.Full != c.Notes {
+		t.Fatalf("appcast release notes: %+v, full notes %q", got.Item.Notes, got.Item.Full)
 	}
 	f, _ := c.Find("macos", "arm64", "dmg")
 	if got.Item.Version != "0.1.407" || got.Item.Minimum != "12.0" || got.Item.Date != when.Format(time.RFC1123Z) || got.Item.Link != c.Notes {
